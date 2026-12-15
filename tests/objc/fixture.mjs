@@ -2,12 +2,12 @@ import { createCPU } from '../../src/runtime/cpu/cpu.ts';
 import { Heap, read32, write32 } from '../../src/runtime/memory/guest-memory.ts';
 import { objcImports } from '../../src/runtime/ios/objc/objc.ts';
 
-export async function fixture(t, call = () => {}, files = new Map(), options = {}) {
+export async function fixture(t, call = () => {}, files = new Map(), options = {}, page = {}) {
   const cpu = await createCPU();
   t.onTestFinished(() => cpu.close());
   const heap = new Heap(cpu);
   const ipa = { info: {CFBundleIdentifier: 'com.test.fixture'}, bundlePath: 'Payload/Test.app', has: p => files.has(p), read: async p => files.get(p) };
-  const objc = objcImports(cpu, heap, ipa, () => ({}), call, undefined, undefined, typeof options==='function'?options(cpu,heap):options);
+  const objc = objcImports(cpu, heap, ipa, page.graphics ?? (() => ({})), call, page.signal, undefined, typeof options==='function'?options(cpu,heap):options);
   const write = (p, v) => write32(cpu, p, v), read = p => read32(cpu, p);
   const f = (name, ...args) => objc.funcs[name](i => args[i] || 0);
   const sel = name => f('_sel_registerName', heap.string(name));

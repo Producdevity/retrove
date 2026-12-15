@@ -21,6 +21,7 @@ import type { installScrollViews } from "../scroll/bindings";
 import type { installTables } from "../table/bindings";
 import type { installColors } from "../colors";
 import type { installControllerNibs } from "../nib/controllers";
+import type { Gestures } from "../gesture/gestures";
 import type { UIImages } from "../image/uikit-images";
 import type { ViewKit } from "./kit";
 import type { Geometry } from "./geometry";
@@ -89,6 +90,8 @@ export interface TouchRecord {
   phase: number;
   previous: PointLike;
   time: number;
+  /** The gesture recognizers that received the touch when it began. */
+  recognizers: readonly number[];
   pan?: boolean;
   panView?: number;
 }
@@ -155,6 +158,7 @@ export interface Services {
   tables: Late<ReturnType<typeof installTables>>;
   uiColors: Late<ReturnType<typeof installColors>>;
   imageViews: Late<UIImages>;
+  gestures: Late<Gestures>;
   controllerNibs: Late<ReturnType<typeof installControllerNibs>>;
 }
 export function createServices(): Services {
@@ -176,6 +180,7 @@ export function createServices(): Services {
     tables: new Late("UIKit tables"),
     uiColors: new Late("UIKit colors"),
     imageViews: new Late("UIKit images"),
+    gestures: new Late("UIKit gesture recognizers"),
     controllerNibs: new Late("UIKit controller nibs"),
   };
 }

@@ -1,0 +1,85 @@
+import {test} from 'vite-plus/test';
+import assert from 'node:assert/strict';
+import {fixture} from './fixture.mjs';
+import {floatBits} from '../../src/runtime/ios/abi/scalars.ts';
+
+const Guest = {Launch:0x7000, Tapped:0x7010, Began:0x7020, Ended:0x7030, Cancelled:0x7040, Receive:0x7050};
+const NAMES = new Map([[Guest.Tapped,'tapped'],[Guest.Began,'began'],[Guest.Ended,'ended'],[Guest.Cancelled,'cancelled']]);
+
+function canvas() {
+  const target = new EventTarget();
+  return Object.assign(target, {
+    style: {},
+    getBoundingClientRect: () => ({left:0, top:0, width:320, height:480}),
+    touch(type, x, y) {
+      const event = new Event(type, {cancelable:true});
+      target.dispatchEvent(Object.assign(event, {pointerId:1, pointerType:'touch', clientX:x, clientY:y, buttons:1, button:0}));
+    },
+  });
+}
+
+/** Runs an app whose view, inset by 20 points, has one tap recognizer. */
+async function tapApp(t, configure = async () => {}) {
+  const calls = [], stop = new AbortController(), screen = canvas(), app = {calls, receives:1};
+  const x = await fixture(t, async (pc, args) => {
+    if (pc === Guest.Receive) return app.receives;
+    if (pc !== Guest.Launch) { calls.push([NAMES.get(pc), args[2]]); return 0; }
+    const frame = values => values.map(floatBits);
+    app.window = await x.send(await x.send(x.cls('UIWindow'),'alloc'),'initWithFrame:',...frame([0,0,320,480]));
+    app.view = await x.send(await x.send(app.viewClass,'alloc'),'initWithFrame:',...frame([20,20,280,440]));
+    await x.send(app.window,'addSubview:',app.view);
+    app.recognizer = await x.send(await x.send(x.cls('UITapGestureRecognizer'),'alloc'),'initWithTarget:action:',args[0],x.sel('tapped:'));
+    await x.send(app.view,'addGestureRecognizer:',app.recognizer);
+    await configure(x, app, args[0]);
+    await x.send(app.window,'makeKeyAndVisible');
+    return 1;
+  }, new Map(), {}, {graphics: () => ({canvas:screen}), signal:stop.signal});
+  const delegate = x.instance('TapDelegate', [['application:didFinishLaunchingWithOptions:',Guest.Launch],['tapped:',Guest.Tapped],['gestureRecognizer:shouldReceiveTouch:',Guest.Receive]]);
+  app.viewClass = x.instance('TapView', [['touchesBegan:withEvent:',Guest.Began],['touchesEnded:withEvent:',Guest.Ended],['touchesCancelled:withEvent:',Guest.Cancelled]], [], x.cls('UIView'));
+  x.install({'__objc_classlist':[delegate,app.viewClass]});
+  const name = await x.send(x.cls('NSString'),'stringWithUTF8String:',x.heap.string('TapDelegate'));
+  const running = x.f('_UIApplicationMain',1,0,0,name).catch(error => { if (!stop.signal.aborted) throw error; });
+  const settle = () => Promise.race([running, new Promise(resolve => setTimeout(resolve, 80))]);
+  t.onTestFinished(async () => { stop.abort(); await running; });
+  await settle();
+  app.tap = async () => {
+    screen.touch('pointerdown', 100, 100);
+    screen.touch('pointerup', 100, 100);
+    await settle();
+    return calls.splice(0).map(([name]) => name);
+  };
+  return Object.assign(app, {x});
+}
+
+test('a tap calls the recognizer action and cancels the touch in the view', async t => {
+  const app = await tapApp(t);
+  assert.equal(await app.x.send(app.recognizer,'view'), app.view);
+  assert.deepEqual(await app.tap(), ['began','tapped','cancelled']);
+});
+test('a recognizer that does not cancel touches lets the view finish them', async t => {
+  const app = await tapApp(t, (x, {recognizer}) => x.send(recognizer,'setCancelsTouchesInView:',0));
+  assert.deepEqual(await app.tap(), ['began','tapped','ended']);
+});
+test('a disabled, refused or removed recognizer leaves the touch to the view', async t => {
+  const app = await tapApp(t, (x, {recognizer}, delegate) => x.send(recognizer,'setDelegate:',delegate));
+  const {x, recognizer, view} = app;
+  app.receives = 0;
+  assert.deepEqual(await app.tap(), ['began','ended']);
+  app.receives = 1;
+  assert.deepEqual(await app.tap(), ['began','tapped','cancelled']);
+  await x.send(recognizer,'setEnabled:',0);
+  assert.deepEqual(await app.tap(), ['began','ended']);
+  await x.send(recognizer,'setEnabled:',1);
+  await x.send(view,'removeGestureRecognizer:',recognizer);
+  assert.deepEqual(await app.tap(), ['began','ended']);
+  assert.equal(await x.send(recognizer,'view'), 0);
+});
+test('a view owns its recognizers', async t => {
+  const x = await fixture(t);
+  const view = await x.send(x.cls('UIView'),'new'), recognizer = await x.send(x.cls('UITapGestureRecognizer'),'new');
+  await x.send(view,'addGestureRecognizer:',recognizer);
+  assert.equal(await x.send(recognizer,'retainCount'), 2);
+  await x.send(recognizer,'release');
+  await x.send(view,'release');
+  assert.equal(x.heap.live.has(recognizer), false);
+});

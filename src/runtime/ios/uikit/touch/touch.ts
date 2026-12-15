@@ -4,6 +4,7 @@ import { installCollections, createCollections } from "./collections";
 import { createViewKit } from "./kit";
 import { createGeometry } from "./geometry";
 import { createHelpers } from "./helpers";
+import { installGestures } from "../gesture/gestures";
 import { installImages } from "./images";
 import { describeScene } from "./scene";
 import { createServices, createTouchState, classPointer, NO_ARGUMENTS } from "./context";
@@ -95,6 +96,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
   const ctx = createUiContext(touch);
   const { method, state, services, collections } = ctx;
   method("UIView", false, "dealloc", ctx.deallocateView);
+  services.gestures.set(installGestures(ctx));
   const uiHost = createUiHost(ctx);
   installPrimaryWidgets(ctx, uiHost);
   const controlHost = createControlHost(ctx, uiHost);

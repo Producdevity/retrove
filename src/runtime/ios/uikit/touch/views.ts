@@ -216,6 +216,7 @@ export function createViewDeallocation(
       state.views.delete(self);
     }
     services.imageViews.get().removeView(self);
+    await services.gestures.get().removeView(self);
     services.webViews.get().remove(self);
     await deallocObject(self);
   };

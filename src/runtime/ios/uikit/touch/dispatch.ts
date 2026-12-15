@@ -169,9 +169,11 @@ function createStarter(ctx: UiContext, hit: Hit) {
       phase: TouchPhase.Began,
       previous: event.point,
       time: event.time,
+      recognizers: [],
     };
     state.active.set(event.id, touch);
     state.touches.set(touch.ptr, touch);
+    touch.recognizers = await services.gestures.get().receivers(touch);
     return touch;
   };
 }
@@ -222,9 +224,11 @@ export function createDispatcher(ctx: UiContext, hit: Hit, layout: Layout) {
         state.inputMetrics.drop(DropReason.Missing);
         continue;
       }
-      const [phase, selector] = POINTER_PHASES[event.type];
+      const [phase] = POINTER_PHASES[event.type];
       try {
-        await sample(touch, event, phase, selector);
+        const claimed = await services.gestures.get().handle(touch, event);
+        const seen = claimed ? { ...event, type: PointerPhase.Cancel } : event;
+        await sample(touch, seen, ...POINTER_PHASES[seen.type]);
       } finally {
         await finish(event, touch, phase);
       }
