@@ -1,3 +1,4 @@
+import type { ApplicationClosing } from "../uikit/application/closing";
 import type { GuestCPU } from "../../cpu/cpu";
 import type { Drawable, DrawableGeometry } from "../../graphics/drawable";
 import type { GraphicsContext } from "../../graphics/gl-parameters";
@@ -61,6 +62,7 @@ export interface ObjcOptions {
   diagnostic?: Diagnostic;
   glPresented?: () => boolean;
   mediaHost?: HTMLElement;
+  closing?: ApplicationClosing;
   needsMovieResume?: (needed: boolean) => void;
   threads?: GuestThreads;
   sys?: FileSystemServices;

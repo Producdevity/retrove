@@ -3,6 +3,7 @@ import {
   nextDisplayRefresh,
   workerSliceMs,
 } from "../uikit/application/display-refresh";
+import type { ApplicationClosing } from "../uikit/application/closing";
 import { launchApplication } from "../uikit/application/launch";
 import type { Application } from "./application";
 import type { ObjcCore } from "./core";
@@ -126,6 +127,19 @@ async function launch(
     ),
   });
 }
+async function leave(
+  { core: { ownership }, application }: MainLoopParts,
+  closing: ApplicationClosing,
+  token: number,
+): Promise<void> {
+  ownership.poolPush(token);
+  try {
+    await application.lifecycle.leave();
+  } finally {
+    await ownership.poolPop(token, true);
+  }
+  closing.finish();
+}
 /** UIApplicationMain: launches the app, then runs the UIKit event loop while it has event sources. */
 export function applicationMain(parts: MainLoopParts): (args: GuestArguments) => Promise<never> {
   const { core, application, frameworks } = parts;
@@ -141,7 +155,9 @@ export function applicationMain(parts: MainLoopParts): (args: GuestArguments) =>
       await launch(parts, visibility, principal, delegate);
       // The loop turns many times per frame; one guest token serves every turn's pool.
       loopToken = memory.zero(LOOP_TOKEN_BYTES);
+      options.closing?.listen();
       while (hasEventSource(parts)) {
+        if (options.closing?.requested) await leave(parts, options.closing, loopToken);
         await application.lifecycle.pump();
         const refresh = nextDisplayRefresh(platform.signal, visibility),
           time = await (guest.threads?.remote ? guest.threads.idle(refresh) : refresh);

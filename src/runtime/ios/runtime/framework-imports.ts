@@ -102,6 +102,7 @@ export function frameworkLayer(
     audio,
     audioOutput: audioContext,
     ...(options.mediaHost ? { mediaHost: options.mediaHost } : {}),
+    ...(options.closing ? { closing: options.closing } : {}),
     ...(options.needsMovieResume ? { needsMovieResume: options.needsMovieResume } : {}),
     diagnostic,
     hostGate: gates.hostGate,

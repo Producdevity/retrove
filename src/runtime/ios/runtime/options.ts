@@ -1,4 +1,5 @@
 import type { OffscreenDisplay } from "../../../player/display";
+import type { ApplicationClosing } from "../uikit/application/closing";
 import type { GraphicsContext } from "../../graphics/gl-parameters";
 import type { Diagnostic } from "../package/ipa";
 
@@ -13,6 +14,7 @@ export interface RuntimeOptions {
   readonly mediaHost?: HTMLElement;
   readonly needsMovieResume?: (needed: boolean) => void;
   readonly signal?: AbortSignal;
+  readonly closing?: ApplicationClosing;
 }
 type Defaulted = "audioContext" | "graphics" | "log" | "report" | "diagnostic";
 export type ResolvedOptions = Required<Pick<RuntimeOptions, Defaulted>> &

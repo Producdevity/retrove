@@ -1,5 +1,6 @@
 import { waitForPlayback } from "./media/wait-for-playback";
 import { AudioVisibility } from "./media/audio-visibility";
+import { ApplicationClosing } from "../runtime/ios/uikit/application/closing";
 import { runGuest } from "../runtime/ios/runtime/runtime";
 import type { IpaArchive } from "../runtime/ios/package/ipa";
 import type { InstalledApplication } from "../domain/application";
@@ -24,8 +25,11 @@ interface MediaResume {
   readonly audio: (needed: boolean) => void;
   readonly movie: (needed: boolean) => void;
 }
+/** How long an app may take to save before it is stopped. */
+const SAVE_LIMIT_MS = 2000;
 export class PlayerSession {
   private readonly controller = new AbortController();
+  private readonly closing = new ApplicationClosing();
   private failure: unknown;
   private running: Promise<void> | undefined;
   private sound: AudioContext | null = null;
@@ -60,6 +64,7 @@ export class PlayerSession {
         await this.library.played(this.app.id);
         await runGuest(this.archive, {
           signal: this.controller.signal,
+          closing: this.closing,
           graphics: this.display.graphics,
           offscreenGraphics: this.display.offscreen,
           audioContext: () => this.sound,
@@ -89,6 +94,12 @@ export class PlayerSession {
     this.controller.abort(reason);
   }
   async stop(): Promise<void> {
+    const ended = this.running?.catch(() => undefined);
+    await Promise.race([
+      this.closing.request(),
+      ended,
+      new Promise((resolve) => setTimeout(resolve, SAVE_LIMIT_MS)),
+    ]);
     this.abort();
     try {
       await this.running;

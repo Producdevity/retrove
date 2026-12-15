@@ -81,6 +81,12 @@ export class ApplicationLifecycle {
       this.#pumping = false;
     }
   }
+  /** Sends the app to the background for good; later visibility changes are dropped. */
+  async leave(): Promise<void> {
+    this.#source?.removeEventListener("visibilitychange", this.#changed);
+    this.#pending.splice(0, this.#pending.length, false);
+    await this.pump();
+  }
   close(): void {
     this.#closed = true;
     this.#source?.removeEventListener("visibilitychange", this.#changed);
