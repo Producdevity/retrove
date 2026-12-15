@@ -59,6 +59,7 @@ onUserActivation(
 );
 const fail = (error: unknown): void => {
   boot.stop();
+  boot.restore();
   document.body.classList.remove("playing");
   document.body.classList.add("failed");
   status.textContent = errorMessage(error);
@@ -67,7 +68,12 @@ const fail = (error: unknown): void => {
 const showImage = (): void => {
   if (imageVisible) return;
   imageVisible = true;
-  void boot.finish(display.host, loading).finally(() => document.body.classList.add("playing"));
+  void boot
+    .finish(display.host, loading)
+    .catch(() => undefined)
+    .then(() => {
+      if (!document.body.classList.contains("failed")) document.body.classList.add("playing");
+    });
 };
 const report = new SessionReport(
   (state) => {

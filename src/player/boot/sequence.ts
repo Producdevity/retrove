@@ -52,6 +52,7 @@ export class BootSequence {
   private frame = 0;
   private stopped = false;
   private labelled = false;
+  private fade: Animation | undefined;
   private readonly calm = matchMedia(REDUCED_MOTION);
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -105,6 +106,7 @@ export class BootSequence {
         };
         requestAnimationFrame(step);
       });
+      if (this.stopped) return;
     }
     this.stop();
     const from = this.canvas.getBoundingClientRect(),
@@ -127,7 +129,12 @@ export class BootSequence {
       duration: calm ? OPEN_MS * HALF : OPEN_MS,
       fill: "forwards",
     });
+    this.fade = fade;
     await Promise.all([tile.finished, fade.finished]);
+  }
+  /** Brings the screen back after it faded out, to show a later failure. */
+  restore(): void {
+    this.fade?.cancel();
   }
   private label(element: HTMLElement, text: string): void {
     element.textContent = text;
