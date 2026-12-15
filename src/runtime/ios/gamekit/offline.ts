@@ -1,4 +1,5 @@
 import { Argument, type FoundationHost } from "../objc/host";
+import { installAchievements } from "./achievements";
 
 export interface GameKitHost extends FoundationHost {
   /** Calls a guest block with its arguments after the block pointer. */
@@ -60,7 +61,6 @@ export function installOfflineGameKit(host: GameKitHost): void {
   );
   for (const [cls, initializers] of [
     ["GKScore", ["initWithCategory:", "initWithLeaderboardIdentifier:"]],
-    ["GKAchievement", ["initWithIdentifier:"]],
     ["GKLeaderboard", ["initWithPlayerIDs:"]],
   ] as const) {
     host.method(cls, false, "init", (self) => self);
@@ -77,13 +77,13 @@ export function installOfflineGameKit(host: GameKitHost): void {
         "setShouldSetDefaultLeaderboard:",
       ],
     ],
-    ["GKAchievement", ["setPercentComplete:", "setShowsCompletionBanner:"]],
     [
       "GKLeaderboard",
       ["setCategory:", "setTimeScope:", "setPlayerScope:", "setRange:", "setIdentifier:"],
     ],
   ] as const)
     for (const setter of setters) host.method(cls, false, setter, () => undefined);
+  installAchievements(host);
   installRequests(host, reply);
 }
 

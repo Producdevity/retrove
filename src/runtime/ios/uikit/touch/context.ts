@@ -67,6 +67,8 @@ export interface TouchParams {
   loadNib: (name: string, owner: number, bundle: number) => Promise<number>;
   readFile: (path: string) => Promise<Uint8Array | undefined>;
   currentThread?: (() => number) | undefined;
+  /** Calls a guest block with its arguments after the block pointer. */
+  callBlock: (block: number, args: number[]) => Promise<unknown>;
   movieVideo?: ((view: number) => HTMLElement | null | undefined) | undefined;
   glPresented?: (() => boolean) | undefined;
 }

@@ -1,5 +1,6 @@
 import { WORD_BYTES } from "../abi/scalars";
 import type { CoreFoundation } from "../foundation/corefoundation";
+import { IOSPlatform } from "../platform";
 import { LocationAccuracy } from "../services/core-location";
 import type { ObjcCore } from "./core";
 import { exportedStringNames } from "./exported-strings";
@@ -14,7 +15,11 @@ const BOOLEANS = new Map([
   ["_kCFBooleanTrue", true],
   ["_kCFBooleanFalse", false],
 ]);
-const LOCATION_ACCURACY = new Map(Object.entries(LocationAccuracy));
+const DOUBLE_CONSTANTS = new Map<string, number>([
+  ...Object.entries(LocationAccuracy),
+  ["_kCFCoreFoundationVersionNumber", IOSPlatform.CoreFoundationVersion],
+  ["_NSFoundationVersionNumber", IOSPlatform.FoundationVersion],
+]);
 // UIBackgroundTaskInvalid is an exported integer; apps compare task identifiers against it.
 const INTEGER_CONSTANTS = new Map([["_UIBackgroundTaskInvalid", 0]]);
 const CONSTANT_STRING_CLASS = "___CFConstantStringClassReference";
@@ -23,7 +28,7 @@ const EMPTY_CLASS_DATA = ["__objc_empty_cache", "__objc_empty_vtable"];
 export function dataSymbolNames(): string[] {
   return [
     ...BOOLEANS.keys(),
-    ...LOCATION_ACCURACY.keys(),
+    ...DOUBLE_CONSTANTS.keys(),
     ...INTEGER_CONSTANTS.keys(),
     ...exportedStringNames().keys(),
     ...BLOCK_KINDS.map((kind) => `__NSConcrete${kind}Block`),
@@ -90,10 +95,10 @@ function scalarData(core: ObjcCore, sources: DataSources) {
       const address = sources.cf.resolveData(name);
       if (address !== null) return address;
     }
-    const accuracy = LOCATION_ACCURACY.get(name);
-    if (accuracy !== undefined)
+    const double = DOUBLE_CONSTANTS.get(name);
+    if (double !== undefined)
       return integers(name, DOUBLE_BYTES, (slot) =>
-        memory.writeBytes(slot, new Uint8Array(new Float64Array([accuracy]).buffer)),
+        memory.writeBytes(slot, new Uint8Array(new Float64Array([double]).buffer)),
       );
     const integer = INTEGER_CONSTANTS.get(name);
     if (integer !== undefined)

@@ -11,3 +11,7 @@ export function preferenceDomain(ipa: FoundationParams["ipa"]): string {
 export function vendorIdentifierKey(ipa: FoundationParams["ipa"]): string {
   return preferenceDomain(ipa) + GuestStorageKey.VendorSuffix;
 }
+/** Where NSUbiquitousKeyValueStore keeps its values on this device. */
+export function cloudStoreKey(ipa: FoundationParams["ipa"]): string {
+  return preferenceDomain(ipa) + GuestStorageKey.CloudSuffix;
+}

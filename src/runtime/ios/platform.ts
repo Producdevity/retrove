@@ -2,6 +2,8 @@ import type { FoundationHost } from "./objc/host";
 export const IOSPlatform = {
   Name: "iPhone OS",
   Version: "7.1",
+  CoreFoundationVersion: 847.24,
+  FoundationVersion: 1047.25,
   Model: "iPhone5,1",
   NodeName: "localhost",
   KernelName: "Darwin",

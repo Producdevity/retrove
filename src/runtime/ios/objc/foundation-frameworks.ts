@@ -5,6 +5,7 @@ import { encodeBinaryPlist } from "../foundation/archives/plist-writer";
 import { DataField } from "../foundation/data";
 import { coreFoundation, type CoreFoundation } from "../foundation/corefoundation";
 import { foundation } from "../foundation/foundation";
+import { BLOCK_INVOKE_OFFSET } from "../foundation/host/constants";
 import type { FoundationParams } from "../foundation/host/types";
 import { fileManager, type FileObjects } from "../foundation/foundation-files";
 import type { FileSystemServices } from "../foundation/files/types";
@@ -42,6 +43,8 @@ function installInput(core: ObjcCore, application: Application): TouchUIKit {
     screen: application.profile.screen,
     movieVideo: (view: number) => late.movies().videoForView(view),
     currentThread: ownership.threadId,
+    callBlock: (block, args) =>
+      core.guest.callGuest(memory.read(block + BLOCK_INVOKE_OFFSET), [block, ...args]),
     className: (pointer: number) => registry.classes.get(memory.read(pointer))?.name ?? "unknown",
     getOrientation: () => application.statusBar.orientation,
     getCoreGraphics: () => ownership.coreGraphics,
@@ -200,6 +203,7 @@ export function installFoundationFrameworks(
     release: ownership.releaseFromHost,
     makeString: strings.makeString,
     makeUTF16: strings.makeUTF16,
+    utf8: strings.utf8,
     foundation: {
       description: objects.description,
       number: objects.number,
@@ -223,6 +227,7 @@ export function installFoundationFrameworks(
     read: memory.read,
     array: input.array,
     property: objects.property,
+    plist: objects.plist,
     dataFrom: core.data.createData,
     decodeText,
     makeString: strings.makeString,

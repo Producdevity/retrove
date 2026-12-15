@@ -1,6 +1,7 @@
 import { ColorSymbols } from "../../graphics/core-graphics/colors/bindings";
 import { CFNetworkStrings } from "../cfnetwork/bindings";
 import { BundleKey } from "../foundation/bundle";
+import { CLOUD_STORE_CHANGED } from "../foundation/cloud-store";
 import { FoundationErrorSymbol } from "../foundation/errors";
 import { ExceptionSymbols } from "../foundation/exceptions";
 import { LocaleSymbols } from "../foundation/locale-components";
@@ -33,6 +34,7 @@ const SELF_NAMED = [
   "NSPOSIXErrorDomain",
   "NSCocoaErrorDomain",
   "NSFilePosixPermissions",
+  CLOUD_STORE_CHANGED,
 ] as const;
 const RENAMED = [
   ["kEAGLColorFormatRGB565", "RGB565"],

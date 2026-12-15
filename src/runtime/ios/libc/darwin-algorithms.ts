@@ -1,5 +1,6 @@
-import { move, type GuestMemory } from "../../memory/guest-memory";
+import { move, write32, type GuestMemory } from "../../memory/guest-memory";
 import { ADDRESS_SPACE, type GuestImport } from "./guest-imports";
+import { exactDivide } from "./pure-math";
 import { randomImports } from "./random";
 import { secureRandomImports } from "./secure-random";
 
@@ -12,6 +13,7 @@ const PATTERN_BYTES = 16;
 const PATTERN_CHUNK = 65536;
 const Sort = { Base: 0, Count: 1, Width: 2, Compare: 3 } as const;
 const Search = { Key: 0, Base: 1, Count: 2, Width: 3, Compare: 4 } as const;
+const Division = { Dividend: 0, Divisor: 1, Remainder: 2 } as const;
 const Pattern = { Destination: 0, Source: 1, Length: 2 } as const;
 
 type CallGuest = (target: number, args: number[]) => Promise<number>;
@@ -57,6 +59,13 @@ export function darwinAlgorithms(
   return {
     ...randomImports(),
     ...secureRandomImports({ write: (pointer, bytes) => cpu.write(pointer, bytes) }),
+    ___udivmodsi4: (a) => {
+      const dividend = a(Division.Dividend) >>> 0,
+        divisor = a(Division.Divisor) >>> 0,
+        quotient = exactDivide(dividend, divisor);
+      if (a(Division.Remainder)) write32(cpu, a(Division.Remainder), dividend - quotient * divisor);
+      return quotient;
+    },
     _bsearch: async (a) => {
       const key = a(Search.Key),
         base = a(Search.Base),

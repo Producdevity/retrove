@@ -1,5 +1,6 @@
 import type { geometry } from "../../graphics/core-graphics/geometry";
 import { cfNetwork } from "../cfnetwork/cfnetwork";
+import { photoAlbumFunctions } from "../services/photo-album";
 import type { Exceptions } from "./app-services";
 import { ClassField } from "./class-registry";
 import type { ObjcCore } from "./core";
@@ -124,6 +125,16 @@ function messagingFunctions(
     _sel_isEqual: (a: GuestArguments) => Number(a(0) === a(1)),
     _objc_getClass: (a: GuestArguments) => registry.names.get(memory.cString(a(0))) ?? 0,
     _objc_lookUpClass: (a: GuestArguments) => registry.names.get(memory.cString(a(0))) ?? 0,
+    _objc_getMetaClass: (a: GuestArguments) => {
+      const cls = registry.names.get(memory.cString(a(0)));
+      return cls ? memory.read(cls) : 0;
+    },
+    _objc_getRequiredClass: (a: GuestArguments) => {
+      const name = memory.cString(a(0)),
+        cls = registry.names.get(name);
+      if (!cls) throw new Error(`Required Objective-C class ${name} does not exist`);
+      return cls;
+    },
     _object_getClass: (a: GuestArguments) => (a(0) ? memory.read(a(0)) : 0),
     _class_createInstance: (a: GuestArguments) => (a(0) ? root.allocateObject(a(0), a(1)) : 0),
     _object_dispose: (a: GuestArguments) => {
@@ -234,6 +245,12 @@ export function runtimeFunctions(parts: FunctionParts): GuestFunctions {
     ...objectFunctions(core),
     ...parts.exceptions.functions,
     ...foundationFunctions(core, frameworks),
+    ...photoAlbumFunctions({
+      later: (task) => core.late.scheduler().later(task),
+      send: messenger.send,
+      error: (code, domain) => frameworks.files.error(code, domain),
+      selectorName: memory.cString,
+    }),
     ...messagingFunctions(core, parts.applicationMain),
     ...introspectionFunctions(core, frameworks, parts.invocation),
     ...ownershipFunctions(core),

@@ -80,6 +80,7 @@ export function installControlWidgets(
     elements: collections.items,
     bars: toolbars,
     keyWindow: () => state.window,
+    callBlock: ctx.callBlock,
     array: collections.array,
     deallocController: async (self) => {
       await callImplementation(

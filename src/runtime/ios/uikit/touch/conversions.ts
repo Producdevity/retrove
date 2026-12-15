@@ -94,6 +94,15 @@ function installTouchMethods(ctx: UiContext): void {
     destroy(self);
   });
   method(EVENT_CLASS, false, "allTouches", (self) => state.eventTouches.get(self));
+  for (const [selector, holder] of [
+    ["touchesForView:", "target"],
+    ["touchesForWindow:", "window"],
+  ] as const)
+    method(EVENT_CLASS, false, selector, (self, args) => {
+      const all = state.collections.get(state.eventTouches.get(self) ?? 0) ?? [];
+      const matching = all.filter((pointer) => state.touches.get(pointer)?.[holder] === args(0));
+      return matching.length ? ctx.autorelease(ctx.collections.collection("NSSet", matching)) : 0;
+    });
   method(EVENT_CLASS, false, "dealloc", (self) => {
     state.eventTouches.delete(self);
     destroy(self);

@@ -23,6 +23,7 @@ async function tapApp(t, configure = async () => {}) {
   const calls = [], stop = new AbortController(), screen = canvas(), app = {calls, receives:1};
   const x = await fixture(t, async (pc, args) => {
     if (pc === Guest.Receive) return app.receives;
+    if (pc === Guest.Began) await app.began?.(args);
     if (pc !== Guest.Launch) { calls.push([NAMES.get(pc), args[2]]); return 0; }
     const frame = values => values.map(floatBits);
     app.window = await x.send(await x.send(x.cls('UIWindow'),'alloc'),'initWithFrame:',...frame([0,0,320,480]));
@@ -82,4 +83,32 @@ test('a view owns its recognizers', async t => {
   await x.send(recognizer,'release');
   await x.send(view,'release');
   assert.equal(x.heap.live.has(recognizer), false);
+});
+test('an event finds the touches that belong to a view', async t => {
+  const app = await tapApp(t), {x} = app;
+  let inView, inOther;
+  app.began = async ([,, touches, event]) => {
+    const found = await x.send(event,'touchesForView:',app.view);
+    inView = found && await x.send(found,'containsObject:',await x.send(touches,'anyObject'));
+    inOther = await x.send(event,'touchesForView:',app.window);
+  };
+  await app.tap();
+  assert.deepEqual([inView, inOther], [1, 0]);
+});
+test('presenting and dismissing a controller moves its view and calls the completion blocks', async t => {
+  const app = await tapApp(t), {x} = app, done = [];
+  const block = invoke => { const at = x.heap.zero(20); x.write(at + 12, invoke); return at; };
+  const presenter = await x.send(x.cls('UIViewController'),'new'), shown = await x.send(x.cls('UIViewController'),'new');
+  const first = block(Guest.Tapped), second = block(Guest.Ended);
+  app.calls.splice(0);
+  await x.send(presenter,'presentViewController:animated:completion:',shown,0,first);
+  assert.equal(await x.send(presenter,'presentedViewController'), shown);
+  assert.equal(await x.send(shown,'presentingViewController'), presenter);
+  assert.equal(await x.send(await x.send(shown,'view'),'superview'), app.window);
+  done.push(...app.calls.splice(0).map(([name]) => name));
+  await x.send(shown,'dismissViewControllerAnimated:completion:',0,second);
+  assert.equal(await x.send(presenter,'presentedViewController'), 0);
+  assert.equal(await x.send(await x.send(shown,'view'),'superview'), 0);
+  done.push(...app.calls.splice(0).map(([name]) => name));
+  assert.deepEqual(done, ['tapped','ended']);
 });

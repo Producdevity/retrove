@@ -3,7 +3,7 @@ import type { MethodValue } from "./implementations";
 
 /** objc_class, class_ro_t, ivar_list_t and ivar_t field offsets on 32-bit ARM. */
 const Class = { Isa: 0, Superclass: 4, Data: 16 } as const;
-const ReadOnly = { Ivars: 28 } as const;
+const ReadOnly = { InstanceSize: 8, Ivars: 28 } as const;
 const IvarList = { Count: 4, First: 8, Entry: 20 } as const;
 const Ivar = { Offset: 0, Name: 4, Type: 8 } as const;
 /** method_t is name, types and imp. */
@@ -206,6 +206,17 @@ function ivarImports(host: RuntimeMethodsHost): Imports {
     _ivar_getName: (a) => (a(Arg.Target) ? host.read(a(Arg.Target) + Ivar.Name) : 0),
     _ivar_getTypeEncoding: (a) => (a(Arg.Target) ? host.read(a(Arg.Target) + Ivar.Type) : 0),
     _ivar_getOffset: (a) => offset(a(Arg.Target)),
+    _object_getIvar: (a) =>
+      a(Arg.Target) && a(Arg.Name) ? host.read(a(Arg.Target) + offset(a(Arg.Name))) : 0,
+    _object_setIvar: (a) => {
+      if (a(Arg.Target) && a(Arg.Name))
+        host.write(a(Arg.Target) + offset(a(Arg.Name)), a(Arg.Value));
+    },
+    _object_getIndexedIvars: (a) => {
+      if (!a(Arg.Target)) return 0;
+      const readOnly = host.read(host.read(a(Arg.Target)) + Class.Data) & ~DATA_FLAGS;
+      return a(Arg.Target) + host.read(readOnly + ReadOnly.InstanceSize);
+    },
     _object_getInstanceVariable: (a) => {
       const ivar = ofObject(a);
       if (ivar && a(Arg.Value)) host.write(a(Arg.Value), host.read(a(Arg.Target) + offset(ivar)));

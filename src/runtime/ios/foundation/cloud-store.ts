@@ -1,0 +1,45 @@
+import { Argument } from "../objc/host";
+import { installPreferenceAccessors, type AccessorHost } from "./preference-accessors";
+import { UserDefaults, type DefaultsStorage } from "./user-defaults";
+
+const CLASS = "NSUbiquitousKeyValueStore";
+const WORD_BITS = 32;
+const WIDE_BITS = 64;
+export const CLOUD_STORE_CHANGED = "NSUbiquitousKeyValueStoreDidChangeExternallyNotification";
+
+interface CloudStoreHost extends AccessorHost {
+  readonly storage: DefaultsStorage;
+  singleton(name: string): () => number;
+}
+/** NSUbiquitousKeyValueStore on a device without iCloud: values stay on this device. */
+export function installCloudStore(host: CloudStoreHost): void {
+  host.hostClass(CLASS, "NSObject");
+  const store = new UserDefaults(host.storage.read());
+  const access = installPreferenceAccessors(host, CLASS, store, () =>
+    Number(host.storage.write(store.stored())),
+  );
+  host.method(CLASS, true, "defaultStore", host.singleton(CLASS));
+  for (const setter of [
+    "setString:forKey:",
+    "setArray:forKey:",
+    "setDictionary:forKey:",
+    "setData:forKey:",
+  ])
+    host.method(CLASS, false, setter, (_, args) =>
+      access.set(args(Argument.Second), host.plist(args(Argument.First))),
+    );
+  host.method(CLASS, false, "longLongForKey:", (_, args) =>
+    BigInt.asUintN(WIDE_BITS, BigInt(Math.trunc(Number(access.value(args(Argument.First))) || 0))),
+  );
+  host.method(CLASS, false, "setLongLong:forKey:", (_, args) =>
+    access.set(
+      args(Argument.Third),
+      Number(
+        BigInt.asIntN(
+          WIDE_BITS,
+          BigInt(args(Argument.First)) | (BigInt(args(Argument.Second)) << BigInt(WORD_BITS)),
+        ),
+      ),
+    ),
+  );
+}

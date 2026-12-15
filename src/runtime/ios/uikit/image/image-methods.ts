@@ -81,6 +81,26 @@ function installImageFactories(host: ImagesHost, store: ImageStore): void {
   );
 }
 
+function installCGInitializers(host: ImagesHost, store: ImageStore): void {
+  const initialize = async (self: number, pointer: number, scale: number, orientation: number) => {
+    const image = store.fromCG(host.read(self), pointer, scale, orientation);
+    if (image) host.retain(image);
+    await host.releaseFromHost(self);
+    return image;
+  };
+  host.method(UIImageClass.Image, false, "initWithCGImage:", (self, args) =>
+    initialize(self, args(Argument.First), 1, 0),
+  );
+  host.method(UIImageClass.Image, false, "initWithCGImage:scale:orientation:", (self, args) =>
+    initialize(
+      self,
+      args(Argument.First),
+      floatFromBits(args(Argument.Second)),
+      args(Argument.Third),
+    ),
+  );
+}
+
 function installImageProperties(host: ImagesHost, store: ImageStore): void {
   const { method } = host;
   const image = UIImageClass.Image;
@@ -139,6 +159,7 @@ export function installImageMethods(host: ImagesHost, store: ImageStore): void {
   // Compiled nibs archive image references as this UIImage subclass; its UIImage initWithCoder: resolves them.
   host.hostClass(UIImageClass.Placeholder, UIImageClass.Image);
   installImageFactories(host, store);
+  installCGInitializers(host, store);
   installImageDrawing(host, store);
   installImageProperties(host, store);
 }

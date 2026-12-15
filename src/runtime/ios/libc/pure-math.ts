@@ -52,7 +52,7 @@ function intFloat(value: bigint): number {
   if (remainder > half || (remainder === half && rounded & ONE)) rounded++;
   return floatWord((negative ? -1 : 1) * Number(rounded) * RADIX ** shift);
 }
-function exactDivide(a: number, b: number): number {
+export function exactDivide(a: number, b: number): number {
   if (!b) throw new Error("Guest integer division by zero");
   return Math.trunc(a / b);
 }

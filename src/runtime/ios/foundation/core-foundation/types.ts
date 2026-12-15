@@ -24,6 +24,8 @@ export interface CoreFoundationHost {
   readonly release: (pointer: number) => Promise<void>;
   readonly autorelease: (pointer: number) => number;
   readonly text: (pointer: number) => string;
+  /** The NUL-terminated UTF-8 text, owned by the string. */
+  readonly utf8: (pointer: number) => number;
   readonly write: (address: number, value: number) => void;
   readonly read: (address: number) => number;
   readonly zero: (bytes: number) => number;

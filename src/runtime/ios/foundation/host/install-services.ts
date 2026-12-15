@@ -1,15 +1,15 @@
-import { installPaymentQueue } from "../../storekit/payment-queue";
 import { installPasteboards } from "../../uikit/pasteboard";
 import { installCalendars } from "../calendar/bindings";
 import { installDates } from "../dates";
-import { installUserDefaults } from "../user-defaults";
+import { installCloudStore } from "../cloud-store";
+import { installUserDefaults, type DefaultsStorage } from "../user-defaults";
 import {
   DataField,
   MILLISECONDS_PER_SECOND,
   PHYSICAL_MEMORY_BYTES,
   PROCESSOR_COUNT,
 } from "./constants";
-import { bundleIdentifier, preferenceDomain } from "./identity";
+import { bundleIdentifier, cloudStoreKey, preferenceDomain } from "./identity";
 import type { FoundationContext } from "./types";
 
 export function installServices(ctx: FoundationContext): void {
@@ -38,19 +38,6 @@ export function installServices(ctx: FoundationContext): void {
     referenceTime: dates.referenceTime,
     createDate: dates.create,
   });
-  installPaymentQueue({
-    hostClass,
-    method,
-    alloc: ctx.alloc,
-    destroy: ctx.destroy,
-    retain: ctx.retain,
-    release: ctx.release,
-    autorelease: ctx.autorelease,
-    text: ctx.text,
-    string: ctx.string,
-    write: ctx.write,
-    array: ctx.array,
-  });
   installPasteboards({
     hostClass,
     method,
@@ -78,10 +65,31 @@ export function installServices(ctx: FoundationContext): void {
   installDefaults(ctx);
 }
 
+function localPreferences(key: string): DefaultsStorage {
+  return {
+    read: () => {
+      try {
+        const parsed: unknown = JSON.parse(globalThis.localStorage?.getItem(key) ?? "{}");
+        return parsed;
+      } catch {
+        return {};
+      }
+    },
+    write: (values) => {
+      try {
+        if (!globalThis.localStorage) return false;
+        globalThis.localStorage.setItem(key, JSON.stringify(values));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
 function installDefaults(ctx: FoundationContext): void {
   const { h, read, names } = ctx;
-  const domain = preferenceDomain(ctx.ipa);
-  installUserDefaults({
+  const host = {
     hostClass: ctx.hostClass,
     method: ctx.method,
     text: ctx.text,
@@ -89,38 +97,24 @@ function installDefaults(ctx: FoundationContext): void {
     singleton: h.singleton,
     property: h.property,
     plist: h.plist,
-    identifier: bundleIdentifier(ctx.ipa),
-    className: (pointer) => {
+    className: (pointer: number) => {
       const cls = pointer && read(pointer);
       return [...names].find(([, value]) => value === cls)?.[0] ?? "nil";
     },
-    warn: (message, details) => {
+    warn: (message: string, details: Record<string, unknown>) => {
       ctx.diagnostic("warn", "foundation", message, details);
     },
+  };
+  installUserDefaults({
+    ...host,
+    identifier: bundleIdentifier(ctx.ipa),
     globals: {
       AppleLanguages: h.languages(),
       AppleLocale: h.primaryLanguage().replaceAll("-", "_"),
     },
-    storage: {
-      read: () => {
-        try {
-          const parsed: unknown = JSON.parse(globalThis.localStorage?.getItem(domain) ?? "{}");
-          return parsed;
-        } catch {
-          return {};
-        }
-      },
-      write: (values) => {
-        try {
-          if (!globalThis.localStorage) return false;
-          globalThis.localStorage.setItem(domain, JSON.stringify(values));
-          return true;
-        } catch {
-          return false;
-        }
-      },
-    },
+    storage: localPreferences(preferenceDomain(ctx.ipa)),
   });
+  installCloudStore({ ...host, storage: localPreferences(cloudStoreKey(ctx.ipa)) });
 }
 
 export function installProcessInfo(ctx: FoundationContext): void {

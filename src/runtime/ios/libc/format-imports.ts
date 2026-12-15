@@ -13,6 +13,10 @@ const Slot = { Third: 2, Fixed: 3, Plain: 2, Checked: 4, CheckedLimit: 5 } as co
 
 type Words = (index: number) => number;
 
+function variadicList(cpu: GuestMemory, ap: number): Words {
+  return (i) => read32(cpu, ap + i * WORD_BYTES);
+}
+
 /** The sprintf family: pure functions of guest memory and their arguments. */
 export function bufferImports(cpu: GuestMemory) {
   const buffer = (
@@ -28,10 +32,7 @@ export function bufferImports(cpu: GuestMemory) {
     if (size) cpu.write(pointer, asciiBytes(value.slice(0, size - 1) + "\0"));
     return value.length;
   };
-  const list =
-    (ap: number): Words =>
-    (i) =>
-      read32(cpu, ap + i * WORD_BYTES);
+  const list = (ap: number): Words => variadicList(cpu, ap);
   return {
     _snprintf: (a: GuestArguments) => buffer(a(0), a(1), a(Slot.Third), (i) => a(Slot.Fixed + i)),
     _vsnprintf: (a: GuestArguments) => buffer(a(0), a(1), a(Slot.Third), list(a(Slot.Fixed))),
@@ -60,6 +61,29 @@ export function bufferImports(cpu: GuestMemory) {
   };
 }
 
+/** asprintf and vasprintf, whose result the guest frees. */
+function allocatingImports(
+  cpu: GuestMemory,
+  heap: Pick<GuestHeap, "alloc">,
+  errno: number,
+): Record<string, (a: GuestArguments) => number> {
+  const store = (output: number, template: number, words: Words): number => {
+    const value = formatDarwin(cpu, template, words),
+      pointer = heap.alloc(value.length + 1);
+    write32(cpu, output, pointer);
+    if (!pointer) {
+      write32(cpu, errno, Errno.NoMemory);
+      return -1;
+    }
+    cpu.write(pointer, asciiBytes(value + "\0"));
+    return value.length;
+  };
+  return {
+    _asprintf: (a) => store(a(0), a(1), (i) => a(Slot.Plain + i)),
+    _vasprintf: (a) => store(a(0), a(1), variadicList(cpu, a(Slot.Plain))),
+  };
+}
+
 interface FormatFiles {
   writeBytes: (fd: number, bytes: Uint8Array) => Promise<number>;
   _fwrite: (a: GuestArguments) => number | Promise<number>;
@@ -75,6 +99,7 @@ export function formatImports(
   const format = (template: number, words: Words) => formatDarwin(cpu, template, words);
   return {
     ...bufferImports(cpu),
+    ...allocatingImports(cpu, heap, errno),
     _printf: (a: GuestArguments) =>
       files.writeBytes(STDOUT, asciiBytes(format(a(0), (i) => a(1 + i)))),
     _wprintf: async (a: GuestArguments): Promise<number> => {

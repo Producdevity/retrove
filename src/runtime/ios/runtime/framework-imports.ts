@@ -1,4 +1,6 @@
 import { audioFiles } from "../../audio/files/audio-file";
+import { extendedAudioFiles } from "../../audio/files/extended-file";
+import type { AudioFileIO } from "../../audio/files/source";
 import { systemSounds } from "../../audio/system-sound";
 import { coreGraphics } from "../../graphics/core-graphics/coregraphics";
 import { remoteDrawable } from "../../graphics/drawable";
@@ -54,6 +56,32 @@ function quartzHost(objc: ObjcRuntime): CoreGraphicsObjc {
   };
 }
 
+/** File access for audio files, through the guest's own libc. */
+function audioFileIO(
+  { cpu, heap }: ImportContext,
+  funcs: SystemLayer["sys"]["funcs"],
+  objc: ObjcRuntime,
+): AudioFileIO {
+  const imported = (name: string) => {
+    const fn = funcs[name];
+    if (!fn) throw new TypeError(`sys.funcs.${name} is not a function`);
+    return fn;
+  };
+  return {
+    path: (url) => objc.fileURLPath(url),
+    errno: () => read32(cpu, registerValue(imported("___error")(() => 0))),
+    allocate: (n) => heap.alloc(n),
+    free: (p) => heap.free(p),
+    string: (s) => heap.string(s),
+    read: (p, n) => cpu.read(p, n),
+    word: (p) => read32(cpu, p),
+    invoke: async (name, args) => {
+      const value = await imported(name)((i) => args[i] ?? 0);
+      return typeof value === "bigint" ? value : registerValue(value);
+    },
+  };
+}
+
 /** The Objective-C runtime with the frameworks over it: Core Graphics, sounds, audio files and dispatch. */
 export function frameworkLayer(
   context: ImportContext,
@@ -92,30 +120,17 @@ export function frameworkLayer(
   objc.attachCoreGraphics(cg);
   const sounds = systemSounds(cpu, ipa, audioContext, (url) => objc.fileURLPath(url), nested);
   resources.sounds = sounds;
-  const fileAudio = audioFiles(cpu, heap, nested, {
-    path: (url) => objc.fileURLPath(url),
-    errno: () => {
-      const error = sys.funcs["___error"];
-      if (!error) throw new TypeError("sys.funcs.___error is not a function");
-      return read32(cpu, registerValue(error(() => 0)));
-    },
-    allocate: (n) => heap.alloc(n),
-    free: (p) => heap.free(p),
-    string: (s) => heap.string(s),
-    read: (p, n) => cpu.read(p, n),
-    word: (p) => read32(cpu, p),
-    invoke: async (name, args) => {
-      const fn = sys.funcs[name];
-      if (!fn) throw new TypeError(`sys.funcs.${name} is not a function`);
-      const value = await fn((i) => args[i] ?? 0);
-      return typeof value === "bigint" ? value : registerValue(value);
-    },
-  });
+  const io = audioFileIO(context, sys.funcs, objc);
+  const fileAudio = audioFiles(cpu, heap, nested, io),
+    extendedAudio = extendedAudioFiles(cpu, io);
   const close: unknown = Object.getOwnPropertyDescriptor(fileAudio, "close")?.value;
-  if (isCloser(close)) resources.closeAudioFiles = close;
+  resources.closeAudioFiles = async () => {
+    await extendedAudio.close();
+    if (isCloser(close)) await close();
+  };
   const dispatch = dispatchImports(cpu, heap, threads, nested, objc, gates.hostGate);
   objc.setDispatch(dispatch);
-  return { objc, cg, sounds, fileAudio, dispatch };
+  return { objc, cg, sounds, fileAudio, extendedAudio, dispatch };
 }
 export type FrameworkLayer = ReturnType<typeof frameworkLayer>;
 
@@ -144,7 +159,7 @@ export function collectFunctions(
 ): { funcs: Map<string, HostFunction | undefined>; words: GraphicsWords } {
   const { cpu, heap, options, threads, runner, resources } = context,
     { sys, cxx, audio, al, queues } = system,
-    { objc, dispatch, cg, sounds, fileAudio } = frameworks;
+    { objc, dispatch, cg, sounds, fileAudio, extendedAudio } = frameworks;
   const words: GraphicsWords = { errorFlag: 0, bindingShadow: 0 };
   const state = (): readonly [number, number] => [objc.graphicsAPI(), objc.graphicsContext()];
   const funcs = hostFunctions([
@@ -159,6 +174,7 @@ export function collectFunctions(
     queues.funcs,
     sounds.funcs,
     fileAudio,
+    extendedAudio.funcs,
     commonCrypto(cpu, heap),
     compressionImports(cpu, heap, options.signal),
     guestSqlite(cpu, heap, sys, runner.nested, options.diagnostic),

@@ -3,21 +3,28 @@ export const GuestStorageKey = {
   Preferences: "bioshock.preferences.",
   Pasteboard: "bioshock.pasteboard.",
   VendorSuffix: ".vendor-id",
+  CloudSuffix: ".cloud-store",
 } as const;
 export function preferenceNamespaces(storage: Storage): string[] {
-  const namespaces: string[] = [];
+  const namespaces = new Set<string>();
   for (let index = 0; index < storage.length; index++) {
     const key = storage.key(index);
     if (!key?.startsWith(GuestStorageKey.Preferences)) continue;
+    if (key.endsWith(GuestStorageKey.CloudSuffix)) {
+      namespaces.add(
+        key.slice(GuestStorageKey.Preferences.length, -GuestStorageKey.CloudSuffix.length),
+      );
+      continue;
+    }
     try {
       const value: unknown = JSON.parse(storage.getItem(key) ?? "null");
-      if (isRecord(value)) namespaces.push(key.slice(GuestStorageKey.Preferences.length));
+      if (isRecord(value)) namespaces.add(key.slice(GuestStorageKey.Preferences.length));
     } catch {
       if (!key.endsWith(GuestStorageKey.VendorSuffix))
-        namespaces.push(key.slice(GuestStorageKey.Preferences.length));
+        namespaces.add(key.slice(GuestStorageKey.Preferences.length));
     }
   }
-  return namespaces;
+  return [...namespaces];
 }
 export function removeGuestPreferences(
   storage: Storage,
@@ -44,7 +51,8 @@ export function removeGuestPreferences(
     if (
       preferences &&
       (key === GuestStorageKey.Preferences + namespace ||
-        key === GuestStorageKey.Preferences + namespace + GuestStorageKey.VendorSuffix)
+        key === GuestStorageKey.Preferences + namespace + GuestStorageKey.VendorSuffix ||
+        key === GuestStorageKey.Preferences + namespace + GuestStorageKey.CloudSuffix)
     )
       storage.removeItem(key);
     if (

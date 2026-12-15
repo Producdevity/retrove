@@ -28,6 +28,7 @@ export interface FileManagerHost {
   readonly array: (values: number[], mutable?: boolean) => number;
   readonly send: (self: number, selector: string, args?: number[]) => Promise<HostResult>;
   readonly property: (value: unknown, mutability?: number) => number;
+  readonly plist: (pointer: number) => unknown;
   readonly dataFrom: (source: number, count: number, target?: number) => number;
   readonly decodeText: (bytes: Uint8Array, encoding: number) => string | null;
   readonly makeString: (value: string, target?: number) => number;

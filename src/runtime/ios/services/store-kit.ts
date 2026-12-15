@@ -1,9 +1,9 @@
 import { Argument } from "../objc/host";
 import { delegateAccessors, failLater, type ServiceHost } from "./host";
 
-const SK_ERROR_DOMAIN = "SKErrorDomain";
-/** SKErrorUnknown: the store cannot be reached. */
-const SK_ERROR_UNKNOWN = 0;
+export const STORE_ERROR_DOMAIN = "SKErrorDomain";
+/** SKErrorUnknown also covers a store that cannot be reached. */
+export const StoreError = { Unknown: 0, PaymentNotAllowed: 4 } as const;
 const DEFAULT_QUANTITY = 1;
 
 /** SKPayment values and a products request that always fails, as on a device with no store. */
@@ -54,7 +54,7 @@ export function installStoreRequests(host: ServiceHost): void {
       () => delegates.get(self) ?? 0,
       "request:didFailWithError:",
       [self],
-      () => host.error(SK_ERROR_UNKNOWN, SK_ERROR_DOMAIN),
+      () => host.error(StoreError.Unknown, STORE_ERROR_DOMAIN),
     ),
   );
   host.method("SKRequest", false, "cancel", (self) => {

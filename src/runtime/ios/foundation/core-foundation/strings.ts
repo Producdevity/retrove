@@ -13,6 +13,14 @@ const UTF16_UNIT = 2;
 const STRING_FLAGS_OFFSET = 4;
 const STRING_CHARACTERS_OFFSET = 8;
 const INLINE_CHARACTERS_FLAG = 16;
+const ASCII_TEXT = /^[\p{ASCII}]*$/u;
+const ASCII_SUPERSETS: readonly number[] = [
+  CFEncoding.MacRoman,
+  CFEncoding.WindowsLatin1,
+  CFEncoding.ISOLatin1,
+  CFEncoding.ASCII,
+  CFEncoding.UTF8,
+];
 
 export function stringFunctions(host: CoreFoundationHost): Record<string, CoreFoundationFunction> {
   const { cpu, text, makeString, makeUTF16, read } = host;
@@ -31,6 +39,14 @@ export function stringFunctions(host: CoreFoundationHost): Record<string, CoreFo
     _CFStringGetCharactersPtr: (a) =>
       read(a(0) + STRING_FLAGS_OFFSET) & INLINE_CHARACTERS_FLAG
         ? read(a(0) + STRING_CHARACTERS_OFFSET)
+        : 0,
+    // Callers must handle NULL, which iOS returns for text it does not store in the encoding.
+    _CFStringGetCStringPtr: (a) =>
+      a(0) &&
+      ASCII_SUPERSETS.includes(a(1)) &&
+      ASCII_TEXT.test(text(a(0))) &&
+      !text(a(0)).includes("\0")
+        ? host.utf8(a(0))
         : 0,
     _CFStringGetCString: (a) => {
       const bytes = encoded(text(a(0)), a(Argument.Fourth)),

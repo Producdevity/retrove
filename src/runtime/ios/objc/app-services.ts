@@ -1,4 +1,5 @@
 import { installExceptions } from "../foundation/exceptions";
+import { BLOCK_INVOKE_OFFSET } from "../foundation/host/constants";
 import { installCookieStorage } from "../foundation/http-cookies";
 import { installNumberFormatter } from "../foundation/number-formatter";
 import { installOfflineGameKit } from "../gamekit/offline";
@@ -9,6 +10,7 @@ import { installLocationManager } from "../services/core-location";
 import type { ServiceHost } from "../services/host";
 import { installMessageComposers } from "../services/message-ui";
 import { installStoreRequests } from "../services/store-kit";
+import { installPaymentQueue } from "../storekit/payment-queue";
 import type { Diagnostic } from "../package/ipa";
 import { installBackgroundTasks } from "../uikit/application/background-tasks";
 import type { Application } from "./application";
@@ -26,8 +28,6 @@ const DIAGNOSTIC_LEVELS: readonly string[] = ["debug", "info", "warn", "error"];
 function isDiagnosticLevel(level: string): level is DiagnosticLevel {
   return DIAGNOSTIC_LEVELS.includes(level);
 }
-/** Blocks keep their invoke function after the isa, flags and reserved words. */
-const BLOCK_INVOKE = 12;
 const CALL_CENTER = "CTCallCenter";
 const AUDIO_SESSION = "AVAudioSession";
 type DiagnosticLevel = Parameters<Diagnostic>[0];
@@ -65,7 +65,7 @@ function installNetworkServices(
   installOfflineGameKit({
     ...standardHost(core),
     callBlock: (block, args) =>
-      guest.callGuest(memory.read(block + BLOCK_INVOKE), [block, ...args]),
+      guest.callGuest(memory.read(block + BLOCK_INVOKE_OFFSET), [block, ...args]),
     copyBlock: (block) => late.dispatch().copy(block),
     releaseBlock: (block) => late.dispatch().release(block),
     later: (task) => service.later(task),
@@ -78,6 +78,10 @@ function installNetworkServices(
     installAdBanners,
   ])
     install(service);
+  installPaymentQueue({
+    ...service,
+    array: (values) => ownership.autorelease(input.array([...values])),
+  });
 }
 /** NSException, NSNumberFormatter and CoreTelephony. */
 function installFoundationServices(

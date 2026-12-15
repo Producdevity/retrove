@@ -132,7 +132,11 @@ export function installHierarchyMethods(ctx: UiContext): void {
   method(VIEW_CLASS, false, "subviews", (self) =>
     autorelease(collections.collection("NSArray", data(self).children)),
   );
-  installViewOrdering({ method, children: (pointer) => data(pointer).children });
+  installViewOrdering({
+    method,
+    children: (pointer) => data(pointer).children,
+    attach: kit.attach,
+  });
   method(VIEW_CLASS, false, "viewWithTag:", (self, args) => {
     const target = args(0);
     const walk = (pointer: number): number => {

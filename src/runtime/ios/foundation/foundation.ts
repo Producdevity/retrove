@@ -87,6 +87,7 @@ export function foundation(params: FoundationParams) {
     },
     setArchivedDate: dates.setReferenceTime,
     property: h.property,
+    plist: h.plist,
     formatted: h.formatted,
     description: h.description,
     unbox: h.unbox,

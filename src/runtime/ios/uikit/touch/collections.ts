@@ -85,7 +85,7 @@ function installFactories(base: TouchBase, collections: Collections): void {
 
 function installArrayMethods(base: TouchBase, collections: Collections): void {
   const { method, alloc, retain, autorelease, send, releaseFromHost, read } = base;
-  const { items, collection } = collections;
+  const { items } = collections;
   const { collections: registry } = base.state;
   method(ARRAY_CLASS, true, "arrayWithObjects:", (self, args) => {
     const pointer = alloc(self);
@@ -139,10 +139,36 @@ function installArrayMethods(base: TouchBase, collections: Collections): void {
     if (!pointer || index > list.length) throw new Error("Invalid NSMutableArray insertion");
     list.splice(index, 0, retain(pointer));
   });
-  method(ARRAY_CLASS, false, "objectAtIndex:", (self, args) => {
-    const list = items(self);
-    if (args(0) >= list.length) throw new Error(OUT_OF_BOUNDS);
-    return list[args(0)] ?? 0;
+  for (const selector of ["objectAtIndex:", "objectAtIndexedSubscript:"])
+    method(ARRAY_CLASS, false, selector, (self, args) => {
+      const list = items(self);
+      if (args(0) >= list.length) throw new Error(OUT_OF_BOUNDS);
+      return list[args(0)] ?? 0;
+    });
+  for (const selector of ["setObject:atIndex:", "setObject:atIndexedSubscript:"])
+    method(MUTABLE_ARRAY_CLASS, false, selector, async (self, args) => {
+      const list = items(self),
+        index = args(1);
+      if (!args(0)) throw new Error("Setting nil in NSMutableArray");
+      if (index > list.length) throw new Error(OUT_OF_BOUNDS);
+      const previous = list[index];
+      list[index] = retain(args(0));
+      if (previous !== undefined) await releaseFromHost(previous);
+    });
+}
+
+function installSetMethods(base: TouchBase, collections: Collections): void {
+  const { method, alloc, retain, autorelease, send } = base;
+  const { items, collection } = collections;
+  const { collections: registry } = base.state;
+  method(SET_CLASS, true, "setWithObjects:", async (self, args) => {
+    const values: number[] = [];
+    for (let index = 0; args(index); index++) values.push(args(index));
+    const pointer = autorelease(alloc(self)),
+      list = items(pointer);
+    for (const value of values)
+      if (!(await send(pointer, "containsObject:", [value]))) list.push(retain(value));
+    return pointer;
   });
   method(SET_CLASS, false, "anyObject", (self) => registry.get(self)?.[0] ?? 0);
   method(SET_CLASS, false, "allObjects", (self) =>
@@ -183,5 +209,6 @@ function installCommon(base: TouchBase, collections: Collections): void {
 export function installCollections(base: TouchBase, collections: Collections): void {
   installFactories(base, collections);
   installArrayMethods(base, collections);
+  installSetMethods(base, collections);
   installCommon(base, collections);
 }

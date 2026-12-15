@@ -7,13 +7,15 @@ import { installFileAttributeReader } from "./file-attribute-reader";
 import { installFileAttributes } from "./file-attributes";
 import { installDataURLReaders } from "./file-url-readers";
 import { archiveWriter, installDataReads, installDataWrites } from "./files/data-files";
+import { installFileHandles } from "./files/file-handles";
 import { HostFiles } from "./files/host-files";
 import { installDirectoryMethods } from "./files/manager-directories";
 import { installItemMethods } from "./files/manager-items";
 import { installPathMethods } from "./files/manager-paths";
 import type { FileManagerHost, FileObjects } from "./files/types";
+import { installPropertyListFiles } from "./files/property-list-files";
+import { installVolume } from "./files/volume";
 import { installPropertyListSerialization } from "./property-list-serialization";
-import { installDictionaryFiles } from "./property-lists";
 import {
   installInferredStringFiles,
   installStringFiles,
@@ -113,10 +115,11 @@ function installFileReaders(files: HostFiles): FileObjects["contents"] {
       );
     },
   });
-  installDictionaryFiles({
+  installPropertyListFiles({
     ...host,
     contents,
     parse: parsePlist,
+    writeFile: (path, bytes) => writeArchiveFile(writer, host.text(path), bytes),
     send: (self, selector, args) => files.sendNumber(self, selector, args),
   });
   installDataReads(files);
@@ -129,6 +132,8 @@ export function fileManager(host: FileManagerHost): FileObjects {
   installFileManager(files);
   installAttributes(files);
   installPathMethods(files);
+  installFileHandles(files);
+  installVolume(files);
   installDirectoryMethods(files);
   installDirectoryEnumerator({
     ...host,

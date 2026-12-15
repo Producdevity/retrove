@@ -1,5 +1,6 @@
-import { floatBits, floatFromBits, WORD_BYTES } from "../abi/scalars";
-import { Argument, type FoundationHost } from "../objc/host";
+import { floatBits, floatFromBits } from "../abi/scalars";
+import { Argument } from "../objc/host";
+import { installPreferenceAccessors, type AccessorHost } from "./preference-accessors";
 import {
   restoredPreference,
   storedPreference,
@@ -9,21 +10,15 @@ import {
 
 const DEFAULTS_CLASS = "NSUserDefaults";
 const GLOBAL_DOMAIN = "NSGlobalDomain";
-const DOUBLE_BYTES = Float64Array.BYTES_PER_ELEMENT;
-interface DefaultsStorage {
+export interface DefaultsStorage {
   read(): unknown;
   write(values: unknown): boolean;
 }
-interface DefaultsHost extends Pick<FoundationHost, "hostClass" | "method" | "text" | "string"> {
+interface DefaultsHost extends AccessorHost {
   readonly identifier: string;
   readonly globals: unknown;
   readonly storage: DefaultsStorage;
   singleton(name: string): () => number;
-  property(value: unknown): number;
-  /** The guest property list as JS values, with NSData as bytes and NSDate as Date. */
-  plist(pointer: number): unknown;
-  className(pointer: number): string;
-  warn(message: string, details: Record<string, unknown>): void;
 }
 function preference(value: unknown): PreferenceValue {
   if (typeof value === "string" || typeof value === "boolean") return value;
@@ -86,63 +81,26 @@ export class UserDefaults {
 export function installUserDefaults(host: DefaultsHost): void {
   host.hostClass(DEFAULTS_CLASS, "NSObject");
   const defaults = new UserDefaults(host.storage.read(), host.globals);
-  const bits = new DataView(new ArrayBuffer(DOUBLE_BYTES));
-  const value = (key: number) => defaults.get(host.text(key));
   const sync = () => Number(host.storage.write(defaults.stored()));
-  const set = (key: number, item: unknown) => {
-    defaults.set(host.text(key), item);
-    sync();
-  };
+  const access = installPreferenceAccessors(host, DEFAULTS_CLASS, defaults, sync);
   host.method(DEFAULTS_CLASS, true, "standardUserDefaults", host.singleton(DEFAULTS_CLASS));
   host.method(DEFAULTS_CLASS, false, "registerDefaults:", (_, args) =>
     defaults.register(host.plist(args(Argument.First))),
   );
-  host.method(DEFAULTS_CLASS, false, "objectForKey:", (_, args) =>
-    host.property(value(args(Argument.First))),
-  );
-  installCollectionDefaults(host, value);
-  host.method(DEFAULTS_CLASS, false, "stringForKey:", (_, args) => {
-    const item = value(args(Argument.First));
-    if (typeof item === "string" || typeof item === "number") return host.string(String(item));
-    return typeof item === "boolean" ? host.string(String(Number(item))) : 0;
-  });
   host.method(
     DEFAULTS_CLASS,
     false,
     "integerForKey:",
-    (_, args) => Number(value(args(Argument.First))) | 0,
+    (_, args) => Number(access.value(args(Argument.First))) | 0,
   );
-  host.method(DEFAULTS_CLASS, false, "boolForKey:", (_, args) => {
-    const item = value(args(Argument.First));
-    return Number(typeof item === "string" ? /^(?:y|t|[1-9])/i.test(item) : Boolean(item));
-  });
   host.method(DEFAULTS_CLASS, false, "floatForKey:", (_, args) =>
-    floatBits(Number(value(args(Argument.First))) || 0),
+    floatBits(Number(access.value(args(Argument.First))) || 0),
   );
-  host.method(DEFAULTS_CLASS, false, "doubleForKey:", (_, args) => {
-    bits.setFloat64(0, Number(value(args(Argument.First))) || 0, true);
-    return bits.getBigUint64(0, true);
-  });
   host.method(DEFAULTS_CLASS, false, "setInteger:forKey:", (_, args) =>
-    set(args(Argument.Second), args(Argument.First) | 0),
-  );
-  host.method(DEFAULTS_CLASS, false, "setBool:forKey:", (_, args) =>
-    set(args(Argument.Second), Boolean(args(Argument.First))),
+    access.set(args(Argument.Second), args(Argument.First) | 0),
   );
   host.method(DEFAULTS_CLASS, false, "setFloat:forKey:", (_, args) =>
-    set(args(Argument.Second), floatFromBits(args(Argument.First))),
-  );
-  installObjectSetter(host, set);
-  host.method(DEFAULTS_CLASS, false, "setDouble:forKey:", (_, args) => {
-    bits.setUint32(0, args(Argument.First), true);
-    bits.setUint32(WORD_BYTES, args(Argument.Second), true);
-    set(args(Argument.Third), bits.getFloat64(0, true));
-  });
-  host.method(DEFAULTS_CLASS, false, "removeObjectForKey:", (_, args) =>
-    set(args(Argument.First), undefined),
-  );
-  host.method(DEFAULTS_CLASS, false, "dictionaryRepresentation", () =>
-    host.property(defaults.representation()),
+    access.set(args(Argument.Second), floatFromBits(args(Argument.First))),
   );
   host.method(DEFAULTS_CLASS, false, "persistentDomainForName:", (_, args) => {
     const name = host.text(args(Argument.First));
@@ -152,47 +110,4 @@ export function installUserDefaults(host: DefaultsHost): void {
         ? host.property(defaults.global())
         : 0;
   });
-  host.method(DEFAULTS_CLASS, false, "synchronize", sync);
-}
-
-function installObjectSetter(host: DefaultsHost, set: (key: number, item: unknown) => void) {
-  host.method(DEFAULTS_CLASS, false, "setObject:forKey:", (_, args) => {
-    const object = args(Argument.First);
-    try {
-      set(args(Argument.Second), host.plist(object));
-    } catch {
-      // iOS 4-6 log and skip non-property-list values instead of raising.
-      host.warn("Attempt to insert non-property value", {
-        key: host.text(args(Argument.Second)),
-        class: host.className(object),
-      });
-    }
-  });
-}
-
-function installCollectionDefaults(
-  host: DefaultsHost,
-  value: (key: number) => PreferenceValue | undefined,
-): void {
-  for (const [selector, matches] of [
-    ["arrayForKey:", (item: PreferenceValue | undefined) => Array.isArray(item)],
-    [
-      "dictionaryForKey:",
-      (item: PreferenceValue | undefined) =>
-        typeof item === "object" &&
-        !Array.isArray(item) &&
-        !(item instanceof Uint8Array) &&
-        !(item instanceof Date),
-    ],
-    ["dataForKey:", (item: PreferenceValue | undefined) => item instanceof Uint8Array],
-    [
-      "stringArrayForKey:",
-      (item: PreferenceValue | undefined) =>
-        Array.isArray(item) && item.every((value: unknown) => typeof value === "string"),
-    ],
-  ] as const)
-    host.method(DEFAULTS_CLASS, false, selector, (_, args) => {
-      const item = value(args(Argument.First));
-      return matches(item) ? host.property(item) : 0;
-    });
 }

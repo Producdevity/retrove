@@ -18,6 +18,8 @@ export interface NavigationHost extends UIKitHost {
   array(values: readonly number[]): number;
   elements(array: number): readonly number[];
   keyWindow(): number;
+  /** Calls a guest block with its arguments after the block pointer. */
+  callBlock(block: number, args: number[]): Promise<unknown>;
   readonly bars: {
     adopt(className: string, release?: (self: number) => Promise<void>): void;
     setItems(self: number, array: number): Promise<void>;

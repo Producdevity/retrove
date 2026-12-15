@@ -49,6 +49,23 @@ test('variadic Darwin printf handles packed 32-bit slots, 64-bit values, width, 
   assert.equal(formatDarwin(cpu,heap.string('%@/%d'),args(2,3),p=>'objc'+p),'objc2/3');
 });
 
+test('asprintf gives the guest a string sized to the formatted text',()=>{
+  const {cpu,heap}=memory(),errno=heap.zero(4),f=formatImports(cpu,heap,errno),out=heap.zero(4);
+  assert.equal(f._asprintf(args(out,heap.string('%s-%03d'),heap.string('slot'),7)),8);
+  assert.equal(readString(cpu,read32(cpu,out)),'slot-007');
+  const ap=heap.zero(4);write32(cpu,ap,42);
+  assert.equal(f._vasprintf(args(out,heap.string('%d'),ap)),2);
+  assert.equal(readString(cpu,read32(cpu,out)),'42');
+  const full=formatImports(cpu,{...heap,alloc:()=>0},errno);
+  assert.equal(full._asprintf(args(out,heap.string('x'))),-1);assert.equal(read32(cpu,errno),12);
+});
+
+test('unsigned division returns its quotient and stores the remainder',()=>{
+  const {cpu,heap}=memory(),f=darwinAlgorithms(cpu,()=>0),out=heap.zero(4);
+  assert.equal(f.___udivmodsi4(args(0xfffffff5,16,out)),0x0fffffff);assert.equal(read32(cpu,out),5);
+  assert.equal(f.___udivmodsi4(args(9,2,0)),4);
+});
+
 test('Darwin libc sort and search call guest comparators with element pointers',async()=>{
   const {cpu}=memory(),ptr=600,key=200;
   const cmp=async(pc,[a,b])=>{assert.equal(pc,65);return (read32(cpu,a)-read32(cpu,b))>>>0;};
