@@ -3,6 +3,7 @@ export interface PlacedView {
   readonly frame: readonly number[];
   readonly bounds: readonly number[];
   readonly transform?: readonly number[] | undefined;
+  readonly presented?: { readonly transform?: readonly number[] | undefined } | undefined;
   readonly anchorPoint?: readonly number[] | undefined;
   readonly clipsToBounds?: unknown;
   readonly masksToBounds?: unknown;
@@ -62,7 +63,7 @@ export class PlacementCache<Placement> {
       put(at);
       putAll(state.frame);
       putAll(state.bounds);
-      putAll(state.transform ?? NONE);
+      putAll(state.presented?.transform ?? state.transform ?? NONE);
       putAll(state.anchorPoint ?? NONE);
       put(state.clipsToBounds ? 1 : 0);
       put(state.masksToBounds ? 1 : 0);

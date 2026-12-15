@@ -8,6 +8,7 @@ import { viewClip } from "../view/clipping";
 import {
   DEFAULT_ANCHOR,
   toPoint,
+  type Matrix,
   type Point,
   type PointLike,
   type Rect,
@@ -88,12 +89,15 @@ function createRootTransform(base: TouchBase, kit: ViewKit): RootTransform {
   };
 }
 
-function createViewTransforms(rootToWindow: RootTransform) {
+function createViewTransforms(
+  rootToWindow: RootTransform,
+  transformOf: (view: ViewData) => Matrix = (view) => view.transform,
+) {
   const fromParent: Geometry["fromParent"] = (view, original) => {
     const point = rootToWindow(view, original, true);
     const [x, y, w, h] = view.frame;
     const [bx, by, bw, bh] = view.bounds;
-    const [a, b, c, d, tx, ty] = view.transform;
+    const [a, b, c, d, tx, ty] = transformOf(view);
     const det = a * d - b * c;
     if (!det) return [Infinity, Infinity];
     const [ax, ay] = view.anchorPoint ?? DEFAULT_ANCHOR;
@@ -104,7 +108,7 @@ function createViewTransforms(rootToWindow: RootTransform) {
   const toParent: Geometry["toParent"] = (view, point) => {
     const [x, y, w, h] = view.frame;
     const [bx, by, bw, bh] = view.bounds;
-    const [a, b, c, d, tx, ty] = view.transform;
+    const [a, b, c, d, tx, ty] = transformOf(view);
     const [ax, ay] = view.anchorPoint ?? DEFAULT_ANCHOR;
     const px = point[0] - bx - bw * ax;
     const py = point[1] - by - bh * ay;
@@ -117,11 +121,14 @@ function createViewTransforms(rootToWindow: RootTransform) {
   return { fromParent, toParent };
 }
 
-export function createGeometry(base: TouchBase, kit: ViewKit): Geometry {
-  const { state, getOrientation, phoneScreen } = base;
-  const { data } = kit;
-  const { fromParent, toParent } = createViewTransforms(createRootTransform(base, kit));
-  const convertPoint: Geometry["convertPoint"] = (original, from, to) => {
+function createConverter(
+  base: TouchBase,
+  kit: ViewKit,
+  { fromParent, toParent }: Pick<Geometry, "fromParent" | "toParent">,
+): Geometry["convertPoint"] {
+  const { state } = base,
+    { data } = kit;
+  return (original, from, to) => {
     let point: Point = toPoint(original);
     for (let pointer = from; pointer && pointer !== state.window; pointer = data(pointer).parent) {
       point = toParent(data(pointer), point);
@@ -133,13 +140,26 @@ export function createGeometry(base: TouchBase, kit: ViewKit): Geometry {
     for (const pointer of chain.reverse()) point = fromParent(data(pointer), point);
     return point;
   };
+}
+
+export function createGeometry(base: TouchBase, kit: ViewKit): Geometry {
+  const { state, getOrientation, phoneScreen } = base;
+  const { data } = kit;
+  const root = createRootTransform(base, kit);
+  const transforms = createViewTransforms(root);
+  const convertPoint = createConverter(base, kit, transforms);
+  const convertShown = createConverter(
+    base,
+    kit,
+    createViewTransforms(root, (view) => view.presented?.transform ?? view.transform),
+  );
   const displayBounds: Geometry["displayBounds"] = (window) => {
     const [, , w, h] = data(window).bounds;
     return w < h && isLandscape(getOrientation()) ? [0, 0, h, w] : [0, 0, w, h];
   };
   const displayPoint: Geometry["displayPoint"] = (point, from, window) => {
     const [bx, by, w, h] = data(window).bounds;
-    const converted = convertPoint(point, from, window);
+    const converted = convertShown(point, from, window);
     const x = converted[0] - bx;
     const y = converted[1] - by;
     if (w < h && getOrientation() === LANDSCAPE_RIGHT) return [y, w - x];
@@ -167,10 +187,9 @@ export function createGeometry(base: TouchBase, kit: ViewKit): Geometry {
     };
   };
   const clip: Geometry["clip"] = (self) =>
-    viewClip({ view: data, convert: convertPoint }, self, state.window);
+    viewClip({ view: data, convert: convertShown }, self, state.window);
   return {
-    toParent,
-    fromParent,
+    ...transforms,
     convertPoint,
     displayBounds,
     displayPoint,

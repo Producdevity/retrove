@@ -89,13 +89,16 @@ function installFoundationServices(
   frameworks: FoundationFrameworks,
   throwException: (exception: number) => HostResult | Promise<HostResult>,
 ): Exceptions {
-  const { registry, ownership } = core;
+  const { memory, registry, ownership } = core;
   const { foundation: objects, input } = frameworks;
   const exceptions = installExceptions({
     ...standardHost(core),
     formatted: (format, argument) => objects.formatted(format, argument),
     throwException,
     emptyArray: () => ownership.autorelease(input.array([])),
+    cString: memory.cString,
+    className: (pointer) =>
+      (registry.classes.get(pointer) ?? registry.record(memory.read(pointer))).name,
   });
   installNumberFormatter({
     ...standardHost(core),

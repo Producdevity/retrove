@@ -29,6 +29,7 @@ export function installNumberHosts(ctx: FoundationContext): void {
   installValues({
     hostClass,
     method,
+    structure: ctx.structureMethod,
     alloc: ctx.alloc,
     destroy: ctx.destroy,
     autorelease: ctx.autorelease,

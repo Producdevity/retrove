@@ -108,3 +108,19 @@ test('AudioFile URL failures close owned descriptors and reject write permission
  assert.equal(await call(valid.api,'AudioFileOpenURL',1,1,0,32),0);await valid.api.close();assert.equal(valid.closes(),1);
  assert.equal(call(valid.api,'AudioFileGetProperty',valid.read(32),tag('dfmt'),36,100),-50);
 });
+
+test('AudioQueue reports whether it runs, tells its listeners of each change, and has no input device',async()=>{
+  const {b,cpu,heap,read,write}=memory(),calls=[];
+  const audio=audioQueues(cpu,heap,(pc,args)=>calls.push([pc,...args]),()=>({state:'suspended'}));
+  new DataView(b.buffer).setFloat64(100,22050,true);[tag('lpcm'),12,2,1,2,1,16].forEach((v,i)=>write(108+4*i,v));
+  const f=(n,...args)=>call(audio.funcs,'AudioQueue'+n,...args),running=tag('aqrn');
+  assert.equal(f('NewOutput',100,0,0,0,0,0,20),0);const q=read(20);
+  const state=()=>{write(24,4);assert.equal(f('GetProperty',q,running,28,24),0);return read(28);};
+  assert.equal(state(),0);assert.equal(f('AddPropertyListener',q,running,42,7),0);
+  await audio.pump();assert.deepEqual(calls,[]);
+  f('Start',q,0);assert.equal(state(),1);await audio.pump();await audio.pump();assert.deepEqual(calls,[[42,7,q,running]]);
+  f('Stop',q,1);await audio.pump();assert.equal(state(),0);assert.equal(calls.length,2);
+  assert.equal(f('RemovePropertyListener',q,running,42,7),0);f('Start',q,0);await audio.pump();assert.equal(calls.length,2);
+  write(24,2);assert.notEqual(f('GetProperty',q,running,28,24),0);assert.notEqual(f('GetProperty',q,tag('aqmv'),28,24),0);
+  write(20,5);assert.notEqual(f('NewInput',100,0,0,0,0,0,20),0);assert.equal(read(20),0);audio.close();
+});

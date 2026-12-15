@@ -1,4 +1,4 @@
-import { layerGravityMode } from "./image/content-gravity";
+import { contentModeGravity, layerGravityMode } from "./image/content-gravity";
 import { floatBits, floatFromBits, WORD_BYTES, GeometryField } from "../abi/scalars";
 import { structureMethod, type UIKitHost, type ViewState } from "./host";
 const LAYER_CLASS = "CALayer";
@@ -8,7 +8,6 @@ type Point = [number, number];
 interface LayerState extends ViewState {
   anchorPoint?: Point;
   contents?: number;
-  contentsGravity?: string;
   zPosition?: number;
   contentMode?: number;
   alpha: number;
@@ -94,13 +93,11 @@ export function installLayerProperties(host: LayerPropertyHost): void {
 
 function installLayerContents(host: LayerPropertyHost): void {
   host.method(LAYER_CLASS, false, "contentsGravity", (self) =>
-    host.autorelease(host.string(host.view(self).contentsGravity ?? "resize")),
+    host.autorelease(host.string(contentModeGravity(host.view(self).contentMode ?? 0))),
   );
   host.method(LAYER_CLASS, false, "setContentsGravity:", (self, args) => {
-    const gravity = host.text(args(0)),
-      state = host.view(self);
-    state.contentMode = layerGravityMode(gravity);
-    state.contentsGravity = gravity;
+    const state = host.view(self);
+    state.contentMode = layerGravityMode(host.text(args(0)));
     state.needsDisplay = true;
   });
   host.method(LAYER_CLASS, false, "contents", (self) => host.view(self).contents ?? 0);

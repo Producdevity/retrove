@@ -12,22 +12,30 @@ export const LayerGravitySymbols = {
   _kCAGravityResizeAspect: "resizeAspect",
   _kCAGravityResizeAspectFill: "resizeAspectFill",
 } as const;
-const GRAVITY_MODES: Readonly<Record<string, number>> = {
-  resize: 0,
-  resizeAspect: 1,
-  resizeAspectFill: 2,
-  center: 4,
-  top: 5,
-  bottom: 6,
-  left: 7,
-  right: 8,
-  topLeft: 9,
-  topRight: 10,
-  bottomLeft: 11,
-  bottomRight: 12,
-};
+// Indexed by UIViewContentMode; UIKit layers have a flipped geometry, so vertical gravities swap.
+const MODE_GRAVITIES = [
+  "resize",
+  "resizeAspect",
+  "resizeAspectFill",
+  "redraw",
+  "center",
+  "bottom",
+  "top",
+  "left",
+  "right",
+  "bottomLeft",
+  "bottomRight",
+  "topLeft",
+  "topRight",
+];
+const REDRAW = "redraw";
 export function layerGravityMode(value: string): number {
-  const mode = GRAVITY_MODES[value];
-  if (mode === undefined) throw new Error(`Unsupported CALayer contents gravity ${value}.`);
+  const mode = value === REDRAW ? -1 : MODE_GRAVITIES.indexOf(value);
+  if (mode < 0) throw new Error(`Unsupported CALayer contents gravity ${value}.`);
   return mode;
+}
+export function contentModeGravity(mode: number): string {
+  const gravity = MODE_GRAVITIES[mode];
+  if (!gravity) throw new Error(`Unsupported UIView content mode ${mode}.`);
+  return gravity === REDRAW ? "resize" : gravity;
 }

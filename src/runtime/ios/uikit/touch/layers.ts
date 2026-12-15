@@ -1,5 +1,6 @@
 import { installBasicAnimations } from "../animation/basic";
 import { installTransactions } from "../animation/transactions";
+import { installTimingFunctions } from "../animation/timing-functions";
 import { installTransitions } from "../animation/transitions";
 import { installLayerColors } from "../layer-colors";
 import { installLayerProperties } from "../layer-properties";
@@ -35,12 +36,17 @@ export function installLayers(ctx: UiContext, uiHost: TouchUiHost): void {
       await requireCoreGraphics(ctx).release(pointer);
     },
   });
+  const curve = installTimingFunctions(uiHost);
   services.basicAnimations.set(
     installBasicAnimations({
       ...uiHost,
       send: async (receiver, selector, args) => Number(await ctx.send(receiver, selector, args)),
       responds: helpers.responds,
       layer: layerGeometry,
+      picture: data,
+      isPicture: (pointer) => Boolean(getCoreGraphics()?.pixels(pointer)),
+      items: collections.items,
+      curve,
       now: helpers.now,
     }),
   );
@@ -76,6 +82,7 @@ export function installLayers(ctx: UiContext, uiHost: TouchUiHost): void {
 function installLayerDealloc(ctx: UiContext): void {
   const { state, kit, releaseFromHost, getCoreGraphics } = ctx;
   ctx.method(LAYER_CLASS, false, "dealloc", async (self) => {
+    await ctx.services.basicAnimations.get().forget(self);
     const view = state.views.get(self);
     if (view) {
       if (view.parent) kit.detach(self);

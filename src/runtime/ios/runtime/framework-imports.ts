@@ -116,6 +116,7 @@ export function frameworkLayer(
   parts.objc = objc;
   const cg = coreGraphics(cpu, heap, quartzHost(objc), {
     readFile: guestFiles(cpu, heap, sys).readFile,
+    urlPath: (url) => objc.fileURLPath(url),
   });
   objc.attachCoreGraphics(cg);
   const sounds = systemSounds(cpu, ipa, audioContext, (url) => objc.fileURLPath(url), nested);

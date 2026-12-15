@@ -140,6 +140,7 @@ function installNetwork(
       mainBundle: async () =>
         pointerResult(await messenger.send(registry.names.get("NSBundle") ?? 0, "mainBundle")),
       readBytes: memory.bytes,
+      text: strings.text,
       fileURL: async (path, directory) =>
         ownership.retain(
           pointerResult(

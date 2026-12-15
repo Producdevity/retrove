@@ -1,3 +1,4 @@
+import { DataField } from "../../foundation/data";
 import { drawScrollIndicators } from "../scroll/indicators";
 import { uiImages } from "../image/uikit-images";
 import type { TouchContext } from "./context";
@@ -65,6 +66,7 @@ export function installImages(ctx: TouchContext): void {
     write: ctx.write,
     ipa: ctx.ipa,
     readFile: ctx.readFile,
+    dataBytes: (data) => ctx.readBytes(read(data + DataField.Bytes), read(data + DataField.Length)),
     mediaHost: ctx.mediaHost,
     data: kit.data,
     setFrame: kit.setFrame,

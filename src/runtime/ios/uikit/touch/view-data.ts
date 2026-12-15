@@ -1,5 +1,6 @@
 import type { ViewState } from "../host";
 import type { installAnimationGroups } from "../animation/groups";
+import type { Presented } from "../animation/presentation";
 
 export type Point = [number, number];
 export type PointLike = Readonly<Point>;
@@ -21,9 +22,12 @@ export interface ViewData extends ViewState {
   layer: number;
   controller: number;
   transform: Matrix;
+  /** The CATransform3D an app set, of which `transform` is the front view. */
+  transform3D?: readonly number[];
   clipsToBounds: number;
   layoutAnimation?: Animation;
   opacityAnimation?: Animation;
+  presented?: Presented;
   image?: number;
   highlightedImage?: number;
   backgroundColor?: number;

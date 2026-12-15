@@ -2,6 +2,7 @@ import type { geometry } from "../../graphics/core-graphics/geometry";
 import { cfNetwork } from "../cfnetwork/cfnetwork";
 import { photoAlbumFunctions } from "../services/photo-album";
 import type { Exceptions } from "./app-services";
+import { classPairImports } from "./class-pairs";
 import { ClassField } from "./class-registry";
 import type { ObjcCore } from "./core";
 import { DispatchMode } from "./messaging";
@@ -10,6 +11,7 @@ import { foundationFunctions } from "./foundation-functions";
 import { Argument, type GuestArguments, type HostResult } from "./host";
 import type { InvocationRuntime } from "./invocation-calls";
 import { propertyAccessors, structCopyImports } from "./properties";
+import { propertyListImports } from "./property-lists";
 import { protocolMethodImports } from "./protocol-methods";
 import { reflectionImports } from "./reflection";
 import { runtimeMethodImports } from "./runtime-methods";
@@ -168,6 +170,13 @@ function introspectionFunctions(
           .map((info) => info.pointer),
       address: (value, name) => root.implementationAddress(value, name),
       typeEncoding: (value) => registry.typeEncoding(value),
+    }),
+    ...classPairImports(memory, registry),
+    ...propertyListImports({
+      read: memory.read,
+      write: memory.write,
+      allocate: memory.zero,
+      cString: memory.cString,
     }),
     ...invocation.protocols.funcs,
     ...protocolMethodImports({

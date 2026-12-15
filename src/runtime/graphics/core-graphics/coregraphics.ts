@@ -9,6 +9,8 @@ import { componentColor, contextDrawingImports } from "./context-drawing";
 import { contextEffectImports } from "./context-effects";
 import { addDeviceBounds, drawPath } from "./context-raster";
 import { drawingStateImports } from "./drawing-state";
+import { decodeImageFile, encodedImageImports } from "./encoded-images";
+import { fileProviders, type FileProviders } from "./file-providers";
 import { gradientImports } from "./gradients";
 import { imageMetadataImports } from "./image-metadata";
 import { objectImports } from "./object-imports";
@@ -21,6 +23,8 @@ import { textImports } from "./text";
 export type { CoreGraphicsObjc, QuartzHeap };
 export interface CoreGraphicsOptions {
   readonly readFile?: (path: string) => Promise<Uint8Array | undefined>;
+  /** The path of a file NSURL, or null for other URLs. */
+  readonly urlPath?: (url: number) => Promise<string | null>;
 }
 export interface CoreGraphics {
   readonly funcs: Imports;
@@ -128,12 +132,35 @@ function bitmapHostImports(objects: QuartzObjects): Imports {
   });
 }
 
+/** File-backed providers and the images decoded from any provider. */
+function imageFiles(
+  objects: QuartzObjects,
+  readFile: NonNullable<CoreGraphicsOptions["readFile"]>,
+  urlPath: NonNullable<CoreGraphicsOptions["urlPath"]>,
+): FileProviders {
+  const { cpu, heap } = objects;
+  const files = fileProviders({
+    allocate: (size) => heap.zero(size),
+    free: (pointer) => heap.free(pointer),
+    readFile,
+    urlPath,
+    cString: (pointer) => readString(cpu, pointer),
+    dataBytes: (pointer) => objects.providerBytes(pointer),
+  });
+  const images = encodedImageImports({
+    bytes: (pointer) => files.bytes(pointer),
+    decode: decodeImageFile,
+    create: ({ width, height, rgba }) => createQuartzImage(objects, width, height, rgba),
+  });
+  return { ...files, imports: { ...files.imports, ...images } };
+}
+
 /** Quartz objects live independently of Objective-C objects and retain their backing storage. */
 export function coreGraphics(
   cpu: GuestMemory,
   heap: QuartzHeap,
   objc: CoreGraphicsObjc,
-  { readFile = async () => undefined }: CoreGraphicsOptions = {},
+  { readFile = async () => undefined, urlPath = async () => null }: CoreGraphicsOptions = {},
 ): CoreGraphics {
   const objects = new QuartzObjects(cpu, heap, objc);
   const memory = { allocate: (size: number) => heap.zero(size), free: (p: number) => heap.free(p) };
@@ -153,20 +180,20 @@ export function coreGraphics(
     spaceComponents: (pointer) => objects.space(pointer)?.components,
     paint,
   });
+  const files = imageFiles(objects, readFile, urlPath);
   const text = textImports({
     ...memory,
     paint,
-    readFile,
     readBytes: (pointer, length) => cpu.read(pointer, length),
-    cString: (pointer) => readString(cpu, pointer),
     writeWord: (pointer, value) => write32(cpu, pointer, value),
-    providerBytes: (pointer) => objects.providerBytes(pointer),
+    providerBytes: (pointer) => files.bytes(pointer),
     loadFont,
   });
-  objects.tables.push(paths.paths, gradients.gradients, ...text.tables);
+  objects.tables.push(files.table, paths.paths, gradients.gradients, ...text.tables);
   objects.forgetContext = (pointer) => void text.forget(pointer);
   const funcs: Imports = {
     ...paths.imports,
+    ...files.imports,
     ...text.imports,
     ...gradients.imports,
     ...drawingImports(objects),

@@ -12,7 +12,8 @@ import { SecuritySymbols } from "../security/constants";
 import { LocationSymbols } from "../services/core-location";
 import { AdSymbols } from "../services/iad";
 import { UniformTypeSymbols } from "../services/uniform-types";
-import { AnimationSymbols } from "../uikit/animation/basic";
+import { AnimationSymbols } from "../uikit/animation/layer-animations";
+import { TimingSymbols } from "../uikit/animation/timing-functions";
 import { TransitionSymbols } from "../uikit/animation/transitions";
 import { LayerGravitySymbols } from "../uikit/image/content-gravity";
 
@@ -98,7 +99,7 @@ export function exportedStringNames(): Map<string, string> {
   };
   add(ColorSymbols);
   add(LayerGravitySymbols);
-  add({ ...AnimationSymbols, ...TransitionSymbols, ...MusicPlayerSymbols });
+  add({ ...AnimationSymbols, ...TransitionSymbols, ...TimingSymbols, ...MusicPlayerSymbols });
   names.set("_NSXMLParserErrorDomain", XML_ERROR_DOMAIN);
   add({ ...ExceptionSymbols, ...AdSymbols, ...LocationSymbols, ...UniformTypeSymbols });
   add(SecuritySymbols);

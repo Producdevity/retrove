@@ -1,182 +1,39 @@
-import { doubleBits, doubleFromBits, floatFromBits } from "../../abi/scalars";
-import type { FoundationHost } from "../../objc/host";
+import { doubleBits, doubleFromBits, floatBits, floatFromBits } from "../../abi/scalars";
+import {
+  AnimationSymbols,
+  LayerAnimations,
+  ObjectValue,
+  type AnimationHost,
+} from "./layer-animations";
+import type { Curve } from "./timing-functions";
 
 const AnimationClass = {
   Base: "CAAnimation",
   Property: "CAPropertyAnimation",
   Basic: "CABasicAnimation",
+  Keyframe: "CAKeyframeAnimation",
 } as const;
 const LAYER_CLASS = "CALayer";
-export const AnimationSymbols = {
-  _kCAFillModeForwards: "forwards",
-  _kCAFillModeBackwards: "backwards",
-  _kCAFillModeBoth: "both",
-  _kCAFillModeRemoved: "removed",
-} as const;
-const FILLS_FORWARD = new Set<string>([
-  AnimationSymbols._kCAFillModeForwards,
-  AnimationSymbols._kCAFillModeBoth,
-]);
 const DEFAULT_DURATION = 0.25;
-const MILLISECONDS_PER_SECOND = 1000;
-const AUTOREVERSE_FACTOR = 2;
-const OPACITY_KEY_PATH = "opacity";
-const DEFAULT_CURVE = "linear";
-const ObjectValue = ["fromValue", "toValue", "byValue", "delegate"] as const;
-type ObjectValue = (typeof ObjectValue)[number];
-interface AnimationState {
-  keyPath: string;
-  duration: number;
-  repeatCount: number;
-  autoreverses: boolean;
-  removedOnCompletion: boolean;
-  fillMode: string;
-  fromValue: number;
-  toValue: number;
-  byValue: number;
-  delegate: number;
-}
-interface Running {
-  readonly layer: number;
-  readonly key: string;
-  readonly animation: number;
-  readonly deadline: number;
-}
-export interface LayerOpacity {
-  alpha: number;
-  opacityAnimation?: { duration: number; delay: number; curve: string; start: number };
-}
-interface BasicAnimationHost extends Pick<
-  FoundationHost,
-  | "hostClass"
-  | "method"
-  | "alloc"
-  | "destroy"
-  | "retain"
-  | "release"
-  | "autorelease"
-  | "text"
-  | "string"
-> {
-  send(receiver: number, selector: string, args?: number[]): Promise<number>;
-  responds(receiver: number, selector: string): boolean;
-  layer(pointer: number): LayerOpacity;
-  now(): number;
+interface AnimationMethodsHost extends AnimationHost {
+  curve(timingFunction: number): Curve;
 }
 
-const initial = (): AnimationState => ({
-  keyPath: "",
-  duration: DEFAULT_DURATION,
-  repeatCount: 0,
-  autoreverses: false,
-  removedOnCompletion: true,
-  fillMode: AnimationSymbols._kCAFillModeRemoved,
-  fromValue: 0,
-  toValue: 0,
-  byValue: 0,
-  delegate: 0,
-});
-
-export class BasicAnimations {
-  readonly #states = new Map<number, AnimationState>();
-  readonly #running: Running[] = [];
-  constructor(readonly host: BasicAnimationHost) {}
-
-  state(pointer: number): AnimationState {
-    let state = this.#states.get(pointer);
-    if (!state) this.#states.set(pointer, (state = initial()));
-    return state;
-  }
-
-  async setObject(pointer: number, key: ObjectValue, value: number): Promise<void> {
-    const state = this.state(pointer),
-      old = state[key];
-    state[key] = this.host.retain(value);
-    await this.host.release(old);
-  }
-
-  async destroy(pointer: number): Promise<void> {
-    const state = this.#states.get(pointer);
-    this.#states.delete(pointer);
-    if (state) for (const key of ObjectValue) await this.host.release(state[key]);
-    this.host.destroy(pointer);
-  }
-
-  async add(layer: number, animation: number, key: string): Promise<void> {
-    await this.remove(layer, key, false);
-    const state = this.state(animation);
-    const cycles = Math.max(1, state.repeatCount) * (state.autoreverses ? AUTOREVERSE_FACTOR : 1);
-    const duration = state.duration * cycles;
-    this.#running.push({
-      layer: this.host.retain(layer),
-      key,
-      animation: this.host.retain(animation),
-      deadline: this.host.now() + duration * MILLISECONDS_PER_SECOND,
-    });
-    if (state.keyPath === OPACITY_KEY_PATH) await this.#fade(layer, state, duration);
-    if (state.delegate && this.host.responds(state.delegate, "animationDidStart:"))
-      await this.host.send(state.delegate, "animationDidStart:", [animation]);
-  }
-
-  // The renderer only knows model values, so only an end state that stays visible is applied.
-  async #fade(layer: number, state: AnimationState, duration: number): Promise<void> {
-    if (state.removedOnCompletion || !FILLS_FORWARD.has(state.fillMode) || !state.toValue) return;
-    const target = this.host.layer(layer);
-    target.alpha = floatFromBits(await this.host.send(state.toValue, "floatValue"));
-    target.opacityAnimation = { duration, delay: 0, curve: DEFAULT_CURVE, start: this.host.now() };
-  }
-
-  async remove(layer: number, key: string | undefined, finished: boolean): Promise<void> {
-    for (const item of [...this.#running])
-      if (item.layer === layer && (key === undefined || item.key === key))
-        await this.#finish(item, finished);
-  }
-
-  find(layer: number, key: string): number {
-    return this.#running.find((item) => item.layer === layer && item.key === key)?.animation ?? 0;
-  }
-
-  async pump(): Promise<void> {
-    const now = this.host.now();
-    for (const item of this.#running.filter((value) => value.deadline <= now))
-      await this.#finish(item, true);
-  }
-
-  pending(): boolean {
-    return this.#running.length > 0;
-  }
-
-  async #finish(item: Running, finished: boolean): Promise<void> {
-    const index = this.#running.indexOf(item);
-    if (index < 0) return;
-    this.#running.splice(index, 1);
-    try {
-      const delegate = this.state(item.animation).delegate;
-      if (delegate && this.host.responds(delegate, "animationDidStop:finished:"))
-        await this.host.send(delegate, "animationDidStop:finished:", [
-          item.animation,
-          Number(finished),
-        ]);
-    } finally {
-      await this.host.release(item.animation);
-      await this.host.release(item.layer);
-    }
-  }
-}
-
-export function installBasicAnimations(host: BasicAnimationHost): BasicAnimations {
+export function installBasicAnimations(host: AnimationMethodsHost): LayerAnimations {
   host.hostClass(AnimationClass.Base, "NSObject");
   host.hostClass(AnimationClass.Property, AnimationClass.Base);
   host.hostClass(AnimationClass.Basic, AnimationClass.Property);
-  const animations = new BasicAnimations(host);
+  host.hostClass(AnimationClass.Keyframe, AnimationClass.Property);
+  const animations = new LayerAnimations(host);
   installFactories(host, animations);
   installTiming(host, animations);
   installValues(host, animations);
+  installKeyValues(host, animations);
   installLayerAnimations(host, animations);
   return animations;
 }
 
-function installFactories(host: BasicAnimationHost, animations: BasicAnimations): void {
+function installFactories(host: AnimationMethodsHost, animations: LayerAnimations): void {
   host.method(AnimationClass.Base, true, "animation", (self) => host.autorelease(host.alloc(self)));
   host.method(AnimationClass.Property, true, "animationWithKeyPath:", (self, args) => {
     const pointer = host.alloc(self);
@@ -186,22 +43,31 @@ function installFactories(host: BasicAnimationHost, animations: BasicAnimations)
   host.method(AnimationClass.Base, false, "dealloc", (self) => animations.destroy(self));
 }
 
-function installTiming(host: BasicAnimationHost, animations: BasicAnimations): void {
+function installTiming(host: AnimationMethodsHost, animations: LayerAnimations): void {
+  const schedule = (self: number) => animations.state(self).schedule;
   host.method(AnimationClass.Base, false, "duration", (self) =>
-    doubleBits(animations.state(self).duration),
+    doubleBits(schedule(self).duration),
   );
   host.method(AnimationClass.Base, false, "setDuration:", (self, args) => {
     const value = doubleFromBits(args(0), args(1));
-    animations.state(self).duration =
-      Number.isFinite(value) && value > 0 ? value : DEFAULT_DURATION;
+    animations.time(self, {
+      duration: Number.isFinite(value) && value > 0 ? value : DEFAULT_DURATION,
+    });
   });
+  host.method(AnimationClass.Base, false, "speed", (self) => floatBits(schedule(self).speed));
+  host.method(AnimationClass.Base, false, "setSpeed:", (self, args) =>
+    animations.time(self, { speed: floatFromBits(args(0)) }),
+  );
   host.method(AnimationClass.Base, false, "setRepeatCount:", (self, args) => {
     const value = floatFromBits(args(0));
-    animations.state(self).repeatCount = Number.isFinite(value) && value > 0 ? value : 0;
+    animations.time(self, { repeatCount: value > 0 ? value : 0 });
   });
-  host.method(AnimationClass.Base, false, "setAutoreverses:", (self, args) => {
-    animations.state(self).autoreverses = Boolean(args(0));
-  });
+  host.method(AnimationClass.Base, false, "setAutoreverses:", (self, args) =>
+    animations.time(self, { autoreverses: Boolean(args(0)) }),
+  );
+  host.method(AnimationClass.Base, false, "setTimingFunction:", (self, args) =>
+    animations.time(self, { curve: host.curve(args(0)) }),
+  );
   host.method(AnimationClass.Base, false, "isRemovedOnCompletion", (self) =>
     Number(animations.state(self).removedOnCompletion),
   );
@@ -213,10 +79,9 @@ function installTiming(host: BasicAnimationHost, animations: BasicAnimations): v
       ? host.text(args(0))
       : AnimationSymbols._kCAFillModeRemoved;
   });
-  host.method(AnimationClass.Base, false, "setTimingFunction:", () => undefined);
 }
 
-function installValues(host: BasicAnimationHost, animations: BasicAnimations): void {
+function installValues(host: AnimationMethodsHost, animations: LayerAnimations): void {
   host.method(AnimationClass.Property, false, "keyPath", (self) =>
     animations.state(self).keyPath ? host.string(animations.state(self).keyPath) : 0,
   );
@@ -232,16 +97,24 @@ function installValues(host: BasicAnimationHost, animations: BasicAnimations): v
   }
 }
 
-function installLayerAnimations(host: BasicAnimationHost, animations: BasicAnimations): void {
+/** Apps label animations with their own keys to recognise them in the delegate callbacks. */
+function installKeyValues(host: AnimationMethodsHost, animations: LayerAnimations): void {
+  host.method(AnimationClass.Base, false, "setValue:forKey:", (self, args) =>
+    args(1) ? animations.attach(self, host.text(args(1)), args(0)) : undefined,
+  );
+  host.method(AnimationClass.Base, false, "valueForKey:", (self, args) =>
+    args(0) ? (animations.state(self).extra.get(host.text(args(0))) ?? 0) : 0,
+  );
+}
+
+function installLayerAnimations(host: AnimationMethodsHost, animations: LayerAnimations): void {
   host.method(LAYER_CLASS, false, "addAnimation:forKey:", (self, args) =>
     args(0) ? animations.add(self, args(0), args(1) ? host.text(args(1)) : "") : undefined,
   );
   host.method(LAYER_CLASS, false, "removeAnimationForKey:", (self, args) =>
-    animations.remove(self, args(0) ? host.text(args(0)) : "", false),
+    animations.remove(self, args(0) ? host.text(args(0)) : ""),
   );
-  host.method(LAYER_CLASS, false, "removeAllAnimations", (self) =>
-    animations.remove(self, undefined, false),
-  );
+  host.method(LAYER_CLASS, false, "removeAllAnimations", (self) => animations.remove(self));
   host.method(LAYER_CLASS, false, "animationForKey:", (self, args) =>
     args(0) ? animations.find(self, host.text(args(0))) : 0,
   );

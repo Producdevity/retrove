@@ -71,12 +71,13 @@ export function nodeContent(
   const imageKey =
     animationFrame || (state.highlighted ? state.highlightedImage : undefined) || state.image;
   const cg = store.coreGraphics();
+  const contents = state.presented?.contents ?? state.contents;
   const background = state.backgroundColor ? host.uiColor?.(state.backgroundColor) : undefined;
   const patternKey = state.backgroundColor ? host.uiPattern?.(state.backgroundColor) : undefined;
   const pattern = patternKey ? store.images.get(patternKey) : undefined;
   return {
     image: imageKey ? store.images.get(imageKey) : undefined,
-    layerContent: state.contents ? cg?.pixels(state.contents) : undefined,
+    layerContent: contents ? cg?.pixels(contents) : undefined,
     custom: typeof host.lookup(host.read(view), "drawRect:") === "number",
     hostDrawing: Boolean(host.hasHostDrawing?.(view)),
     background,
@@ -111,7 +112,7 @@ export async function paintNode(
     store.draw(image, context, x, y, width, height);
   }
   if (layerContent) {
-    const layer = store.rgbaCanvas(layerContent.width, layerContent.height, layerContent.rgba);
+    const layer = store.scratch(layerContent.width, layerContent.height, layerContent.rgba);
     const scale = state.contentsScale ? floatFromBits(state.contentsScale) : 1;
     const [x, y, width, height] = imageRect(
       { width: layerContent.width / scale, height: layerContent.height / scale },

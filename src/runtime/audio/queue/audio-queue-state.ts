@@ -13,6 +13,7 @@ export const QueueStatus = {
   EmptyBuffer: -66686,
   NoDevice: -66680,
   BadProperty: -66684,
+  BadPropertySize: -66683,
   NotOffline: -66626,
 } as const;
 const SCHEDULE_DELAY = 0.003;
@@ -26,6 +27,11 @@ export interface QueueItem {
   p: number;
   samples: Float32Array;
   pos: number;
+}
+export interface QueueListener {
+  readonly property: number;
+  readonly callback: number;
+  readonly user: number;
 }
 export interface AudioQueue {
   id: number;
@@ -41,6 +47,9 @@ export interface AudioQueue {
   scheduled: Map<AudioBufferSourceNode, QueueItem>;
   volume: number;
   started: boolean;
+  /** The running state the listeners last heard. */
+  announced: boolean;
+  listeners: QueueListener[];
   stopping: boolean;
   disposing: boolean;
   time: number;

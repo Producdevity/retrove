@@ -60,6 +60,21 @@ function installArraySorting(
     const result = await sorted(list, readString(cpu, args(0)));
     list.splice(0, list.length, ...result);
   });
+  const byFunction = (self: number, compare: number, context: number) =>
+    mergeSorted(items(self), async (left, right) =>
+      comparisonOrder(await ctx.callBlock(compare, [left, right, context])),
+    );
+  for (const name of [
+    "sortedArrayUsingFunction:context:",
+    "sortedArrayUsingFunction:context:hint:",
+  ])
+    method("NSArray", false, name, async (self, args) =>
+      autorelease(ctx.array(await byFunction(self, args(0), args(1)))),
+    );
+  method("NSMutableArray", false, "sortUsingFunction:context:", async (self, args) => {
+    const result = await byFunction(self, args(0), args(1));
+    items(self).splice(0, result.length, ...result);
+  });
   method("NSArray", false, "componentsJoinedByString:", (self, args) =>
     ctx.string(
       items(self)

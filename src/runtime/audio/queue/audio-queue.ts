@@ -3,7 +3,6 @@ import { write32 } from "../../memory/guest-memory";
 import type { GuestArguments } from "../../ios/objc/host";
 import { IMA4Decoder } from "../codecs/ima4";
 import type { AudioContextSource, GuestCall, GuestHeap } from "../guest-host";
-import { tag } from "../files/audio-file-format";
 import { bufferImports } from "./audio-queue-buffers";
 import type { QueueContext, QueueImport } from "./audio-queue-buffers";
 import {
@@ -14,16 +13,15 @@ import {
   queueFormat,
   validFormat,
 } from "./audio-queue-format";
+import { notifyRunning, propertyImports } from "./audio-queue-properties";
 import { discard, QueueStatus, recycled, startNode, suspend } from "./audio-queue-state";
 import type { AudioQueue } from "./audio-queue-state";
 
 /** kAudioQueueParam_Volume, the only AudioQueue parameter output queues honor here. */
 const VOLUME = 1;
-const COOKIE_PROPERTY = tag("aqmc");
 const SCHEDULE_AHEAD = 0.12;
 const Argument = { Format: 0, Callback: 1, User: 2, Output: 6 } as const;
 const Parameter = { Value: 2 } as const;
-const Property = { Data: 2, Size: 3 } as const;
 const floatBits = new DataView(new ArrayBuffer(Float32Array.BYTES_PER_ELEMENT));
 
 function newOutput(context: QueueContext, args: GuestArguments, next: () => number): number {
@@ -48,6 +46,8 @@ function newOutput(context: QueueContext, args: GuestArguments, next: () => numb
     scheduled: new Map(),
     volume: 1,
     started: false,
+    announced: false,
+    listeners: [],
     stopping: false,
     disposing: false,
     time: 0,
@@ -79,13 +79,6 @@ function parameterImports(context: QueueContext): Record<string, QueueImport> {
         floatBits.setFloat32(0, queue.volume, true);
         write32(cpu, args(Parameter.Value), floatBits.getUint32(0, true));
       }
-      return 0;
-    },
-    _AudioQueueSetProperty: (args) => {
-      const queue = queues.get(args(0));
-      if (!queue) return QueueStatus.Invalid;
-      if (args(1) !== COOKIE_PROPERTY) return QueueStatus.BadProperty;
-      queue.cookie = cpu.read(args(Property.Data), args(Property.Size));
       return 0;
     },
   };
@@ -160,12 +153,14 @@ export function audioQueues(
     _AudioQueueNewOutput: (args) => newOutput(context, args, () => ++serial),
     ...bufferImports(context),
     ...parameterImports(context),
+    ...propertyImports(context),
     ...transportImports(context, audio, dispose),
   };
   async function service(queue: AudioQueue): Promise<void> {
     for (const item of queue.ended.splice(0)) await recycled(callGuest, queue, item);
     if (queue.disposing && !queue.active.size) return dispose(queue);
     if (queue.stopping && !queue.active.size) queue.started = false;
+    await notifyRunning(callGuest, queue);
     if (!queue.started || queue.offline) return;
     const current = audio();
     if (!current || current.state !== "running") return;

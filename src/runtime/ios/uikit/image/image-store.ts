@@ -37,6 +37,7 @@ type Rect = readonly [number, number, number, number];
 export class ImageStore {
   readonly images = new Map<number, ImageRecord>();
   readonly #document: Document | undefined;
+  #scratch: HTMLCanvasElement | undefined;
 
   constructor(private readonly host: ImagesHost) {
     this.#document = host.mediaHost?.ownerDocument;
@@ -55,14 +56,25 @@ export class ImageStore {
     canvas.height = height;
     return canvas;
   }
+  /** Like `rgbaCanvas`, but valid only until the next call: animated layers need one per frame. */
+  scratch(width: number, height: number, rgba: Uint8ClampedArray): HTMLCanvasElement {
+    const canvas = (this.#scratch ??= this.pixelCanvas(width, height));
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    this.#fill(canvas, rgba);
+    return canvas;
+  }
   /** A canvas holding RGBA pixels. */
   rgbaCanvas(width: number, height: number, rgba: Uint8ClampedArray): HTMLCanvasElement {
     const canvas = this.pixelCanvas(width, height);
+    this.#fill(canvas, rgba);
+    return canvas;
+  }
+  #fill(canvas: HTMLCanvasElement, rgba: Uint8ClampedArray): void {
     const context = context2d(canvas);
-    const buffer = context.createImageData(width, height);
+    const buffer = context.createImageData(canvas.width, canvas.height);
     buffer.data.set(rgba);
     context.putImageData(buffer, 0, 0);
-    return canvas;
   }
   makeImage(
     classPointer: number,
@@ -92,14 +104,22 @@ export class ImageStore {
       named,
     );
     if (!file) return 0;
-    const { bytes, scale, path: entry } = file;
-    const imageClass = host.names.get("UIImage") ?? 0;
+    return this.decode(host.names.get("UIImage") ?? 0, file.bytes, file.scale, file.path);
+  }
+  /** An autoreleased UIImage from a file's contents; `label` names it in diagnostics. */
+  async decode(
+    imageClass: number,
+    bytes: Uint8Array,
+    scale: number,
+    label: string,
+  ): Promise<number> {
+    const { host } = this;
     let optimized;
     try {
       optimized = decodeCgBI(bytes);
     } catch (error) {
       host.diagnostic?.("warn", "graphics", "Failed to decode optimized UIKit image", {
-        path: entry,
+        path: label,
         error: String(error),
       });
       return 0;
@@ -124,7 +144,7 @@ export class ImageStore {
       );
     } catch (error) {
       host.diagnostic?.("warn", "graphics", "Failed to decode UIKit image", {
-        path: entry,
+        path: label,
         error: String(error),
       });
       return 0;

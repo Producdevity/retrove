@@ -76,7 +76,7 @@ export function installDataObjects(host: DataHost): DataObjects {
         target + offset,
         memory.bytes(prior + offset, Math.min(COPY_CHUNK, length - offset, previous - offset)),
       );
-    if (prior) {
+    if (state.buffers.includes(prior)) {
       heap.free(prior);
       state.buffers = state.buffers.filter((pointer) => pointer !== prior);
     }
@@ -104,20 +104,34 @@ export function installDataObjects(host: DataHost): DataObjects {
   );
   method(DATA, false, "length", (self) => read(self + DataField.Length));
   method(DATA, false, "bytes", (self) => read(self + DataField.Bytes));
+  installFactories(host, data);
+  installMutableData(host, data);
+  return data;
+}
+function installFactories(host: DataHost, { createData, resizeData }: DataObjects): void {
+  const { memory, registry, ownership } = host;
+  const { read, write } = memory;
   installDataFactories({
-    method,
+    method: registry.method,
     alloc: ownership.alloc,
     autorelease: ownership.autorelease,
+    dataClass: () => registry.names.get(DATA) ?? 0,
     create: createData,
+    adopt: (source, length, pointer, free) => {
+      const object = ownedObject(ownership, pointer, "Invalid NSData");
+      if (free && source) object.buffers.push(source);
+      write(pointer + DataField.Bytes, source);
+      write(pointer + DataField.Length, length);
+      return pointer;
+    },
     resize: resizeData,
     bytes: (pointer) => (pointer ? read(pointer + DataField.Bytes) : 0),
     length: (pointer) => (pointer ? read(pointer + DataField.Length) : 0),
     read: memory.bytes,
+    writeBytes: memory.writeBytes,
     write: (pointer, offset, bytes) =>
       memory.writeBytes(read(pointer + DataField.Bytes) + offset, bytes),
   });
-  installMutableData(host, data);
-  return data;
 }
 function installMutableData(host: DataHost, data: DataObjects): void {
   const { memory, registry, ownership, strings } = host;

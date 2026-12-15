@@ -3,6 +3,8 @@ import type { FoundationHost, HostResult } from "../../objc/host";
 const VIEW_CLASS = "UIView";
 const DEFAULT_DURATION = 0.2;
 const MILLISECONDS_PER_SECOND = 1000;
+/** UIViewAnimationTransition: none, two flips and two page curls. */
+const LAST_TRANSITION = 4;
 const CURVES = ["ease-in-out", "ease-in", "ease-out", "linear"] as const;
 interface Timing {
   duration: number;
@@ -134,6 +136,11 @@ export function installAnimationGroups(host: AnimationHost) {
     host.method(VIEW_CLASS, true, name, (_, args) => {
       requireGroup()[key] = args(0) ? host.selectorName(args(0)) : "";
     });
+  // The views change at once; only the group's timing and callbacks follow the transition.
+  host.method(VIEW_CLASS, true, "setAnimationTransition:forView:cache:", (_, args) => {
+    if (args(0) > LAST_TRANSITION) throw new Error("Invalid UIView animation transition.");
+    requireGroup();
+  });
   // Animations render as CSS transitions, which already start from the in-flight value YES asks for.
   host.method(VIEW_CLASS, true, "setAnimationBeginsFromCurrentState:", () => {
     requireGroup();

@@ -3,6 +3,7 @@ import type { CoreGraphics } from "../../../graphics/core-graphics/coregraphics"
 import type { FoundationHost, HostResult } from "../../objc/host";
 import type { HostRegistrar, Implementation, StructureRegistrar } from "../../objc/registrars";
 import type { Diagnostic, IpaArchive } from "../../package/zip-types";
+import type { Presented } from "../animation/presentation";
 import type { Rectangle, ViewState } from "../host";
 import type { Point } from "../scroll/state";
 import type { ImageCaps } from "./caps";
@@ -93,6 +94,7 @@ export interface ImageViewData extends ViewState {
   contentMode?: number | undefined;
   clearsContextBeforeDrawing?: number | undefined;
   imageAdjustment?: { readonly brightness: number; readonly opacity: number } | undefined;
+  presented?: Presented | undefined;
   opacityAnimation?: ViewTiming | undefined;
   layoutAnimation?: ViewTiming | undefined;
 }
@@ -114,6 +116,8 @@ export interface ImagesHost extends Pick<
   data(pointer: number): ImageViewData;
   setFrame(pointer: number, frame: Rectangle): number;
   readFile(path: string): Promise<Uint8Array | undefined>;
+  /** The contents of an NSData. */
+  dataBytes(data: number): Uint8Array;
   elements(array: number): readonly number[];
   getCoreGraphics?(): CoreGraphics | undefined;
   convertPoint?: DisplayPoint | undefined;

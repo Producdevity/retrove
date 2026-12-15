@@ -1,6 +1,7 @@
 import type { GuestArguments } from "../../ios/objc/host";
 import { currentMediaTime } from "../../ios/uikit/animation/transactions";
 import { affineImports } from "./affine";
+import { IDENTITY3D, transform3DImports } from "./transform3d";
 
 // ARMv7 public CoreGraphics functions use the base AAPCS float register layout.
 const FLOAT_BYTES = Float32Array.BYTES_PER_ELEMENT;
@@ -116,12 +117,14 @@ export function geometry(cpu: GeometryHost, heap: GeometryHeap) {
     ["_CGSizeZero", [0, 0]],
     ["_CGRectNull", [Infinity, Infinity, 0, 0]],
     ["_CGAffineTransformIdentity", [1, 0, 0, 1, 0, 0]],
+    ["_CATransform3DIdentity", IDENTITY3D],
     ["_UIWindowLevelAlert", [UI_WINDOW_LEVEL_ALERT]],
   ] as const)
     constants.set(name, store(heap.zero(values.length * FLOAT_BYTES), values));
   const funcs: Record<string, GeometryImport> = {
     _CACurrentMediaTime: () => currentMediaTime(),
     ...affineImports(store),
+    ...transform3DImports(store),
     ...rectImports(store),
     _CGAffineTransformScale: (a) => {
       const [xx = 0, xy = 0, yx = 0, yy = 0, tx = 0, ty = 0] = floats(a, TRANSFORM_FLOATS, 1),

@@ -30,6 +30,9 @@ function putPixels(context: RasterContext, image: RasterImage): void {
   data.data.set(image.rgba);
   context.putImageData(data, 0, 0);
 }
+/** A transparent drawing surface of its own. */
+export const createRaster = (width: number, height: number): RasterContext =>
+  surface(width, height).context;
 const imageCanvases = new WeakMap<RasterImage, RasterCanvas>();
 export function drawRasterImage(
   context: RasterContext,

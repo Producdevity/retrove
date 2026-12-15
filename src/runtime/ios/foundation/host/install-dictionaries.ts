@@ -1,4 +1,4 @@
-import { Argument } from "../../objc/host";
+import { Argument, type GuestArguments } from "../../objc/host";
 import { installCollectionEquality } from "../collection-equality";
 import { installCollectionInitializers } from "../collections";
 import { installDictionaryArrays } from "../dictionaries";
@@ -44,10 +44,17 @@ export function installDictionaries(ctx: FoundationContext): void {
     });
     return autorelease(h.dictionary(cls, pairs));
   });
-  method(DICTIONARY, true, "dictionaryWithObjectsAndKeys:", (cls, args) => {
+  const variadicPairs = (args: GuestArguments): Pair[] => {
     const pairs: Pair[] = [];
     for (let index = 0; args(index); index += PAIR_STEP) pairs.push([args(index + 1), args(index)]);
-    return autorelease(h.dictionary(cls, pairs));
+    return pairs;
+  };
+  method(DICTIONARY, true, "dictionaryWithObjectsAndKeys:", (cls, args) =>
+    autorelease(h.dictionary(cls, variadicPairs(args))),
+  );
+  method(DICTIONARY, false, "initWithObjectsAndKeys:", async (self, args) => {
+    for (const [key, value] of variadicPairs(args)) await h.associated(self, key, value);
+    return self;
   });
   installDictionaryAccess(ctx);
 }

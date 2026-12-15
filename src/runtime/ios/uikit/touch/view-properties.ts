@@ -1,13 +1,18 @@
+import { affineArguments, type AffineTransform } from "../../../graphics/core-graphics/affine";
+import {
+  flatten3D,
+  raise3D,
+  transform3DArguments,
+} from "../../../graphics/core-graphics/transform3d";
 import { floatBits, floatFromBits, GeometryField } from "../../abi/scalars";
 import type { UiContext } from "./context";
 import { pointMethod } from "./helpers";
-import { applyAnimation, DEFAULT_ANCHOR, type Matrix, type ViewData } from "./view-data";
+import { applyAnimation, DEFAULT_ANCHOR, type ViewData } from "./view-data";
 
 const VIEW_CLASS = "UIView";
 const WINDOW_CLASS = "UIWindow";
 const LAYER_CLASS = "CALayer";
 const CONTROLLER_CLASS = "UIViewController";
-const TRANSFORM_FIELDS = 6;
 const ONE_BITS = floatBits(1);
 type ScalarKey =
   | "windowLevel"
@@ -102,14 +107,34 @@ export function installTransformMethods(ctx: UiContext): void {
     "transform",
     pointMethod(ctx, (self) => kit.data(self).transform),
   );
-  method(VIEW_CLASS, false, "setTransform:", (self, args) => {
-    const values = Array.from({ length: TRANSFORM_FIELDS }, (_, index) =>
-      floatFromBits(args(index)),
-    );
-    const [a = 1, b = 0, c = 0, d = 1, tx = 0, ty = 0] = values;
-    const matrix: Matrix = [a, b, c, d, tx, ty];
-    kit.data(self).transform = matrix;
-    withLayoutAnimation(ctx, kit.data(self));
+  const setTransform = (view: ViewData, matrix: AffineTransform): void => {
+    delete view.transform3D;
+    view.transform = [...matrix];
+    withLayoutAnimation(ctx, view);
+  };
+  method(VIEW_CLASS, false, "setTransform:", (self, args) =>
+    setTransform(kit.data(self), affineArguments(args)),
+  );
+  const layer = (self: number) => kit.data(kit.data(self).backingView || self);
+  method(
+    LAYER_CLASS,
+    false,
+    "affineTransform",
+    pointMethod(ctx, (self) => layer(self).transform),
+  );
+  method(LAYER_CLASS, false, "setAffineTransform:", (self, args) =>
+    setTransform(layer(self), affineArguments(args)),
+  );
+  method(
+    LAYER_CLASS,
+    false,
+    "transform",
+    pointMethod(ctx, (self) => layer(self).transform3D ?? raise3D(layer(self).transform)),
+  );
+  method(LAYER_CLASS, false, "setTransform:", (self, args) => {
+    const transform = transform3DArguments(args);
+    setTransform(layer(self), flatten3D(transform));
+    layer(self).transform3D = transform;
   });
 }
 

@@ -102,7 +102,7 @@ export class ImageCompositor {
   async #visit(pass: Pass, view: number, inherited: Inherited): Promise<void> {
     const { host } = this;
     const state = host.data(view);
-    const alpha = inherited.alpha * state.alpha;
+    const alpha = inherited.alpha * (state.presented?.alpha ?? state.alpha);
     const opacityTiming = active(pass.now, state.opacityAnimation) ?? inherited.opacityTiming;
     const layoutTiming = active(pass.now, state.layoutAnimation) ?? inherited.layoutTiming;
     if (state.hidden || (alpha <= 0 && !opacityTiming)) return;

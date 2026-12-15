@@ -6,6 +6,9 @@ export interface ExceptionHost extends FoundationHost {
   /** objc_exception_throw: unwinds to a guest @catch or reports an uncaught exception. */
   throwException(exception: number): HostResult | Promise<HostResult>;
   emptyArray(): number;
+  cString(pointer: number): string;
+  /** The name of an object's class, or of the class itself. */
+  className(pointer: number): string;
 }
 interface ExceptionState {
   name: number;
@@ -28,6 +31,8 @@ export const ExceptionName = {
   PortReceive: "NSPortReceiveException",
   CharacterConversion: "NSCharacterConversionException",
   FileHandleOperation: "NSFileHandleOperationException",
+  InvalidArchiveOperation: "NSInvalidArchiveOperationException",
+  InvalidUnarchiveOperation: "NSInvalidUnarchiveOperationException",
   UndefinedKey: "NSUndefinedKeyException",
 } as const;
 /** Exported NSString symbols for every exception name. */
@@ -85,6 +90,14 @@ export function installExceptions(host: ExceptionHost): {
       ),
     ),
   );
+  for (const meta of [false, true])
+    host.method("NSObject", meta, "doesNotRecognizeSelector:", (self, args) => {
+      const selector = args(Argument.First) ? host.cString(args(Argument.First)) : "(null)";
+      const receiver = `${meta ? "+" : "-"}[${host.className(self)} ${selector}]`;
+      return host.throwException(
+        create(ExceptionName.InvalidArgument, `${receiver}: unrecognized selector`),
+      );
+    });
   host.method(CLASS, false, "raise", (self) => host.throwException(self));
   host.method(CLASS, false, "name", (self) => states.get(self)?.name ?? 0);
   host.method(CLASS, false, "reason", (self) => states.get(self)?.reason ?? 0);

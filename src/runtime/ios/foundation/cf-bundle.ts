@@ -38,6 +38,7 @@ export interface BundleFunctionHost {
   /** A retained file NSURL for an absolute or relative path. */
   fileURL(path: string, directory: boolean): Promise<number>;
   readBytes(pointer: number, length: number): Uint8Array;
+  text(string: number): string;
 }
 
 /** The CFBundle and CFURL entry points apps use to find their bundle and version. */
@@ -50,6 +51,11 @@ export function bundleFunctions(
     _CFAllocatorGetDefault: () => 0,
     _CFBundleGetMainBundle: () => host.mainBundle(),
     _CFBundleGetVersionNumber: () => bundleVersionNumber(host.version),
+    // The path style is always POSIX on iOS.
+    _CFURLCreateWithFileSystemPath: (args) =>
+      args(Argument.Second)
+        ? host.fileURL(host.text(args(Argument.Second)), Boolean(args(Argument.Fourth)))
+        : 0,
     _CFURLCreateFromFileSystemRepresentation: (args) => {
       const buffer = args(Argument.Second),
         length = args(Argument.Third);

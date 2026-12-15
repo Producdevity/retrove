@@ -84,13 +84,17 @@ function installFactories(base: TouchBase, collections: Collections): void {
 }
 
 function installArrayMethods(base: TouchBase, collections: Collections): void {
-  const { method, alloc, retain, autorelease, send, releaseFromHost, read } = base;
+  const { method, alloc, retain, autorelease, read } = base;
   const { items } = collections;
   const { collections: registry } = base.state;
   method(ARRAY_CLASS, true, "arrayWithObjects:", (self, args) => {
     const pointer = alloc(self);
     for (let index = 0; args(index); index++) items(pointer).push(retain(args(index)));
     return autorelease(pointer);
+  });
+  method(ARRAY_CLASS, false, "initWithObjects:", (self, args) => {
+    for (let index = 0; args(index); index++) items(self).push(retain(args(index)));
+    return self;
   });
   method(ARRAY_CLASS, true, "arrayWithObjects:count:", (self, args) => {
     const pointer = alloc(self);
@@ -105,12 +109,29 @@ function installArrayMethods(base: TouchBase, collections: Collections): void {
   });
   method(ARRAY_CLASS, false, "lastObject", (self) => items(self).at(-1) ?? 0);
   method(ARRAY_CLASS, false, "firstObject", (self) => items(self)[0] ?? 0);
+  for (const selector of ["objectAtIndex:", "objectAtIndexedSubscript:"])
+    method(ARRAY_CLASS, false, selector, (self, args) => {
+      const list = items(self);
+      if (args(0) >= list.length) throw new Error(OUT_OF_BOUNDS);
+      return list[args(0)] ?? 0;
+    });
+}
+
+function installMutableArrayMethods(base: TouchBase, collections: Collections): void {
+  const { method, retain, send, releaseFromHost } = base;
+  const { items } = collections;
+  const { collections: registry } = base.state;
   method(MUTABLE_ARRAY_CLASS, false, "removeObjectAtIndex:", (self, args) => {
     const list = items(self);
     const at = args(0);
     if (at >= list.length) throw new Error(OUT_OF_BOUNDS);
     const [value] = list.splice(at, 1);
     return value === undefined ? undefined : releaseFromHost(value);
+  });
+  method(MUTABLE_ARRAY_CLASS, false, "removeObjectsInRange:", async (self, args) => {
+    const list = items(self);
+    if (args(0) + args(1) > list.length) throw new Error(OUT_OF_BOUNDS);
+    for (const value of list.splice(args(0), args(1))) await releaseFromHost(value);
   });
   method(MUTABLE_ARRAY_CLASS, false, "removeObjectsInArray:", async (self, args) => {
     const other = args(0);
@@ -139,12 +160,6 @@ function installArrayMethods(base: TouchBase, collections: Collections): void {
     if (!pointer || index > list.length) throw new Error("Invalid NSMutableArray insertion");
     list.splice(index, 0, retain(pointer));
   });
-  for (const selector of ["objectAtIndex:", "objectAtIndexedSubscript:"])
-    method(ARRAY_CLASS, false, selector, (self, args) => {
-      const list = items(self);
-      if (args(0) >= list.length) throw new Error(OUT_OF_BOUNDS);
-      return list[args(0)] ?? 0;
-    });
   for (const selector of ["setObject:atIndex:", "setObject:atIndexedSubscript:"])
     method(MUTABLE_ARRAY_CLASS, false, selector, async (self, args) => {
       const list = items(self),
@@ -209,6 +224,7 @@ function installCommon(base: TouchBase, collections: Collections): void {
 export function installCollections(base: TouchBase, collections: Collections): void {
   installFactories(base, collections);
   installArrayMethods(base, collections);
+  installMutableArrayMethods(base, collections);
   installSetMethods(base, collections);
   installCommon(base, collections);
 }

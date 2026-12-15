@@ -68,6 +68,17 @@ function installImageFactories(host: ImagesHost, store: ImageStore): void {
   method(image, true, "imageWithContentsOfFile:", (_, args) =>
     args(Argument.First) ? store.load(host.text(args(Argument.First)), false) : 0,
   );
+  for (const name of ["imageWithData:", "imageWithData:scale:"])
+    method(image, true, name, (cls, args) =>
+      args(Argument.First)
+        ? store.decode(
+            cls,
+            host.dataBytes(args(Argument.First)),
+            name.endsWith("scale:") ? floatFromBits(args(Argument.Second)) : 1,
+            "NSData",
+          )
+        : 0,
+    );
   method(image, true, "imageWithCGImage:", (cls, args) =>
     store.fromCG(cls, args(Argument.First), 1, 0),
   );

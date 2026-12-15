@@ -1,5 +1,6 @@
 import { floatFromBits } from "../../ios/abi/scalars";
 import type { GuestArguments } from "../../ios/objc/host";
+import { pathContains } from "./path-hit";
 import { QuartzTable, type TableMemory } from "./quartz-table";
 
 type Point = readonly [number, number];
@@ -24,6 +25,7 @@ interface PathHost extends TableMemory {
 }
 /** CGPath functions take (path, transform, values...). */
 const Arg = { Path: 0, Transform: 1, Values: 2 } as const;
+const Contains = { EvenOdd: 4 } as const;
 const TRANSFORM_FLOATS = 6;
 /** Float arguments after (path, transform) for each CGPath call. */
 const Floats = { Point: 2, Quad: 4, Rect: 4, ArcTo: 5, Curve: 6 } as const;
@@ -148,6 +150,13 @@ export function cgPathImports(host: PathHost) {
     _CGPathRetain: (args: GuestArguments) => (args(0) ? paths.retain(args(0)) : 0),
     _CGPathRelease: (args: GuestArguments) => paths.release(args(0)),
     _CGPathIsEmpty: (args: GuestArguments) => Number(!paths.get(args(0))?.length),
+    _CGPathContainsPoint: (args: GuestArguments) => {
+      const [x = 0, y = 0] = values(args, Floats.Point);
+      const point = transform(host, args(Arg.Transform)).map([x, y]);
+      return Number(
+        pathContains(paths.get(args(Arg.Path)) ?? [], point, Boolean(args(Contains.EvenOdd))),
+      );
+    },
     _CGPathMoveToPoint: (args: GuestArguments) =>
       add(args, ([x = 0, y = 0]) => [{ op: "move", to: [x, y] }], Floats.Point),
     _CGPathAddLineToPoint: (args: GuestArguments) =>

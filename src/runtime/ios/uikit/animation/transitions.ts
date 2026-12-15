@@ -9,14 +9,8 @@ export const TransitionSymbols = {
   _kCATransitionFromLeft: "fromLeft",
   _kCATransitionFromTop: "fromTop",
   _kCATransitionFromBottom: "fromBottom",
-  _kCAMediaTimingFunctionLinear: "linear",
-  _kCAMediaTimingFunctionEaseIn: "easeIn",
-  _kCAMediaTimingFunctionEaseOut: "easeOut",
-  _kCAMediaTimingFunctionEaseInEaseOut: "easeInEaseOut",
-  _kCAMediaTimingFunctionDefault: "default",
 } as const;
 const TRANSITION_CLASS = "CATransition";
-const TIMING_CLASS = "CAMediaTimingFunction";
 type TransitionHost = Pick<
   FoundationHost,
   | "hostClass"
@@ -31,12 +25,11 @@ type TransitionHost = Pick<
 >;
 
 /**
- * CATransition and CAMediaTimingFunction objects. A transition added to a layer keeps
- * CAAnimation's timing and delegate callbacks; the visual effect is not drawn.
+ * CATransition objects. A transition added to a layer keeps CAAnimation's timing and delegate
+ * callbacks; the visual effect is not drawn.
  */
 export function installTransitions(host: TransitionHost): void {
   host.hostClass(TRANSITION_CLASS, "CAAnimation");
-  host.hostClass(TIMING_CLASS, "NSObject");
   const fields = new Map<number, Map<string, string>>();
   const field = (self: number) => {
     let value = fields.get(self);
@@ -56,17 +49,4 @@ export function installTransitions(host: TransitionHost): void {
       else field(self).delete(getter);
     });
   }
-  const names = new Map<number, string>();
-  host.method(TIMING_CLASS, true, "functionWithName:", (self, args) => {
-    const pointer = host.alloc(self);
-    names.set(
-      pointer,
-      args(0) ? host.text(args(0)) : TransitionSymbols._kCAMediaTimingFunctionDefault,
-    );
-    return host.autorelease(pointer);
-  });
-  host.method(TIMING_CLASS, false, "dealloc", (self) => {
-    names.delete(self);
-    host.destroy(self);
-  });
 }

@@ -45,7 +45,11 @@ function superclasses(host: RuntimeMethodsHost, start: number): number[] {
   return chain;
 }
 /** A zero-terminated guest array of the items, with the count written to `count` when given. */
-function guestArray(host: RuntimeMethodsHost, items: readonly number[], count: number): number {
+export function guestArray(
+  host: Pick<RuntimeMethodsHost, "write" | "allocate">,
+  items: readonly number[],
+  count: number,
+): number {
   if (count) host.write(count, items.length);
   if (!items.length) return 0;
   const pointer = host.allocate((items.length + 1) * WORD);

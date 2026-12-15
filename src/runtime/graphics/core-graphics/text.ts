@@ -29,11 +29,8 @@ interface TextState {
 }
 interface TextHost extends TableMemory {
   readBytes(pointer: number, length: number): Uint8Array;
-  cString(pointer: number): string;
   writeWord(pointer: number, value: number): void;
-  /** File contents for CGDataProviderCreateWithFilename, or undefined when missing. */
-  readFile(path: string): Promise<Uint8Array | undefined>;
-  /** Bytes behind a CFData-backed provider that the bitmap module created. */
+  /** The contents of a data provider. */
   providerBytes(provider: number): Uint8Array | undefined;
   /** Makes a font usable by canvas text under `family`. */
   loadFont(family: string, bytes: Uint8Array): Promise<void>;
@@ -90,8 +87,7 @@ function showGlyphs(
 
 /** CGFont from TrueType data and glyph drawing with CGContextShowGlyphsAtPoint. */
 export function textImports(host: TextHost) {
-  const providers = new QuartzTable<Uint8Array>(host),
-    fonts = new QuartzTable<CGFont>(host),
+  const fonts = new QuartzTable<CGFont>(host),
     states = new Map<number, TextState>();
   let families = 0;
   const state = (context: number): TextState => {
@@ -102,12 +98,8 @@ export function textImports(host: TextHost) {
   };
   const show = (args: GuestArguments) => showGlyphs(host, state(args(Glyphs.Context)), fonts, args);
   const imports = {
-    _CGDataProviderCreateWithFilename: async (args: GuestArguments) => {
-      const bytes = args(0) ? await host.readFile(host.cString(args(0))) : undefined;
-      return bytes ? providers.add(bytes) : 0;
-    },
     _CGFontCreateWithDataProvider: async (args: GuestArguments) => {
-      const bytes = providers.get(args(0)) ?? host.providerBytes(args(0));
+      const bytes = host.providerBytes(args(0));
       if (!bytes) return 0;
       let characters: Map<number, number>;
       try {
@@ -144,7 +136,7 @@ export function textImports(host: TextHost) {
   };
   return {
     imports,
-    tables: [providers, fonts],
+    tables: [fonts],
     forget: (context: number) => states.delete(context),
   };
 }
