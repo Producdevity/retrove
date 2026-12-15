@@ -94,6 +94,16 @@
               </svg>
             </button>
           </aside>
+          <aside id="api-added" class="install-banner api-added group" role="status" hidden>
+            <span class="api-ring" aria-hidden="true"><span id="api-added-percent"></span></span>
+            <p><strong id="api-added-title"></strong><span id="api-added-text"></span></p>
+            <button id="api-added-view" class="button">View</button>
+            <button id="api-added-close" class="icon-button" aria-label="Dismiss">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M7 7l10 10M17 7 7 17" />
+              </svg>
+            </button>
+          </aside>
           <div id="import-status" class="importer glass thick" role="status" hidden>
             <svg class="ring" viewBox="0 0 28 28" aria-hidden="true">
               <circle class="track" cx="14" cy="14" r="11" />
@@ -248,6 +258,24 @@
             decides when threads on one core take turns: after a time slice, or only when a thread
             waits. Per game uses each game's preset. Both apply from the next launch.
           </p>
+          <h2 class="section-title">API coverage</h2>
+          <div class="group">
+            <div class="api-coverage">
+              <p id="api-coverage-summary">Counting…</p>
+              <ul id="api-coverage-groups" class="api-groups"></ul>
+            </div>
+            <button id="api-browse" class="row action">
+              <span>Browse all APIs</span>
+            </button>
+            <label class="row">
+              <span>Check games when added</span
+              ><input id="api-check-new" class="switch" type="checkbox" role="switch" />
+            </label>
+          </div>
+          <p class="group-footer">
+            The check reads which iOS APIs a game uses and shows how many Retrove implements. Hold a
+            game in the library to see it any time.
+          </p>
           <h2 class="section-title">Storage</h2>
           <section id="manage-storage" class="group storage" aria-labelledby="storage">
             <div class="storage-summary">
@@ -320,12 +348,56 @@
       <div class="sheet-actions">
         <button id="details-launch" class="button filled">Open</button>
         <div class="group">
+          <button id="details-api" class="row">iOS API support</button>
+        </div>
+        <div class="group">
           <button id="remove" class="row">Remove IPA</button>
           <button id="delete-app-data" class="row danger">Delete app &amp; data</button>
         </div>
       </div>
       <p class="footnote">Removing the IPA keeps this app's saves.</p>
       <p id="remove-status" class="footnote" role="status"></p>
+    </dialog>
+    <dialog id="api-explorer" class="sheet api-sheet" aria-labelledby="api-title">
+      <header class="api-header">
+        <div class="api-heading">
+          <button id="api-back" class="icon-button" aria-label="All frameworks" hidden>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M14.5 6.5 9 12l5.5 5.5" />
+            </svg>
+          </button>
+          <h2 id="api-title"></h2>
+          <form method="dialog">
+            <button class="close icon-button" aria-label="Close API list">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M7 7l10 10M17 7 7 17" />
+              </svg>
+            </button>
+          </form>
+        </div>
+        <p id="api-summary" class="secondary"></p>
+        <label class="search">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="11" cy="11" r="6" />
+            <path d="m20 20-4.2-4.2" /></svg
+          ><input
+            id="api-search"
+            type="search"
+            placeholder="Class, method or function"
+            aria-label="Search the API"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+        /></label>
+        <fieldset id="api-filter" class="segmented">
+          <legend class="visually-hidden">Show</legend>
+          <span class="thumb" aria-hidden="true"></span>
+          <label><input type="radio" name="api-filter" value="all" checked />All</label>
+          <label><input type="radio" name="api-filter" value="implemented" />Implemented</label>
+          <label><input type="radio" name="api-filter" value="missing" />Missing</label>
+        </fieldset>
+      </header>
+      <div id="api-body" class="api-body" tabindex="-1" autofocus></div>
     </dialog>
     <dialog id="session-details" class="sheet session-sheet" aria-labelledby="session-title">
       <form method="dialog">

@@ -16,7 +16,7 @@ const HASH_ALIGNMENT_BITS = 2;
 const CXX_CONSTRUCT = ".cxx_construct";
 const CXX_DESTRUCT = ".cxx_destruct";
 const STRING_INSTANCE_BYTES = 16;
-const BLOCK_KINDS = ["Stack", "Global", "Malloc"] as const;
+export const BLOCK_KINDS = ["Stack", "Global", "Malloc"] as const;
 /** An objc_setAssociatedObject value; a nonzero policy means the owner holds a reference. */
 export interface Association {
   readonly value: number;

@@ -2,6 +2,8 @@ import { connectStorageManagement } from "./storage/management";
 import type { StorageManagement } from "../../storage/management/service";
 import { action, element } from "../../ui/dom";
 import { connectAppearance } from "../../ui/appearance";
+import { connectCoverageCard } from "./api/coverage-card";
+import type { ApiExplorer } from "./api/explorer";
 import { connectCpuMethod } from "./cpu-method";
 import { connectSchedulingMode } from "./scheduling-mode";
 import { connectThreadMode } from "./thread-mode";
@@ -38,6 +40,7 @@ export function connectSettings(
   failure: (error: unknown) => void,
   manager: StorageManagement,
   changed: () => Promise<void>,
+  explorer: ApiExplorer,
 ): () => Promise<void> {
   connectAppearance(failure);
   const cpuMethod = connectCpuMethod(failure);
@@ -45,8 +48,9 @@ export function connectSettings(
   connectSchedulingMode(failure);
   const storage = connectStorageManagement(manager, changed, failure);
   const persistence = connectPersistence(failure);
+  const coverage = connectCoverageCard(explorer, failure);
   return async () => {
     cpuMethod();
-    await Promise.all([storage(), persistence()]);
+    await Promise.all([storage(), persistence(), coverage()]);
   };
 }

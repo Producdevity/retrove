@@ -46,6 +46,14 @@ export interface ClassRegistry {
   readonly register: (pointer: number, isMeta: boolean, owner: number) => void;
   readonly typeEncoding: (value: MethodValue | null) => string | undefined;
   readonly coverage: () => { classes: string[]; selectors: string[] };
+  readonly hostClasses: () => HostClass[];
+}
+/** A class Retrove implements, with the selectors it defines itself. */
+export interface HostClass {
+  readonly name: string;
+  readonly parent: string | null;
+  readonly instance: string[];
+  readonly class: string[];
 }
 interface ClassTables {
   readonly classes: Map<number, ClassRecord>;
@@ -193,6 +201,18 @@ function classCoverage({ classes, referencedSelectors }: ClassTables): {
     selectors: [...referencedSelectors].filter((name) => !defined.has(name)).sort(),
   };
 }
+function implementedClasses({ classes }: ClassTables, read: GuestAccess["read"]): HostClass[] {
+  const selectors = (pointer: number): string[] =>
+    [...(classes.get(pointer)?.methods.keys() ?? [])].sort();
+  return [...classes.values()]
+    .filter((info) => !info.isMeta && info.supported)
+    .map((info) => ({
+      name: info.name,
+      parent: classes.get(read(info.pointer + ClassField.Superclass))?.name ?? null,
+      instance: selectors(info.pointer),
+      class: selectors(read(info.pointer)),
+    }));
+}
 export function classRegistry(memory: GuestAccess, heap: ObjcHeap): ClassRegistry {
   const { read } = memory;
   const tables: ClassTables = {
@@ -246,5 +266,6 @@ export function classRegistry(memory: GuestAccess, heap: ObjcHeap): ClassRegistr
     ...imageClasses(tables, memory, selector),
     typeEncoding: (value) => (typeof value === "number" ? methodTypes.get(value) : undefined),
     coverage: () => classCoverage(tables),
+    hostClasses: () => implementedClasses(tables, read),
   };
 }

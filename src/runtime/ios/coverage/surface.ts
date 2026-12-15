@@ -1,0 +1,43 @@
+import { dataSymbolNames } from "../objc/exported-data";
+import type { IpaArchive } from "../package/ipa";
+import type { HostClass } from "../objc/class-registry";
+import { assemble, openExecutable, release } from "../runtime/assemble";
+import type { Resources } from "../runtime/guest-imports";
+import { GuestReport } from "../runtime/guest-report";
+import { resolveOptions } from "../runtime/options";
+import { RunState } from "../runtime/run-state";
+
+/** Everything a guest can link against or message, read from the runtime's own tables. */
+export interface RuntimeSurface {
+  readonly symbols: readonly string[];
+  readonly classes: readonly HostClass[];
+}
+const CLASS_SYMBOL = /^_OBJC_(META)?CLASS_\$_/u;
+
+/**
+ * Assembles the runtime for `ipa` without running it. Constants are created when an app asks for
+ * them, so `candidates` lists the names to ask for.
+ */
+export async function runtimeSurface(
+  ipa: IpaArchive,
+  candidates: readonly string[],
+): Promise<RuntimeSurface> {
+  const options = resolveOptions({}),
+    state = new RunState(),
+    report = new GuestReport(state, options.report, options.diagnostic),
+    resources: Resources = {};
+  try {
+    const executable = await openExecutable(ipa, options, report);
+    const { lookup, frameworks } = await assemble(ipa, options, report, executable, resources);
+    const classes = frameworks.objc.hostClasses();
+    const symbols = new Set<string>();
+    for (const name of new Set([...lookup.names(), ...dataSymbolNames(), ...candidates])) {
+      if (CLASS_SYMBOL.test(name)) continue;
+      const { address, host } = lookup.find(name);
+      if (host || (address !== null && address !== undefined)) symbols.add(name);
+    }
+    return { symbols: [...symbols].sort(), classes };
+  } finally {
+    await release(state, resources);
+  }
+}

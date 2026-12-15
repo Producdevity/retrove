@@ -5,6 +5,7 @@ import type { ObjcCore } from "./core";
 import { exportedStringNames } from "./exported-strings";
 import type { FoundationObjects } from "./late-bindings";
 import { MINIMUM_INSTANCE_SIZE } from "./class-registry";
+import { BLOCK_KINDS } from "./root-object";
 
 const EXCEPTION_TYPE_PREFIX = "_OBJC_EHTYPE_$_";
 const CLASS_SYMBOL = /^_OBJC_(CLASS|METACLASS)_\$_(.+)$/;
@@ -16,6 +17,20 @@ const BOOLEANS = new Map([
 const LOCATION_ACCURACY = new Map(Object.entries(LocationAccuracy));
 // UIBackgroundTaskInvalid is an exported integer; apps compare task identifiers against it.
 const INTEGER_CONSTANTS = new Map([["_UIBackgroundTaskInvalid", 0]]);
+const CONSTANT_STRING_CLASS = "___CFConstantStringClassReference";
+const EMPTY_CLASS_DATA = ["__objc_empty_cache", "__objc_empty_vtable"];
+/** The data symbols resolved by name alone; classes and geometry constants have their own tables. */
+export function dataSymbolNames(): string[] {
+  return [
+    ...BOOLEANS.keys(),
+    ...LOCATION_ACCURACY.keys(),
+    ...INTEGER_CONSTANTS.keys(),
+    ...exportedStringNames().keys(),
+    ...BLOCK_KINDS.map((kind) => `__NSConcrete${kind}Block`),
+    CONSTANT_STRING_CLASS,
+    ...EMPTY_CLASS_DATA,
+  ];
+}
 export interface DataSources {
   readonly cf: CoreFoundation;
   readonly foundation: FoundationObjects;
@@ -107,9 +122,8 @@ export function dataResolver(
     if (name === "_kCFAllocatorDefault") return (defaultAllocator ??= memory.zero(WORD_BYTES));
     const constant = string(name);
     if (constant !== undefined) return constant;
-    if (name === "___CFConstantStringClassReference")
-      return registry.names.get("NSConstantString") ?? null;
-    if (name === "__objc_empty_cache" || name === "__objc_empty_vtable") return sources.emptyCache;
+    if (name === CONSTANT_STRING_CLASS) return registry.names.get("NSConstantString") ?? null;
+    if (EMPTY_CLASS_DATA.includes(name)) return sources.emptyCache;
     const match = CLASS_SYMBOL.exec(name);
     if (!match) return null;
     const [, kind, className = ""] = match;

@@ -23,6 +23,7 @@ export function runtimeApi(runtime: Runtime, exports: RuntimeExports) {
   return {
     ...exports,
     coverage: registry.coverage,
+    hostClasses: registry.hostClasses,
     stringText: strings.text,
     graphicsAPI: graphics.contexts.graphicsAPI,
     graphicsContext: graphics.contexts.currentContext,

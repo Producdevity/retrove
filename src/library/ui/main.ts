@@ -9,6 +9,8 @@ import { libraryJournal } from "../../diagnostics/journal";
 import { DiagnosticOperation, failedOperation, observed } from "../../diagnostics/operations";
 import { element } from "../../ui/dom";
 import { browserLibrary } from "../browser";
+import { connectCompatibility } from "./api/compatibility";
+import { ApiExplorer } from "./api/explorer";
 import { appDetails } from "./details";
 import { Dock } from "./dock";
 import { Drawer } from "./drawer";
@@ -46,14 +48,19 @@ const launch = (app: InstalledApplication): void => {
   // Replacing keeps no history entry, so a back swipe cannot close the running game.
   location.replace(`/player.html?app=${encodeURIComponent(app.id)}`);
 };
-const storage = connectSettings(failure, management, () => refresh());
+const explorer = new ApiExplorer();
+const compatibility = connectCompatibility(library, explorer, failure);
+const storage = connectSettings(failure, management, () => refresh(), explorer);
 const showStorage = (): void => void observed(DiagnosticOperation.Settings, storage).catch(failure);
 const refresh = async (): Promise<void> => {
   await observed(DiagnosticOperation.Maintenance, recover).catch(failure);
   drawer.show(await observed(DiagnosticOperation.Refresh, () => library.list()));
   if (!settingsPage.hidden) await observed(DiagnosticOperation.Settings, storage);
 };
-const drawer = new Drawer(appDetails(library, management, launch, refresh, failure), launch);
+const drawer = new Drawer(
+  appDetails(library, management, launch, refresh, compatibility.show, failure),
+  launch,
+);
 
 const sidebar = document.querySelector(".sidebar");
 const nav = document.querySelector(".tab-bar");
@@ -74,7 +81,9 @@ connectInstall(() => {
   navigate(Page.Settings);
   element("install-card", HTMLDivElement).scrollIntoView({ block: "center" });
 }, failure);
-connectImport(library, refresh, failure, (milliseconds) => dock.wake(milliseconds));
+connectImport(library, refresh, compatibility.added, failure, (milliseconds) =>
+  dock.wake(milliseconds),
+);
 void refresh().catch(failure);
 
 connectUpdates((cause) => libraryJournal.record(DiagnosticOperation.Offline, {}, cause));

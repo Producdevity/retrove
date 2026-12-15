@@ -1,0 +1,321 @@
+/* Settings card */
+.api-coverage {
+  padding: var(--space-4);
+}
+#api-coverage-summary {
+  margin: 0;
+  color: var(--ink-2);
+  font: var(--text-callout);
+}
+#api-coverage-summary strong {
+  color: var(--ink);
+  font: var(--text-headline);
+}
+.api-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-4) var(--space-6);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+  font: var(--text-callout);
+}
+.api-groups:empty {
+  display: none;
+}
+.api-groups li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 6px var(--space-3);
+}
+.api-groups .value {
+  color: var(--ink-2);
+  font: var(--text-footnote);
+  font-variant-numeric: tabular-nums;
+}
+.api-meter {
+  display: flex;
+  grid-column: 1 / -1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--fill-strong);
+}
+.api-meter > span {
+  min-width: 3px;
+  border-radius: 3px;
+  background: var(--tint);
+}
+.api-meter > span[hidden] {
+  display: none;
+}
+.api-coverage + .row {
+  border-top: 1px solid var(--separator);
+}
+.switch {
+  position: relative;
+  flex: none;
+  width: 51px;
+  height: 31px;
+  margin: -2px 0;
+  border-radius: var(--radius-pill);
+  background: var(--fill-strong);
+  appearance: none;
+  cursor: pointer;
+  transition: background var(--duration-short) var(--ease-out);
+}
+.switch::before {
+  position: absolute;
+  inset: 2px auto auto 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 18%);
+  content: "";
+  transition: translate var(--duration-medium) var(--ease-out);
+}
+.switch:checked {
+  background: var(--success);
+}
+.switch:checked::before {
+  translate: 20px 0;
+}
+.switch:focus-visible {
+  outline: 3px solid var(--focus);
+}
+
+/* Card after adding a game */
+.api-added .api-ring {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background:
+    radial-gradient(closest-side, var(--surface) calc(100% - 5px), transparent calc(100% - 4px)),
+    conic-gradient(var(--tint) var(--progress, 0%), var(--fill-strong) 0);
+}
+.api-added .api-ring span {
+  color: var(--ink);
+  font: 600 12px / 1 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Explorer */
+dialog.api-sheet {
+  width: min(720px, calc(100% - 2 * var(--space-4)));
+  height: min(860px, calc(100dvh - 2 * var(--space-4)));
+  padding: 0;
+  overflow: hidden;
+}
+dialog.api-sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+.api-header {
+  padding: var(--space-5) var(--space-5) var(--space-4);
+  border-bottom: 1px solid var(--separator);
+}
+.api-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.api-heading h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font: var(--text-title);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.api-heading .close {
+  float: none;
+  margin: 0;
+}
+#api-back {
+  width: 36px;
+  min-height: 36px;
+  margin-left: -6px;
+}
+#api-summary {
+  margin: var(--space-1) 0 var(--space-4);
+  font-variant-numeric: tabular-nums;
+}
+#api-summary strong {
+  color: var(--ink);
+}
+.api-header .search {
+  margin-bottom: var(--space-3);
+}
+.api-header .segmented label {
+  min-height: 32px;
+}
+.api-body {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-4) var(--space-5) max(env(safe-area-inset-bottom), var(--space-5));
+  overflow: auto;
+  outline: none;
+  overscroll-behavior: contain;
+}
+.api-body > .section-title:first-child {
+  margin-top: 0;
+}
+.api-empty {
+  margin: var(--space-10) 0;
+  color: var(--ink-2);
+  font: var(--text-callout);
+  text-align: center;
+}
+.api-row-text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px var(--space-3);
+  align-items: baseline;
+}
+.api-row-count,
+.api-note {
+  color: var(--ink-2);
+  font: var(--text-footnote);
+  font-variant-numeric: tabular-nums;
+}
+.api-row .value {
+  width: 44px;
+  text-align: right;
+}
+.api-row .chevron,
+.api-section .chevron {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--ink-3);
+}
+
+/* Class map: one hue, darker means more is implemented. */
+.api-map {
+  padding: var(--space-4);
+}
+.api-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(22px, 1fr));
+  gap: 2px;
+}
+.api-cell {
+  aspect-ratio: 1;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--tint) var(--level, 0%), var(--fill-strong));
+}
+.api-grid .api-cell {
+  cursor: pointer;
+}
+.api-grid .api-cell:hover {
+  outline: 2px solid var(--ink);
+}
+.api-caption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-3) 0 0;
+  color: var(--ink-2);
+  font: var(--text-footnote);
+  font-variant-numeric: tabular-nums;
+}
+.api-scale {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.api-scale .api-cell {
+  width: 12px;
+}
+.api-scale .api-cell:first-of-type {
+  margin-left: var(--space-1);
+}
+.api-scale .api-cell:last-of-type {
+  margin-right: var(--space-1);
+}
+
+/* Classes and their methods */
+.api-section + .api-section {
+  border-top: 1px solid var(--separator);
+}
+.api-section summary {
+  cursor: pointer;
+  list-style: none;
+}
+.api-section summary::-webkit-details-marker {
+  display: none;
+}
+.api-section .chevron {
+  transition: rotate var(--duration-short) var(--ease-out);
+}
+.api-section[open] .chevron {
+  rotate: 90deg;
+}
+.api-section-name {
+  overflow-wrap: anywhere;
+}
+.api-section-name .api-note {
+  margin-left: var(--space-2);
+}
+.api-items {
+  margin: 0;
+  padding: var(--space-1) var(--space-4) var(--space-3);
+  list-style: none;
+}
+.api-items li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 0 var(--space-3);
+  padding: 5px 0;
+}
+.api-items code {
+  overflow-wrap: anywhere;
+  font: 13px / 1.45 var(--font-mono);
+}
+.api-items .missing code {
+  color: var(--ink-2);
+}
+.api-items .api-note {
+  grid-column: 2;
+}
+.api-items .unidentified {
+  grid-template-columns: minmax(0, 1fr);
+}
+.api-mark {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+}
+.api-items .implemented .api-mark {
+  background: var(--success);
+  color: var(--surface);
+}
+.api-items .missing .api-mark {
+  border: 1.5px dashed var(--ink-3);
+}
+.api-mark .icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 3;
+}
+@media (max-width: 699px) {
+  dialog.api-sheet {
+    width: calc(100% - 2 * var(--space-2));
+    height: calc(100dvh - env(safe-area-inset-top) - var(--space-4));
+    padding: 0;
+  }
+  .api-header,
+  .api-body {
+    padding-right: var(--space-4);
+    padding-left: var(--space-4);
+  }
+}

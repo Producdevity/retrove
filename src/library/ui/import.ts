@@ -1,5 +1,6 @@
+import type { InstalledApplication } from "../../domain/application";
 import type { ApplicationLibrary } from "../service";
-import { ImportPhase } from "../contracts";
+import { ImportPhase, type ProgressListener } from "../contracts";
 import { element } from "../../ui/dom";
 import { libraryJournal } from "../../diagnostics/journal";
 import { DiagnosticOperation } from "../../diagnostics/operations";
@@ -14,9 +15,40 @@ const IPA_EXTENSION = /\.ipa$/iu;
 const COMPACT = "(max-width: 699px)";
 const PRECISION = 3;
 
+/** Imports an IPA and journals each phase, so a failure shows how far it got. */
+async function recordedImport(
+  library: ApplicationLibrary,
+  file: File,
+  listener: ProgressListener,
+): Promise<InstalledApplication> {
+  let phase: ImportPhase = ImportPhase.Inspecting;
+  let completedBytes = 0;
+  libraryJournal.record(DiagnosticOperation.Import, { state: "started", bytes: file.size });
+  try {
+    return await library.import(file, new AbortController().signal, (progress) => {
+      if (phase !== progress.phase)
+        libraryJournal.record(DiagnosticOperation.ImportProgress, {
+          phase: progress.phase,
+          bytes: progress.completedBytes,
+        });
+      phase = progress.phase;
+      completedBytes = progress.completedBytes;
+      listener(progress);
+    });
+  } catch (error) {
+    libraryJournal.record(
+      DiagnosticOperation.Import,
+      { state: "failed", phase, completedBytes, totalBytes: file.size },
+      error,
+    );
+    throw error;
+  }
+}
+
 export function connectImport(
   library: ApplicationLibrary,
   refresh: () => Promise<void>,
+  added: (app: InstalledApplication) => Promise<void>,
   failure: (error: unknown) => void,
   animating: (milliseconds: number) => void,
 ): void {
@@ -37,34 +69,13 @@ export function connectImport(
     });
   };
   let importing = false;
-  const run = async (file: File): Promise<void> => {
-    let phase: ImportPhase = ImportPhase.Inspecting;
-    let completedBytes = 0;
-    libraryJournal.record(DiagnosticOperation.Import, { state: "started", bytes: file.size });
-    try {
-      await library.import(file, new AbortController().signal, (progress) => {
-        if (phase !== progress.phase)
-          libraryJournal.record(DiagnosticOperation.ImportProgress, {
-            phase: progress.phase,
-            bytes: progress.completedBytes,
-          });
-        phase = progress.phase;
-        completedBytes = progress.completedBytes;
-        message.textContent = messages[progress.phase];
-        const fraction = progress.totalBytes ? progress.completedBytes / progress.totalBytes : 0;
-        indicator.value = fraction;
-        status.style.setProperty("--progress", fraction.toFixed(PRECISION));
-      });
-      await refresh();
-    } catch (error) {
-      libraryJournal.record(
-        DiagnosticOperation.Import,
-        { state: "failed", phase, completedBytes, totalBytes: file.size },
-        error,
-      );
-      throw error;
-    }
-  };
+  const run = (file: File): Promise<InstalledApplication> =>
+    recordedImport(library, file, (progress) => {
+      message.textContent = messages[progress.phase];
+      const fraction = progress.totalBytes ? progress.completedBytes / progress.totalBytes : 0;
+      indicator.value = fraction;
+      status.style.setProperty("--progress", fraction.toFixed(PRECISION));
+    });
   const start = async (file: File): Promise<void> => {
     if (importing) return;
     importing = true;
@@ -75,8 +86,10 @@ export function connectImport(
     element("error", HTMLParagraphElement).hidden = true;
     element("error-logs", HTMLButtonElement).hidden = true;
     await show(true);
+    let app: InstalledApplication;
     try {
-      await run(file);
+      app = await run(file);
+      await refresh();
     } finally {
       importing = false;
       for (const input of inputs) {
@@ -85,6 +98,7 @@ export function connectImport(
       }
       await show(false);
     }
+    await added(app);
   };
   for (const input of inputs)
     input.addEventListener("change", () => {

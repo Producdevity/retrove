@@ -108,32 +108,60 @@ function nativeLeaves(context: ImportContext, funcs: Functions, words: GraphicsW
   return { libc, vfp, mutexes, bindings, errorCheck };
 }
 
-/** Maps the executable and binds every import to native code, guest data, a host gate or a deferred page. */
-function loadImage(context: ImportContext, layers: Layers, memory: MachOMemory): LoadedImage {
-  const { image, threads, gates, report } = context,
+/** What an import name binds to: guest-visible data or code, a host function, or nothing. */
+export interface ImportTarget {
+  readonly address: number | null | undefined;
+  readonly host: HostFunction | undefined;
+}
+export interface ImportLookup {
+  readonly find: (name: string) => ImportTarget;
+  /** Every name the tables list; Objective-C constants are only created when asked for. */
+  readonly names: () => string[];
+}
+
+function importLookup(context: ImportContext, layers: Layers): ImportLookup {
+  const { threads } = context,
     { sys, cxx } = layers.system,
-    { objc, dispatch, cg } = layers.frameworks,
-    { deferred } = report.state;
+    { objc, dispatch, cg } = layers.frameworks;
   const native = nativeLeaves(context, layers.funcs, layers.words);
+  const leaves = [
+    native.libc,
+    native.bindings,
+    native.vfp,
+    native.mutexes,
+    threads.nativeFunctions,
+  ];
+  const first = (tables: readonly ReadonlyMap<string, number>[], name: string) =>
+    tables.find((table) => table.has(name))?.get(name);
+  const system = [...leaves, sys.data, cxx.data],
+    frameworks = [dispatch.data, cg.data];
+  return {
+    find: (name) => ({
+      address:
+        first(system, name) ??
+        objc.resolveData(name) ??
+        first(frameworks, name) ??
+        ((name === "_glGetError" && native.errorCheck) || undefined),
+      host: layers.funcs.get(name),
+    }),
+    names: () => [
+      ...layers.funcs.keys(),
+      ...[...system, ...frameworks].flatMap((table) => [...table.keys()]),
+    ],
+  };
+}
+
+/** Maps the executable and binds every import to native code, guest data, a host gate or a deferred page. */
+function loadImage(context: ImportContext, lookup: ImportLookup, memory: MachOMemory): LoadedImage {
+  const { image, gates, report } = context,
+    { deferred } = report.state;
   return loadMachO(image, memory, (b: Binding) => {
-    const data =
-      native.libc.get(b.name) ??
-      native.bindings.get(b.name) ??
-      native.vfp.get(b.name) ??
-      native.mutexes.get(b.name) ??
-      threads.nativeFunctions.get(b.name) ??
-      sys.data.get(b.name) ??
-      cxx.data.get(b.name) ??
-      objc.resolveData(b.name) ??
-      dispatch.data.get(b.name) ??
-      cg.data.get(b.name) ??
-      ((b.name === "_glGetError" && native.errorCheck) || undefined);
-    if (data !== null && data !== undefined) return data;
-    const fn = layers.funcs.get(b.name);
-    if (!fn && b.weak) return null;
+    const { address, host } = lookup.find(b.name);
+    if (address !== null && address !== undefined) return address;
+    if (!host && b.weak) return null;
     // Lazy slots are callable. Unknown eager symbols may instead be data. Give
     // each a unique unmapped page so a dereference faults at the first use.
-    if (!fn && b.mode !== "lazy") {
+    if (!host && b.mode !== "lazy") {
       let page = deferred.get(b.name);
       if (page === undefined) {
         if (deferred.size >= MAX_DEFERRED) throw Error("Too many unresolved eager imports");
@@ -142,7 +170,7 @@ function loadImage(context: ImportContext, layers: Layers, memory: MachOMemory):
       }
       return page;
     }
-    return gates.hostGate(b, fn);
+    return gates.hostGate(b, host);
   });
 }
 
@@ -158,7 +186,8 @@ export function linkGuest(context: ImportContext, layers: Layers) {
     write32: (p, v) => write32(cpu, p, v),
   };
   mapGates(context, layers.calls);
-  const load = loadImage(context, layers, memory);
+  const lookup = importLookup(context, layers);
+  const load = loadImage(context, lookup, memory);
   state.parts.remoteGraphics?.publishGates(gates.stubs);
   // Host kernels replace hot guest routines for the interpreter; translated code runs the
   // originals faster than a round trip that copies their buffers (BioShock: 21 to 30 FPS).
@@ -192,5 +221,5 @@ export function linkGuest(context: ImportContext, layers: Layers) {
       "Unresolved imports in this executable",
       unsupported.map(label).join("\n"),
     );
-  return { load, startup, unsupported };
+  return { load, startup, unsupported, lookup };
 }

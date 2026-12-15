@@ -14,6 +14,7 @@ export function appDetails(
   manager: StorageManagement,
   launch: (app: InstalledApplication) => void,
   refresh: () => Promise<void>,
+  showApi: (app: InstalledApplication) => Promise<void>,
   failure: (error: unknown) => void,
 ): (app: InstalledApplication, origin: HTMLElement) => void {
   const dialog = element("app-details", HTMLDialogElement);
@@ -27,6 +28,7 @@ export function appDetails(
   open.addEventListener("click", () => {
     if (selected) launch(selected);
   });
+  connectApi(() => selected, showApi, failure);
   remove.addEventListener(
     "click",
     action(async () => {
@@ -77,6 +79,27 @@ export function appDetails(
     dialog.showModal();
     void morph(dialog, origin, true);
   };
+}
+
+function connectApi(
+  selected: () => InstalledApplication | undefined,
+  show: (app: InstalledApplication) => Promise<void>,
+  failure: (error: unknown) => void,
+): void {
+  const button = element("details-api", HTMLButtonElement);
+  button.addEventListener(
+    "click",
+    action(async () => {
+      const app = selected();
+      if (!app) return;
+      button.disabled = true;
+      try {
+        await show(app);
+      } finally {
+        button.disabled = false;
+      }
+    }, failure),
+  );
 }
 
 function connectDelete(
