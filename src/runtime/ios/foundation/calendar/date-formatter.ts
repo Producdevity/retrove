@@ -182,11 +182,17 @@ export function installDateFormatter(host: DateFormatterHost): void {
       ? host.string(format(get(self), host.unixSeconds(args(Argument.First))))
       : 0,
   );
-  host.method(CLASS, false, "dateFromString:", (self, args) => {
+  const parse = (self: number, source: number): number => {
     const state = get(self);
-    if (!args(Argument.First) || !state.pattern) return 0;
-    const unix = parsePattern(state.pattern, host.text(args(Argument.First)), state.zone);
+    if (!source || !state.pattern) return 0;
+    const unix = parsePattern(state.pattern, host.text(source), state.zone);
     return unix === undefined ? 0 : host.createDate(unix);
+  };
+  host.method(CLASS, false, "dateFromString:", (self, args) => parse(self, args(Argument.First)));
+  host.method(CLASS, false, "getObjectValue:forString:range:error:", (self, args) => {
+    const date = parse(self, args(Argument.Second));
+    if (date && args(Argument.First)) host.write(args(Argument.First), date);
+    return Number(date !== 0);
   });
   host.method(CLASS, false, "dealloc", (self) => {
     states.delete(self);

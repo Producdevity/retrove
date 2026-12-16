@@ -7,7 +7,10 @@ const HANDLE_BYTES = 4;
 /** Reference-counted Quartz objects behind guest handles. */
 export class QuartzTable<T> {
   private readonly entries = new Map<number, { readonly value: T; refs: number }>();
-  constructor(private readonly memory: TableMemory) {}
+  constructor(
+    private readonly memory: TableMemory,
+    private readonly dispose: (value: T) => Promise<void> | void = () => {},
+  ) {}
   add(value: T): number {
     const pointer = this.memory.allocate(HANDLE_BYTES);
     if (pointer) this.entries.set(pointer, { value, refs: 1 });
@@ -28,10 +31,11 @@ export class QuartzTable<T> {
     entry.refs++;
     return pointer;
   }
-  release(pointer: number): void {
+  release(pointer: number): Promise<void> | void {
     const entry = this.entries.get(pointer);
     if (!entry || --entry.refs > 0) return;
     this.entries.delete(pointer);
     this.memory.free(pointer);
+    return this.dispose(entry.value);
   }
 }

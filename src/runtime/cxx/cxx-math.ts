@@ -55,8 +55,8 @@ export function memoryMathImports(cpu: GuestMemory): Record<string, MathImport> 
       return encode(fraction);
     };
   }
-  funcs["_frexp"] = (a) => {
-    let value = f64(a, 0),
+  const split = (input: number, exponent: number): number => {
+    let value = input,
       exp = 0;
     if (Number.isFinite(value) && value !== 0) {
       let encoded = doubleWide(value),
@@ -74,10 +74,13 @@ export function memoryMathImports(cpu: GuestMemory): Record<string, MathImport> 
       );
       value = bits.getFloat64(0, true);
     }
-    write32(cpu, a(AFTER_DOUBLE), exp);
-    return doubleWide(value);
+    write32(cpu, exponent, exp);
+    return value;
   };
-  funcs["_ldexp"] = (a) => ldexp(f64(a, 0), a(AFTER_DOUBLE) | 0);
+  funcs["_frexp"] = (a) => doubleWide(split(f64(a, 0), a(AFTER_DOUBLE)));
+  funcs["_frexpf"] = (a) => floatWord(split(f32(a, 0), a(Arg.Second)));
+  funcs["_ldexp"] = (a) => doubleWide(ldexp(f64(a, 0), a(AFTER_DOUBLE) | 0));
+  funcs["_ldexpf"] = (a) => floatWord(ldexp(f32(a, 0), a(Arg.Second) | 0));
   funcs["___sincos_stret"] = (a) => {
     const n = f64(a, Arg.Second);
     writeDouble(a(Arg.First), Math.sin(n));
@@ -93,10 +96,10 @@ export function memoryMathImports(cpu: GuestMemory): Record<string, MathImport> 
   return funcs;
 }
 
-function ldexp(value: number, exponent: number): bigint {
+function ldexp(value: number, exponent: number): number {
   let x = value,
     n = exponent;
-  if (!Number.isFinite(x) || x === 0) return doubleWide(x);
+  if (!Number.isFinite(x) || x === 0) return x;
   n = Math.max(-EXPONENT_CLAMP, Math.min(EXPONENT_CLAMP, n));
   if (n > MAX_EXPONENT) {
     x *= RADIX ** MAX_EXPONENT;
@@ -114,5 +117,5 @@ function ldexp(value: number, exponent: number): bigint {
       n -= SCALE_DOWN;
     }
   }
-  return doubleWide(x * RADIX ** n);
+  return x * RADIX ** n;
 }

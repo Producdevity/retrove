@@ -49,7 +49,7 @@ async function tapApp(t, configure = async () => {}) {
     await settle();
     return calls.splice(0).map(([name]) => name);
   };
-  return Object.assign(app, {x});
+  return Object.assign(app, {x, screen, settle});
 }
 
 test('a tap calls the recognizer action and cancels the touch in the view', async t => {
@@ -111,4 +111,23 @@ test('presenting and dismissing a controller moves its view and calls the comple
   assert.equal(await x.send(await x.send(shown,'view'),'superview'), 0);
   done.push(...app.calls.splice(0).map(([name]) => name));
   assert.deepEqual(done, ['tapped','ended']);
+});
+
+test('a swipe in its direction takes the touch from the view; the other way leaves it', async t => {
+  let swipe = 0;
+  const app = await tapApp(t, async (x, {view, recognizer}, delegate) => {
+    await x.send(view,'removeGestureRecognizer:',recognizer);
+    swipe = await x.send(await x.send(x.cls('UISwipeGestureRecognizer'),'alloc'),'initWithTarget:action:',delegate,x.sel('tapped:'));
+    await x.send(swipe,'setDirection:',1);
+    await x.send(view,'addGestureRecognizer:',swipe);
+  });
+  const drag = async direction => {
+    app.screen.touch('pointerdown',150,100);
+    for (const distance of [20,50,80]) app.screen.touch('pointermove',150 + direction * distance,100);
+    app.screen.touch('pointerup',150 + direction * 80,100);
+    await app.settle();
+    return app.calls.splice(0).map(([name]) => name);
+  };
+  assert.deepEqual(await drag(1), ['began','tapped','cancelled']);
+  assert.deepEqual(await drag(-1), ['began','ended']);
 });

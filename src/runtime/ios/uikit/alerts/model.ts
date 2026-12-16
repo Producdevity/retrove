@@ -1,11 +1,12 @@
 import { AlertCallback } from "./types";
-import type { AlertLifecycleHost, AlertPresentation, AlertState } from "./types";
+import type { AlertCallbacks, AlertLifecycleHost, AlertPresentation, AlertState } from "./types";
 export class Alerts {
   private readonly states = new Map<number, AlertState>();
   private readonly selections = new Map<number, number | undefined>();
   constructor(
     private readonly host: AlertLifecycleHost,
     private readonly present: AlertPresentation,
+    private readonly callbacks: AlertCallbacks = AlertCallback,
   ) {}
   get(pointer: number): AlertState {
     let state = this.states.get(pointer);
@@ -15,6 +16,7 @@ export class Alerts {
         message: undefined,
         buttons: [],
         cancel: -1,
+        destructive: -1,
         delegate: 0,
         firstOther: -1,
         phase: "hidden",
@@ -45,14 +47,14 @@ export class Alerts {
     state.held = true;
     state.phase = "presenting";
     try {
-      await this.notify(state, AlertCallback.WillPresent, [pointer]);
+      await this.notify(state, this.callbacks.WillPresent, [pointer]);
       if (state.phase !== "presenting") return;
       state.output = this.present(state, (index) => {
         if (state.phase === "visible" && !this.selections.has(pointer))
           this.selections.set(pointer, index);
       });
       state.phase = "visible";
-      await this.notify(state, AlertCallback.DidPresent, [pointer]);
+      await this.notify(state, this.callbacks.DidPresent, [pointer]);
     } catch (error) {
       await this.hide(pointer, state);
       throw error;
@@ -75,15 +77,15 @@ export class Alerts {
     const held = state.held;
     state.held = false;
     try {
-      if (user) await this.notify(state, AlertCallback.Click, [pointer, index]);
-      await this.notify(state, AlertCallback.WillDismiss, [pointer, index]);
+      if (user) await this.notify(state, this.callbacks.Click, [pointer, index]);
+      await this.notify(state, this.callbacks.WillDismiss, [pointer, index]);
     } finally {
       state.output?.close();
       state.output = undefined;
       state.phase = "hidden";
       this.selections.delete(pointer);
       try {
-        await this.notify(state, AlertCallback.DidDismiss, [pointer, index]);
+        await this.notify(state, this.callbacks.DidDismiss, [pointer, index]);
       } finally {
         if (held) await this.host.release(pointer);
       }
@@ -96,8 +98,8 @@ export class Alerts {
       if (!state || state.phase !== "visible") continue;
       if (selection !== undefined) await this.dismiss(pointer, selection, true);
       else if (state.cancel >= 0) {
-        const handlesCancel = this.host.responds(state.delegate, AlertCallback.Cancel);
-        if (handlesCancel) await this.notify(state, AlertCallback.Cancel, [pointer]);
+        const handlesCancel = this.host.responds(state.delegate, this.callbacks.Cancel);
+        if (handlesCancel) await this.notify(state, this.callbacks.Cancel, [pointer]);
         await this.dismiss(pointer, state.cancel, !handlesCancel);
       }
     }

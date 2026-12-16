@@ -38,6 +38,7 @@ export const GL = {
   UnsignedByte: 0x1401,
   AlphaTest: 0x0bc0,
   Lighting: 0x0b50,
+  Light0: 0x4000,
   Fog: 0x0b60,
   Normalize: 0x0ba1,
   RescaleNormal: 0x803a,

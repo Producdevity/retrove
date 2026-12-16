@@ -6,7 +6,7 @@ async function setup(t,callback,local=false){
  let thread=2,position=0;const bytes=Uint8Array.of(1,2,3,255);
  const x=await fixture(t,callback,new Map(),(cpu,heap)=>{
   const errno=heap.zero(4);return {threads:{funcs:{_pthread_self:()=>thread}},sys:{funcs:{___error:()=>errno,
-   _open:()=>{position=0;return 42;},_fstat:a=>{write32(cpu,a(1)+60,bytes.length);return 0;},
+   _stat:()=>-1,_open:()=>{position=0;return 42;},_fstat:a=>{write32(cpu,a(1)+60,bytes.length);return 0;},
    _read:a=>{const chunk=bytes.subarray(position,position+a(2));position+=chunk.length;cpu.write(a(1),chunk);return chunk.length;},_close:()=>0
   }}};
  });

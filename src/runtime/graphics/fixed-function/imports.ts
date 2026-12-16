@@ -7,8 +7,9 @@ import { installArrays, prepareArrays } from "./array-bindings";
 import { installTextures } from "./texture-bindings";
 import { installQueries } from "./queries";
 import { installFog } from "./fog";
+import { installLighting } from "./lighting";
+import { isLight } from "./lighting-shader";
 import { AlphaFunction } from "./texture-environment";
-const HEX_RADIX = 16;
 const DrawArguments = { DrawArrays: 3, DrawElements: 4 } as const;
 const FIXED_CAPABILITIES: ReadonlySet<number> = new Set([
   GL.AlphaTest,
@@ -47,6 +48,7 @@ function installBindings(
   installTextures(bridge, current, formats);
   installQueries(bridge, current);
   installFog(bridge, () => current().fog);
+  installLighting(bridge, current);
 }
 export function installFixedFunction(host: FixedHost): () => void {
   const bridge = new GraphicsBridge(host),
@@ -74,9 +76,7 @@ export function installFixedFunction(host: FixedHost): () => void {
         state.texture().enabled = enabled;
         return undefined;
       }
-      if (FIXED_CAPABILITIES.has(cap)) {
-        if (enabled && cap === GL.Lighting)
-          throw new Error(`Unsupported ES 1 rendering capability 0x${cap.toString(HEX_RADIX)}.`);
+      if (FIXED_CAPABILITIES.has(cap) || isLight(cap)) {
         if (enabled) state.capabilities.add(cap);
         else state.capabilities.delete(cap);
         return undefined;
@@ -87,7 +87,7 @@ export function installFixedFunction(host: FixedHost): () => void {
     const state = current(),
       cap = args(0);
     if (cap === GL.Texture2D) return Number(state.texture().enabled);
-    if (FIXED_CAPABILITIES.has(cap)) return Number(state.capabilities.has(cap));
+    if (FIXED_CAPABILITIES.has(cap) || isLight(cap)) return Number(state.capabilities.has(cap));
     return bridge.call("IsEnabled", [cap]);
   });
   bridge.register("AlphaFunc", (args) => {

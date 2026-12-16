@@ -1,6 +1,7 @@
 import { GeometryField, WORD_BYTES } from "../../abi/scalars";
 import type { TouchBase } from "./context";
 import { isLandscape } from "../screen";
+import { autoresized } from "./autoresizing";
 import { applyAnimation, createViewData, type Rect, type ViewData } from "./view-data";
 
 const MAX_CLASS_DEPTH = 64;
@@ -9,6 +10,8 @@ const SUPERCLASS_OFFSET = WORD_BYTES;
 export interface ViewKit {
   data: (pointer: number) => ViewData;
   setFrame: (self: number, rect: Rect) => number;
+  /** Applies the autoresizing masks of a view whose bounds were `before`. */
+  resizeSubviews: (view: ViewData, before: Rect) => void;
   detach: (self: number) => void;
   attach: (parent: number, child: number) => void;
   bounds: () => Rect;
@@ -36,6 +39,19 @@ export function createViewKit(base: TouchBase): ViewKit {
     state.views.set(pointer, created);
     return created;
   };
+  const resizeSubviews = (view: ViewData, before: Rect): void => {
+    const [, , oldWidth, oldHeight] = before,
+      [, , width, height] = view.bounds;
+    if ((oldWidth === width && oldHeight === height) || view.autoresizesSubviews === 0) return;
+    for (const child of view.children) {
+      const { frame, autoresizingMask } = data(child);
+      if (autoresizingMask)
+        setFrame(
+          child,
+          autoresized(frame, autoresizingMask, [oldWidth, oldHeight], [width, height]),
+        );
+    }
+  };
   const setFrame = (self: number, rect: Rect): number => {
     const view = data(self);
     applyAnimation(
@@ -43,7 +59,8 @@ export function createViewKit(base: TouchBase): ViewKit {
       "layoutAnimation",
       state.animation ?? services.animationGroups.get().context(),
     );
-    const [, , width, height] = rect;
+    const [, , width, height] = rect,
+      before: Rect = [...view.bounds];
     if (
       view.bounds[GeometryField.Width] !== width ||
       view.bounds[GeometryField.Height] !== height
@@ -54,6 +71,7 @@ export function createViewKit(base: TouchBase): ViewKit {
     view.frame = rect;
     view.bounds[GeometryField.Width] = width;
     view.bounds[GeometryField.Height] = height;
+    resizeSubviews(view, before);
     return self;
   };
   const detach = (self: number): void => {
@@ -86,5 +104,5 @@ export function createViewKit(base: TouchBase): ViewKit {
     data(self).hidden = false;
     if (!data(self).bounds[GeometryField.Width]) setFrame(self, bounds());
   };
-  return { data, setFrame, detach, attach, bounds, key };
+  return { data, setFrame, resizeSubviews, detach, attach, bounds, key };
 }

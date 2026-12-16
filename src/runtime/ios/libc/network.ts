@@ -17,6 +17,7 @@ import {
   type SocketResult,
 } from "./loopback-network";
 import { resolverImports } from "./network-resolver";
+import { interfaceImports } from "./network-interfaces";
 import { selectSockets } from "./network-select";
 
 export type { DescriptorTable } from "./loopback-network";
@@ -110,6 +111,7 @@ export function networkImports(
   const fail = (code: number): number => network.fail(code);
   return {
     ...resolverImports(cpu, heap, fail),
+    ...interfaceImports(cpu, network),
     _socket: (a) => {
       const type = a(Socket.Type);
       if (a(Socket.Domain) !== AF_INET) return fail(Errno.AddressFamilyUnsupported);

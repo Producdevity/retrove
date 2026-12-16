@@ -15,12 +15,15 @@ import type { installToolbars } from "../toolbar/bindings";
 import type { installPageControls } from "../page-control/bindings";
 import type { installSegmentedControls } from "../segmented-control/bindings";
 import type { installSwitches } from "../switch";
+import type { installProgressViews } from "../progress-view";
 import type { WebViews } from "../web-view";
 import type { installTextFields } from "../text-field/bindings";
 import type { installScrollViews } from "../scroll/bindings";
 import type { installTables } from "../table/bindings";
 import type { installColors } from "../colors";
 import type { installControllerNibs } from "../nib/controllers";
+import type { ControllerTree } from "../navigation/host";
+import type { ViewAppearance } from "./appearance";
 import type { Gestures } from "../gesture/gestures";
 import type { UIImages } from "../image/uikit-images";
 import type { ViewKit } from "./kit";
@@ -67,6 +70,13 @@ export interface TouchParams {
   loadNib: (name: string, owner: number, bundle: number) => Promise<number>;
   readFile: (path: string) => Promise<Uint8Array | undefined>;
   currentThread?: (() => number) | undefined;
+  /** Sends a message whose result is a structure and returns that structure's words. */
+  sendStructure: (
+    self: number,
+    selector: string,
+    args: number[],
+    words: number,
+  ) => Promise<number[]>;
   /** Calls a guest block with its arguments after the block pointer. */
   callBlock: (block: number, args: number[]) => Promise<unknown>;
   movieVideo?: ((view: number) => HTMLElement | null | undefined) | undefined;
@@ -89,6 +99,8 @@ export interface TouchRecord {
   point: PointLike;
   down: PointerSample;
   deferred: boolean;
+  /** A recognizer took the touch, so its view no longer receives it. */
+  claimed?: boolean;
   phase: number;
   previous: PointLike;
   time: number;
@@ -114,6 +126,7 @@ export interface TouchState {
   readonly inputMetrics: InputMetrics;
   readonly ignoredPointers: Set<number>;
   window: number;
+  firstResponder: number;
   screen: number;
   canvas: HTMLCanvasElement | null | undefined;
   events: AbortController | undefined;
@@ -133,6 +146,7 @@ export function createTouchState(): TouchState {
     inputMetrics: new InputMetrics(),
     ignoredPointers: new Set(),
     window: 0,
+    firstResponder: 0,
     screen: 0,
     canvas: undefined,
     events: undefined,
@@ -147,6 +161,7 @@ export interface Services {
   basicAnimations: Late<ReturnType<typeof installBasicAnimations>>;
   transactions: Late<ReturnType<typeof installTransactions>>;
   alerts: Late<ReturnType<typeof installAlerts>>;
+  actionSheets: Late<ReturnType<typeof installAlerts>>;
   textViews: Late<ReturnType<typeof installLabels>>;
   pickerViews: Late<ReturnType<typeof installPickers>>;
   controls: Late<ReturnType<typeof installControls>>;
@@ -154,6 +169,7 @@ export interface Services {
   pageControls: Late<ReturnType<typeof installPageControls>>;
   segmentedControls: Late<ReturnType<typeof installSegmentedControls>>;
   switches: Late<ReturnType<typeof installSwitches>>;
+  progressViews: Late<ReturnType<typeof installProgressViews>>;
   webViews: Late<WebViews>;
   textFields: Late<ReturnType<typeof installTextFields>>;
   scrollers: Late<ReturnType<typeof installScrollViews>>;
@@ -162,6 +178,8 @@ export interface Services {
   imageViews: Late<UIImages>;
   gestures: Late<Gestures>;
   controllerNibs: Late<ReturnType<typeof installControllerNibs>>;
+  controllerTree: Late<ControllerTree>;
+  appearance: Late<ViewAppearance>;
 }
 export function createServices(): Services {
   return {
@@ -169,6 +187,7 @@ export function createServices(): Services {
     basicAnimations: new Late("UIKit basic animations"),
     transactions: new Late("UIKit transactions"),
     alerts: new Late("UIKit alerts"),
+    actionSheets: new Late("UIKit action sheets"),
     textViews: new Late("UIKit labels"),
     pickerViews: new Late("UIKit pickers"),
     controls: new Late("UIKit controls"),
@@ -176,6 +195,7 @@ export function createServices(): Services {
     pageControls: new Late("UIKit page controls"),
     segmentedControls: new Late("UIKit segmented controls"),
     switches: new Late("UIKit switches"),
+    progressViews: new Late("UIKit progress views"),
     webViews: new Late("UIKit web views"),
     textFields: new Late("UIKit text fields"),
     scrollers: new Late("UIKit scroll views"),
@@ -184,6 +204,8 @@ export function createServices(): Services {
     imageViews: new Late("UIKit images"),
     gestures: new Late("UIKit gesture recognizers"),
     controllerNibs: new Late("UIKit controller nibs"),
+    controllerTree: new Late("UIKit controller tree"),
+    appearance: new Late("UIKit view appearance"),
   };
 }
 export interface TouchBase extends TouchParams {

@@ -27,6 +27,17 @@ export async function connectOutlet(
     await host.send(self, setter, [value]);
     return;
   }
+  if (!(await storeInstanceObject(host, self, key, value)))
+    throw new Error("Nib outlet does not exist: " + key);
+}
+type InstanceHost = Pick<OutletHost, "read" | "write" | "cString" | "retain" | "release">;
+/** Stores an object in the instance variable named `key` or `_key`; false when there is none. */
+export async function storeInstanceObject(
+  host: InstanceHost,
+  self: number,
+  key: string,
+  value: number,
+): Promise<boolean> {
   for (let cls = host.read(self); cls; cls = host.read(cls + ClassField.Parent)) {
     const info = host.read(cls + ClassField.ReadOnly),
       list = host.read(info + ReadOnlyField.Ivars);
@@ -45,12 +56,12 @@ export async function connectOutlet(
         offset < WORD_BYTES ||
         offset + WORD_BYTES > host.read(info + ReadOnlyField.InstanceBytes)
       )
-        throw new Error("Invalid nib object outlet.");
+        throw new Error("Instance variable does not hold an object: " + name);
       const previous = host.read(self + offset);
-      host.write(self + offset, host.retain(value));
-      await host.release(previous);
-      return;
+      host.write(self + offset, value && host.retain(value));
+      if (previous) await host.release(previous);
+      return true;
     }
   }
-  throw new Error("Nib outlet does not exist: " + key);
+  return false;
 }

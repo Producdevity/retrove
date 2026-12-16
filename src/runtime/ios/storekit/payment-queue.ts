@@ -6,17 +6,13 @@ const QUEUE_CLASS = "SKPaymentQueue";
 const TRANSACTION_CLASS = "SKPaymentTransaction";
 /** SKPaymentTransactionStateFailed. */
 const STATE_FAILED = 2;
-interface PaymentHost extends ServiceHost {
-  /** An autoreleased NSArray holding `values`. */
-  array(values: readonly number[]): number;
-}
 interface FailedTransaction {
   readonly payment: number;
   readonly error: number;
 }
 
 /** A queue for a device where purchases are turned off: payments and restores always fail. */
-export function installPaymentQueue(host: PaymentHost): void {
+export function installPaymentQueue(host: ServiceHost): void {
   const queueClass = host.hostClass(QUEUE_CLASS, "NSObject"),
     observers = new Set<number>(),
     pending = new Set<number>();
@@ -58,7 +54,7 @@ export function installPaymentQueue(host: PaymentHost): void {
 }
 
 /** SKPaymentTransaction; returns a factory for failed transactions the caller owns. */
-function installTransactions(host: PaymentHost): (payment: number) => number {
+function installTransactions(host: ServiceHost): (payment: number) => number {
   const transactionClass = host.hostClass(TRANSACTION_CLASS, "NSObject"),
     transactions = new Map<number, FailedTransaction>();
   host.method(TRANSACTION_CLASS, false, "transactionState", () => STATE_FAILED);

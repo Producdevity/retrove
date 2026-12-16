@@ -42,11 +42,17 @@ export function collectionFunctions(
     _CFArrayGetValueAtIndex: (a) => at(collections.array(a(0)), a(1)),
     _CFArrayAppendValue: (a) => collections.appendArray(a(0), a(1)),
     _CFArrayRemoveValueAtIndex: (a) => collections.removeArray(a(0), a(1)),
+    _CFArrayRemoveAllValues: (a) => collections.clearArray(a(0)),
     _CFArrayGetFirstIndexOfValue: rangeIndex,
     _CFArrayContainsValue: async (a) => Number((await rangeIndex(a)) >= 0),
     _CFDictionaryCreateMutable: (a) => collections.create(DICTIONARY_CLASS, a, true),
     _CFDictionarySetValue: (a) => collections.changeDictionary(a(0), a(1), a(Argument.Third), true),
     _CFDictionaryGetValue: (a) => collections.dictionaryValue(a(0), a(1)),
+    _CFDictionaryGetValueIfPresent: async (a) => {
+      const value = await collections.dictionaryValue(a(0), a(1));
+      if (value && a(Argument.Third)) host.write(a(Argument.Third), value);
+      return Number(Boolean(value));
+    },
     _CFDictionaryRemoveValue: (a) => collections.changeDictionary(a(0), a(1), 0),
     _CFDictionaryAddValue: (a) => collections.changeDictionary(a(0), a(1), a(Argument.Third)),
   };

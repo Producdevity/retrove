@@ -5,12 +5,16 @@ export const MAIN_THREAD_ID = 1;
 export const DataField = { Bytes: 4, Length: 8 } as const;
 export const NotificationField = { Name: 4, Sender: 8, UserInfo: 12 } as const;
 export const NOTIFICATION_BYTES = 16;
-export const ErrorDomain = { Cocoa: "NSCocoaErrorDomain", URL: "NSURLErrorDomain" } as const;
+export const ErrorDomain = {
+  Cocoa: "NSCocoaErrorDomain",
+  URL: "NSURLErrorDomain",
+  POSIX: "NSPOSIXErrorDomain",
+} as const;
 export const JSON_READ_CORRUPT_ERROR = 3840;
 export const JSON_PRETTY_PRINTED = 1;
 export const JSON_INDENT = 2;
 export const UrlError = { Offline: -1009, MissingFile: -1100 } as const;
-export const NAVIGATION_TYPE_OTHER = 5;
+export const NavigationType = { LinkClicked: 0, Other: 5 } as const;
 export const PHYSICAL_MEMORY_BYTES = 0x4000_0000n;
 export const PROCESSOR_COUNT = 1;
 export const NOT_FOUND = 0x7fff_ffff;
@@ -65,7 +69,6 @@ export const HttpStatusText: Record<number, string> = {
 export const DEFAULT_HTTP_STATUS = 200;
 export const SECONDS_PER_MILLISECOND_DIVISOR = 1000;
 export const SUPPORTED_REQUEST_PROTOCOLS = ["https:", "http:", "file:"];
-export const MAX_EXPRESSION_PREVIEW = 96;
 export const BYTES_PER_WORD = 4;
 export const PAIR_STEP = 2;
 export const MERGE_FACTOR = 2;

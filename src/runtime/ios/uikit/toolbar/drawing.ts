@@ -25,6 +25,8 @@ export interface ItemPaint {
   readonly style: number;
   readonly enabled: boolean;
   readonly pressed: boolean;
+  /** The item's own tint as 0–1 RGB(A). */
+  readonly tint?: readonly number[] | undefined;
   readonly title?: string | undefined;
   readonly glyph?: string | undefined;
   readonly image?: number | undefined;
@@ -41,11 +43,11 @@ function shade(rgb: Rgb, factor: number): string {
     Math.round(Math.min(1, Math.max(0, value * factor)) * CHANNEL_MAX);
   return `rgb(${channel(rgb.red)},${channel(rgb.green)},${channel(rgb.blue)})`;
 }
+function tinted([red = 0, green = 0, blue = 0]: readonly number[]): Rgb {
+  return { red, green, blue };
+}
 function base(bar: BarPaint): Rgb {
-  if (bar.tint) {
-    const [red = 0, green = 0, blue = 0] = bar.tint;
-    return { red, green, blue };
-  }
+  if (bar.tint) return tinted(bar.tint);
   return bar.style === BarStyle.Default ? BarColor.Blue : BarColor.Black;
 }
 function roundedRect(context: Context, x: number, y: number, width: number, height: number): void {
@@ -54,7 +56,7 @@ function roundedRect(context: Context, x: number, y: number, width: number, heig
 }
 function drawButton(context: Context, item: ItemPaint, y: number, rgb: Rgb): void {
   if (item.style === BarItemStyle.Plain) return;
-  const color = item.style === BarItemStyle.Done ? BarColor.Done : rgb,
+  const color = item.style === BarItemStyle.Done && !item.tint ? BarColor.Done : rgb,
     factor = item.pressed ? Shade.Pressed : 1,
     gradient = context.createLinearGradient(0, y, 0, y + ToolbarMetric.ButtonHeight);
   gradient.addColorStop(0, shade(color, Shade.Light * factor));
@@ -118,7 +120,7 @@ export function drawToolbar(
       context.save();
       context.translate(x, 0);
       context.globalAlpha = item.enabled ? 1 : DISABLED_ALPHA;
-      drawButton(context, item, buttonY, rgb);
+      drawButton(context, item, buttonY, item.tint ? tinted(item.tint) : rgb);
       drawContent(context, item, centerY, drawImage);
       context.restore();
     }

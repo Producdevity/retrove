@@ -92,6 +92,7 @@ async function openAsset(
     if (player.video !== video) return;
     player.blobURL = URL.createObjectURL(blob);
     video.src = player.blobURL;
+    if (player.initialTime > 0) video.currentTime = player.initialTime;
     mediaHost.append(video);
     diagnostic("info", "movie", "Opened movie from bundle", { path, bytes: blob.size });
     if ((player.prepared && player.autoplay) || player.wantsPlay) playElement(player);

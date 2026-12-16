@@ -1,8 +1,27 @@
-import { MAX_EXPRESSION_PREVIEW, NAVIGATION_TYPE_OTHER, UrlError } from "./constants";
+import { DataField, NavigationType, UrlError } from "./constants";
+import { Argument } from "../../objc/host";
+import { dataURL, embedFiles } from "../page-resources";
+import type { PageNavigation } from "../../uikit/web-page";
 import type { FoundationContext } from "./types";
 
 const WEB_VIEW = "UIWebView";
 const SHOULD_START = "webView:shouldStartLoadWithRequest:navigationType:";
+/** A data object as the HTML that shows it: markup as it is, anything else embedded. */
+function documentPage(bytes: Uint8Array, type: string, encoding: string): string {
+  if (!type || type === "text/html" || type === "application/xhtml+xml") {
+    let decoder: TextDecoder;
+    try {
+      decoder = new TextDecoder(encoding || "utf-8");
+    } catch {
+      decoder = new TextDecoder();
+    }
+    return decoder.decode(bytes);
+  }
+  const source = dataURL(bytes, type);
+  return type.startsWith("image/")
+    ? `<img src="${source}">`
+    : `<embed src="${source}" width="100%" height="100%">`;
+}
 interface WebLoad {
   req: number;
   loading: boolean;
@@ -10,7 +29,7 @@ interface WebLoad {
 }
 
 export function installWebViews(ctx: FoundationContext): void {
-  const { method, hostClass, state, text, string, send, h } = ctx;
+  const { method, hostClass, state, text, send, h } = ctx;
   hostClass(WEB_VIEW, "UIView");
   const delegates = new Map<number, number>();
   const loads = new Map<number, WebLoad>();
@@ -32,59 +51,106 @@ export function installWebViews(ctx: FoundationContext): void {
     loads.set(self, item);
     return item;
   };
-  method(WEB_VIEW, false, "loadHTMLString:baseURL:", (self, args) => {
-    const html = text(args(0));
-    const base = state.urls.get(args(1))?.href ?? "about:blank";
+  const follow = async (self: number, target: PageNavigation) => {
+    const request = await send(h.classPointer("NSURLRequest"), "requestWithURL:", [
+      h.url(new URL(target.url)),
+    ]);
+    const type = target.clicked ? NavigationType.LinkClicked : NavigationType.Other;
+    if (await mayStart(ctx, delegateOf(self), self, Number(request), type))
+      await startRequest(ctx, delegateOf(self), self, begin(self, ctx.retain(Number(request))));
+  };
+  const loadPage = (self: number, html: string, baseURL: number) => {
+    const base = state.urls.get(baseURL)?.href ?? `applewebdata://${crypto.randomUUID()}/`;
     const item = begin(self, 0);
     state.mainRequests.push(async () => {
       if (item.cancelled) return;
       await send(delegateOf(self), "webViewDidStartLoad:", [self], true);
-      ctx.webViews.load(self, html, base, () => {
+      const finished = () => {
         state.mainRequests.push(async () => {
           if (item.cancelled) return;
           item.loading = false;
           await send(delegateOf(self), "webViewDidFinishLoad:", [self], true);
         });
+      };
+      const page = await embedFiles(html, base, (path) => readFile(ctx, path));
+      if (item.cancelled) return;
+      ctx.webViews.load(self, page, base, finished, (target) => {
+        state.mainRequests.push(() => follow(self, target));
       });
     });
-  });
+  };
+  method(WEB_VIEW, false, "loadHTMLString:baseURL:", (self, args) =>
+    loadPage(self, text(args(0)), args(1)),
+  );
+  method(WEB_VIEW, false, "loadData:MIMEType:textEncodingName:baseURL:", (self, args) =>
+    loadPage(
+      self,
+      documentPage(
+        ctx.cpu.read(
+          ctx.read(args(Argument.First) + DataField.Bytes),
+          ctx.read(args(Argument.First) + DataField.Length),
+        ),
+        args(Argument.Second) ? text(args(Argument.Second)) : "",
+        args(Argument.Third) ? text(args(Argument.Third)) : "",
+      ),
+      args(Argument.Fourth),
+    ),
+  );
   method(WEB_VIEW, false, "loadRequest:", (self, args) => {
-    const request = args(0);
-    const item = begin(self, ctx.retain(request));
-    state.mainRequests.push(() => runRequest(ctx, () => delegateOf(self), self, request, item));
+    const item = begin(self, ctx.retain(args(0)));
+    state.mainRequests.push(async () => {
+      if (item.cancelled) return;
+      if (await mayStart(ctx, delegateOf(self), self, item.req, NavigationType.Other))
+        await startRequest(ctx, delegateOf(self), self, item);
+      else item.loading = false;
+    });
   });
-  method(WEB_VIEW, false, "stringByEvaluatingJavaScriptFromString:", (_, args) => {
-    const expression = text(args(0))
+  installScripts(ctx);
+}
+async function readFile(
+  { send, string, h, read, cpu }: FoundationContext,
+  path: string,
+): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  const data = Number(
+    await send(h.classPointer("NSData"), "dataWithContentsOfFile:", [string(path)]),
+  );
+  return data
+    ? Uint8Array.from(cpu.read(read(data + DataField.Bytes), read(data + DataField.Length)))
+    : undefined;
+}
+function installScripts({ method, text, string, h, webViews }: FoundationContext): void {
+  method(WEB_VIEW, false, "stringByEvaluatingJavaScriptFromString:", async (self, args) => {
+    const source = text(args(0));
+    const result = await webViews.evaluate(self, source);
+    if (result !== undefined) return string(result);
+    const expression = source
       .trim()
       .replace(/;$/, "")
       .replace(/^window\./, "");
     if (expression === "navigator.userAgent") return string(globalThis.navigator?.userAgent ?? "");
     if (expression === "navigator.language") return string(h.primaryLanguage());
-    throw new Error(
-      `Unsupported guest UIWebView expression: ${expression.slice(0, MAX_EXPRESSION_PREVIEW)}`,
-    );
+    return string("");
   });
 }
-
-async function runRequest(
-  ctx: FoundationContext,
-  delegateOf: () => number,
+function mayStart(
+  { lookup, read, send }: FoundationContext,
+  delegate: number,
   view: number,
   request: number,
+  type: number,
+): Promise<boolean> {
+  if (!delegate || !lookup(read(delegate), SHOULD_START)) return Promise.resolve(true);
+  return send(delegate, SHOULD_START, [view, request, type]).then(Boolean);
+}
+async function startRequest(
+  ctx: FoundationContext,
+  delegate: number,
+  view: number,
   item: WebLoad,
 ): Promise<void> {
-  const { state, send, lookup, read } = ctx;
-  if (item.cancelled) return;
-  const delegate = delegateOf();
-  const target = state.requests.get(request);
+  const { state, send } = ctx;
+  const target = state.requests.get(item.req);
   const url = target === undefined ? undefined : state.urls.get(target);
-  if (delegate && lookup(read(delegate), SHOULD_START)) {
-    const allowed = await send(delegate, SHOULD_START, [view, request, NAVIGATION_TYPE_OTHER]);
-    if (!allowed) {
-      item.loading = false;
-      return;
-    }
-  }
   await send(delegate, "webViewDidStartLoad:", [view], true);
   item.loading = false;
   if (!url || url.href === "about:blank") {

@@ -12,7 +12,9 @@ const TRANSFORM_FLOATS = 6;
 const HALF = 2;
 const Rect = { X: 0, Width: 2, Height: 3 } as const;
 const Scale = { X: 1, Y: 2 } as const;
+const UI_WINDOW_LEVEL_STATUS_BAR = 1000;
 const UI_WINDOW_LEVEL_ALERT = 2000;
+const NULL_RECT = [Infinity, Infinity, 0, 0] as const;
 export interface GeometryHost {
   write(address: number, bytes: Uint8Array): void;
 }
@@ -48,6 +50,45 @@ const edges = (args: GuestArguments, first = 0): Edges => {
 };
 
 type Store = (destination: number, values: readonly number[]) => number;
+const isNull = ([left, top]: Edges) => left === Infinity || top === Infinity;
+const fromEdges = ([left, top, right, bottom]: Edges) => [left, top, right - left, bottom - top];
+
+function rectPairImports(store: Store): Record<string, GeometryImport> {
+  return {
+    _CGRectEqualToRect: (a) => {
+      const first = edges(a),
+        second = edges(a, RECT_FLOATS);
+      if (isNull(first) || isNull(second)) return Number(isNull(first) && isNull(second));
+      return Number(first.every((value, index) => value === second[index]));
+    },
+    _CGRectIntersection: (a) => {
+      const [l0, t0, r0, b0] = edges(a, 1),
+        [l1, t1, r1, b1] = edges(a, 1 + RECT_FLOATS);
+      const shared: Edges = [
+        Math.max(l0, l1),
+        Math.max(t0, t1),
+        Math.min(r0, r1),
+        Math.min(b0, b1),
+      ];
+      const [left, top, right, bottom] = shared;
+      const apart = isNull(shared) || left > right || top > bottom;
+      return store(a(0), apart ? NULL_RECT : fromEdges(shared));
+    },
+    _CGRectUnion: (a) => {
+      const first = edges(a, 1),
+        second = edges(a, 1 + RECT_FLOATS);
+      if (isNull(first)) return store(a(0), isNull(second) ? NULL_RECT : fromEdges(second));
+      if (isNull(second)) return store(a(0), fromEdges(first));
+      const [l0, t0, r0, b0] = first,
+        [l1, t1, r1, b1] = second;
+      return store(
+        a(0),
+        fromEdges([Math.min(l0, l1), Math.min(t0, t1), Math.max(r0, r1), Math.max(b0, b1)]),
+      );
+    },
+  };
+}
+
 function rectImports(store: Store): Record<string, GeometryImport> {
   return {
     _CGRectIsNull: (a) => Number(decode(a(0)) === Infinity || decode(a(1)) === Infinity),
@@ -64,7 +105,7 @@ function rectImports(store: Store): Record<string, GeometryImport> {
     },
     _CGRectIntegral: (a) => {
       const [x, y, right, bottom] = edges(a, 1);
-      if (x === Infinity || y === Infinity) return store(a(0), [Infinity, Infinity, 0, 0]);
+      if (x === Infinity || y === Infinity) return store(a(0), NULL_RECT);
       return store(a(0), [
         Math.floor(x),
         Math.floor(y),
@@ -96,8 +137,7 @@ function rectImports(store: Store): Record<string, GeometryImport> {
     _CGRectInset: (a) => {
       const [left, top, right, bottom] = edges(a, 1),
         [dx = 0, dy = 0] = floats(a, POINT_FLOATS, 1 + RECT_FLOATS);
-      if (left + dx > right - dx || top + dy > bottom - dy)
-        return store(a(0), [Infinity, Infinity, 0, 0]);
+      if (left + dx > right - dx || top + dy > bottom - dy) return store(a(0), NULL_RECT);
       return store(a(0), [left + dx, top + dy, right - left - dx - dx, bottom - top - dy - dy]);
     },
   };
@@ -115,9 +155,10 @@ export function geometry(cpu: GeometryHost, heap: GeometryHeap) {
     ["_CGPointZero", [0, 0]],
     ["_CGRectZero", [0, 0, 0, 0]],
     ["_CGSizeZero", [0, 0]],
-    ["_CGRectNull", [Infinity, Infinity, 0, 0]],
+    ["_CGRectNull", NULL_RECT],
     ["_CGAffineTransformIdentity", [1, 0, 0, 1, 0, 0]],
     ["_CATransform3DIdentity", IDENTITY3D],
+    ["_UIWindowLevelStatusBar", [UI_WINDOW_LEVEL_STATUS_BAR]],
     ["_UIWindowLevelAlert", [UI_WINDOW_LEVEL_ALERT]],
   ] as const)
     constants.set(name, store(heap.zero(values.length * FLOAT_BYTES), values));
@@ -126,6 +167,7 @@ export function geometry(cpu: GeometryHost, heap: GeometryHeap) {
     ...affineImports(store),
     ...transform3DImports(store),
     ...rectImports(store),
+    ...rectPairImports(store),
     _CGAffineTransformScale: (a) => {
       const [xx = 0, xy = 0, yx = 0, yy = 0, tx = 0, ty = 0] = floats(a, TRANSFORM_FLOATS, 1),
         [sx = 1, sy = 1] = floats(a, POINT_FLOATS, 1 + TRANSFORM_FLOATS);

@@ -1,7 +1,6 @@
-import { decodeCgBI } from "../../formats/cgbi";
+import { displayableImage } from "../../formats/displayable-image";
 import type { IpaArchive } from "./ipa";
 import { isRecord } from "../../../domain/validation";
-const PNG_MIME = "image/png";
 const ICON_READ_LIMIT = 8_388_608;
 
 function iconNames(info: Record<string, unknown>): string[] {
@@ -25,13 +24,5 @@ export async function extractIcon(ipa: IpaArchive): Promise<Blob | null> {
   const path = candidates[0];
   if (!path) return null;
   const bytes = await ipa.read(path, { maxBytes: ICON_READ_LIMIT });
-  const decoded = decodeCgBI(bytes);
-  if (!decoded) return new Blob([bytes], { type: PNG_MIME });
-  const canvas = document.createElement("canvas");
-  canvas.width = decoded.width;
-  canvas.height = decoded.height;
-  const context = canvas.getContext("2d");
-  if (!context) return null;
-  context.putImageData(new ImageData(decoded.rgba, decoded.width, decoded.height), 0, 0);
-  return new Promise((resolve) => canvas.toBlob(resolve, PNG_MIME));
+  return displayableImage(bytes);
 }

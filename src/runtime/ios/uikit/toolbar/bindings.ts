@@ -77,8 +77,11 @@ function properties(host: ToolbarHost, views: ToolbarViews, className: string): 
     views.changed(self);
   });
   host.method(className, false, "isTranslucent", (self) =>
-    Number(views.get(self).style === BarStyle.BlackTranslucent),
+    Number(views.get(self).translucent ?? views.get(self).style === BarStyle.BlackTranslucent),
   );
+  host.method(className, false, "setTranslucent:", (self, args) => {
+    views.get(self).translucent = Boolean(args(Argument.First));
+  });
   host.method(className, false, "layoutSubviews", (self) => views.layout(self));
   host.method(className, false, "sizeToFit", (self) => {
     const [x, y, width] = host.view(self).frame;

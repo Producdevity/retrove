@@ -1,7 +1,12 @@
+import type { Compatibility } from "../../../runtime/ios/coverage/compatibility";
 import { SectionKind, type ApiReport } from "../../../runtime/ios/coverage/report";
 import { node } from "../../../ui/dom";
 import { itemRow } from "./parts";
 
+export type UncountedMethods = Pick<Compatibility, "unidentified" | "uncertain">;
+const UNCERTAIN = "Possibly missing";
+const UNCERTAIN_NOTE =
+  "The game uses these names, and the classes shown lack them in Retrove. It may only use them on other classes that have them. Not counted.";
 const COPY = "Copy missing APIs";
 
 function missingItems(report: ApiReport) {
@@ -24,7 +29,7 @@ function missingItems(report: ApiReport) {
 export function missingText(
   app: string,
   report: ApiReport,
-  unidentified: readonly string[],
+  { unidentified, uncertain }: UncountedMethods,
 ): string {
   const lines = [`${app}: ${report.implemented} of ${report.total} iOS APIs implemented`];
   for (const { name, items } of missingItems(report))
@@ -35,6 +40,12 @@ export function missingText(
         ({ item, owner }) =>
           `- ${owner ? `${owner} ` : ""}${item.name}${item.optional ? " (optional)" : ""}`,
       ),
+    );
+  if (uncertain.length)
+    lines.push(
+      "",
+      UNCERTAIN,
+      ...uncertain.map(({ name, classes }) => `- ${name} (${classes.join(", ")})`),
     );
   if (unidentified.length)
     lines.push("", "Not public iOS API", ...unidentified.map((name) => `- ${name}`));
@@ -57,11 +68,8 @@ function copyButton(text: () => string): HTMLElement {
 }
 
 /** Everything a game uses that is missing, in one list. */
-export function missingView(
-  app: string,
-  report: ApiReport,
-  unidentified: readonly string[],
-): HTMLElement[] {
+export function missingView(app: string, report: ApiReport, game: UncountedMethods): HTMLElement[] {
+  const { unidentified, uncertain } = game;
   const listed = (title: string, rows: readonly HTMLElement[]): HTMLElement[] => {
     const box = node("div", "group"),
       list = node("ul", "api-items");
@@ -75,15 +83,21 @@ export function missingView(
       items.map(({ item, owner }) => itemRow(item, owner)),
     ),
   );
-  if (!frameworks.length && !unidentified.length) return [];
-  const others = unidentified.map((name) => {
-    const row = node("li", "unidentified");
+  if (!frameworks.length && !unidentified.length && !uncertain.length) return [];
+  const uncounted = (name: string, classes?: string): HTMLElement => {
+    const row = node("li", "uncounted");
     row.append(node("code", "", name));
+    if (classes) row.append(node("span", "api-note", classes));
     return row;
-  });
+  };
+  const others = unidentified.map((name) => uncounted(name)),
+    possible = uncertain.map(({ name, classes }) => uncounted(name, classes.join(", ")));
   return [
-    copyButton(() => missingText(app, report, unidentified)),
+    copyButton(() => missingText(app, report, game)),
     ...frameworks,
+    ...(possible.length
+      ? [...listed(UNCERTAIN, possible), node("p", "group-footer", UNCERTAIN_NOTE)]
+      : []),
     ...(others.length
       ? [
           ...listed("Not public iOS API", others),

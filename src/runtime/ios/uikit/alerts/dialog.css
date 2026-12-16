@@ -50,3 +50,6 @@
 .guest-alert-cancel {
   font-weight: 600 !important;
 }
+.guest-alert-buttons .guest-alert-destructive {
+  color: #c4001a;
+}

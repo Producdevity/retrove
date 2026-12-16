@@ -53,7 +53,7 @@ export function connectCompatibility(
       report,
       unit: "iOS APIs it uses are implemented",
       note: NOTE,
-      unidentified: report.unidentified,
+      game: report,
     });
   view.addEventListener("click", () => {
     if (latest) open(latest.app, latest.report);

@@ -167,6 +167,28 @@ export class ImageStore {
     if (image) cg.retain(pointer);
     return image;
   }
+  async fromContext(): Promise<number> {
+    const cg = this.coreGraphics(),
+      captured = cg?.imageContexts.capture();
+    if (!cg || !captured) return 0;
+    const { image, scale } = captured;
+    const pointer = this.fromCG(this.host.names.get("UIImage") ?? 0, image, scale, Orientation.Up);
+    await cg.release(image);
+    return pointer;
+  }
+  /** The image as a file, upright and at its full pixel size. */
+  async encode(pointer: number, type: string, quality?: number): Promise<Uint8Array | undefined> {
+    const image = this.images.get(pointer);
+    if (!image?.width || !image.height) return undefined;
+    const width = Math.round(image.width * image.scale),
+      height = Math.round(image.height * image.scale),
+      canvas = this.pixelCanvas(width, height);
+    this.draw(image, context2d(canvas), 0, 0, width, height);
+    const blob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob(resolve, type, quality);
+    });
+    return blob ? new Uint8Array(await blob.arrayBuffer()) : undefined;
+  }
   source(image: ImageRecord): ImageSurface {
     if (image.source) return image.source;
     const content =

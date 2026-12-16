@@ -5,6 +5,8 @@ export interface XMLHost extends FoundationHost {
   dataLength(pointer: number): number;
   readData(pointer: number, length: number): Uint8Array;
   data(bytes: Uint8Array): number;
+  /** The bytes a file URL names, or undefined for any other URL. */
+  contents(url: number): Promise<Uint8Array | undefined>;
   dictionary(attributes: Readonly<Record<string, string>>): number;
   error(code: number, domain: string): number;
   send(pointer: number, selector: string, args: number[], optional?: boolean): Promise<HostResult>;

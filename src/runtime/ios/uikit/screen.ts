@@ -1,3 +1,4 @@
+export const PIXELS_PER_POINT = 2;
 /** A screen in portrait points, with its pixel scale. */
 export interface ScreenSize {
   readonly width: number;
@@ -5,9 +6,17 @@ export interface ScreenSize {
   readonly scale: number;
 }
 /** iPhone5,1, the model reported by the Darwin sysctl and UIDevice bridges. */
-export const TALL_SCREEN: ScreenSize = Object.freeze({ width: 320, height: 568, scale: 2 });
+export const TALL_SCREEN: ScreenSize = Object.freeze({
+  width: 320,
+  height: 568,
+  scale: PIXELS_PER_POINT,
+});
 /** What a 4-inch iPhone gives apps built for 3.5-inch screens: a letterboxed 320×480. */
-export const LEGACY_SCREEN: ScreenSize = Object.freeze({ width: 320, height: 480, scale: 2 });
+export const LEGACY_SCREEN: ScreenSize = Object.freeze({
+  width: 320,
+  height: 480,
+  scale: PIXELS_PER_POINT,
+});
 export const Orientation = {
   UIInterfaceOrientationPortrait: 1,
   UIInterfaceOrientationPortraitUpsideDown: 2,

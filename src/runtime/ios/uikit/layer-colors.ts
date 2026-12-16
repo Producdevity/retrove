@@ -6,6 +6,7 @@ const STROKE_CENTER = 0.5;
 interface LayerColors extends ViewState {
   layerBackgroundColor?: number | undefined;
   borderColor?: number | undefined;
+  shadowColor?: number | undefined;
   borderWidth?: number | undefined;
 }
 interface LayerColorHost extends Pick<UIKitHost, "method"> {
@@ -18,6 +19,7 @@ export function installLayerColors(host: LayerColorHost): void {
   for (const [getter, setter, field] of [
     ["backgroundColor", "setBackgroundColor:", "layerBackgroundColor"],
     ["borderColor", "setBorderColor:", "borderColor"],
+    ["shadowColor", "setShadowColor:", "shadowColor"],
   ] as const) {
     host.method("CALayer", false, getter, (self) => host.view(self)[field] ?? 0);
     host.method("CALayer", false, setter, async (self, args) => {

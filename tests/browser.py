@@ -21,11 +21,13 @@ def graphics(tab):
     for context in ("webgl", "webgl2"):
         result = tab.evaluate("async kind => (await import('/tests/gles-browser.mjs')).render(kind)", context)
         print(context, "pixel", result["pixel"], "MSAA samples", result["samples"], flush=True)
+        print(tab.evaluate("async kind => (await import('/tests/lighting-browser.mjs')).renderLighting(kind)", context), flush=True)
 
 
 def quartz(tab):
     result = tab.evaluate("async () => (await import('/tests/quartz-browser.mjs')).renderQuartz()")
     print("Quartz pixels", result, flush=True)
+    print(tab.evaluate("async () => (await import('/tests/quartz-browser.mjs')).renderSurfaces()"), flush=True)
 
 
 def touch(tab):

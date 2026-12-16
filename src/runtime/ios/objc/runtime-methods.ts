@@ -3,7 +3,7 @@ import type { MethodValue } from "./implementations";
 
 /** objc_class, class_ro_t, ivar_list_t and ivar_t field offsets on 32-bit ARM. */
 const Class = { Isa: 0, Superclass: 4, Data: 16 } as const;
-const ReadOnly = { InstanceSize: 8, Ivars: 28 } as const;
+const ReadOnly = { InstanceSize: 8, IvarLayout: 12, Ivars: 28 } as const;
 const IvarList = { Count: 4, First: 8, Entry: 20 } as const;
 const Ivar = { Offset: 0, Name: 4, Type: 8 } as const;
 /** method_t is name, types and imp. */
@@ -207,6 +207,10 @@ function ivarImports(host: RuntimeMethodsHost): Imports {
       a(Arg.Target) && a(Arg.Name) ? find(a(Arg.Target), host.cString(a(Arg.Name))) : 0,
     _class_copyIvarList: (a) =>
       guestArray(host, a(Arg.Target) ? ivars(a(Arg.Target)) : [], a(Arg.Count)),
+    _class_getIvarLayout: (a) => {
+      const readOnly = a(Arg.Target) ? host.read(a(Arg.Target) + Class.Data) & ~DATA_FLAGS : 0;
+      return readOnly ? host.read(readOnly + ReadOnly.IvarLayout) : 0;
+    },
     _ivar_getName: (a) => (a(Arg.Target) ? host.read(a(Arg.Target) + Ivar.Name) : 0),
     _ivar_getTypeEncoding: (a) => (a(Arg.Target) ? host.read(a(Arg.Target) + Ivar.Type) : 0),
     _ivar_getOffset: (a) => offset(a(Arg.Target)),

@@ -10,7 +10,7 @@ const ItemArgument = { Fourth: 3 } as const;
 export interface BarItems {
   get(pointer: number): BarItemState | undefined;
 }
-type Retained = "title" | "image" | "customView";
+type Retained = "title" | "image" | "customView" | "tint";
 
 function properties(
   get: (self: number) => BarItemState,
@@ -22,6 +22,7 @@ function properties(
     ["title", "setTitle:", "title"],
     ["image", "setImage:", "image"],
     ["customView", "setCustomView:", "customView"],
+    ["tintColor", "setTintColor:", "tint"],
   ] as const) {
     method(getter, (self) => get(self)[field]);
     method(setter, (self, args) => replace(self, field, args(Argument.First)));
@@ -105,7 +106,7 @@ export function installBarItems(host: UIKitHost, changed: (item: number) => void
   method("dealloc", async (self) => {
     const state = states.get(self);
     states.delete(self);
-    for (const owned of [state?.title, state?.image, state?.customView])
+    for (const owned of [state?.title, state?.image, state?.customView, state?.tint])
       if (owned) await host.release(owned);
     host.destroy(self);
   });

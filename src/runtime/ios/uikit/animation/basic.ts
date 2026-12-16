@@ -12,6 +12,7 @@ const AnimationClass = {
   Property: "CAPropertyAnimation",
   Basic: "CABasicAnimation",
   Keyframe: "CAKeyframeAnimation",
+  Group: "CAAnimationGroup",
 } as const;
 const LAYER_CLASS = "CALayer";
 const DEFAULT_DURATION = 0.25;
@@ -24,6 +25,7 @@ export function installBasicAnimations(host: AnimationMethodsHost): LayerAnimati
   host.hostClass(AnimationClass.Property, AnimationClass.Base);
   host.hostClass(AnimationClass.Basic, AnimationClass.Property);
   host.hostClass(AnimationClass.Keyframe, AnimationClass.Property);
+  host.hostClass(AnimationClass.Group, AnimationClass.Base);
   const animations = new LayerAnimations(host);
   installFactories(host, animations);
   installTiming(host, animations);
@@ -53,6 +55,13 @@ function installTiming(host: AnimationMethodsHost, animations: LayerAnimations):
     animations.time(self, {
       duration: Number.isFinite(value) && value > 0 ? value : DEFAULT_DURATION,
     });
+  });
+  host.method(AnimationClass.Base, false, "beginTime", (self) =>
+    doubleBits(animations.state(self).beginTime),
+  );
+  host.method(AnimationClass.Base, false, "setBeginTime:", (self, args) => {
+    const value = doubleFromBits(args(0), args(1));
+    animations.state(self).beginTime = Number.isFinite(value) ? value : 0;
   });
   host.method(AnimationClass.Base, false, "speed", (self) => floatBits(schedule(self).speed));
   host.method(AnimationClass.Base, false, "setSpeed:", (self, args) =>
@@ -88,10 +97,12 @@ function installValues(host: AnimationMethodsHost, animations: LayerAnimations):
   host.method(AnimationClass.Property, false, "setKeyPath:", (self, args) => {
     animations.state(self).keyPath = args(0) ? host.text(args(0)) : "";
   });
+  host.method(AnimationClass.Keyframe, false, "path", () => 0);
   for (const key of ObjectValue) {
+    const className = key === "animations" ? AnimationClass.Group : AnimationClass.Base;
     const name = `${key.charAt(0).toUpperCase()}${key.slice(1)}`;
-    host.method(AnimationClass.Base, false, key, (self) => animations.state(self)[key]);
-    host.method(AnimationClass.Base, false, `set${name}:`, (self, args) =>
+    host.method(className, false, key, (self) => animations.state(self)[key]);
+    host.method(className, false, `set${name}:`, (self, args) =>
       animations.setObject(self, key, args(0)),
     );
   }

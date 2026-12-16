@@ -1,16 +1,16 @@
 import {
   LEGACY_SCREEN,
   Orientation,
-  TALL_SCREEN,
   initialOrientation,
   isLandscape,
   type ScreenSize,
 } from "../uikit/screen";
+import { launchScreen, type AppBundle } from "./launch-screen";
 import { Scheduling } from "../threads/scheduling";
 
 /** Per-app overrides for behaviour that cannot be derived from the bundle itself. */
 export interface ManifestEntry {
-  /** Run on the letterboxed 320×480 screen a 4-inch iPhone gives 3.5-inch apps. */
+  /** Run on the letterboxed 320×480 screen, whatever launch images the app has. */
   readonly screen?: "legacy";
   /** Keep the interface in this orientation family, whatever Info.plist or the app asks. */
   readonly orientation?: "portrait" | "landscape";
@@ -34,10 +34,11 @@ export interface AppProfile {
 }
 
 export function appProfile(
-  info: Readonly<Record<string, unknown>>,
+  bundle: AppBundle,
   manifest: Readonly<Record<string, ManifestEntry>> = MANIFEST,
 ): AppProfile {
-  const id = info["CFBundleIdentifier"],
+  const { info } = bundle,
+    id = info["CFBundleIdentifier"],
     bundleId = typeof id === "string" ? id : "";
   const entry = Object.hasOwn(manifest, bundleId) ? manifest[bundleId] : undefined;
   const family = entry?.orientation;
@@ -51,7 +52,7 @@ export function appProfile(
   return {
     bundleId,
     entry,
-    screen: entry?.screen === "legacy" ? LEGACY_SCREEN : TALL_SCREEN,
+    screen: entry?.screen === "legacy" ? LEGACY_SCREEN : launchScreen(bundle),
     orientation: allowsOrientation(declared) ? declared : fallback,
     allowsOrientation,
   };

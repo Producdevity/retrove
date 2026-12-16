@@ -13,23 +13,29 @@ export function installXMLParser(host: XMLHost, backend: XMLBackend = xmlEvents)
     }
     return value;
   };
-  host.method(XML_PARSER_CLASS, false, "initWithData:", async (self, args) => {
-    const data = args(0);
-    if (!data) {
-      const old = records.get(self);
-      records.delete(self);
-      if (old?.error) await host.release(old.error);
-      host.destroy(self);
-      return 0;
-    }
-    const length = host.dataLength(data);
+  const initialize = async (self: number, bytes: Uint8Array | undefined): Promise<number> => {
+    const old = records.get(self);
+    if (bytes) records.set(self, { ...newXMLRecord(), bytes });
+    else records.delete(self);
+    if (old?.error) await host.release(old.error);
+    if (bytes) return self;
+    host.destroy(self);
+    return 0;
+  };
+  const checked = (length: number): number => {
     if (length > XMLLimit.Bytes)
       throw new XMLParseFailure(XMLError.Internal, "XML input exceeds the byte limit.");
-    const bytes = host.readData(data, length).slice(),
-      old = records.get(self);
-    records.set(self, { ...newXMLRecord(), bytes });
-    if (old?.error) await host.release(old.error);
-    return self;
+    return length;
+  };
+  host.method(XML_PARSER_CLASS, false, "initWithData:", (self, args) => {
+    const data = args(0);
+    const bytes = data && host.readData(data, checked(host.dataLength(data))).slice();
+    return initialize(self, bytes || undefined);
+  });
+  host.method(XML_PARSER_CLASS, false, "initWithContentsOfURL:", async (self, args) => {
+    const bytes = await host.contents(args(0));
+    checked(bytes?.length ?? 0);
+    return initialize(self, bytes);
   });
   host.method(XML_PARSER_CLASS, false, "setDelegate:", (self, args) => {
     state(self).delegate = args(0);

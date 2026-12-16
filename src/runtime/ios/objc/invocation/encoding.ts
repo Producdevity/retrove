@@ -99,6 +99,9 @@ class TypeReader {
     };
   }
 }
+/** The size in bytes of one encoded type. */
+export const typeSize = (encoding: string): number => new TypeReader(encoding).type().size;
+
 export function parseMethodEncoding(source: string): MethodEncoding {
   const reader = new TypeReader(source),
     result = reader.type();

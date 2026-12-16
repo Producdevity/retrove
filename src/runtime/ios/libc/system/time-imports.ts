@@ -1,16 +1,13 @@
 import { write32, type GuestMemory } from "../../../memory/guest-memory";
+import { uptime } from "../../threads/delayed-blocks";
 import type { SystemImport } from "./types";
 
 const MILLISECONDS_PER_SECOND = 1000;
 const MICROSECONDS_PER_MILLISECOND = 1000;
-const NANOSECONDS_PER_MILLISECOND = 1e6;
 const CORE_FOUNDATION_EPOCH_SECONDS = 978307200;
 const WORD_BITS = 32n;
 const TimeBase = { Numerator: 0, Denominator: 4 } as const;
 const TimeValue = { Seconds: 0, Microseconds: 4 } as const;
-
-const absoluteTime = (): bigint =>
-  BigInt(Math.floor(performance.now() * NANOSECONDS_PER_MILLISECOND));
 
 export function timeImports(cpu: GuestMemory): Record<string, SystemImport> {
   const double = new DataView(new ArrayBuffer(Float64Array.BYTES_PER_ELEMENT));
@@ -28,10 +25,10 @@ export function timeImports(cpu: GuestMemory): Record<string, SystemImport> {
       );
       return double.getBigUint64(0, true);
     },
-    _mach_absolute_time: absoluteTime,
+    _mach_absolute_time: uptime,
     _mach_wait_until: (a) => {
       const deadline = BigInt(a(0)) | (BigInt(a(1)) << WORD_BITS);
-      const poll = (): number | undefined => (absoluteTime() >= deadline ? 0 : undefined);
+      const poll = (): number | undefined => (uptime() >= deadline ? 0 : undefined);
       return poll() ?? { wait: poll };
     },
     _mach_timebase_info: (a) => {

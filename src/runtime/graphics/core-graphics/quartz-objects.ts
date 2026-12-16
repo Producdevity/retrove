@@ -29,7 +29,7 @@ export interface CoreGraphicsObjc {
 export interface HandleTable {
   has(pointer: number): boolean;
   retain(pointer: number): number;
-  release(pointer: number): void;
+  release(pointer: number): Promise<void> | void;
   refs(pointer: number): number | undefined;
 }
 export interface ContextObject {
@@ -40,6 +40,8 @@ export interface ContextObject {
   antialias: boolean;
   bounds: Bounds | null;
   bitmap?: BitmapContext;
+  /** Pixels per point of a UIGraphicsBeginImageContext context. */
+  imageScale?: number;
 }
 export interface SpaceObject {
   readonly kind: "space";

@@ -69,7 +69,7 @@ export class OperationQueues {
             ? WORKER_LIMIT
             : state.maximum;
         if (state.suspended || (state.main && !main)) continue;
-        for (const operation of [...state.pending]) {
+        for (const operation of await this.byPriority(state.pending)) {
           if (state.active.size >= maximum) break;
           if (!(await this.host.send(operation, "isReady"))) continue;
           state.pending.splice(state.pending.indexOf(operation), 1);
@@ -93,6 +93,18 @@ export class OperationQueues {
     } finally {
       this.pumping = false;
     }
+  }
+  /** Highest queuePriority first; equal priorities keep the order they were added in. */
+  private async byPriority(pending: readonly number[]): Promise<number[]> {
+    const ranked: { operation: number; priority: number }[] = [];
+    for (const operation of [...pending])
+      ranked.push({
+        operation,
+        priority: Number(await this.host.send(operation, "queuePriority")) | 0,
+      });
+    return ranked
+      .sort((left, right) => right.priority - left.priority)
+      .map(({ operation }) => operation);
   }
   private async finished(state: Queue, operation: number): Promise<void> {
     state.active.delete(operation);

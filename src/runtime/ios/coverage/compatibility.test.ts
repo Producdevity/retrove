@@ -101,6 +101,41 @@ test("a game is measured against the APIs it uses", () => {
   ]);
 });
 
+test("a method another class provides is reported for the class that lacks it", () => {
+  const twoClasses = parseReference({
+    ios: "7.1",
+    frameworks: [
+      {
+        name: "UIKit",
+        group: "Core",
+        classes: {
+          NSObject: { parent: null, instance: "init copy" },
+          UIImageView: { parent: "NSObject", instance: "setImage:" },
+          UIPasteboard: { parent: "NSObject", instance: "setImage:" },
+        },
+      },
+    ],
+  });
+  const partial = parseSurface({
+    symbols: "",
+    classes: {
+      NSObject: { parent: null, instance: "init" },
+      UIImageView: { parent: "NSObject", instance: "setImage: copy" },
+      UIPasteboard: { parent: "NSObject" },
+    },
+  });
+  const uses = (...names: string[]) =>
+    compatibility(twoClasses, partial, {
+      ...usage,
+      classes: names.map((name) => ({ name, library: foundation, optional: false })),
+      selectors: ["setImage:", "copy", "init"],
+    }).uncertain;
+  expect(uses("UIImageView")).toEqual([]);
+  expect(uses("UIImageView", "UIPasteboard")).toEqual([
+    { name: "setImage:", classes: ["UIPasteboard"] },
+  ]);
+});
+
 test("a selector is only attributed to frameworks the game links", () => {
   const selectors = ["distance"];
   expect(compatibility(reference, surface, { ...usage, selectors }).unidentified).toEqual(

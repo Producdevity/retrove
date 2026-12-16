@@ -1,7 +1,8 @@
 import { floatBits, floatFromBits } from "../../abi/scalars";
 import { objectResult, type UIKitHost } from "../host";
+import { Components, geometry, type NibGeometryHost } from "./geometry";
 
-export interface NibControlHost extends UIKitHost {
+export interface NibControlHost extends UIKitHost, NibGeometryHost {
   classNamed(name: string): number;
 }
 type DecodeView = (self: number, coder: number) => Promise<number>;
@@ -71,6 +72,7 @@ async function decodeFont(host: NibControlHost, self: number, coder: Coder): Pro
 const BUTTON_CONTENT = [
   ["UITitle", "setTitle:forState:"],
   ["UITitleColor", "setTitleColor:forState:"],
+  ["UIShadowColor", "setTitleShadowColor:forState:"],
   ["UIImage", "setImage:forState:"],
   ["UIBackgroundImage", "setBackgroundImage:forState:"],
 ] as const;
@@ -118,7 +120,22 @@ function installNibButtons(host: NibControlHost, decodeView: DecodeView): void {
   });
 }
 
-/** Keyed-archive decoding for UILabel, UIFont, UIImage, UIImageView and UIButton. */
+function installNibIndicators(host: NibControlHost, decodeView: DecodeView): void {
+  host.method("UIActivityIndicatorView", false, "initWithCoder:", async (self, args) => {
+    const coder = new Coder(host, args(0));
+    await decodeView(self, args(0));
+    const style = await coder.integer("UIActivityIndicatorViewStyle"),
+      hides = await coder.integer("UIHidesWhenStopped"),
+      color = await coder.object("UIColor");
+    if (style !== undefined) await host.send(self, "setActivityIndicatorViewStyle:", [style]);
+    if (color) await host.send(self, "setColor:", [color]);
+    await host.send(self, "setHidesWhenStopped:", [hides ?? 1]);
+    if (await coder.integer("UIAnimating")) await host.send(self, "startAnimating");
+    return self;
+  });
+}
+
+/** Keyed-archive decoding for labels, fonts, images, image views, buttons and progress views. */
 export function installNibControls(host: NibControlHost, decodeView: DecodeView): void {
   host.method("UILabel", false, "initWithCoder:", async (self, args) => {
     const coder = new Coder(host, args(0));
@@ -131,6 +148,13 @@ export function installNibControls(host: NibControlHost, decodeView: DecodeView)
       const value = await coder.integer(key);
       if (value !== undefined) await host.send(self, setter, [value]);
     }
+    const shadow = await coder.object("UIShadowOffset");
+    if (shadow)
+      await host.send(
+        self,
+        "setShadowOffset:",
+        geometry(host, shadow, Components.Point).map(floatBits),
+      );
     const minimum = await coder.float("UIMinimumFontSize");
     if (minimum !== undefined) await host.send(self, "setMinimumFontSize:", [floatBits(minimum)]);
     return self;
@@ -146,7 +170,16 @@ export function installNibControls(host: NibControlHost, decodeView: DecodeView)
     host.destroy(self);
     return image ? host.retain(image) : 0;
   });
+  host.method("UIProgressView", false, "initWithCoder:", async (self, args) => {
+    const coder = new Coder(host, args(0));
+    await decodeView(self, args(0));
+    const style = await coder.integer("UIProgressViewStyle");
+    if (style !== undefined) await host.send(self, "setProgressViewStyle:", [style]);
+    await host.send(self, "setProgress:", [floatBits((await coder.float("UIProgress")) ?? 0)]);
+    return self;
+  });
   installNibButtons(host, decodeView);
+  installNibIndicators(host, decodeView);
   host.method("UIImageView", false, "initWithCoder:", async (self, args) => {
     const coder = new Coder(host, args(0));
     await decodeView(self, args(0));

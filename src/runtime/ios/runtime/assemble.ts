@@ -98,7 +98,7 @@ export async function assemble(
   parts.heap = heap;
   const gates = new HostGates(report.state.importMetrics);
   const threads = threadImports(cpu, heap, RETURN, {
-    scheduling: resolveScheduling(appProfile(ipa.info ?? {}).entry?.scheduling),
+    scheduling: resolveScheduling(appProfile(ipa).entry?.scheduling),
   });
   parts.threads = threads;
   const calls = new HostCalls(cpu, threads, gates.stubs, report);

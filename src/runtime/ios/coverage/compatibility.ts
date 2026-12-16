@@ -1,4 +1,5 @@
 import { responds, type ApiReference, type ApiSurface } from "./api";
+import type { UncertainMethod } from "./class-hierarchy";
 import { ReferenceIndex, type SelectorOwner } from "./reference-index";
 import {
   ApiKind,
@@ -15,6 +16,8 @@ import type { ApiUsage } from "./usage";
 export interface Compatibility extends ApiReport {
   /** Missing selectors outside the public API: calls between the app's own parts, or private API. */
   readonly unidentified: readonly string[];
+  /** Counted as implemented because another class has them; these classes do not. */
+  readonly uncertain: readonly UncertainMethod[];
 }
 interface FrameworkItems {
   readonly classes: Map<string, ApiItem[]>;
@@ -89,7 +92,8 @@ export function compatibility(
   const provided = new Set(
     [...surface.classes.values()].flatMap((entry) => [...entry.instance, ...entry.class]),
   );
-  const unidentified: string[] = [];
+  const unidentified: string[] = [],
+    uncertain: UncertainMethod[] = [];
   for (const selector of usage.selectors) {
     const owner = likelyOwner(
       index.owners(selector, usage.libraries),
@@ -98,6 +102,10 @@ export function compatibility(
         responds(surface, className, selector, false) ||
         responds(surface, className, selector, true),
     );
+    if (provided.has(selector)) {
+      const method = index.hierarchy.uncertain(selector, imported.keys(), surface);
+      if (method) uncertain.push(method);
+    }
     if (owner)
       used.addToClass(owner.framework, owner.className, {
         kind: ApiKind.Method,
@@ -107,5 +115,5 @@ export function compatibility(
       });
     else if (!provided.has(selector)) unidentified.push(selector);
   }
-  return { ...used.report(), unidentified };
+  return { ...used.report(), unidentified, uncertain };
 }

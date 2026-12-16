@@ -10,6 +10,7 @@ import { read32 } from "../../memory/guest-memory";
 import { guestSqlite } from "../../sqlite/sqlite";
 import { guestFiles } from "../../sqlite/guest-files";
 import { commonCrypto } from "../crypto/commoncrypto";
+import { pushParserImports } from "../foundation/xml/push-parser";
 import { compressionImports } from "../libc/compression";
 import { objcImports } from "../objc/objc";
 import type { GuestArguments } from "../objc/host";
@@ -179,6 +180,7 @@ export function collectFunctions(
     extendedAudio.funcs,
     commonCrypto(cpu, heap),
     compressionImports(cpu, heap, options.signal),
+    pushParserImports(cpu, heap, runner.nested),
     guestSqlite(cpu, heap, sys, runner.nested, options.diagnostic),
     remoteGraphics
       ? remoteGraphics.imports(cpu, state)

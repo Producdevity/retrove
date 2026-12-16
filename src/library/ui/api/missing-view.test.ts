@@ -21,12 +21,20 @@ const report = apiReport([
 ]);
 
 test("the copied list names every missing API under its framework", () => {
-  expect(missingText("Zippo", report, ["gameDidEnd:"])).toBe(
+  expect(
+    missingText("Zippo", report, {
+      unidentified: ["gameDidEnd:"],
+      uncertain: [{ name: "setImage:", classes: ["UIPasteboard"] }],
+    }),
+  ).toBe(
     `Zippo: 2 of 4 iOS APIs implemented
 
 UIKit
 - UIView tintColor
 - UIGuidedAccessEnabled (optional)
+
+Possibly missing
+- setImage: (UIPasteboard)
 
 Not public iOS API
 - gameDidEnd:

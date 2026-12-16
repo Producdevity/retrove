@@ -45,6 +45,9 @@ export function installTransactions(host: TransactionHost) {
       if (!stack.length) stacks.delete(thread);
     } else implicit.delete(thread);
   });
+  // The lock guards the layer tree, which only this runtime's host thread touches.
+  for (const selector of ["lock", "unlock"])
+    host.method(TRANSACTION_CLASS, true, selector, () => undefined);
   host.method(TRANSACTION_CLASS, true, "flush", () => {
     implicit.clear();
   });

@@ -1,4 +1,5 @@
 import type { ApiReference } from "./api";
+import { ClassHierarchy } from "./class-hierarchy";
 import { ApiKind } from "./report";
 
 const ALWAYS_LINKED = ["Objective-C runtime", "Foundation", "UIKit", "QuartzCore"];
@@ -40,7 +41,10 @@ export class ReferenceIndex {
   private readonly selectors = new Map<string, SelectorOwner[]>();
   private readonly groups = new Map<string, string>([[CXX, CORE_GROUP]]);
 
+  readonly hierarchy: ClassHierarchy;
+
   constructor(reference: ApiReference) {
+    this.hierarchy = new ClassHierarchy(reference);
     for (const { name: framework, group, functions, constants, classes } of reference.frameworks) {
       this.groups.set(framework, group);
       for (const name of functions) this.symbols.set(name, { framework, kind: ApiKind.Function });

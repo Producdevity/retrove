@@ -1,8 +1,10 @@
 import { WORD_BYTES } from "../abi/scalars";
 import { Argument } from "../objc/host";
 import type { RunLoopSources } from "../foundation/run-loop-sources";
+import { authenticationFunctions } from "./authentication";
 import type { CFNetworkHost } from "./host";
 import { HttpMessage } from "./http-message";
+import { socketFunctions } from "./socket-functions";
 import { OfflineStreams } from "./streams";
 import { CFNetworkIntegers } from "./symbols";
 
@@ -145,11 +147,15 @@ export function installCFNetwork(
   host: CFNetworkHost,
   sources: RunLoopSources,
 ): { functions: Functions; data(name: string): number | undefined } {
-  const integers = new Map<string, number>();
+  const integers = new Map<string, number>(),
+    messages = new Messages(host),
+    streams = new OfflineStreams(host, sources);
   return {
     functions: {
-      ...messageFunctions(host, new Messages(host)),
-      ...streamFunctions(new OfflineStreams(host, sources)),
+      ...messageFunctions(host, messages),
+      ...authenticationFunctions(host, (pointer) => messages.get(pointer)),
+      ...streamFunctions(streams),
+      ...socketFunctions(host, streams),
       ...proxyFunctions(host),
     },
     data(name) {

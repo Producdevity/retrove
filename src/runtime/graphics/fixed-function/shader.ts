@@ -1,8 +1,15 @@
 import { alphaRejection, textureExpression, type TextureStage } from "./texture-environment";
 import { COMBINE_MODE } from "./texture-combine";
 import { fogShader, type FogDraw } from "./fog";
+import { lightingKey, lightingShader, type LightingDraw } from "./lighting-shader";
 /** Attribute slots: texture units follow colour, then the normal, then OES point sizes. */
-export const Attribute = { Position: 0, Color: 1, TextureStart: 2, PointSize: 5 } as const;
+export const Attribute = {
+  Position: 0,
+  Color: 1,
+  TextureStart: 2,
+  Normal: 4,
+  PointSize: 5,
+} as const;
 export interface FixedDrawState {
   readonly modelView: Float32Array;
   readonly projection: Float32Array;
@@ -15,6 +22,7 @@ export interface FixedDrawState {
   /** Points drawn with GL_POINT_SPRITE_OES enabled. */
   readonly pointSprite: boolean;
   readonly fog: FogDraw;
+  readonly lighting: LightingDraw | null;
 }
 /** Whether a stage samples at gl_PointCoord instead of its texture coordinates. */
 function replacesCoordinates(state: FixedDrawState, stage: TextureStage): boolean {
@@ -25,6 +33,7 @@ export function programKey(state: FixedDrawState): string {
     state.alphaFunction,
     state.pointSizeArray,
     state.fog.mode,
+    lightingKey(state.lighting),
     ...state.textures.map((stage) =>
       stage.enabled
         ? [
@@ -39,10 +48,12 @@ export function programKey(state: FixedDrawState): string {
 }
 export function shaderSource(state: FixedDrawState): { vertex: string; fragment: string } {
   const active = state.textures.flatMap((stage, unit) => (stage.enabled ? [{ stage, unit }] : []));
+  const fog = fogShader(state.fog.mode),
+    lighting = lightingShader(state.lighting);
   const varying =
     active.map(({ unit }) => `varying vec4 vTexture${unit};`).join("\n") +
-    fogShader(state.fog.mode).declarations;
-  const fog = fogShader(state.fog.mode);
+    fog.declarations +
+    lighting.varying;
   const vertex = `
 attribute vec4 aPosition;
 attribute vec4 aColor;
@@ -53,10 +64,11 @@ ${state.pointSizeArray ? "attribute float aPointSize;" : ""}
 varying vec4 vColor;
 ${varying}
 ${active.map(({ unit }) => `attribute vec4 aTexture${unit}; uniform mat4 uTextureMatrix${unit};`).join("\n")}
+${lighting.vertex}
 void main() {
  gl_Position = uProjection * uModelView * aPosition;
  gl_PointSize = ${state.pointSizeArray ? "aPointSize" : "uPointSize"};
- vColor = clamp(aColor, 0.0, 1.0);
+ ${lighting.main}
  ${fog.vertex}
  ${active.map(({ unit }) => `vTexture${unit} = uTextureMatrix${unit} * aTexture${unit};`).join("\n")}
 }`;
@@ -69,6 +81,7 @@ ${active.map(({ unit }) => `uniform sampler2D uTexture${unit}; uniform vec4 uEnv
 ${fog.fragment}
 void main() {
  vec4 color = clamp(vColor, 0.0, 1.0);
+ ${lighting.fragment}
  ${active
    .map(({ stage, unit }) => textureExpression(stage, unit, replacesCoordinates(state, stage)))
    .join("\n")}

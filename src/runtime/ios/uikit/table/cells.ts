@@ -23,6 +23,9 @@ export interface CellState {
   backgroundView: number;
   selectedBackgroundView: number;
   selectionStyle: number;
+  target: number;
+  accessoryAction: number;
+  editAction: number;
   selected: boolean;
   highlighted: boolean;
   /** Separator line color from the table showing the cell. */
@@ -50,6 +53,9 @@ export class Cells {
         backgroundView: 0,
         selectedBackgroundView: 0,
         selectionStyle: SelectionStyle.Blue,
+        target: 0,
+        accessoryAction: 0,
+        editAction: 0,
         selected: false,
         highlighted: false,
         separator: undefined,

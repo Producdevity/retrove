@@ -72,6 +72,7 @@ async function loopTurn(parts: MainLoopParts, time: number): Promise<void> {
   await lifecycle.pump();
   await frameworks.foundation.pollMain();
   await runLoop.scheduler.pump();
+  if (lifecycle.active) await application.notifications.pump();
   await runLoop.audioPlayers.pump();
   await input.pumpAlerts();
   if (lifecycle.active) await input.pump();
@@ -113,6 +114,7 @@ async function launch(
       popPool: ownership.poolPop,
       loadMainNib: (app) => late.nibs().main(app),
       connectInput: () => frameworks.input.connect(),
+      launched: () => application.lifecycle.launched(),
       activate: () => application.lifecycle.start(visibility),
       phase: options.onLifecycle,
     },

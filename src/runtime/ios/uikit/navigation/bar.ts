@@ -12,6 +12,7 @@ const MIN_POPPABLE = 2;
 interface BarState {
   items: number[];
   delegate: number;
+  translucent: boolean;
 }
 
 /** UINavigationBar: a toolbar-styled bar showing the top item's title and buttons. */
@@ -26,7 +27,7 @@ export class NavigationBars {
   get(bar: number): BarState {
     let state = this.bars.get(bar);
     if (!state) {
-      state = { items: [], delegate: 0 };
+      state = { items: [], delegate: 0, translucent: false };
       this.bars.set(bar, state);
     }
     return state;
@@ -100,14 +101,19 @@ export class NavigationBars {
     });
     const host = this.host;
     host.method(CLASS, false, "items", (self) => host.array(this.get(self).items));
-    host.method(CLASS, false, "setItems:animated:", (self, args) =>
-      this.setItems(self, host.elements(args(Argument.First))),
-    );
+    for (const selector of ["setItems:", "setItems:animated:"])
+      host.method(CLASS, false, selector, (self, args) =>
+        this.setItems(self, args(Argument.First) ? host.elements(args(Argument.First)) : []),
+      );
     host.method(CLASS, false, "topItem", (self) => this.get(self).items.at(Position.Top) ?? 0);
     host.method(CLASS, false, "backItem", (self) => this.get(self).items.at(Position.Back) ?? 0);
     host.method(CLASS, false, "delegate", (self) => this.get(self).delegate);
     host.method(CLASS, false, "setDelegate:", (self, args) => {
       this.get(self).delegate = args(Argument.First);
+    });
+    host.method(CLASS, false, "isTranslucent", (self) => Number(this.get(self).translucent));
+    host.method(CLASS, false, "setTranslucent:", (self, args) => {
+      this.get(self).translucent = Boolean(args(Argument.First));
     });
     host.method(CLASS, false, "pushNavigationItem:animated:", (self, args) =>
       this.setItems(self, [...this.get(self).items, args(Argument.First)]),

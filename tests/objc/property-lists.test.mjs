@@ -9,7 +9,7 @@ async function files(t){
  let bytes,position=0,closes=0;
  const x=await fixture(t,()=>{},new Map(),(cpu,heap)=>{
   const errno=heap.zero(4);return {sys:{funcs:{___error:()=>errno,
-   _open:a=>{bytes=byPath.get(readString(cpu,a(0)));position=0;if(!bytes){write32(cpu,errno,2);return -1;}return 42;},
+   _stat:()=>-1,_open:a=>{bytes=byPath.get(readString(cpu,a(0)));position=0;if(!bytes){write32(cpu,errno,2);return -1;}return 42;},
    _fstat:a=>{write32(cpu,a(1)+60,bytes.length);return 0;},
    _read:a=>{const chunk=bytes.subarray(position,position+a(2));cpu.write(a(1),chunk);position+=chunk.length;return chunk.length;},
    _close:()=>{closes++;return 0;}

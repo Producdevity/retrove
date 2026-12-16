@@ -48,6 +48,7 @@ function exceptionImports(runtime: SjljRuntime): Record<string, SjljImport> {
       throw new Error("Guest C++ exception violated a dynamic exception specification");
     },
     __Unwind_SjLj_Resume: (a) => runtime.resume(runtime.exceptionFor(a(Arg.First))),
+    __Unwind_SjLj_Resume_or_Rethrow: (a) => runtime.resume(runtime.exceptionFor(a(Arg.First))),
     ___gxx_personality_sj0: (a) => runtime.personality(a),
   };
   for (const [suffix, name] of VECTOR_ERRORS)

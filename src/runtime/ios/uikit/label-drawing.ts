@@ -2,7 +2,8 @@ import { GeometryField, WORD_BYTES, floatFromBits } from "../abi/scalars";
 import { canvasFont, fontLineHeight, type Font, type Fonts } from "./fonts";
 import type { Labels, LabelState } from "./label-state";
 import { layoutText, TextAlignment } from "./text-layout";
-import type { UIKitHost } from "./host";
+import type { Rectangle, UIKitHost } from "./host";
+import type { RasterContext } from "../../graphics/core-graphics/bitmap-context";
 
 const FIT_ITERATIONS = 16;
 const HALF = 2;
@@ -40,12 +41,7 @@ export class LabelDrawing {
     }
     return this.context;
   }
-  private fittedFont(
-    context: CanvasRenderingContext2D,
-    state: LabelState,
-    text: string,
-    width: number,
-  ): Font {
+  private fittedFont(context: RasterContext, state: LabelState, text: string, width: number): Font {
     const font = this.fonts.get(state.font);
     context.font = canvasFont(font);
     if (!state.adjusts || state.lines !== 1 || context.measureText(text).width <= width)
@@ -66,10 +62,13 @@ export class LabelDrawing {
       Math.min(1, Math.max(0, floatFromBits(this.host.read(pointer + field * WORD_BYTES))));
     return `rgba(${channel(ColorField.Red) * COLOR_CHANNEL_MAX},${channel(ColorField.Green) * COLOR_CHANNEL_MAX},${channel(ColorField.Blue) * COLOR_CHANNEL_MAX},${channel(ColorField.Alpha)})`;
   }
-  draw(self: number, context: CanvasRenderingContext2D): void {
+  draw(
+    self: number,
+    context: RasterContext,
+    [x, y, width, height]: Rectangle = this.host.view(self).bounds,
+  ): void {
     const state = this.labels.get(self);
     const text = state.text ? this.host.text(state.text) : "";
-    const [x, y, width, height] = this.host.view(self).bounds;
     if (!text || width <= 0 || height <= 0) return;
     const font = this.fittedFont(context, state, text, width);
     context.save();

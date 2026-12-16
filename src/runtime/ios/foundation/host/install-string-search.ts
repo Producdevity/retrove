@@ -104,12 +104,22 @@ function installComparisons(ctx: FoundationContext): void {
     };
     return Math.sign(text(self).localeCompare(text(args(0)), undefined, options));
   });
-  for (const [selector, withOptions] of [
-    ["rangeOfString:", false],
-    ["rangeOfString:options:", true],
+  for (const [selector, withOptions, ranged] of [
+    ["rangeOfString:", false, false],
+    ["rangeOfString:options:", true, false],
+    ["rangeOfString:options:range:", true, true],
   ] as const) {
     const range = (self: number, args: GuestArguments, destination: number) => {
-      const [at, length] = locate(text(self), text(args(0)), withOptions ? args(1) : 0);
+      const value = text(self),
+        start = ranged ? args(Argument.Third) : 0,
+        end = ranged ? start + args(Argument.Fourth) : value.length;
+      if (end > value.length) throw new Error("NSString search range exceeds bounds");
+      const [found, length] = locate(
+        value.slice(start, end),
+        text(args(0)),
+        withOptions ? args(1) : 0,
+      );
+      const at = found < 0 ? found : found + start;
       write(destination, at < 0 ? NOT_FOUND : at);
       write(destination + BYTES_PER_WORD, at < 0 ? 0 : length);
     };

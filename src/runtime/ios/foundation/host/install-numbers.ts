@@ -39,6 +39,9 @@ export function installNumberHosts(ctx: FoundationContext): void {
     string: ctx.string,
     write: ctx.write,
     cString: (value) => heap.string(value),
+    readCString: (pointer) => readString(cpu, pointer),
+    readBytes: (address, length) => cpu.read(address, length),
+    writeBytes: (address, bytes) => cpu.write(address, bytes),
   });
   hostClass("NSNumber", "NSValue");
   const releaseNumberType = installNumbers({

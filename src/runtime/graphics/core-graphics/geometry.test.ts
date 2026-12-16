@@ -85,3 +85,25 @@ test("affine transforms compose, invert and apply", () => {
   ]);
   expect(writes.get(0x5400)).toEqual([-2, 0, 2, 1]);
 });
+
+test("rectangle pairs treat the null rectangle as lying outside every other one", () => {
+  const { cg, writes } = setup();
+  const nothing = [Infinity, Infinity, 0, 0],
+    first = [0, 0, 10, 10],
+    second = [5, -5, 10, 10];
+  const pair = (name: string, one: number[], other: number[]) => {
+    call(cg.funcs[name], [0x2000, ...[...one, ...other].map(bits)]);
+    return writes.get(0x2000);
+  };
+  const equal = (one: number[], other: number[]) =>
+    call(cg.funcs["_CGRectEqualToRect"], [...one, ...other].map(bits));
+  expect(pair("_CGRectIntersection", first, second)).toEqual([5, 0, 5, 5]);
+  expect(pair("_CGRectIntersection", first, [20, 20, 1, 1])).toEqual(nothing);
+  expect(pair("_CGRectIntersection", first, nothing)).toEqual(nothing);
+  expect(pair("_CGRectUnion", first, second)).toEqual([0, -5, 15, 15]);
+  expect(pair("_CGRectUnion", nothing, second)).toEqual(second);
+  expect(pair("_CGRectUnion", nothing, nothing)).toEqual(nothing);
+  expect(equal(first, [10, 10, -10, -10])).toBe(1);
+  expect(equal(first, second)).toBe(0);
+  expect(equal(nothing, nothing)).toBe(1);
+});

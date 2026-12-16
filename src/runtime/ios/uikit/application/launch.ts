@@ -16,6 +16,8 @@ interface LaunchHost {
   pushPool(): number;
   popPool(pointer: number): Promise<void>;
   loadMainNib?(application: number): Promise<void>;
+  /** Announces that the delegate finished launching. */
+  launched(): Promise<void>;
   connectInput(): void;
   activate(): Promise<void>;
   phase(name: string, details?: { delegate: string | null }): void;
@@ -58,6 +60,7 @@ export async function launchApplication(
         await host.send(responder, "application:didFinishLaunchingWithOptions:", [application, 0]);
       else await host.send(responder, "applicationDidFinishLaunching:", [application], true);
     }
+    await host.launched();
     host.connectInput();
     await host.activate();
   } finally {

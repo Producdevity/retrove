@@ -23,7 +23,8 @@ export function presentAlert(
         const button = document.createElement("button");
         button.type = "button";
         button.textContent = title;
-        button.className = index === value.cancel ? "guest-alert-cancel" : "";
+        button.classList.toggle("guest-alert-cancel", index === value.cancel);
+        button.classList.toggle("guest-alert-destructive", index === value.destructive);
         button.addEventListener("click", () => select(index));
         return button;
       }),

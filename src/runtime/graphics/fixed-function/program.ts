@@ -1,3 +1,4 @@
+import { LightingUniforms } from "./lighting-shader";
 import { Attribute, programKey, shaderSource, type FixedDrawState } from "./shader";
 
 const PROGRAM_CACHE_LIMIT = 64;
@@ -26,6 +27,7 @@ function link(gl: Context, state: FixedDrawState) {
     gl.attachShader(program, fragment);
     gl.bindAttribLocation(program, Attribute.Position, "aPosition");
     gl.bindAttribLocation(program, Attribute.Color, "aColor");
+    if (state.lighting) gl.bindAttribLocation(program, Attribute.Normal, "aNormal");
     if (state.pointSizeArray) gl.bindAttribLocation(program, Attribute.PointSize, "aPointSize");
     state.textures.forEach((_stage, unit) =>
       gl.bindAttribLocation(program, Attribute.TextureStart + unit, `aTexture${unit}`),
@@ -43,6 +45,7 @@ function link(gl: Context, state: FixedDrawState) {
       alphaReference: gl.getUniformLocation(program, "uAlphaReference"),
       fog: gl.getUniformLocation(program, "uFog"),
       fogColor: gl.getUniformLocation(program, "uFogColor"),
+      lighting: state.lighting ? new LightingUniforms(gl, program) : undefined,
       textures: state.textures.map((_stage, unit) => ({
         matrix: gl.getUniformLocation(program, `uTextureMatrix${unit}`),
         environment: gl.getUniformLocation(program, `uEnvironment${unit}`),
@@ -85,6 +88,7 @@ export class FixedPrograms {
       gl.uniform4f(entry.fog, density, start, end, 0);
       gl.uniform4f(entry.fogColor, ...color);
     }
+    if (state.lighting) entry.lighting?.apply(gl, state.lighting, state.modelView);
     for (const [unit, locations] of entry.textures.entries()) {
       const stage = state.textures[unit];
       if (!stage?.enabled) continue;

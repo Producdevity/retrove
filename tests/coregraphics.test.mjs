@@ -70,3 +70,12 @@ test('Quartz drawing colors, paths and color-space models operate on the selecte
  assert.equal(f._CGColorSpaceGetNumberOfComponents(args(rgb)),3);
  await f._CGColorSpaceRelease(args(rgb));await f._CGColorSpaceRelease(args(gray));
 });
+test('cropping an image keeps the overlapping pixels and gives null outside it',async()=>{
+ const {cg}=fixture(),f=cg.funcs,rgba=Uint8ClampedArray.from({length:3*2*4},(_,i)=>i%4===3?255:i);
+ const image=cg.createImage(3,2,rgba),word=value=>{const view=new DataView(new ArrayBuffer(4));view.setFloat32(0,value);return view.getUint32(0);};
+ const crop=(...rect)=>f._CGImageCreateWithImageInRect(args(image,...rect.map(word)));
+ const part=crop(1,1,5,5);
+ assert.deepEqual([f._CGImageGetWidth(args(part)),f._CGImageGetHeight(args(part))],[2,1]);
+ assert.deepEqual([...cg.pixels(part).rgba],[...rgba.slice(16)]);
+ assert.equal(crop(3,0,1,1),0);
+});

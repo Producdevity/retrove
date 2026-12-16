@@ -9,6 +9,8 @@ import { installDataURLReaders } from "./file-url-readers";
 import { archiveWriter, installDataReads, installDataWrites } from "./files/data-files";
 import { installFileHandles } from "./files/file-handles";
 import { HostFiles } from "./files/host-files";
+import { installMoveAndLinks } from "./files/manager-links";
+import { installFileStreams } from "./files/streams";
 import { installDirectoryMethods } from "./files/manager-directories";
 import { installItemMethods } from "./files/manager-items";
 import { installPathMethods } from "./files/manager-paths";
@@ -133,6 +135,7 @@ export function fileManager(host: FileManagerHost): FileObjects {
   installAttributes(files);
   installPathMethods(files);
   installFileHandles(files);
+  installFileStreams(files);
   installVolume(files);
   installDirectoryMethods(files);
   installDirectoryEnumerator({
@@ -142,6 +145,7 @@ export function fileManager(host: FileManagerHost): FileObjects {
   });
   const contents = installFileReaders(files);
   installItemMethods(files);
+  installMoveAndLinks(files);
   const writer = archiveWriter(files);
   installDataWrites(files, writer);
   return {

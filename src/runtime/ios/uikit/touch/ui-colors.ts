@@ -37,6 +37,7 @@ export function installUiColors(ctx: UiContext, uiHost: TouchUiHost): void {
   installNibViews({
     ...uiHost,
     items: collections.items,
+    screenBounds: () => [0, 0, ctx.phoneScreen.width, ctx.phoneScreen.height],
     classNamed: (name) => classPointer(names, name),
     isString: (pointer) => !!lookup(read(pointer), "UTF8String"),
     bytes: (pointer) =>

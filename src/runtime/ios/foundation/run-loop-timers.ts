@@ -1,12 +1,23 @@
 import { readString } from "../../memory/guest-memory";
-import { doubleBits, doubleFromBits } from "../abi/scalars";
-import type { GuestArguments } from "../objc/host";
+import { doubleBits, doubleFromBigInt, doubleFromBits, doubleWords } from "../abi/scalars";
+import type { GuestArguments, HostResult } from "../objc/host";
 import type { RunLoopHost } from "./run-loop-host";
 
 const MIN_INTERVAL_MS = 0.1;
 const MS_PER_SECOND = 1000;
 const Create = { IntervalLow: 0, IntervalHigh: 1, Target: 2, Selector: 3, UserInfo: 4, Repeats: 5 };
+const FireDate = {
+  Date: 0,
+  IntervalLow: 1,
+  IntervalHigh: 2,
+  Target: 3,
+  Selector: 4,
+  UserInfo: 5,
+  Repeats: 6,
+} as const;
+const Invocation = { Target: 2, Repeats: 3 } as const;
 const TIMER_CLASS = "NSTimer";
+const RUN_LOOP_CLASS = "NSRunLoop";
 
 interface Timer {
   target: number;
@@ -18,6 +29,17 @@ interface Timer {
   valid: boolean;
 }
 
+interface TimerOptions {
+  readonly seconds: number;
+  readonly target: number;
+  readonly name: string;
+  readonly userInfo: number;
+  readonly repeats: boolean;
+  readonly schedule: boolean;
+  /** The first fire time; one interval from now when absent. */
+  readonly at?: number;
+}
+
 export class RunLoopTimers {
   private readonly timers = new Map<number, Timer>();
   readonly scheduled = new Map<number, Timer>();
@@ -27,24 +49,47 @@ export class RunLoopTimers {
   }
 
   private create(a: GuestArguments, schedule: boolean): number {
-    const { host } = this;
-    const interval = Math.max(
-      MIN_INTERVAL_MS,
-      doubleFromBits(a(Create.IntervalLow), a(Create.IntervalHigh)) * MS_PER_SECOND,
+    return this.host.autorelease(
+      this.initialize(this.host.alloc(this.timerClass()), {
+        seconds: doubleFromBits(a(Create.IntervalLow), a(Create.IntervalHigh)),
+        target: a(Create.Target),
+        name: readString(this.host.cpu, a(Create.Selector)),
+        userInfo: a(Create.UserInfo),
+        repeats: Boolean(a(Create.Repeats)),
+        schedule,
+      }),
     );
-    const pointer = host.alloc(this.timerClass());
+  }
+  private initialize(pointer: number, options: TimerOptions): number {
+    const { host } = this;
+    const interval = Math.max(MIN_INTERVAL_MS, options.seconds * MS_PER_SECOND);
     const timer: Timer = {
-      target: host.retain(a(Create.Target)),
-      name: readString(host.cpu, a(Create.Selector)),
-      userInfo: host.retain(a(Create.UserInfo)),
-      repeats: Boolean(a(Create.Repeats)),
+      target: host.retain(options.target),
+      name: options.name,
+      userInfo: host.retain(options.userInfo),
+      repeats: options.repeats,
       interval,
-      at: performance.now() + interval,
+      at: options.at ?? performance.now() + interval,
       valid: true,
     };
     this.timers.set(pointer, timer);
-    if (schedule) this.scheduled.set(host.retain(pointer), timer);
-    return host.autorelease(pointer);
+    if (options.schedule) this.scheduled.set(host.retain(pointer), timer);
+    return pointer;
+  }
+  /** An NSDate as a performance.now() time. */
+  private async fireTime(date: number): Promise<number> {
+    const bits = await this.host.send(date, "timeIntervalSinceNow");
+    if (typeof bits !== "bigint") throw new Error("Invalid NSTimer fire date");
+    return performance.now() + doubleFromBigInt(bits) * MS_PER_SECOND;
+  }
+  /** The earliest scheduled fire time, or the distant future when no timer is scheduled. */
+  private limitDate(): Promise<HostResult> {
+    const { host } = this;
+    const dates = host.names.get("NSDate") ?? 0;
+    const next = Math.min(...[...this.scheduled.values()].map(({ at }) => at));
+    if (!Number.isFinite(next)) return host.send(dates, "distantFuture");
+    const seconds = (next - performance.now()) / MS_PER_SECOND;
+    return host.send(dates, "dateWithTimeIntervalSinceNow:", doubleWords(seconds));
   }
 
   private timerClass(): number {
@@ -95,6 +140,7 @@ export class RunLoopTimers {
     method(TIMER_CLASS, true, "timerWithTimeInterval:target:selector:userInfo:repeats:", (_, a) =>
       this.create(a, false),
     );
+    this.installVariants();
     method(TIMER_CLASS, false, "invalidate", (self) => this.invalidate(self));
     method(TIMER_CLASS, false, "fire", (self) => this.fire(self));
     method(TIMER_CLASS, false, "isValid", (self) => Number(this.timers.get(self)?.valid ?? false));
@@ -107,10 +153,50 @@ export class RunLoopTimers {
       this.timers.delete(self);
       destroy(self);
     });
-    method("NSRunLoop", false, "addTimer:forMode:", (_, a) => {
+    method(RUN_LOOP_CLASS, false, "addTimer:forMode:", (_, a) => {
       const pointer = a(0),
         timer = this.timers.get(pointer);
       if (timer?.valid && !this.scheduled.has(pointer)) this.scheduled.set(retain(pointer), timer);
     });
+  }
+  private installVariants(): void {
+    const { method, cpu, autorelease, alloc } = this.host;
+    method(
+      TIMER_CLASS,
+      false,
+      "initWithFireDate:interval:target:selector:userInfo:repeats:",
+      async (self, a) =>
+        this.initialize(self, {
+          seconds: doubleFromBits(a(FireDate.IntervalLow), a(FireDate.IntervalHigh)),
+          target: a(FireDate.Target),
+          name: readString(cpu, a(FireDate.Selector)),
+          userInfo: a(FireDate.UserInfo),
+          repeats: Boolean(a(FireDate.Repeats)),
+          schedule: false,
+          at: await this.fireTime(a(FireDate.Date)),
+        }),
+    );
+    for (const [selector, schedule] of [
+      ["scheduledTimerWithTimeInterval:invocation:repeats:", true],
+      ["timerWithTimeInterval:invocation:repeats:", false],
+    ] as const)
+      method(TIMER_CLASS, true, selector, (_, a) =>
+        autorelease(
+          this.initialize(alloc(this.timerClass()), {
+            seconds: doubleFromBits(a(Create.IntervalLow), a(Create.IntervalHigh)),
+            target: a(Invocation.Target),
+            name: "invoke",
+            userInfo: 0,
+            repeats: Boolean(a(Invocation.Repeats)),
+            schedule,
+          }),
+        ),
+      );
+    method(TIMER_CLASS, false, "setFireDate:", async (self, a) => {
+      const timer = this.timers.get(self);
+      if (timer) timer.at = await this.fireTime(a(0));
+    });
+    method(RUN_LOOP_CLASS, false, "limitDateForMode:", () => this.limitDate());
+    method(RUN_LOOP_CLASS, false, "getCFRunLoop", (self) => self);
   }
 }

@@ -38,6 +38,31 @@ export function geometryValues(text: string, count: number): number[] {
     : new Array<number>(count).fill(0);
 }
 
+/** NSStringFromCGRect, CGRectFromString and their siblings. */
+export function geometryStringFunctions(
+  host: Pick<FoundationHost, "string" | "text" | "write">,
+): Record<string, (args: GuestArguments) => number> {
+  const functions: Record<string, (args: GuestArguments) => number> = {};
+  for (const [name, count, layout] of GEOMETRY) {
+    functions[`_NSStringFrom${name}`] = (a) =>
+      host.string(
+        geometryText(
+          Array.from({ length: count }, (_, index) => floatFromBits(a(index))),
+          layout,
+        ),
+      );
+    functions[`_${name}FromString`] = (a) => {
+      const destination = a(0),
+        text = a(1);
+      geometryValues(text ? host.text(text) : "", count).forEach((value, index) =>
+        host.write(destination + index * WORD_BYTES, floatBits(value)),
+      );
+      return destination;
+    };
+  }
+  return functions;
+}
+
 /** NSCoder's UIKit geometry methods: values travel as strings such as "{1, 2}". */
 export function installGeometryCoding(host: GeometryHost): void {
   for (const [name, count, layout] of GEOMETRY) {

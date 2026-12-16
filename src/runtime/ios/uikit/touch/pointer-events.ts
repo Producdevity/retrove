@@ -6,40 +6,10 @@ import { GeometryField } from "../../abi/scalars";
 
 const MILLISECONDS_PER_SECOND = 1000;
 const PRIMARY_BUTTON = 0;
-const ALPHA_CUTOFF = 0.01;
 const LANDSCAPE_RIGHT = Orientation.UIInterfaceOrientationLandscapeRight;
 const LANDSCAPE_LEFT = Orientation.UIInterfaceOrientationLandscapeLeft;
 const TURN_RIGHT = "90";
 const TURN_LEFT = "-90";
-
-export function createHitTest(ctx: UiContext): (self: number, x: number, y: number) => number {
-  const { kit, geo } = ctx;
-  const { data } = kit;
-  const hit = (self: number, x: number, y: number): number => {
-    const view = data(self);
-    const [bx, by, width, height] = view.bounds;
-    if (
-      view.hidden ||
-      !view.interactive ||
-      view.alpha <= ALPHA_CUTOFF ||
-      x < bx ||
-      y < by ||
-      x >= bx + width ||
-      y >= by + height
-    ) {
-      return 0;
-    }
-    for (let index = view.children.length - 1; index >= 0; index--) {
-      const pointer = view.children[index];
-      if (pointer === undefined) continue;
-      const [cx, cy] = geo.fromParent(data(pointer), [x, y]);
-      const found = hit(pointer, cx, cy);
-      if (found) return found;
-    }
-    return self;
-  };
-  return hit;
-}
 
 /** Maps a client position on the canvas to window coordinates, undoing stage and interface turns. */
 function windowPoint(

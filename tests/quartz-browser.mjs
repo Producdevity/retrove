@@ -47,3 +47,32 @@ export async function renderQuartz() {
     return imageBytes;
   } finally {api.close();host.remove();}
 }
+
+/** Stamps a CGLayer into an image context and reads the image back. */
+export async function renderSurfaces() {
+  const args=(...words)=>i=>words[i]??0,scratch=new DataView(new ArrayBuffer(4));
+  const bits=n=>{scratch.setFloat32(0,n,true);return scratch.getUint32(0,true);};
+  const memory=new Uint8Array(256);let next=1024;
+  const cg=coreGraphics({read:(p,n)=>memory.slice(p,p+n),write:(p,bytes)=>memory.set(bytes,p)},
+    {zero:()=>next+=4,free(){}},{funcs:{},retainObject(){},releaseObject(){},currentThreadId:()=>1});
+  const f=cg.funcs,fill=(context,color,...rect)=>{
+    f._CGContextSetRGBFillColor(args(context,...color.map(bits)));f._CGContextFillRect(args(context,...rect.map(bits)));
+  };
+  cg.imageContexts.begin(4,4,2);
+  const context=f._UIGraphicsGetCurrentContext();
+  const layer=f._CGLayerCreateWithContext(args(context,bits(2),bits(2),0));
+  f._CGLayerGetSize(args(16,layer));
+  if([...new Float32Array(memory.slice(16,24).buffer)].join()!=='2,2')throw Error('CGLayer size mismatch');
+  fill(f._CGLayerGetContext(args(layer)),[1,0,0,1],0,0,2,2);
+  fill(context,[0,0,1,1],0,0,4,4);
+  f._CGContextDrawLayerAtPoint(args(context,bits(0),bits(0),layer));
+  f._CGContextDrawLayerInRect(args(context,bits(3),bits(3),bits(1),bits(1),layer));
+  const {image,scale}=cg.imageContexts.capture(),{width,height,rgba}=cg.pixels(image);
+  const at=(x,y)=>[...rgba.slice((y*width+x)*4,(y*width+x)*4+4)].join();
+  const result={size:[width,height,scale].join(),stamp:at(1,1),background:at(5,1),scaled:at(7,7),beside:at(5,7)};
+  const red='255,0,0,255',blue='0,0,255,255';
+  if(JSON.stringify(result)!==JSON.stringify({size:'8,8,2',stamp:red,background:blue,scaled:red,beside:blue}))throw Error(JSON.stringify(result));
+  await f._CGLayerRelease(args(layer));await cg.imageContexts.end();
+  if(f._UIGraphicsGetCurrentContext())throw Error('The image context is still current');
+  return result;
+}

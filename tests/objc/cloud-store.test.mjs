@@ -35,3 +35,22 @@ test('cloud values stay apart from NSUserDefaults', async t => {
   assert.equal(await x.send(x.cloud, 'boolForKey:', await x.string('seen')), 1);
   assert.equal(await x.send(defaults, 'boolForKey:', await x.string('seen')), 0);
 });
+test('a stored value keeps its object until its key changes', async t => {
+  const x = await store(t), defaults = await x.send(x.cls('NSUserDefaults'), 'standardUserDefaults'), key = await x.string('name');
+  await x.send(key, 'retain');
+  const read = async selector => {
+    const pool = await x.send(x.cls('NSAutoreleasePool'), 'new'), value = await x.send(defaults, selector, key);
+    await x.send(pool, 'drain');
+    return value;
+  };
+  await x.send(defaults, 'setObject:forKey:', await x.string('Retro'), key);
+  const name = await read('stringForKey:');
+  assert.equal(await x.text(name), 'Retro');
+  assert.equal(await read('objectForKey:'), name);
+  await x.send(defaults, 'setObject:forKey:', await x.string('Retro'), key);
+  assert.equal(await read('stringForKey:'), name);
+  await x.send(defaults, 'setObject:forKey:', await x.string('Doodler'), key);
+  assert.equal(await x.text(await read('stringForKey:')), 'Doodler');
+  await x.send(defaults, 'removeObjectForKey:', key);
+  assert.equal(await read('stringForKey:'), 0);
+});

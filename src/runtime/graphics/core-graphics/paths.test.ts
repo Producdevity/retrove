@@ -25,11 +25,11 @@ test("a CGPath records transformed segments and replays them into a context", ()
   const path = imports._CGPathCreateMutable();
   const call = (name: keyof typeof imports, ...values: number[]) =>
     imports[name]((index) => values[index] ?? 0);
-  call("_CGPathMoveToPoint", path, 0x900, floatBits(1), floatBits(2));
-  call("_CGPathAddArcToPoint", path, 0, ...[5, 0, 5, 5, 3].map(floatBits));
-  call("_CGPathCloseSubpath", path);
+  void call("_CGPathMoveToPoint", path, 0x900, floatBits(1), floatBits(2));
+  void call("_CGPathAddArcToPoint", path, 0, ...[5, 0, 5, 5, 3].map(floatBits));
+  void call("_CGPathCloseSubpath", path);
   expect(call("_CGPathIsEmpty", path)).toBe(0);
-  call("_CGContextAddPath", 1, path);
+  void call("_CGContextAddPath", 1, path);
   expect(calls).toEqual(["M12,24", "A5,0,5,5,3", "Z"]);
   expect(bounds).toEqual([
     [12, 24],
@@ -37,7 +37,7 @@ test("a CGPath records transformed segments and replays them into a context", ()
     [5, 5],
   ]);
   expect(call("_CGPathRetain", path)).toBe(path);
-  call("_CGPathRelease", path);
-  call("_CGPathRelease", path);
+  void call("_CGPathRelease", path);
+  void call("_CGPathRelease", path);
   expect(paths.has(path)).toBe(false);
 });

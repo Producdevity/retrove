@@ -114,8 +114,8 @@ async function prepare(): Promise<void> {
   document.title = `${app.name} — Retrove`;
   report.start(app.name);
   const archive = await openIPA(await library.open(app), report.diagnostic);
-  connectOrientation(id, isLandscape(appProfile(archive.info).orientation));
-  display.configure(archive.info);
+  connectOrientation(id, isLandscape(appProfile(archive).orientation));
+  display.configure(archive);
   session = new PlayerSession(library, app, archive, display, report, {
     audio: (needed) => {
       audioResumeNeeded = needed;

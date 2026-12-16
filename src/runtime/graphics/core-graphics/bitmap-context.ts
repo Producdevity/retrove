@@ -42,7 +42,6 @@ export function drawRasterImage(
   width: number,
   height: number,
 ): void {
-  if (!width || !height) return;
   let canvas = imageCanvases.get(image);
   if (!canvas) {
     const created = surface(image.width, image.height);
@@ -50,10 +49,22 @@ export function drawRasterImage(
     canvas = created.canvas;
     imageCanvases.set(image, canvas);
   }
+  drawRasterSurface(context, canvas, x, y, width, height);
+}
+/** Draws a surface with its bottom row at `y`, as Quartz places images. */
+export function drawRasterSurface(
+  context: RasterContext,
+  canvas: RasterCanvas,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): void {
+  if (!width || !height) return;
   context.save();
   try {
     context.translate(x, y + height);
-    context.scale(width / image.width, -height / image.height);
+    context.scale(width / canvas.width, -height / canvas.height);
     context.drawImage(canvas, 0, 0);
   } finally {
     context.restore();

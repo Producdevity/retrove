@@ -1,5 +1,4 @@
-import type { GuestMemory } from "../../memory/guest-memory";
-import { write32 } from "../../memory/guest-memory";
+import { readString, write32, type GuestMemory } from "../../memory/guest-memory";
 import { Errno } from "./bsd-errno";
 import type { HostWait } from "./guest-imports";
 import { isLoopbackIp, LOCAL_ADDRESS, type SocketAddress } from "./network-addresses";
@@ -18,6 +17,7 @@ export type SocketResult = number | HostWait;
 type Poll = () => number | undefined;
 
 export interface DescriptorTable {
+  setNonblocking(fd: number, nonblocking: boolean): void;
   get(fd: number): { device?: LoopbackSocket; nonblocking?: boolean } | undefined;
   exists(fd: number): boolean;
   install(device: LoopbackSocket): number;
@@ -74,6 +74,10 @@ export class LoopbackNetwork {
   fail(code: number): number {
     write32(this.cpu, this.errno, code);
     return -1;
+  }
+
+  text(pointer: number): string {
+    return readString(this.cpu, pointer);
   }
 
   socketOf(fd: number): LoopbackSocket | undefined {

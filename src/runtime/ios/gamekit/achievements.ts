@@ -40,6 +40,7 @@ export function installAchievements(host: FoundationHost): void {
   host.method(CLASS, false, "isCompleted", (self) =>
     Number(state(self).percent >= COMPLETE_PERCENT),
   );
+  for (const getter of ["isHidden", "playerID"]) host.method(CLASS, false, getter, () => 0);
   host.method(CLASS, false, "showsCompletionBanner", (self) => Number(state(self).banner));
   host.method(CLASS, false, "setShowsCompletionBanner:", (self, args) => {
     state(self).banner = Boolean(args(Argument.First));

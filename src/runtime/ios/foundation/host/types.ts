@@ -1,3 +1,4 @@
+import type { PageNavigation } from "../../uikit/web-page";
 import type { GuestMemory } from "../../../memory/guest-memory";
 import type { GuestArguments, HostResult } from "../../objc/host";
 import type {
@@ -29,7 +30,14 @@ export interface ThreadService {
   spawnDetached(entry: number, args: number[], exited: () => Promise<void>): number;
 }
 export interface WebViewLoader {
-  load(view: number, html: string, base: string, finished: () => void): void;
+  load(
+    view: number,
+    html: string,
+    base: string,
+    finished: () => void,
+    navigate: (target: PageNavigation) => void,
+  ): void;
+  evaluate(view: number, code: string): Promise<string> | undefined;
 }
 export type HostGate = (
   info: { name: string; library: string },
@@ -72,6 +80,8 @@ export interface FoundationParams {
   makeString: (value: string, self?: number) => number;
   hostGate?: HostGate | undefined;
   returnType: (self: number, selector: string) => string;
+  /** The encoding of a method's first argument, or undefined for Retrove's own methods. */
+  argumentType: (self: number, selector: string) => string | undefined;
   getCFEntries?: ((pointer: number) => [number, number][] | undefined) | undefined;
   webViews: WebViewLoader;
   diagnostic?: Diagnostic | undefined;

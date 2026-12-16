@@ -7,6 +7,7 @@ export const MovieNotification = {
   LoadStateChanged: "MPMoviePlayerLoadStateDidChangeNotification",
   ScalingChanged: "MPMoviePlayerScalingModeDidChangeNotification",
   ContentPreloaded: "MPMoviePlayerContentPreloadDidFinishNotification",
+  NowPlayingChanged: "MPMoviePlayerNowPlayingMovieDidChangeNotification",
   PlaybackStateChanged: "MPMoviePlayerPlaybackStateDidChangeNotification",
   WillEnterFullscreen: "MPMoviePlayerWillEnterFullscreenNotification",
   DidEnterFullscreen: "MPMoviePlayerDidEnterFullscreenNotification",

@@ -1,4 +1,5 @@
 import type { Point, PointLike } from "../touch/view-data";
+import { contactCenter, type GestureTracker } from "./tracker";
 
 const MAX_TAP_SECONDS = 0.75;
 const MAX_INTERVAL_SECONDS = 0.35;
@@ -13,7 +14,7 @@ function distance(a: PointLike, b: PointLike): number {
 }
 
 /** Decides when a sequence of touches makes up the required number of taps. */
-export class TapTracker {
+export class TapTracker implements GestureTracker {
   taps = 1;
   touches = 1;
   /** Every finger of the current or latest tap, including lifted ones. */
@@ -24,7 +25,7 @@ export class TapTracker {
   private startedAt = 0;
   private endedAt = 0;
 
-  begin(id: number, point: PointLike, time: number): void {
+  begin(id: number, point: PointLike, time: number): boolean {
     if (!this.down.size) {
       const previous = this.location();
       if (
@@ -39,12 +40,14 @@ export class TapTracker {
     this.contacts.set(id, { start: point, point });
     this.down.add(id);
     if (this.contacts.size > this.touches) this.failed = true;
+    return false;
   }
-  move(id: number, point: PointLike): void {
+  move(id: number, point: PointLike): boolean {
     const contact = this.contacts.get(id);
-    if (!contact) return;
+    if (!contact) return false;
     contact.point = point;
     if (distance(contact.start, point) > MAX_MOVEMENT) this.failed = true;
+    return false;
   }
   /** Whether lifting this finger completes the last required tap. */
   end(id: number, point: PointLike, time: number): boolean {
@@ -77,9 +80,6 @@ export class TapTracker {
   }
   /** The centroid of the tap's fingers. */
   location(): Point | undefined {
-    const { fingers } = this;
-    if (!fingers.length) return undefined;
-    const sum = fingers.reduce<Point>((total, [x, y]) => [total[0] + x, total[1] + y], [0, 0]);
-    return [sum[0] / fingers.length, sum[1] / fingers.length];
+    return contactCenter(this.fingers);
   }
 }

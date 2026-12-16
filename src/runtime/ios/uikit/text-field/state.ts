@@ -13,6 +13,8 @@ export interface Field {
   returnKey: number;
   autocorrection: number;
   capitalization: number;
+  minimumFontSize: number;
+  adjustsFontSize: boolean;
   secure: boolean;
   clearsOnBegin: boolean;
   automaticReturn: boolean;
@@ -44,6 +46,8 @@ export class TextFields {
         returnKey: 0,
         autocorrection: 0,
         capitalization: 0,
+        minimumFontSize: 0,
+        adjustsFontSize: false,
         secure: false,
         clearsOnBegin: false,
         automaticReturn: false,

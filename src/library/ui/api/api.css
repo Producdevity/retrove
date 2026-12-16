@@ -285,8 +285,11 @@ dialog.api-sheet[open] {
 .api-items .api-note {
   grid-column: 2;
 }
-.api-items .unidentified {
+.api-items .uncounted {
   grid-template-columns: minmax(0, 1fr);
+}
+.api-items .uncounted .api-note {
+  grid-column: 1;
 }
 .api-mark {
   display: grid;

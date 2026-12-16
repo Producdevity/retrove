@@ -7,6 +7,7 @@ interface Invocation {
 interface Operation {
   state: "ready" | "executing" | "finished";
   cancelled: boolean;
+  priority: number;
   readonly dependencies: Set<number>;
   invocation?: Invocation;
   result: number;
@@ -18,7 +19,13 @@ export class Operations {
   get(self: number): Operation {
     let operation = this.states.get(self);
     if (!operation) {
-      operation = { state: "ready", cancelled: false, dependencies: new Set(), result: 0 };
+      operation = {
+        state: "ready",
+        cancelled: false,
+        priority: 0,
+        dependencies: new Set(),
+        result: 0,
+      };
       this.states.set(self, operation);
     }
     return operation;

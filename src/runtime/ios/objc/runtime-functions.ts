@@ -1,5 +1,8 @@
 import type { geometry } from "../../graphics/core-graphics/geometry";
+import { geometryStringFunctions } from "../foundation/archives/geometry-coding";
+import { imageDrawingFunctions } from "../uikit/image/drawing-functions";
 import { cfNetwork } from "../cfnetwork/cfnetwork";
+import { addressBookFunctions } from "../services/address-book";
 import { photoAlbumFunctions } from "../services/photo-album";
 import type { Exceptions } from "./app-services";
 import { classPairImports } from "./class-pairs";
@@ -7,6 +10,7 @@ import { ClassField } from "./class-registry";
 import type { ObjcCore } from "./core";
 import { DispatchMode } from "./messaging";
 import type { FoundationFrameworks } from "./foundation-frameworks";
+import { coreFoundationFunctions } from "./core-foundation-functions";
 import { foundationFunctions } from "./foundation-functions";
 import { Argument, type GuestArguments, type HostResult } from "./host";
 import type { InvocationRuntime } from "./invocation-calls";
@@ -139,6 +143,7 @@ function messagingFunctions(
     },
     _object_getClass: (a: GuestArguments) => (a(0) ? memory.read(a(0)) : 0),
     _class_createInstance: (a: GuestArguments) => (a(0) ? root.allocateObject(a(0), a(1)) : 0),
+    _NSAllocateObject: (a: GuestArguments) => (a(0) ? root.allocateObject(a(0), a(1)) : 0),
     _object_dispose: (a: GuestArguments) => {
       if (a(0)) return root.dispose(a(0));
     },
@@ -254,6 +259,19 @@ export function runtimeFunctions(parts: FunctionParts): GuestFunctions {
     ...objectFunctions(core),
     ...parts.exceptions.functions,
     ...foundationFunctions(core, frameworks),
+    ...coreFoundationFunctions(core, frameworks),
+    ...geometryStringFunctions({ ...core.strings, write: memory.write }),
+    ...imageDrawingFunctions({
+      coreGraphics: () => ownership.coreGraphics,
+      images: () => core.late.input().images,
+      screenScale: () => core.late.input().screenScale,
+      data: (bytes) => ownership.autorelease(data.archivedData(bytes)),
+    }),
+    ...addressBookFunctions({
+      hostClass: registry.hostClass,
+      alloc: core.ownership.alloc,
+      emptyArray: () => frameworks.input.array([]),
+    }),
     ...photoAlbumFunctions({
       later: (task) => core.late.scheduler().later(task),
       send: messenger.send,

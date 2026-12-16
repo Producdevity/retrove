@@ -47,6 +47,28 @@ export function installDataFactories(host: DataHost): void {
     host.resize(self, previous + bytes.length);
     host.write(self, previous, bytes);
   });
+  host.method(mutableClass, false, "increaseLengthBy:", (self, args) =>
+    host.resize(self, host.length(self) + args(Argument.First)),
+  );
+  const replace = (self: number, location: number, removed: number, bytes: Uint8Array): void => {
+    const length = host.length(self),
+      end = location + removed;
+    if (end > length) throw new Error("NSMutableData range outside bounds");
+    const tail = host.read(host.bytes(self) + end, length - end).slice();
+    host.resize(self, length - removed + bytes.length);
+    host.write(self, location, bytes);
+    host.write(self, location + bytes.length, tail);
+  };
+  host.method(mutableClass, false, "replaceBytesInRange:withBytes:", (self, args) => {
+    const removed = args(Argument.Second);
+    replace(self, args(Argument.First), removed, host.read(args(Argument.Third), removed).slice());
+  });
+  host.method(mutableClass, false, "replaceBytesInRange:withBytes:length:", (self, args) => {
+    const source = args(Argument.Third),
+      length = args(Argument.Fourth);
+    const bytes = source ? host.read(source, length).slice() : new Uint8Array(length);
+    replace(self, args(Argument.First), args(Argument.Second), bytes);
+  });
 }
 
 function installDataRanges(host: DataHost): void {

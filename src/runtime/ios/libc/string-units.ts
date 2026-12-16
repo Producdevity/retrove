@@ -104,7 +104,7 @@ export class GuestStrings {
     return { n, found: false };
   }
 
-  substring(haystack: number, needle: number, width: number): number {
+  substring(haystack: number, needle: number, width: number, limit?: number): number {
     const pattern: number[] = [];
     for (const c of this.units(needle, width)) {
       if (!c) break;
@@ -120,7 +120,7 @@ export class GuestStrings {
     }
     let j = 0,
       at = haystack;
-    for (const c of this.units(haystack, width)) {
+    for (const c of this.units(haystack, width, limit)) {
       if (!c) break;
       while (j && c !== pattern[j]) j = prefix[j - 1] ?? 0;
       if (c === pattern[j] && ++j === pattern.length) return at - (j - 1) * width;

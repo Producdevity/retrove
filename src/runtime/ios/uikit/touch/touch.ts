@@ -4,7 +4,9 @@ import { installCollections, createCollections } from "./collections";
 import { createViewKit } from "./kit";
 import { createGeometry } from "./geometry";
 import { createHelpers } from "./helpers";
+import { ViewAppearance } from "./appearance";
 import { installGestures } from "../gesture/gestures";
+import type { UIImages } from "../image/uikit-images";
 import { installImages } from "./images";
 import { describeScene } from "./scene";
 import { createServices, createTouchState, classPointer, NO_ARGUMENTS } from "./context";
@@ -16,10 +18,12 @@ import {
   installResponders,
   installWindowControllers,
 } from "./controllers";
+import { installFirstResponder } from "./responders";
 import { createDispatcher } from "./dispatch";
 import { installFieldWidgets } from "./fields";
 import { installLayers } from "./layers";
-import { createPointerEvents, createHitTest } from "./pointer-events";
+import { installHitTesting } from "./hit-testing";
+import { createPointerEvents } from "./pointer-events";
 import { installUiColors } from "./ui-colors";
 import { createControlHost, createUiHost } from "./ui-host";
 import { createLayout, createViewDeallocation, installViewMethods } from "./views";
@@ -59,6 +63,7 @@ function createUiContext(ctx: TouchContext): UiContext {
   const helpers = createHelpers(ctx);
   const dealloc = ctx.lookup(classPointer(ctx.names, "NSObject"), "dealloc");
   const deallocObject = async (self: number): Promise<void> => {
+    if (ctx.state.firstResponder === self) ctx.state.firstResponder = 0;
     await callImplementation(dealloc, self, NO_ARGUMENTS);
   };
   const deallocateView = createViewDeallocation(ctx, deallocObject);
@@ -66,6 +71,8 @@ function createUiContext(ctx: TouchContext): UiContext {
 }
 
 export interface TouchUIKit {
+  readonly images: UIImages;
+  readonly screenScale: number;
   readonly webViews: ReturnType<UiContext["services"]["webViews"]["get"]>;
   readonly drawableGeometry: TouchContext["geo"]["drawableGeometry"];
   readonly snapshot: () => unknown;
@@ -97,6 +104,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
   const { method, state, services, collections } = ctx;
   method("UIView", false, "dealloc", ctx.deallocateView);
   services.gestures.set(installGestures(ctx));
+  services.appearance.set(new ViewAppearance(ctx));
   const uiHost = createUiHost(ctx);
   installPrimaryWidgets(ctx, uiHost);
   const controlHost = createControlHost(ctx, uiHost);
@@ -110,12 +118,15 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
   installControllerViews(ctx);
   installWindowControllers(ctx);
   installResponders(ctx);
+  installFirstResponder(ctx);
   installConversions(ctx);
   installCollections(ctx, collections);
   const { connect, disconnect } = createPointerEvents(ctx);
-  const { pump, cancelTouches } = createDispatcher(ctx, createHitTest(ctx), layout);
+  const { pump, cancelTouches } = createDispatcher(ctx, installHitTesting(ctx), layout);
   const scene = (className: (pointer: number) => string) => describeScene(ctx, className);
   return {
+    images: services.imageViews.get(),
+    screenScale: ctx.phoneScreen.scale,
     webViews: services.webViews.get(),
     drawableGeometry: ctx.geo.drawableGeometry,
     snapshot: () => ({
@@ -138,9 +149,13 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
       services.textFields.get().close();
       services.webViews.get().close();
       services.alerts.get().close();
+      services.actionSheets.get().close();
     },
-    pumpAlerts: () => services.alerts.get().pump(),
-    hasAlerts: () => services.alerts.get().pending(),
+    pumpAlerts: async () => {
+      await services.alerts.get().pump();
+      await services.actionSheets.get().pump();
+    },
+    hasAlerts: () => services.alerts.get().pending() || services.actionSheets.get().pending(),
     pump,
     cancelTouches,
     hasWindow: () => !!state.window,

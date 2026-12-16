@@ -4,6 +4,8 @@ import { defaultCombine } from "./texture-combine";
 import type { Vector4 } from "./matrix";
 import { Attribute, type FixedDrawState } from "./shader";
 import { Fog } from "./fog";
+import { Lighting } from "./lighting";
+import { lightingDraw } from "./lighting-shader";
 import { GL } from "./host";
 export interface ArrayPointer {
   size: number;
@@ -19,6 +21,7 @@ export class FixedState {
   readonly enabledArrays = new Set<number>();
   readonly capabilities = new Set<number>();
   readonly fog = new Fog();
+  readonly lighting = new Lighting();
   readonly textures = Array.from({ length: FIXED_TEXTURE_UNITS }, () => ({
     enabled: false,
     handle: 0,
@@ -60,6 +63,7 @@ export class FixedState {
       pointSize: this.pointSize,
       pointSizeArray: this.enabledArrays.has(Attribute.PointSize),
       pointSprite: points.drawing && this.capabilities.has(points.sprite),
+      lighting: lightingDraw(this.lighting, this.capabilities),
       fog: {
         mode: this.capabilities.has(GL.Fog) ? this.fog.mode : 0,
         density: this.fog.density,

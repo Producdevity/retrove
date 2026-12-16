@@ -59,3 +59,15 @@ test('Darwin ARMv7 catches an Objective-C object and standard C++ base class, un
   const result = await runGuest(ipa, {signal:AbortSignal.timeout(2000)});
   assert.equal(result.exitStatus, 0);
 });
+
+test('float variants and half rounding follow C',()=>{
+  const {run,d}=fixtures();
+  const f=n=>{bits.setFloat32(0,n,true);return bits.getUint32(0,true);};
+  assert.equal(float(run('_frexpf',f(12),0x20)),0.75);assert.equal(d.getInt32(0x20,true),4);
+  assert.equal(float(run('_ldexpf',f(0.75),4)),12);
+  assert.equal(float(run('_fmaxf',f(NaN),f(-3))),-3);assert.equal(float(run('_fminf',f(2),f(-3))),-3);
+  assert.equal(float(run('_tanhf',f(0))),0);assert.equal(float(run('_coshf',f(0))),1);
+  assert.equal(dbl(run('_round',...words(-2.5))),-3);assert.equal(dbl(run('_round',...words(2.5))),3);
+  assert.equal(float(run('_roundf',f(-0.5))),-1);
+  assert.equal(run('___moddi3',0xfffffff9,0xffffffff,2,0),0xffffffffffffffffn);
+});

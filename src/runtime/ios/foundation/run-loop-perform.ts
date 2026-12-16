@@ -14,6 +14,7 @@ const PERFORM_SELECTORS = [
 const Perform = { Selector: 0, Object: 1 } as const;
 const Delay = { Selector: 0, Object: 1, DelayLow: 2, DelayHigh: 3 } as const;
 const OnThread = { Selector: 0, Thread: 1, Object: 2, Wait: 3 } as const;
+const Ordered = { Selector: 0, Target: 1, Argument: 2 } as const;
 const MainThread = { Selector: 0, Object: 1, Wait: 2 } as const;
 const Cancel = { Target: 0, Selector: 1, Object: 2 } as const;
 
@@ -85,17 +86,14 @@ export class SelectorQueue {
             Array.from({ length: count }, (_, index) => a(index + Perform.Object)),
           ),
         );
-      host.method("NSObject", isMeta, "performSelector:withObject:afterDelay:", (self, a) => {
-        this.calls.push({
-          target: host.retain(self),
-          name: readString(host.cpu, a(Delay.Selector)),
-          arg: host.retain(a(Delay.Object)),
-          at:
-            performance.now() +
-            MS_PER_SECOND * doubleFromBits(a(Delay.DelayLow), a(Delay.DelayHigh)),
-          delayed: true,
-        });
-      });
+      // Queued calls run in every mode the loop is pumped in, so mode lists add no restriction.
+      for (const modes of ["", "inModes:"])
+        host.method(
+          "NSObject",
+          isMeta,
+          `performSelector:withObject:afterDelay:${modes}`,
+          (self, a) => this.delay(self, a),
+        );
       host.method(
         "NSObject",
         isMeta,
@@ -103,13 +101,22 @@ export class SelectorQueue {
         (self, a) =>
           this.deliver(self, a(MainThread.Selector), a(MainThread.Object), a(MainThread.Wait)),
       );
-      host.method(
-        "NSObject",
-        isMeta,
-        "performSelector:onThread:withObject:waitUntilDone:",
-        (self, a) => this.performOnThread(self, a),
-      );
+      for (const modes of ["", "modes:"])
+        host.method(
+          "NSObject",
+          isMeta,
+          `performSelector:onThread:withObject:waitUntilDone:${modes}`,
+          (self, a) => this.performOnThread(self, a),
+        );
     }
+    host.method("NSRunLoop", false, "performSelector:target:argument:order:modes:", (_, a) => {
+      this.calls.push({
+        target: host.retain(a(Ordered.Target)),
+        name: readString(host.cpu, a(Ordered.Selector)),
+        arg: host.retain(a(Ordered.Argument)),
+        at: 0,
+      });
+    });
     host.method("NSObject", true, "cancelPreviousPerformRequestsWithTarget:", (_, a) =>
       this.cancelDelayed(a(Cancel.Target), () => true),
     );
@@ -129,6 +136,17 @@ export class SelectorQueue {
         );
       },
     );
+  }
+
+  private delay(self: number, a: GuestArguments): void {
+    const { host } = this;
+    this.calls.push({
+      target: host.retain(self),
+      name: readString(host.cpu, a(Delay.Selector)),
+      arg: host.retain(a(Delay.Object)),
+      at: performance.now() + MS_PER_SECOND * doubleFromBits(a(Delay.DelayLow), a(Delay.DelayHigh)),
+      delayed: true,
+    });
   }
 
   private async performOnThread(self: number, a: GuestArguments): Promise<HostResult> {

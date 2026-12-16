@@ -3,11 +3,13 @@ import { installTransactions } from "../animation/transactions";
 import { installTimingFunctions } from "../animation/timing-functions";
 import { installTransitions } from "../animation/transitions";
 import { installLayerColors } from "../layer-colors";
+import { installLayerTiming } from "../layer-timing";
 import { installLayerProperties } from "../layer-properties";
 import { installLayerFactory, installLayerTree } from "../layer";
 import type { TouchUiHost } from "./ui-host";
 import type { UiContext } from "./context";
-import { requireCoreGraphics } from "./helpers";
+import { rectangleMethod, requireCoreGraphics } from "./helpers";
+import { Argument } from "../../objc/host";
 import { applyAnimation } from "./view-data";
 
 const LAYER_CLASS = "CALayer";
@@ -76,7 +78,51 @@ export function installLayers(ctx: UiContext, uiHost: TouchUiHost): void {
     detach: kit.detach,
     array: collections.array,
   });
+  installLayerTiming({ ...uiHost, view: data });
+  ctx.method(LAYER_CLASS, false, "setNeedsDisplay", (self) => {
+    data(self).needsDisplay = true;
+  });
+  ctx.method(LAYER_CLASS, false, "setNeedsLayout", (self) => {
+    data(self).needsLayout = true;
+  });
+  installLayerRendering(ctx);
   installLayerDealloc(ctx);
+}
+
+/** The part of a layer its clipping ancestors leave visible, and drawing a layer tree. */
+function installLayerRendering(ctx: UiContext): void {
+  const { services, kit, geo, method } = ctx;
+  const { data } = kit;
+  const owner = (layer: number) => data(layer).backingView || layer;
+  rectangleMethod(ctx, LAYER_CLASS, "visibleRect", (layer) => {
+    const self = owner(layer);
+    let [left, top, width, height] = data(self).bounds;
+    let right = left + width,
+      bottom = top + height;
+    for (let parent = data(self).parent; parent; parent = data(parent).parent) {
+      const { bounds, clipsToBounds, masksToBounds, parent: next } = data(parent);
+      if (next && !clipsToBounds && !masksToBounds) continue;
+      const [x, y, w, h] = bounds;
+      const corners = [
+        geo.convertPoint([x, y], parent, self),
+        geo.convertPoint([x + w, y], parent, self),
+        geo.convertPoint([x, y + h], parent, self),
+        geo.convertPoint([x + w, y + h], parent, self),
+      ];
+      const across = corners.map((corner) => corner[0]),
+        down = corners.map((corner) => corner[1]);
+      left = Math.max(left, Math.min(...across));
+      top = Math.max(top, Math.min(...down));
+      right = Math.min(right, Math.max(...across));
+      bottom = Math.min(bottom, Math.max(...down));
+    }
+    width = right - left;
+    height = bottom - top;
+    return width > 0 && height > 0 ? [left, top, width, height] : [0, 0, 0, 0];
+  });
+  method(LAYER_CLASS, false, "renderInContext:", (layer, args) =>
+    services.imageViews.get().renderInto(args(Argument.First), owner(layer)),
+  );
 }
 
 function installLayerDealloc(ctx: UiContext): void {
@@ -91,10 +137,8 @@ function installLayerDealloc(ctx: UiContext): void {
         await releaseFromHost(child);
       }
       if (view.contents) await getCoreGraphics()?.release(view.contents);
-      if (view.borderColor) await requireCoreGraphics(ctx).release(view.borderColor);
-      if (view.layerBackgroundColor) {
-        await requireCoreGraphics(ctx).release(view.layerBackgroundColor);
-      }
+      for (const color of [view.borderColor, view.layerBackgroundColor, view.shadowColor])
+        if (color) await requireCoreGraphics(ctx).release(color);
       if (view.drawableProperties) await releaseFromHost(view.drawableProperties);
       state.views.delete(self);
     }

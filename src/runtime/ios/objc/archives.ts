@@ -2,6 +2,7 @@ import { parsePlist } from "../../formats/plist";
 import { installArchiver } from "../foundation/archives/archiver";
 import { archiveFoundation } from "../foundation/archives/foundation";
 import { encodeFoundation } from "../foundation/archives/foundation-encoder";
+import { fileURLPath } from "../foundation/file-url-readers";
 import { installGeometryCoding } from "../foundation/archives/geometry-coding";
 import { installUnarchiver } from "../foundation/archives/unarchiver";
 import { DataField } from "../foundation/data";
@@ -49,6 +50,8 @@ function installXML(core: ObjcCore, frameworks: FoundationFrameworks): void {
     dataLength: (pointer) => memory.read(pointer + DataField.Length),
     readData: (pointer, length) => memory.bytes(memory.read(pointer + DataField.Bytes), length),
     data: (bytes) => ownership.autorelease(data.archivedData(bytes)),
+    contents: async (url) =>
+      frameworks.files.contents(await fileURLPath({ send: core.messenger.send }, url)),
     dictionary: (attributes) => frameworks.foundation.property(attributes),
     error: (code, domain) => frameworks.files.error(code, domain),
     diagnostic: (message, code) => options.diagnostic("warn", "xml", message, { code }),

@@ -14,6 +14,7 @@ const WINDOW_CLASS = "UIWindow";
 const LAYER_CLASS = "CALayer";
 const CONTROLLER_CLASS = "UIViewController";
 const ONE_BITS = floatBits(1);
+const DEFAULT_SHADOW_RADIUS = 3;
 type ScalarKey =
   | "windowLevel"
   | "isOpaque"
@@ -27,6 +28,8 @@ type ScalarKey =
   | "contentsScale"
   | "borderWidth"
   | "cornerRadius"
+  | "shadowOpacity"
+  | "shadowRadius"
   | "masksToBounds"
   | "wantsFullScreenLayout";
 type ScalarRow = readonly [string, ScalarKey, string, number];
@@ -44,11 +47,14 @@ const SCALAR_ROWS: readonly ScalarRow[] = [
   [LAYER_CLASS, "isOpaque", "setOpaque:", 0],
   [LAYER_CLASS, "borderWidth", "setBorderWidth:", 0],
   [LAYER_CLASS, "cornerRadius", "setCornerRadius:", 0],
+  [LAYER_CLASS, "shadowOpacity", "setShadowOpacity:", 0],
+  [LAYER_CLASS, "shadowRadius", "setShadowRadius:", floatBits(DEFAULT_SHADOW_RADIUS)],
   [LAYER_CLASS, "masksToBounds", "setMasksToBounds:", 0],
   [CONTROLLER_CLASS, "wantsFullScreenLayout", "setWantsFullScreenLayout:", 0],
 ];
 const COLOR_ROWS = [
   [VIEW_CLASS, "backgroundColor", "setBackgroundColor:"],
+  [VIEW_CLASS, "tintColor", "setTintColor:"],
   ["CAEAGLLayer", "drawableProperties", "setDrawableProperties:"],
 ] as const;
 

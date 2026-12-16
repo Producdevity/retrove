@@ -1,6 +1,7 @@
 import { WORD_BYTES } from "../abi/scalars";
 import type { CoreFoundation } from "../foundation/corefoundation";
 import { IOSPlatform } from "../platform";
+import { AddressBookProperties } from "../services/address-book";
 import { LocationAccuracy } from "../services/core-location";
 import type { ObjcCore } from "./core";
 import { exportedStringNames } from "./exported-strings";
@@ -21,7 +22,10 @@ const DOUBLE_CONSTANTS = new Map<string, number>([
   ["_NSFoundationVersionNumber", IOSPlatform.FoundationVersion],
 ]);
 // UIBackgroundTaskInvalid is an exported integer; apps compare task identifiers against it.
-const INTEGER_CONSTANTS = new Map([["_UIBackgroundTaskInvalid", 0]]);
+const INTEGER_CONSTANTS = new Map<string, number>([
+  ["_UIBackgroundTaskInvalid", 0],
+  ...Object.entries(AddressBookProperties),
+]);
 const CONSTANT_STRING_CLASS = "___CFConstantStringClassReference";
 const EMPTY_CLASS_DATA = ["__objc_empty_cache", "__objc_empty_vtable"];
 /** The data symbols resolved by name alone; classes and geometry constants have their own tables. */

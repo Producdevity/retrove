@@ -13,11 +13,13 @@ import { installLocks } from "../foundation/locks";
 import { installPorts, type PortRunLoops } from "../foundation/ports";
 import { installScanners } from "../foundation/scanner-host";
 import { installStringSearch } from "../foundation/string-search";
+import { installStringEditing } from "../foundation/text/string-editing";
 import { decodeText } from "../foundation/text/encoding";
 import { securityImports } from "../security/bindings";
 import { KEYCHAIN_FILE } from "../security/constants";
 import type { Application } from "./application";
 import type { ObjcCore } from "./core";
+import { structureSender } from "./structure-send";
 import { isKind, standardHost } from "./core";
 import type { DisplayLinks } from "./display-links";
 import type { HostMethod, HostResult } from "./host";
@@ -25,6 +27,8 @@ import { requiredGate, type ResolvedOptions } from "./runtime-types";
 import type { FoundationObjects } from "./late-bindings";
 
 const INSTRUCTION_QUALIFIERS = /^[rnNoORV]+/;
+/** The return value, receiver and selector at the start of a method encoding. */
+const FIXED_ARGUMENTS = /^.*?\d*@\d*:\d*/;
 export interface FoundationFrameworks {
   readonly input: TouchUIKit;
   readonly ports: PortRunLoops;
@@ -43,6 +47,7 @@ function installInput(core: ObjcCore, application: Application): TouchUIKit {
     screen: application.profile.screen,
     movieVideo: (view: number) => late.movies().videoForView(view),
     currentThread: ownership.threadId,
+    sendStructure: structureSender(core),
     callBlock: (block, args) =>
       core.guest.callGuest(memory.read(block + BLOCK_INVOKE_OFFSET), [block, ...args]),
     className: (pointer: number) => registry.classes.get(memory.read(pointer))?.name ?? "unknown",
@@ -67,7 +72,7 @@ function installInput(core: ObjcCore, application: Application): TouchUIKit {
   });
 }
 /** Scanners, string search, locks and ports, which wait on run-loop sources installed later. */
-function installSynchronization(core: ObjcCore): PortRunLoops {
+function installSynchronization(core: ObjcCore, input: TouchUIKit): PortRunLoops {
   const { registry, ownership, memory, messenger, late, guest } = core;
   const host = standardHost(core);
   const characterSets = installScanners(host);
@@ -86,6 +91,7 @@ function installSynchronization(core: ObjcCore): PortRunLoops {
     },
     characterSets,
   );
+  installStringEditing({ ...host, array: input.array }, characterSets);
   const waitMethod = (name: string, selector: string, implementation: HostMethod) =>
     registry.method(name, false, selector, implementation);
   installLocks({
@@ -155,6 +161,12 @@ function installFoundation(
       if (!types) throw new Error("Missing invocation method signature for " + name);
       return types.replace(INSTRUCTION_QUALIFIERS, "").charAt(0);
     },
+    argumentType: (self, name) =>
+      registry
+        .typeEncoding(registry.lookup(memory.read(self), name))
+        ?.replace(FIXED_ARGUMENTS, "")
+        .replace(INSTRUCTION_QUALIFIERS, "")
+        .charAt(0),
     release: ownership.releaseFromHost,
   };
   return foundation(params);
@@ -180,7 +192,7 @@ export function installFoundationFrameworks(
 ): FoundationFrameworks {
   const { registry, ownership, memory, strings, messenger, late, guest, options } = core;
   const input = (late.bindings.input = installInput(core, application));
-  const ports = installSynchronization(core);
+  const ports = installSynchronization(core, input);
   const objects = (late.bindings.foundation = installFoundation(core, input, displays));
   const quartz = () => ownership.coreGraphics;
   const equalObjects = async (first: number, second: number) =>

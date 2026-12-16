@@ -2,6 +2,7 @@ import type { GuestCPU } from "../../cpu/cpu";
 import { geometry } from "../../graphics/core-graphics/geometry";
 import { eaglDrawable } from "../../graphics/drawable";
 import { PresentPacing } from "../../graphics/present-pacing";
+import { installAccessibility } from "./accessibility";
 import { installAppServices, type AppServices } from "./app-services";
 import { installApplication, type Application } from "./application";
 import { applicationMain, nestedUIPump } from "./application-main";
@@ -91,6 +92,7 @@ function assembleCore(
     ...{ ipa, options, platform },
   };
   installBundleMethods(core);
+  installAccessibility(core);
   return { core, emptyCache };
 }
 export interface Graphics {
@@ -116,6 +118,7 @@ function installGraphics(core: ObjcCore, drawableFactory: ObjcOptions["drawable"
   });
   registry.hostClass("UIResponder", "NSObject");
   registry.hostClass("UIApplication", "UIResponder");
+  registry.hostClass("UIScreen", "NSObject");
   registry.hostClass("CADisplayLink", "NSObject");
   registry.hostClass("NSRunLoop", "NSObject");
   return { contexts, pacing };

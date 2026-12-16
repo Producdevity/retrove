@@ -1,17 +1,21 @@
 import { GuestStorageKey } from "../../../storage/guest-keys";
-import { isRecord } from "../../../domain/validation";
 import type { FoundationHost } from "../objc/host";
+import {
+  restoreItems,
+  serializeItems,
+  type PasteboardItem,
+  type Payload,
+} from "./pasteboard-items";
 const CLASS = "UIPasteboard";
 const PREFIX = GuestStorageKey.Pasteboard;
 const GENERAL = "com.apple.UIKit.pboard.general";
 const TEXT_TYPE = "public.utf8-plain-text";
 const TYPE_SUFFIX = ".types";
-const BYTE_MAX = 255;
-type Payload = string | Uint8Array;
+const URL_TYPE = "public.url";
 interface Board {
   readonly name: string;
   readonly key: string;
-  readonly values: Map<string, Payload>;
+  items: PasteboardItem[];
   persistent: boolean;
   changes: number;
 }
@@ -23,36 +27,14 @@ interface PasteboardHost extends FoundationHost {
   isKind(pointer: number, name: string): boolean;
   property(value: unknown): number;
   items(pointer: number): number[];
+  entries(dictionary: number): [number, number][];
+  url(value: URL): number;
+  urlValue(pointer: number): URL | undefined;
   unique(): string;
 }
-function restored(raw: string | null): Map<string, Payload> {
-  if (raw === null) return new Map();
-  const parsed: unknown = JSON.parse(raw);
-  if (!isRecord(parsed)) throw new Error("Invalid pasteboard contents.");
-  return new Map(
-    Object.entries(parsed).map(([type, value]): [string, Payload] => {
-      if (typeof value === "string") return [type, value];
-      if (!Array.isArray(value)) throw new Error("Invalid pasteboard data.");
-      const bytes: readonly unknown[] = value;
-      if (
-        !bytes.every(
-          (value) =>
-            typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= BYTE_MAX,
-        )
-      )
-        throw new Error("Invalid pasteboard byte.");
-      return [
-        type,
-        Uint8Array.from(
-          bytes.map((value) => {
-            if (typeof value !== "number") throw new Error("Invalid pasteboard byte.");
-            return value;
-          }),
-        ),
-      ];
-    }),
-  );
-}
+/** The first item's value for a type, which is what the single-value accessors read. */
+const valueOf = (board: Board, type: string) => board.items[0]?.get(type);
+
 export function installPasteboards(host: PasteboardHost): void {
   const klass = host.hostClass(CLASS, "NSObject"),
     byName = new Map<string, number>(),
@@ -63,21 +45,9 @@ export function installPasteboards(host: PasteboardHost): void {
     return board;
   };
   const persist = (board: Board) => {
-    const value = board.values.get(TEXT_TYPE);
+    const value = valueOf(board, TEXT_TYPE);
     host.save(board.key, board.persistent && typeof value === "string" ? value : null);
-    host.save(
-      board.key + TYPE_SUFFIX,
-      board.persistent
-        ? JSON.stringify(
-            Object.fromEntries(
-              [...board.values].map(([key, value]) => [
-                key,
-                value instanceof Uint8Array ? Array.from(value) : value,
-              ]),
-            ),
-          )
-        : null,
-    );
+    host.save(board.key + TYPE_SUFFIX, board.persistent ? serializeItems(board.items) : null);
   };
   const open = (name: string, create: boolean): number => {
     const existing = byName.get(name);
@@ -86,14 +56,15 @@ export function installPasteboards(host: PasteboardHost): void {
       legacy = host.read(key),
       typed = host.read(key + TYPE_SUFFIX);
     if (!create && legacy === null && typed === null) return 0;
-    const values = restored(typed);
-    if (legacy !== null && !values.has(TEXT_TYPE)) values.set(TEXT_TYPE, legacy);
+    const items = restoreItems(typed);
+    if (legacy !== null && !items[0]?.has(TEXT_TYPE))
+      items[0] = new Map([...(items[0] ?? []), [TEXT_TYPE, legacy]]);
     const pointer = host.alloc(klass);
     byName.set(name, pointer);
     boards.set(pointer, {
       name,
       key,
-      values,
+      items,
       persistent: name === GENERAL || legacy !== null || typed !== null,
       changes: 0,
     });
@@ -112,12 +83,14 @@ export function installPasteboards(host: PasteboardHost): void {
     persist(board);
   });
   host.method(CLASS, false, "changeCount", (self) => get(self).changes);
-  host.method(CLASS, false, "numberOfItems", (self) => Number(get(self).values.size > 0));
+  host.method(CLASS, false, "numberOfItems", (self) => get(self).items.length);
   host.method(CLASS, false, "pasteboardTypes", (self) =>
-    host.property([...get(self).values.keys()]),
+    host.property([...(get(self).items[0]?.keys() ?? [])]),
   );
   host.method(CLASS, false, "containsPasteboardTypes:", (self, args) =>
-    Number(host.items(args(0)).some((type) => get(self).values.has(host.text(type)))),
+    Number(
+      host.items(args(0)).some((type) => get(self).items.some((item) => item.has(host.text(type)))),
+    ),
   );
   installValues(host, get, persist);
   host.method(CLASS, false, "dealloc", (self) => {
@@ -137,22 +110,21 @@ function installValues(
     persist(board);
   };
   host.method(CLASS, false, "string", (self) => {
-    const value = get(self).values.get(TEXT_TYPE);
+    const value = valueOf(get(self), TEXT_TYPE);
     return value === undefined
       ? 0
       : host.string(typeof value === "string" ? value : new TextDecoder().decode(value));
   });
   host.method(CLASS, false, "setString:", (self, args) => {
     const board = get(self);
-    board.values.clear();
-    if (args(0)) board.values.set(TEXT_TYPE, host.text(args(0)));
+    board.items = args(0) ? [new Map([[TEXT_TYPE, host.text(args(0))]])] : [];
     changed(board);
   });
   host.method(CLASS, false, "valueForPasteboardType:", (self, args) =>
-    host.property(get(self).values.get(host.text(args(0)))),
+    host.property(valueOf(get(self), host.text(args(0)))),
   );
   host.method(CLASS, false, "dataForPasteboardType:", (self, args) => {
-    const value = get(self).values.get(host.text(args(0)));
+    const value = valueOf(get(self), host.text(args(0)));
     return value === undefined
       ? 0
       : host.property(typeof value === "string" ? new TextEncoder().encode(value) : value);
@@ -163,11 +135,57 @@ function installValues(
         type = host.text(args(1)),
         board = get(self);
       if (!type) throw new Error("Pasteboard type is empty.");
-      if (!pointer) board.values.delete(type);
-      else if (host.isKind(pointer, "NSData")) board.values.set(type, host.bytes(pointer).slice());
-      else if (selector === "setValue:forPasteboardType:" && host.isKind(pointer, "NSString"))
-        board.values.set(type, host.text(pointer));
-      else throw new Error("Unsupported guest pasteboard value.");
+      const item = (board.items[0] ??= new Map<string, Payload>());
+      if (pointer) item.set(type, payload(host, pointer));
+      else item.delete(type);
+      if (!item.size) board.items.shift();
       changed(board);
     });
+  installURLs(host, get, changed);
+  host.method(CLASS, false, "items", (self) =>
+    host.property(get(self).items.map((item) => Object.fromEntries(item))),
+  );
+  const contents = (items: number): PasteboardItem[] =>
+    host
+      .items(items)
+      .map(
+        (item) =>
+          new Map(
+            host
+              .entries(item)
+              .map(([type, value]): [string, Payload] => [host.text(type), payload(host, value)]),
+          ),
+      );
+  host.method(CLASS, false, "setItems:", (self, args) => {
+    get(self).items = args(0) ? contents(args(0)) : [];
+    changed(get(self));
+  });
+  host.method(CLASS, false, "addItems:", (self, args) => {
+    if (args(0)) get(self).items.push(...contents(args(0)));
+    changed(get(self));
+  });
+}
+
+function installURLs(
+  host: PasteboardHost,
+  get: (self: number) => Board,
+  changed: (board: Board) => void,
+): void {
+  host.method(CLASS, false, "URL", (self) => {
+    const value = valueOf(get(self), URL_TYPE);
+    return typeof value === "string" && URL.canParse(value) ? host.url(new URL(value)) : 0;
+  });
+  host.method(CLASS, false, "setURL:", (self, args) => {
+    const href = host.urlValue(args(0))?.href;
+    get(self).items = href ? [new Map([[URL_TYPE, href]])] : [];
+    changed(get(self));
+  });
+}
+
+function payload(host: PasteboardHost, pointer: number): Payload {
+  if (host.isKind(pointer, "NSData")) return host.bytes(pointer).slice();
+  if (host.isKind(pointer, "NSString")) return host.text(pointer);
+  const url = host.urlValue(pointer);
+  if (url) return url.href;
+  throw new Error("Unsupported guest pasteboard value.");
 }

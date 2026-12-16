@@ -62,7 +62,7 @@ test("animation commits keep callback arguments alive and deliver completion aft
   expect(x.released).toContain(30);
   expect(x.groups.pending()).toBe(false);
 });
-test("nested animation contexts restore parents and reject unbalanced commits", async () => {
+test("nested animation contexts restore parents, and stray calls have no effect", async () => {
   const x = fixture();
   await x.call("beginAnimations:context:", 0, 0);
   const outer = x.groups.context();
@@ -72,5 +72,9 @@ test("nested animation contexts restore parents and reject unbalanced commits", 
   expect(x.groups.context()).toBe(outer);
   await x.call("commitAnimations");
   expect(x.groups.context()).toBeUndefined();
-  await expect(x.call("commitAnimations")).rejects.toThrow("Unbalanced");
+  await x.call("commitAnimations");
+  await x.call("setAnimationDelegate:", 30);
+  await x.call("setAnimationCurve:", 1);
+  expect(x.groups.context()).toBeUndefined();
+  expect(x.groups.pending()).toBe(true);
 });

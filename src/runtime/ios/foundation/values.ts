@@ -1,5 +1,6 @@
 import { WORD_BYTES } from "../abi/scalars";
 import { Argument, type FoundationHost, type GuestArguments } from "../objc/host";
+import { typeSize } from "../objc/invocation/encoding";
 import type { StructureRegistrar } from "../objc/registrars";
 
 const VALUE_CLASS = "NSValue";
@@ -15,9 +16,6 @@ const STRUCTURES = [
   ["CATransform3D", "{CATransform3D=ffffffffffffffff}"],
   ["UIEdgeInsets", "{UIEdgeInsets=ffff}"],
 ] as const;
-/** Every field is one word, so the fields left after the struct names are the size. */
-const fieldCount = (encoding: string): number =>
-  encoding.startsWith("{") ? encoding.replaceAll(/\{\w+=|\}/g, "").length : 1;
 const RANGE = ["valueWithRange:", "rangeValue", "{_NSRange=II}"] as const;
 
 interface Box {
@@ -27,6 +25,9 @@ interface Box {
 interface ValueHost extends FoundationHost {
   readonly structure: StructureRegistrar;
   cString(value: string): number;
+  readCString(pointer: number): string;
+  readBytes(address: number, length: number): Uint8Array;
+  writeBytes(address: number, bytes: Uint8Array): void;
 }
 
 class BoxedValues {
@@ -47,10 +48,25 @@ class BoxedValues {
     return box.words;
   }
   create(klass: number, args: GuestArguments, encoding: string): number {
-    const pointer = this.host.alloc(klass);
-    const words = Array.from({ length: fieldCount(encoding) }, (_, index) => args(index));
-    this.#values.set(pointer, { words, encoding });
-    return this.host.autorelease(pointer);
+    const length = Math.ceil(typeSize(encoding) / WORD_BYTES);
+    const words = Array.from({ length }, (_, index) => args(index) >>> 0);
+    return this.host.autorelease(this.set(this.host.alloc(klass), { words, encoding }));
+  }
+  set(self: number, box: Box): number {
+    this.#values.set(self, box);
+    return self;
+  }
+  /** Boxes a guest value of any encoded type. */
+  box(self: number, source: number, encoding: string): number {
+    const size = typeSize(encoding),
+      bytes = new Uint8Array(Math.ceil(size / WORD_BYTES) * WORD_BYTES);
+    bytes.set(this.host.readBytes(source, size));
+    return this.set(self, { words: [...new Uint32Array(bytes.buffer)], encoding });
+  }
+  unbox(self: number, destination: number): void {
+    const { words, encoding } = this.get(self);
+    const bytes = new Uint8Array(Uint32Array.from(words).buffer);
+    this.host.writeBytes(destination, bytes.subarray(0, typeSize(encoding)));
   }
   store(destination: number, words: readonly number[]): void {
     words.forEach((word, index) => this.host.write(destination + index * WORD_BYTES, word));
@@ -92,7 +108,16 @@ export function installValues(host: ValueHost): void {
   const encodings = new Map<string, number>();
   installBoxing(host, values);
   host.method(VALUE_CLASS, false, "getValue:", (self, args) =>
-    values.store(args(Argument.First), values.get(self).words),
+    values.unbox(self, args(Argument.First)),
+  );
+  for (const selector of ["valueWithBytes:objCType:", "value:withObjCType:"])
+    host.method(VALUE_CLASS, true, selector, (cls, args) =>
+      host.autorelease(
+        values.box(host.alloc(cls), args(Argument.First), host.readCString(args(Argument.Second))),
+      ),
+    );
+  host.method(VALUE_CLASS, false, "initWithBytes:objCType:", (self, args) =>
+    values.box(self, args(Argument.First), host.readCString(args(Argument.Second))),
   );
   host.method(VALUE_CLASS, false, "objCType", (self) => {
     const encoding = values.get(self).encoding;

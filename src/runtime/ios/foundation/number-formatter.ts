@@ -1,3 +1,4 @@
+import { WORD_BYTES } from "../abi/scalars";
 import { Argument, type FoundationHost } from "../objc/host";
 
 export interface NumberFormatterHost extends FoundationHost {
@@ -100,12 +101,7 @@ export function installNumberFormatter(host: NumberFormatterHost): void {
     const value = host.numberValue(args(Argument.First));
     return value === undefined ? 0 : host.string(formatNumber(get(self), value));
   });
-  host.method(CLASS, false, "numberFromString:", (self, args) => {
-    const value = args(Argument.First)
-      ? parseNumber(get(self), host.text(args(Argument.First)))
-      : undefined;
-    return value === undefined ? 0 : host.number(value);
-  });
+  installParsing(host, get);
   host.method(CLASS, true, "localizedStringFromNumber:numberStyle:", (_self, args) => {
     const value = host.numberValue(args(Argument.First));
     if (value === undefined) return 0;
@@ -125,5 +121,26 @@ export function installNumberFormatter(host: NumberFormatterHost): void {
   host.method(CLASS, false, "dealloc", (self) => {
     states.delete(self);
     host.destroy(self);
+  });
+}
+
+function installParsing(host: NumberFormatterHost, get: (self: number) => State): void {
+  host.method(CLASS, false, "numberFromString:", (self, args) => {
+    const value = args(Argument.First)
+      ? parseNumber(get(self), host.text(args(Argument.First)))
+      : undefined;
+    return value === undefined ? 0 : host.number(value);
+  });
+  host.method(CLASS, false, "getObjectValue:forString:range:error:", (self, args) => {
+    const [output, text, range] = [
+      args(Argument.First),
+      args(Argument.Second),
+      args(Argument.Third),
+    ];
+    const value = text ? parseNumber(get(self), host.text(text)) : undefined;
+    if (value === undefined) return 0;
+    if (output) host.write(output, host.number(value));
+    if (range) host.write(range + WORD_BYTES, host.text(text).length);
+    return 1;
   });
 }

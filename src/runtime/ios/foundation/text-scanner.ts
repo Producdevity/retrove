@@ -5,6 +5,7 @@ const DECIMAL_RADIX = 10;
 const HEX_RADIX = 16;
 const UINT32_MAX = 0xffffffff;
 const HEX_PREFIX_LENGTH = 2;
+const DECIMAL_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/u;
 
 export class TextScanner {
   private position = 0;
@@ -40,6 +41,14 @@ export class TextScanner {
     if (cursor === start) return null;
     this.position = cursor;
     return negative ? -magnitude : magnitude;
+  }
+
+  decimal(): number | null {
+    const start = this.skip(this.position);
+    const match = DECIMAL_NUMBER.exec(this.source.slice(start));
+    if (!match) return null;
+    this.position = start + match[0].length;
+    return Number(match[0]);
   }
 
   hexInteger(): number | null {

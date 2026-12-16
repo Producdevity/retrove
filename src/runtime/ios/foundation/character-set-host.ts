@@ -37,6 +37,11 @@ function installFactories(host: FoundationHost, objects: CharacterSetObjects): v
     ["decimalDigitCharacterSet", () => CharacterSet.decimal()],
     ["whitespaceCharacterSet", () => CharacterSet.whitespace()],
     ["whitespaceAndNewlineCharacterSet", () => CharacterSet.whitespaceAndNewline()],
+    ["newlineCharacterSet", () => CharacterSet.newline()],
+    ["controlCharacterSet", () => CharacterSet.control()],
+    ["alphanumericCharacterSet", () => CharacterSet.alphanumeric()],
+    ["letterCharacterSet", () => CharacterSet.letters()],
+    ["punctuationCharacterSet", () => CharacterSet.punctuation()],
   ] as const)
     host.method(FoundationClass.CharacterSet, true, selector, (self) =>
       host.autorelease(objects.create(make(), self)),

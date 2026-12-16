@@ -1,10 +1,14 @@
 import { appProfile, type AppProfile } from "../profiles/app-manifest";
 import { ApplicationLifecycle, LifecycleEvent } from "../uikit/application/lifecycle";
+import {
+  installLocalNotifications,
+  type LocalNotifications,
+} from "../uikit/application/local-notifications";
 import { installRemoteNotifications } from "../uikit/application/remote-notifications";
 import { installStatusBar, type StatusBarState } from "../uikit/application/status-bar";
 import { installURLOpening, openInBrowser } from "../uikit/application/url-opening";
 import type { ObjcCore } from "./core";
-import { responds } from "./core";
+import { responds, standardHost } from "./core";
 import { MISSING_DESTINATION } from "./guest-access";
 import type { GuestArguments, HostResult } from "./host";
 import { pointerResult } from "./runtime-types";
@@ -24,6 +28,7 @@ export interface Application {
   readonly lifecycle: ApplicationLifecycle;
   readonly profile: AppProfile;
   readonly statusBar: StatusBarState;
+  readonly notifications: LocalNotifications;
 }
 function applicationLifecycle(core: ObjcCore, state: ApplicationState): ApplicationLifecycle {
   const { messenger, registry, strings, late } = core;
@@ -78,7 +83,7 @@ export function installApplication(core: ObjcCore): Application {
     send: async (receiver, selector) => pointerResult(await messenger.send(receiver, selector)),
     open: openInBrowser,
   });
-  const profile = appProfile(ipa.info);
+  const profile = appProfile(ipa);
   if (profile.entry)
     core.options.diagnostic("info", "profile", "Applied app manifest entry", {
       bundleId: profile.bundleId,
@@ -89,7 +94,12 @@ export function installApplication(core: ObjcCore): Application {
     orientation: profile.orientation,
     style: 0,
   };
-  return { state, lifecycle, profile, statusBar };
+  const notifications = installLocalNotifications({
+    ...standardHost(core),
+    array: (values) => core.late.input().array([...values]),
+    application: () => state,
+  });
+  return { state, lifecycle, profile, statusBar, notifications };
 }
 export interface ApplicationServices {
   readonly later: (task: () => Promise<void>) => void;

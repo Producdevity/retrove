@@ -45,6 +45,7 @@ export function installStoreRequests(host: ServiceHost): void {
     host.destroy(self);
   });
 
+  installProducts(host);
   const delegates = new Map<number, number>();
   host.method("SKProductsRequest", false, "initWithProductIdentifiers:", (self) => self);
   delegateAccessors(host, "SKRequest", delegates);
@@ -64,4 +65,18 @@ export function installStoreRequests(host: ServiceHost): void {
     delegates.delete(self);
     host.destroy(self);
   });
+}
+
+/** Store results. The store never answers, so no instance holds a value. */
+function installProducts(host: ServiceHost): void {
+  for (const [className, getters] of [
+    [
+      "SKProduct",
+      ["productIdentifier", "localizedTitle", "localizedDescription", "price", "priceLocale"],
+    ],
+    ["SKProductsResponse", ["products", "invalidProductIdentifiers"]],
+  ] as const) {
+    host.hostClass(className, "NSObject");
+    for (const getter of getters) host.method(className, false, getter, () => 0);
+  }
 }

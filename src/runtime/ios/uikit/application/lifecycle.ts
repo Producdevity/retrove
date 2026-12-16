@@ -20,13 +20,15 @@ export const LifecycleEvent = {
   },
 } as const;
 type LifecycleEvent = (typeof LifecycleEvent)[keyof typeof LifecycleEvent];
+const LAUNCHED = "UIApplicationDidFinishLaunchingNotification";
 interface LifecycleHost {
   delegate(selector: LifecycleEvent["selector"]): Promise<void>;
-  notify(notification: LifecycleEvent["notification"]): Promise<void>;
+  notify(notification: LifecycleEvent["notification"] | typeof LAUNCHED): Promise<void>;
 }
 export class ApplicationLifecycle {
   readonly #host: LifecycleHost;
   readonly #pending: boolean[] = [];
+  readonly #foreground: (() => void)[] = [];
   #state: ApplicationState = ApplicationState.Inactive;
   #source: VisibilitySource | undefined;
   #started = false;
@@ -49,6 +51,13 @@ export class ApplicationLifecycle {
     await this.#host.delegate(event.selector);
     await this.#host.notify(event.notification);
   }
+  /** Runs `task` each time the app has returned from the background. */
+  onForeground(task: () => void): void {
+    this.#foreground.push(task);
+  }
+  launched(): Promise<void> {
+    return this.#host.notify(LAUNCHED);
+  }
   async start(source?: VisibilitySource): Promise<void> {
     if (this.#started || this.#closed) throw new Error("Application lifecycle cannot start twice.");
     this.#started = true;
@@ -64,6 +73,7 @@ export class ApplicationLifecycle {
       await this.#host.delegate(LifecycleEvent.Foreground.selector);
       this.#state = ApplicationState.Active;
       await this.#emit(LifecycleEvent.Active);
+      for (const task of this.#foreground) task();
     } else if (!visible && this.#state === ApplicationState.Active) {
       this.#state = ApplicationState.Inactive;
       await this.#emit(LifecycleEvent.Inactive);

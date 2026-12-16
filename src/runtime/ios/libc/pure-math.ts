@@ -61,6 +61,10 @@ function roundEven(n: number): number {
     fraction = Math.abs(n - i);
   return fraction < HALF || (fraction === HALF && i % RADIX === 0) ? i : i + Math.sign(n);
 }
+/** C rounds halves away from zero; Math.round rounds them up. */
+function roundAway(n: number): number {
+  return n < 0 ? -Math.round(-n) : Math.round(n);
+}
 /** Nonrepresentable integer conversions saturate at the compiler-rt boundary. */
 function saturate(n: number, signed: boolean): bigint {
   const high = signed ? SIGNED_64_MAX : UNSIGNED_64_MAX,
@@ -82,31 +86,35 @@ const UNARY: readonly (readonly [string, (x: number) => number])[] = [
   ["atan", Math.atan],
   ["ceil", Math.ceil],
   ["cos", Math.cos],
+  ["cosh", Math.cosh],
   ["exp", Math.exp],
   ["floor", Math.floor],
   ["log", Math.log],
   ["log10", Math.log10],
+  ["round", roundAway],
   ["sin", Math.sin],
+  ["sinh", Math.sinh],
   ["tan", Math.tan],
+  ["tanh", Math.tanh],
   ["sqrt", Math.sqrt],
   ["fabs", Math.abs],
 ];
 const DOUBLE_ONLY: readonly (readonly [string, (x: number) => number])[] = [
-  ["cosh", Math.cosh],
-  ["sinh", Math.sinh],
-  ["tanh", Math.tanh],
   ["exp2", (x) => RADIX ** x],
 ];
 const BINARY: readonly (readonly [string, (x: number, y: number) => number])[] = [
   ["atan2", Math.atan2],
   ["pow", Math.pow],
   ["fmod", (x, y) => x % y],
+  ["fmax", (x, y) => (Number.isNaN(x) ? y : Number.isNaN(y) ? x : Math.max(x, y))],
+  ["fmin", (x, y) => (Number.isNaN(x) ? y : Number.isNaN(y) ? x : Math.min(x, y))],
 ];
 
 /** libm and compiler-rt imports that any thread can run, keyed by symbol. */
 export function pureMathImports(): Record<string, PureImport> {
   const funcs: Record<string, PureImport> = {
     ___divdi3: (a) => BigInt.asUintN(WIDE_BITS, i64(a, 0) / i64(a, SECOND_WIDE)),
+    ___moddi3: (a) => BigInt.asUintN(WIDE_BITS, i64(a, 0) % i64(a, SECOND_WIDE)),
     ___udivdi3: (a) => u64(a, 0) / u64(a, SECOND_WIDE),
     ___umoddi3: (a) => u64(a, 0) % u64(a, SECOND_WIDE),
     ___divsi3: (a) => exactDivide(a(0) | 0, a(1) | 0) >>> 0,
@@ -131,10 +139,6 @@ export function pureMathImports(): Record<string, PureImport> {
     ___fixunssfdi: (a) => saturate(f32(a, 0), false),
     _rintf: (a) => floatWord(roundEven(f32(a, 0))),
     _lrintf: (a) => roundEven(f32(a, 0)) | 0,
-    _roundf: (a) => {
-      const x = f32(a, 0);
-      return floatWord(x < 0 ? -Math.round(-x) : Math.round(x));
-    },
   };
   for (const [name, op] of UNARY) {
     funcs["_" + name] = (a) => doubleWide(op(f64(a, 0)));

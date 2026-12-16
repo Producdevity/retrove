@@ -3,12 +3,12 @@ import type { FoundationHost } from "../../objc/host";
 import {
   CONTENTS_KEY_PATH,
   modelValue,
-  present,
   type Presented,
   type PresentedLayer,
   type Track,
 } from "./presentation";
-import { activeDuration, progressAt, type Schedule } from "./progress";
+import { activeDuration, type Schedule } from "./progress";
+import { presentPart, type TimelinePart } from "./timeline";
 import { LINEAR } from "./timing-functions";
 
 export const AnimationSymbols = {
@@ -21,6 +21,10 @@ const FILLS_FORWARD = new Set<string>([
   AnimationSymbols._kCAFillModeForwards,
   AnimationSymbols._kCAFillModeBoth,
 ]);
+const FILLS_BACKWARD = new Set<string>([
+  AnimationSymbols._kCAFillModeBackwards,
+  AnimationSymbols._kCAFillModeBoth,
+]);
 const DEFAULT_DURATION = 0.25;
 const MILLISECONDS_PER_SECOND = 1000;
 export const ObjectValue = [
@@ -30,11 +34,14 @@ export const ObjectValue = [
   "delegate",
   "values",
   "keyTimes",
+  "animations",
 ] as const;
 export type ObjectValue = (typeof ObjectValue)[number];
 export interface AnimationState extends Record<ObjectValue, number> {
   keyPath: string;
   schedule: Schedule;
+  /** Seconds on the parent's clock, or 0 to start at once. */
+  beginTime: number;
   removedOnCompletion: boolean;
   fillMode: string;
   /** Objects the app attached with setValue:forKey:. */
@@ -47,8 +54,7 @@ interface Running {
   readonly key: string;
   readonly animation: number;
   readonly start: number;
-  readonly schedule: Schedule;
-  readonly track: Track | undefined;
+  readonly timeline: TimelinePart;
   done: boolean;
 }
 export interface AnimationHost extends Pick<
@@ -83,6 +89,7 @@ const initial = (): AnimationState => ({
     autoreverses: false,
     curve: LINEAR,
   },
+  beginTime: 0,
   removedOnCompletion: true,
   fillMode: AnimationSymbols._kCAFillModeRemoved,
   fromValue: 0,
@@ -91,6 +98,7 @@ const initial = (): AnimationState => ({
   delegate: 0,
   values: 0,
   keyTimes: 0,
+  animations: 0,
   extra: new Map(),
 });
 
@@ -137,7 +145,7 @@ export class LayerAnimations {
     if (key) await this.remove(layer, key);
     const { host } = this,
       state = this.state(animation);
-    const track = await this.#track(layer, state);
+    const timeline = await this.#part(layer, animation, true);
     const keepsLayer = Number.isFinite(activeDuration(state.schedule));
     if (keepsLayer) host.retain(layer);
     this.#running.push({
@@ -145,9 +153,8 @@ export class LayerAnimations {
       keepsLayer,
       key,
       animation: host.retain(animation),
-      start: host.now(),
-      schedule: state.schedule,
-      track,
+      start: state.beginTime ? state.beginTime * MILLISECONDS_PER_SECOND : host.now(),
+      timeline,
       done: false,
     });
     this.#present();
@@ -161,6 +168,21 @@ export class LayerAnimations {
     const values: number[] = [];
     for (const item of array ? this.host.items(array) : []) values.push(await this.#number(item));
     return values;
+  }
+  async #part(layer: number, animation: number, outermost = false): Promise<TimelinePart> {
+    const state = this.state(animation),
+      parts: TimelinePart[] = [];
+    for (const child of state.animations ? this.host.items(state.animations) : [])
+      parts.push(await this.#part(layer, child));
+    return {
+      schedule: state.schedule,
+      begin: outermost ? 0 : state.beginTime,
+      showsBefore: FILLS_BACKWARD.has(state.fillMode),
+      // An outermost animation that must not outlast its duration is dropped when it ends.
+      showsAfter: outermost || FILLS_FORWARD.has(state.fillMode),
+      track: await this.#track(layer, state),
+      parts,
+    };
   }
   async #track(layer: number, state: AnimationState): Promise<Track | undefined> {
     const { host } = this,
@@ -194,15 +216,9 @@ export class LayerAnimations {
       now = host.now(),
       shown = new Map<PresentedLayer, Presented>();
     for (const item of this.#running) {
-      if (!item.track) continue;
-      const layer =
-        item.track.keyPath === CONTENTS_KEY_PATH
-          ? host.picture(item.layer)
-          : host.layer(item.layer);
-      let values = shown.get(layer);
-      if (!values) shown.set(layer, (values = {}));
+      const target = { layer: host.layer(item.layer), picture: host.picture(item.layer) };
       const elapsed = (now - item.start) / MILLISECONDS_PER_SECOND;
-      present(values, layer, item.track, progressAt(item.schedule, elapsed));
+      presentPart(item.timeline, elapsed, target, shown);
     }
     for (const layer of new Set([...this.#shown.keys(), ...shown.keys()])) {
       const values = shown.get(layer);
@@ -244,7 +260,8 @@ export class LayerAnimations {
     const now = this.host.now();
     const ended = this.#running.filter(
       (item) =>
-        !item.done && now >= item.start + activeDuration(item.schedule) * MILLISECONDS_PER_SECOND,
+        !item.done &&
+        now >= item.start + activeDuration(item.timeline.schedule) * MILLISECONDS_PER_SECOND,
     );
     const stays = new Set<Running>();
     for (const item of ended) {

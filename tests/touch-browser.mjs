@@ -22,7 +22,7 @@ export async function startTouchTest(canvas, orientation, {multiple=false,onTurn
   const words=[0xe59fc004,0xe88c000f,0xe12fff1e,captured];
   const code=new Uint8Array(16),d=new DataView(code.buffer);
   words.forEach((w,i)=>d.setUint32(i*4,w,true)); cpu.write(0x4000,code);
-  objc=objcImports(cpu,heap,{info:orientation?{UIInterfaceOrientation:orientation}:{},bundlePath:'Payload/Test.app'},()=>({canvas}),async(pc,args)=>{
+  objc=objcImports(cpu,heap,{info:orientation?{UIInterfaceOrientation:orientation}:{},bundlePath:'Payload/Test.app',has:path=>path.endsWith('/Default-568h@2x.png')},()=>({canvas}),async(pc,args)=>{
     cpu.setReg(14,0x4ff0); args.forEach((v,i)=>cpu.setReg(i,v));
     const status=cpu.run(pc,{until:0x4ff0,count:100});
     if(status.reason!=='until' || read(captured)!==view)throw Error('ARM touch callback failed');

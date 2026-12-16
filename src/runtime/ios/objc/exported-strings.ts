@@ -1,3 +1,4 @@
+import { AUTHENTICATION_CHANGED } from "../gamekit/offline";
 import { ColorSymbols } from "../../graphics/core-graphics/colors/bindings";
 import { CFNetworkStrings } from "../cfnetwork/bindings";
 import { BundleKey } from "../foundation/bundle";
@@ -5,11 +6,15 @@ import { CLOUD_STORE_CHANGED } from "../foundation/cloud-store";
 import { FoundationErrorSymbol } from "../foundation/errors";
 import { ExceptionSymbols } from "../foundation/exceptions";
 import { LocaleSymbols } from "../foundation/locale-components";
+import { CookieProperty } from "../foundation/networking/cookies";
+import { AuthenticationMethod, ProtectionSpaceType } from "../foundation/networking/credentials";
 import { XML_ERROR_DOMAIN } from "../foundation/xml/types";
 import { MovieNotification, MovieUserInfo } from "../media/movie-playback";
 import { MusicPlayerSymbols } from "../media/music-player";
 import { SecuritySymbols } from "../security/constants";
+import { AccountSymbols } from "../services/accounts";
 import { LocationSymbols } from "../services/core-location";
+import { EventSymbols } from "../services/event-kit";
 import { AdSymbols } from "../services/iad";
 import { UniformTypeSymbols } from "../services/uniform-types";
 import { AnimationSymbols } from "../uikit/animation/layer-animations";
@@ -19,6 +24,7 @@ import { LayerGravitySymbols } from "../uikit/image/content-gravity";
 
 /** Exported NSString constants whose value is their own name. */
 const SELF_NAMED = [
+  "UIApplicationDidFinishLaunchingNotification",
   "UIApplicationWillResignActiveNotification",
   "UIApplicationDidBecomeActiveNotification",
   "UIApplicationDidEnterBackgroundNotification",
@@ -30,11 +36,25 @@ const SELF_NAMED = [
   "UIKeyboardWillHideNotification",
   "UIKeyboardWillShowNotification",
   "UIKeyboardFrameEndUserInfoKey",
+  "UIKeyboardBoundsUserInfoKey",
+  "UIImagePickerControllerMediaType",
+  "UIImagePickerControllerOriginalImage",
+  "UIImagePickerControllerEditedImage",
+  "UIImagePickerControllerCropRect",
+  "UIImagePickerControllerMediaURL",
+  "UIImagePickerControllerReferenceURL",
   "UIScreenDidConnectNotification",
   "UIScreenDidDisconnectNotification",
   "NSPOSIXErrorDomain",
   "NSCocoaErrorDomain",
+  "NSMachErrorDomain",
   "NSFilePosixPermissions",
+  "NSFileSize",
+  "NSFileType",
+  "NSFileTypeDirectory",
+  "NSFileTypeRegular",
+  ...Object.values(AuthenticationMethod),
+  ProtectionSpaceType.HTTPProxy,
   CLOUD_STORE_CHANGED,
 ] as const;
 const RENAMED = [
@@ -48,7 +68,7 @@ const RENAMED = [
 const GAME_SERVICES = [
   "GCControllerDidConnectNotification",
   "GCControllerDidDisconnectNotification",
-  "GKPlayerAuthenticationDidChangeNotificationName",
+  AUTHENTICATION_CHANGED,
   "GKPlayerDidChangeNotificationName",
   "GKErrorDomain",
 ] as const;
@@ -77,6 +97,9 @@ const FILES_AND_METADATA = [
   "NSURLUbiquitousItemHasUnresolvedConflictsKey",
 ] as const;
 const ATTRIBUTES = [
+  ["NSURLProtectionSpaceHTTP", ProtectionSpaceType.HTTP],
+  ["NSURLProtectionSpaceHTTPS", ProtectionSpaceType.HTTPS],
+  ...Object.entries(CookieProperty).map(([name, value]) => [`NSHTTPCookie${name}`, value] as const),
   ["NSFontAttributeName", "NSFont"],
   ["NSForegroundColorAttributeName", "NSColor"],
   ["NSGregorianCalendar", "gregorian"],
@@ -102,6 +125,7 @@ export function exportedStringNames(): Map<string, string> {
   add({ ...AnimationSymbols, ...TransitionSymbols, ...TimingSymbols, ...MusicPlayerSymbols });
   names.set("_NSXMLParserErrorDomain", XML_ERROR_DOMAIN);
   add({ ...ExceptionSymbols, ...AdSymbols, ...LocationSymbols, ...UniformTypeSymbols });
+  add({ ...AccountSymbols, ...EventSymbols });
   add(SecuritySymbols);
   add(LocaleSymbols);
   add(CFNetworkStrings);

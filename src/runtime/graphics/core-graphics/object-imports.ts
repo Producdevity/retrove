@@ -1,5 +1,5 @@
 import { ImageComponents } from "./image-metadata";
-import { imageFromProvider } from "./quartz-images";
+import { croppedImage, imageFromProvider } from "./quartz-images";
 import type { QuartzObjects } from "./quartz-objects";
 import type { Imports } from "./context-calls";
 
@@ -25,6 +25,7 @@ export function objectImports(objects: QuartzObjects): Imports {
     },
     _CGDataProviderRelease: release,
     _CGImageCreate: (a) => imageFromProvider(objects, a),
+    _CGImageCreateWithImageInRect: (a) => croppedImage(objects, a),
     _CGImageRetain: retain,
     _CGImageRelease: release,
   };

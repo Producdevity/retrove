@@ -21,6 +21,7 @@ export function installThreads(ctx: FoundationContext): {
   });
   const objects = new Map<number, number>();
   const names = new Map<number, string>();
+  const dictionaries = new Map<number, number>();
   const registry: { register: ((pointer: number) => void) | undefined } = { register: undefined };
   const thread = (id: number): number => {
     const existing = objects.get(id);
@@ -35,7 +36,12 @@ export function installThreads(ctx: FoundationContext): {
     hostClass,
     method,
     alloc: ctx.alloc,
-    destroy: ctx.destroy,
+    destroy: (pointer) => {
+      const dictionary = dictionaries.get(pointer);
+      dictionaries.delete(pointer);
+      if (dictionary) void ctx.release(dictionary);
+      ctx.destroy(pointer);
+    },
     retain: ctx.retain,
     release: ctx.release,
     autorelease: ctx.autorelease,
@@ -50,6 +56,8 @@ export function installThreads(ctx: FoundationContext): {
   registry.register = (pointer) => instances.register(pointer);
   method(THREAD, true, "mainThread", () => thread(MAIN_THREAD_ID));
   method(THREAD, true, "currentThread", () => thread(threadId()));
+  for (const name of ["callStackSymbols", "callStackReturnAddresses"])
+    method(THREAD, true, name, () => ctx.autorelease(ctx.array([])));
   method(THREAD, true, "isMainThread", () => Number(threadId() === MAIN_THREAD_ID));
   method(THREAD, false, "isMainThread", (self) => Number(thread(MAIN_THREAD_ID) === self));
   method(THREAD, false, "setName:", (self, args) => {
@@ -58,6 +66,13 @@ export function installThreads(ctx: FoundationContext): {
   method(THREAD, false, "name", (self) => {
     const value = names.get(self);
     return value === undefined ? 0 : string(value);
+  });
+  method(THREAD, false, "threadDictionary", (self) => {
+    const existing = dictionaries.get(self);
+    if (existing) return existing;
+    const created = h.dictionary(h.classPointer("NSMutableDictionary"), []);
+    dictionaries.set(self, created);
+    return created;
   });
   installDetached(ctx, requireThreads(threads));
   return {

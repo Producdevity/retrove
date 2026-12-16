@@ -66,7 +66,7 @@ function pill(context: SwitchCanvas, x: number, y: number, w: number, h: number)
 }
 const CHANNEL_MAX = 255;
 const RGB_CHANNELS = 3;
-function tintCss(rgba: readonly number[] | undefined): string | undefined {
+export function tintCss(rgba: readonly number[] | undefined): string | undefined {
   if (!rgba || rgba.length < RGB_CHANNELS) return undefined;
   const [red = 0, green = 0, blue = 0] = rgba.map((value) => Math.round(value * CHANNEL_MAX));
   return `rgb(${red},${green},${blue})`;

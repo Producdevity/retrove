@@ -1,6 +1,27 @@
 import type { GuestMemory } from "../../../memory/guest-memory";
-import { Argument, type FoundationBridge } from "./types";
+import {
+  Argument,
+  type CoreFoundationFunction,
+  type CoreFoundationHost,
+  type FoundationBridge,
+} from "./types";
 
+/** The CFNumberType iOS reports for each -[NSNumber objCType]; unsigned types widen. */
+const CFNumberType = { Int8: 1, Int16: 2, Int32: 3, Int64: 4, Float32: 5, Float64: 6, Char: 7 };
+const TYPE_FOR_ENCODING: Readonly<Record<string, number>> = {
+  c: CFNumberType.Int8,
+  C: CFNumberType.Int16,
+  s: CFNumberType.Int16,
+  S: CFNumberType.Int32,
+  i: CFNumberType.Int32,
+  l: CFNumberType.Int32,
+  I: CFNumberType.Int64,
+  L: CFNumberType.Int64,
+  q: CFNumberType.Int64,
+  Q: CFNumberType.Int64,
+  f: CFNumberType.Float32,
+  d: CFNumberType.Float64,
+};
 type NumberKind = "Int8" | "Int16" | "Int32" | "BigInt64" | "Float32" | "Float64";
 const KIND_BYTES: Readonly<Record<NumberKind, number>> = {
   Int8: Int8Array.BYTES_PER_ELEMENT,
@@ -68,5 +89,17 @@ export function numberValue(
     const actual = roundTrip(new DataView(bytes.buffer), kind, number);
     cpu.write(out, bytes);
     return Number(actual === number || (Number.isNaN(actual) && Number.isNaN(number)));
+  };
+}
+
+export function numberType(host: CoreFoundationHost): CoreFoundationFunction {
+  return async (a) => {
+    if (typeof host.foundation.unbox(a(0)) === "boolean") return CFNumberType.Char;
+    const encoding = await host.send(a(0), "objCType");
+    const code = typeof encoding === "number" ? host.cpu.read(encoding, 1)[0] : undefined;
+    return (
+      (code === undefined ? undefined : TYPE_FOR_ENCODING[String.fromCharCode(code)]) ??
+      CFNumberType.Float64
+    );
   };
 }

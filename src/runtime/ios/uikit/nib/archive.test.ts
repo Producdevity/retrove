@@ -95,6 +95,7 @@ test("nib parsing preserves class substitutions, inline byte fields and object r
   const nib = parseNib(fixture());
   expect(nib.objects).toHaveLength(5);
   expect(nib.objects[2]?.className).toBe("UIClassSwapper");
+  expect(nib.objects.flatMap((object) => object.values)).toContainEqual(["NSInlinedValue", true]);
   const keyed = keyedNib(nib),
     objects = archiveArray(keyed.$objects),
     delegate = archiveFields(objects[3]);
@@ -109,6 +110,25 @@ test("nib parsing preserves class substitutions, inline byte fields and object r
   const array = archiveFields(objects[2]);
   expect(array["NS.objects"]).toEqual([new ArchiveReference(3)]);
   expect(archiveFields(keyed.$top)[NibKey.Objects]).toEqual(new ArchiveReference(2));
+});
+test("nib dictionaries alternate keys and values", () => {
+  const item = (index: number) => ["UINibEncoderEmptyKey", new ArchiveReference(index)] as const;
+  const keyed = keyedNib({
+    objects: [
+      { className: "NSObject", values: [] },
+      {
+        className: "NSMutableDictionary",
+        values: [["NSInlinedValue", true], item(2), item(3), item(4), item(5)],
+      },
+      { className: "NSMutableDictionary", values: [["NSInlinedValue", true]] },
+    ],
+  });
+  const [, , filled, empty] = archiveArray(keyed.$objects).map((value) =>
+    typeof value === "string" ? {} : archiveFields(value),
+  );
+  expect(filled?.["NS.keys"]).toEqual([new ArchiveReference(3), new ArchiveReference(5)]);
+  expect(filled?.["NS.objects"]).toEqual([new ArchiveReference(4), new ArchiveReference(6)]);
+  expect([empty?.["NS.keys"], empty?.["NS.objects"]]).toEqual([[], []]);
 });
 test("malformed nib versions, truncated tables and invalid references are rejected", () => {
   const bytes = fixture();

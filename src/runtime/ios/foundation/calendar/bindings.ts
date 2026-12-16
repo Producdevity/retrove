@@ -73,6 +73,37 @@ export function installCalendars(host: CalendarHost): void {
     calendars.delete(self);
     host.destroy(self);
   });
+  // Only Gregorian rules are implemented, and they do not depend on the locale.
+  host.method(CALENDAR_CLASS, false, "setLocale:", () => undefined);
+  installComponents(host, {
+    values: components,
+    zone: (pointer) => zones.get(pointer),
+    calendar,
+  });
+}
+
+interface ComponentHost {
+  readonly values: Map<number, Map<DateComponent, number>>;
+  readonly zone: (timeZone: number) => TimeZone;
+  readonly calendar: (pointer: number) => TimeZone;
+}
+function installComponents(
+  host: CalendarHost,
+  { values: components, zone: zoneOf, calendar }: ComponentHost,
+): void {
+  const componentZones = new Map<number, TimeZone>();
+  host.method(COMPONENTS_CLASS, false, "setTimeZone:", (self, args) => {
+    if (args(0)) componentZones.set(self, zoneOf(args(0)));
+    else componentZones.delete(self);
+  });
+  host.method(COMPONENTS_CLASS, false, "setCalendar:", (self, args) => {
+    if (args(0) && !componentZones.has(self)) componentZones.set(self, calendar(args(0)));
+  });
+  host.method(COMPONENTS_CLASS, false, "date", (self) => {
+    const zone = componentZones.get(self),
+      value = components.get(self);
+    return zone && value ? host.createDate(composeGregorian(value, zone)) : 0;
+  });
   for (const field of Object.keys(CalendarUnit)) {
     const name = componentField(field);
     host.method(
@@ -97,6 +128,7 @@ export function installCalendars(host: CalendarHost): void {
   }
   host.method(COMPONENTS_CLASS, false, "dealloc", (self) => {
     components.delete(self);
+    componentZones.delete(self);
     host.destroy(self);
   });
 }

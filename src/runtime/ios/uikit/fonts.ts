@@ -4,6 +4,10 @@ import { fontNames } from "./font-names";
 import { UIKitClass, type UIKitHost } from "./host";
 
 export const SYSTEM_FONT_SIZE = 17;
+const LABEL_FONT_SIZE = 17;
+const BUTTON_FONT_SIZE = 18;
+const STANDARD_FONT_SIZE = 14;
+const SMALL_FONT_SIZE = 12;
 const FONT_READ_LIMIT = 16_777_216;
 const FONT_LINE_HEIGHT = 1.2;
 export interface Font {
@@ -106,6 +110,10 @@ export class Fonts {
         this.create({ ...defaultFont, size: floatFromBits(args(Argument.First)), weight, style }),
       );
     }
+    host.method(UIKitClass.Font, true, "labelFontSize", () => floatBits(LABEL_FONT_SIZE));
+    host.method(UIKitClass.Font, true, "buttonFontSize", () => floatBits(BUTTON_FONT_SIZE));
+    host.method(UIKitClass.Font, true, "systemFontSize", () => floatBits(STANDARD_FONT_SIZE));
+    host.method(UIKitClass.Font, true, "smallSystemFontSize", () => floatBits(SMALL_FONT_SIZE));
     host.method(UIKitClass.Font, false, "fontWithSize:", (self, args) =>
       this.create({ ...this.get(self), size: floatFromBits(args(Argument.First)) }),
     );

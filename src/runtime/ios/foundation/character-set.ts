@@ -57,6 +57,24 @@ export class CharacterSet {
       /[\t-\r\p{Zs}\u0085\u200B\u2028\u2029]/u.test(character),
     );
   }
+  static newline(): CharacterSet {
+    return CharacterSet.matching(/[\n-\r\u0085\u2028\u2029]/u);
+  }
+  static control(): CharacterSet {
+    return CharacterSet.matching(/[\p{Cc}\p{Cf}]/u);
+  }
+  static alphanumeric(): CharacterSet {
+    return CharacterSet.matching(/[\p{L}\p{M}\p{N}]/u);
+  }
+  static letters(): CharacterSet {
+    return CharacterSet.matching(/[\p{L}\p{M}]/u);
+  }
+  static punctuation(): CharacterSet {
+    return CharacterSet.matching(/\p{P}/u);
+  }
+  private static matching(pattern: RegExp): CharacterSet {
+    return new CharacterSet((character) => pattern.test(character));
+  }
   static empty(): CharacterSet {
     return new CharacterSet(() => false);
   }

@@ -5,7 +5,7 @@ import type { PreferenceDictionary, PreferenceValue } from "./preference-codec";
 type Value = PreferenceValue | undefined;
 export interface AccessorHost extends Pick<
   FoundationHost,
-  "hostClass" | "method" | "text" | "string"
+  "hostClass" | "method" | "text" | "string" | "retain" | "autorelease"
 > {
   property(value: unknown): number;
   /** The guest property list as JS values, with NSData as bytes and NSDate as Date. */
@@ -17,6 +17,24 @@ interface PreferenceStore {
   get(key: string): Value;
   set(key: string, value: unknown): void;
   representation(): PreferenceDictionary;
+}
+/** Keeps each value's object until its key changes, since apps hold on to them without retaining. */
+class ValueObjects {
+  private readonly objects = new Map<string, { item: Value; pointer: number }>();
+  constructor(private readonly host: AccessorHost) {}
+  get(key: string, item: Value): number {
+    const held = this.objects.get(key);
+    if (held && held.item === item) return held.pointer;
+    this.drop(key);
+    const pointer = this.host.property(item);
+    if (pointer) this.objects.set(key, { item, pointer: this.host.retain(pointer) });
+    return pointer;
+  }
+  private drop(key: string): void {
+    const held = this.objects.get(key);
+    if (held) this.host.autorelease(held.pointer);
+    this.objects.delete(key);
+  }
 }
 export interface PreferenceAccess {
   value(key: number): Value;
@@ -52,7 +70,7 @@ export function installPreferenceAccessors(
     store.set(host.text(key), item);
     sync();
   };
-  installGetters(host, className, value);
+  installGetters(host, className, store);
   installSetters(host, className, set);
   host.method(className, false, "dictionaryRepresentation", () =>
     host.property(store.representation()),
@@ -61,18 +79,22 @@ export function installPreferenceAccessors(
   return { value, set };
 }
 
-function installGetters(host: AccessorHost, className: string, value: (key: number) => Value) {
+function installGetters(host: AccessorHost, className: string, store: PreferenceStore) {
+  const value = (key: number) => store.get(host.text(key));
+  const objects = new ValueObjects(host);
+  const object = (key: number, item: Value) => objects.get(host.text(key), item);
   host.method(className, false, "objectForKey:", (_, args) =>
-    host.property(value(args(Argument.First))),
+    object(args(Argument.First), value(args(Argument.First))),
   );
   for (const [selector, matches] of COLLECTION_GETTERS)
     host.method(className, false, selector, (_, args) => {
       const item = value(args(Argument.First));
-      return matches(item) ? host.property(item) : 0;
+      return matches(item) ? object(args(Argument.First), item) : 0;
     });
   host.method(className, false, "stringForKey:", (_, args) => {
     const item = value(args(Argument.First));
-    if (typeof item === "string" || typeof item === "number") return host.string(String(item));
+    if (typeof item === "string") return object(args(Argument.First), item);
+    if (typeof item === "number") return host.string(String(item));
     return typeof item === "boolean" ? host.string(String(Number(item))) : 0;
   });
   host.method(className, false, "boolForKey:", (_, args) => {

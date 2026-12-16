@@ -1,10 +1,11 @@
 import { installBundleDirectories } from "../foundation/bundle";
 import { bundleStrings } from "../foundation/localized-strings";
 import type { ObjcCore } from "./core";
-import { Argument } from "./host";
+import { Argument, type GuestArguments } from "./host";
 
 const BUNDLE = "NSBundle";
 const DEFAULT_TABLE = "Localizable";
+const SURROUNDING_SLASHES = /^\/+|\/+$/gu;
 /** NSBundle for the application bundle; the guest sees its files under `/`. */
 export function installBundleMethods(core: ObjcCore): void {
   const { registry, ownership, strings, ipa, late } = core;
@@ -40,12 +41,18 @@ export function installBundleMethods(core: ObjcCore): void {
       ? ownership.autorelease(ownership.retain(fallback && text(fallback) ? fallback : key))
       : string(result);
   });
-  method(BUNDLE, false, "pathForResource:ofType:", (_, args) => {
-    if (!args(0)) return 0;
-    const name = text(args(0)),
-      extension = args(1) ? text(args(1)) : "";
-    const path = `${ipa.bundlePath}/${name}${extension ? `.${extension}` : ""}`;
+  const resource = (folder: string, args: GuestArguments): number => {
+    if (!args(Argument.First)) return 0;
+    const extension = args(Argument.Second) ? text(args(Argument.Second)) : "";
+    const path = `${folder}/${text(args(Argument.First))}${extension ? `.${extension}` : ""}`;
     return ipa.has(path) ? string(`/${path}`) : 0;
-  });
+  };
+  method(BUNDLE, false, "pathForResource:ofType:", (_, args) => resource(ipa.bundlePath, args));
+  // The class form takes the bundle's own path as its directory.
+  method(BUNDLE, true, "pathForResource:ofType:inDirectory:", (_, args) =>
+    args(Argument.Third)
+      ? resource(text(args(Argument.Third)).replace(SURROUNDING_SLASHES, ""), args)
+      : 0,
+  );
   installBundleDirectories({ method, text, string, send: core.messenger.send });
 }

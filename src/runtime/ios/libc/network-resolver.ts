@@ -2,6 +2,7 @@ import { read32, readString, write32, type GuestMemory } from "../../memory/gues
 import { WORD_BYTES } from "../abi/scalars";
 import { Errno } from "./bsd-errno";
 import { UINT32_MAX, type GuestHeap, type GuestImport } from "./guest-imports";
+import { ipv4Text, LOOPBACK_FLAGS } from "./network-interfaces";
 import { AF_INET, ipv4, LOCAL_ADDRESS, SOCKADDR_BYTES, sockaddrBytes } from "./network-addresses";
 import { SOCK_DGRAM, SOCK_STREAM } from "./loopback-network";
 
@@ -26,7 +27,6 @@ const IFADDRS_BYTES = 64;
 const IFADDRS_NAME = 28;
 const IFADDRS_ADDRESS = 32;
 const IFADDRS_MASK = 48;
-const IFF_UP_LOOPBACK_RUNNING_MULTICAST = 0x8049;
 const NETMASK_FIRST_BYTE = 255;
 const LOOPBACK_INDEX = 1;
 const HOSTENT_BYTES = 296;
@@ -44,8 +44,6 @@ const Hostent = {
 const HOSTENT_NAME_LIMIT = 255;
 const IPV4_LENGTH = 4;
 const NTOA_BYTES = 16;
-const BYTE_BITS = 8;
-const BYTE_MASK = 255;
 const encoder = new TextEncoder();
 
 function servicePort(service: string): number | null {
@@ -136,7 +134,7 @@ function interfaceImports(
       cpu.write(name, encoder.encode("lo0\0"));
       cpu.write(address, sockaddrBytes(LOCAL_ADDRESS, 0));
       cpu.write(mask, sockaddrBytes(NETMASK_FIRST_BYTE, 0));
-      [0, name, IFF_UP_LOOPBACK_RUNNING_MULTICAST, address, mask, 0, 0].forEach((value, index) => {
+      [0, name, LOOPBACK_FLAGS, address, mask, 0, 0].forEach((value, index) => {
         write32(cpu, pointer + WORD_BYTES * index, value);
       });
       interfaces.add(pointer);
@@ -154,12 +152,8 @@ function nameImports(cpu: GuestMemory, heap: GuestHeap): Record<string, GuestImp
   return {
     _inet_addr: (a) => ipv4(readString(cpu, a(0))) ?? UINT32_MAX,
     _inet_ntoa: (a) => {
-      const octets = Array.from(
-        { length: IPV4_LENGTH },
-        (_, index) => (a(0) >>> (index * BYTE_BITS)) & BYTE_MASK,
-      );
       ntoa ??= heap.zero(NTOA_BYTES);
-      cpu.write(ntoa, encoder.encode(octets.join(".") + "\0"));
+      cpu.write(ntoa, encoder.encode(ipv4Text(a(0)) + "\0"));
       return ntoa;
     },
     _gethostbyname: (a) => {

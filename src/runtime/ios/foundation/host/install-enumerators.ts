@@ -82,7 +82,8 @@ function installArraySorting(
         .join(ctx.text(args(0))),
     ),
   );
-  method("NSArray", false, "objectEnumerator", (self) => enumerate(items(self)));
+  for (const cls of ["NSArray", "NSSet"])
+    method(cls, false, "objectEnumerator", (self) => enumerate(items(self)));
   method("NSArray", false, "reverseObjectEnumerator", (self) =>
     enumerate([...items(self)].reverse()),
   );

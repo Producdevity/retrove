@@ -42,6 +42,10 @@ function installOperationMethods(host: OperationHost, operations: Operations): v
   host.method(base, false, "cancel", (self) => {
     operations.get(self).cancelled = true;
   });
+  host.method(base, false, "queuePriority", (self) => operations.get(self).priority);
+  host.method(base, false, "setQueuePriority:", (self, args) => {
+    operations.get(self).priority = args(Argument.First) | 0;
+  });
   host.method(base, false, "addDependency:", (self, args) =>
     operations.addDependency(self, args(Argument.First)),
   );

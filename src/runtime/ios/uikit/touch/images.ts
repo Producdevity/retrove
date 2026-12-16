@@ -1,3 +1,4 @@
+import { floatBits } from "../../abi/scalars";
 import { DataField } from "../../foundation/data";
 import { drawScrollIndicators } from "../scroll/indicators";
 import { uiImages } from "../image/uikit-images";
@@ -14,12 +15,28 @@ function hasHostDrawing(ctx: TouchContext, pointer: number): boolean {
     services.pageControls.peek()?.has(pointer) ||
     services.segmentedControls.peek()?.has(pointer) ||
     services.switches.peek()?.has(pointer) ||
+    services.progressViews.peek()?.has(pointer) ||
     services.toolbars.peek()?.has(pointer) ||
     services.scrollers.peek()?.views.states.has(pointer)
   );
 }
 
-function drawHost(ctx: TouchContext, pointer: number, canvas: DrawContext): void {
+const DRAW_TEXT = "drawTextInRect:";
+
+/** Draws a label, through the app's drawTextInRect: when its class has one. */
+async function drawLabel(ctx: TouchContext, pointer: number, canvas: DrawContext): Promise<void> {
+  const overridden = typeof ctx.lookup(ctx.read(pointer), DRAW_TEXT) === "number";
+  const graphics = ctx.getCoreGraphics();
+  if (!overridden || !graphics) {
+    ctx.services.textViews.get().draw(pointer, canvas);
+    return;
+  }
+  await graphics.withContext(canvas, () =>
+    ctx.send(pointer, DRAW_TEXT, ctx.kit.data(pointer).bounds.map(floatBits)),
+  );
+}
+
+async function drawHost(ctx: TouchContext, pointer: number, canvas: DrawContext): Promise<void> {
   const { services } = ctx;
   const tables = services.tables.peek();
   const scrollers = services.scrollers.peek();
@@ -29,7 +46,7 @@ function drawHost(ctx: TouchContext, pointer: number, canvas: DrawContext): void
     if (!scrollers?.views.states.has(pointer)) return;
   }
   if (labels?.has(pointer)) {
-    labels.draw(pointer, canvas);
+    await drawLabel(ctx, pointer, canvas);
     return;
   }
   if (scrollers?.views.states.has(pointer)) {
@@ -41,6 +58,7 @@ function drawHost(ctx: TouchContext, pointer: number, canvas: DrawContext): void
     services.pageControls.peek(),
     services.segmentedControls.peek(),
     services.switches.peek(),
+    services.progressViews.peek(),
     services.toolbars.peek(),
   ]) {
     if (widget?.has(pointer)) {
@@ -85,9 +103,7 @@ export function installImages(ctx: TouchContext): void {
     glLayer: (pointer: number) => !!lookup(read(pointer), "setDrawableProperties:"),
     elements: collections.items,
     hasHostDrawing: (pointer: number) => hasHostDrawing(ctx, pointer),
-    drawHost: (pointer: number, canvas: DrawContext) => {
-      drawHost(ctx, pointer, canvas);
-    },
+    drawHost: (pointer: number, canvas: DrawContext) => drawHost(ctx, pointer, canvas),
   });
   services.imageViews.set(images);
 }

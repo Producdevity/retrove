@@ -1,6 +1,7 @@
 import { doubleBits } from "../abi/scalars";
 import { DISPLAY_INTERVAL_MS } from "../uikit/application/display-refresh";
 import type { ObjcCore } from "./core";
+import type { HostMethod } from "./host";
 import { MAIN_THREAD } from "./object-ownership";
 
 const DISPLAY_LINK = "CADisplayLink";
@@ -39,7 +40,7 @@ export function installDisplayLinks(core: ObjcCore): DisplayLinks {
   const seconds = (milliseconds: number) => doubleBits(milliseconds / MILLISECONDS_PER_SECOND);
   method("NSRunLoop", true, "mainRunLoop", () => getRunLoop(MAIN_THREAD));
   method("NSRunLoop", true, "currentRunLoop", () => getRunLoop());
-  method(DISPLAY_LINK, true, "displayLinkWithTarget:selector:", (_, args) => {
+  const create: HostMethod = (_, args) => {
     const target = args(0),
       action = args(1);
     if (!target || !action) return 0;
@@ -54,7 +55,9 @@ export function installDisplayLinks(core: ObjcCore): DisplayLinks {
       scheduled: false,
     });
     return ownership.autorelease(self);
-  });
+  };
+  method(DISPLAY_LINK, true, "displayLinkWithTarget:selector:", create);
+  method("UIScreen", false, "displayLinkWithTarget:selector:", create);
   method(DISPLAY_LINK, false, "addToRunLoop:forMode:", (self, args) => {
     if (args(0) !== getRunLoop(MAIN_THREAD)) throw new Error("Unsupported display link run loop");
     const link = display(self);

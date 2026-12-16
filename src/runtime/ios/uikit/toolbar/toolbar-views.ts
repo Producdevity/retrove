@@ -39,6 +39,8 @@ export interface ToolbarState {
   items: number;
   style: number;
   tint: number;
+  /** What the app set; a bar is otherwise translucent only in the translucent style. */
+  translucent?: boolean;
   pressed: number;
   placed: PlacedItem[];
 }
@@ -159,6 +161,7 @@ export class ToolbarViews {
         style: effectiveStyle(item),
         enabled: item.enabled,
         pressed: placed.pointer === state.pressed,
+        tint: item.tint ? this.host.rgba(item.tint) : undefined,
         title: item.title ? this.host.text(item.title) : systemTitle(item.system),
         glyph: systemGlyph(item.system),
         image: item.image || undefined,

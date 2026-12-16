@@ -13,6 +13,19 @@ function element(matrix: Float32Array, row: number, column: number): number {
   if (value === undefined) throw new Error("Expected a four by four matrix.");
   return value;
 }
+/** The inverse transpose of the upper three by three matrix, which transforms normals. */
+export function normalMatrix(matrix: Float32Array): Float32Array {
+  const cell = (row: number, column: number) => element(matrix, row % Axis.W, column % Axis.W);
+  const cofactor = (row: number, column: number) =>
+    cell(row + 1, column + 1) * cell(row + Axis.Z, column + Axis.Z) -
+    cell(row + 1, column + Axis.Z) * cell(row + Axis.Z, column + 1);
+  const axes: readonly number[] = [Axis.X, Axis.Y, Axis.Z];
+  const determinant = axes.reduce((sum, axis) => sum + cell(0, axis) * cofactor(0, axis), 0);
+  const scale = determinant ? 1 / determinant : 0;
+  return Float32Array.from(
+    axes.flatMap((column) => axes.map((row) => cofactor(row, column) * scale)),
+  );
+}
 export function multiply(left: Float32Array, right: Float32Array): Float32Array {
   const result = new Float32Array(MATRIX_ELEMENTS);
   for (let column = 0; column < MATRIX_WIDTH; column++) {

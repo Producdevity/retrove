@@ -168,3 +168,50 @@ test('Darwin uname writes the complete native five-field structure and preserves
  for(let i=0;i<5;i++){const bytes=cpu.read(p+i*256,256),nul=bytes.indexOf(0);assert.ok(nul>0);assert.equal(bytes.slice(nul).some(Boolean),false);}
  assert.equal(f._uname(args(0)),-1);assert.equal(read32(cpu,errno),14);
 });
+
+test('dispatch_after runs a copied block once its time has passed, earliest first',async()=>{
+  const {cpu,heap}=memory(),calls=[],wide=n=>[Number(n&0xffffffffn),Number(n>>32n)];
+  const threads={funcs:{_pthread_self:()=>1,_pthread_main_np:()=>1}};
+  const d=dispatchImports(cpu,heap,threads,async pc=>{calls.push(pc);},
+    {blockClasses:new Map([['__NSConcreteMallocBlock',90]])});
+  const block=pc=>{const p=heap.zero(20),desc=heap.zero(8);
+    [81,0,0,pc,desc].forEach((x,i)=>write32(cpu,p+i*4,x));write32(cpu,desc+4,20);return p;};
+  const main=d.data.get('__dispatch_main_q'),time=ms=>d.funcs._dispatch_time(args(0,0,...wide(BigInt(ms)*1000000n)));
+  const now=time(0),later=time(60000);
+  assert.ok(later-now>=60000000000n&&later-now<61000000000n);
+  assert.equal(d.funcs._dispatch_time(args(0xffffffff,0xffffffff,5,0)),0xffffffffffffffffn);
+  await d.funcs._dispatch_after(args(...wide(later),main,block(65)));
+  await d.funcs._dispatch_after(args(...wide(now),main,block(67)));
+  await d.funcs._dispatch_after(args(...wide(now-1000000n),main,block(69)));
+  await d.funcs._dispatch_after(args(0xffffffff,0xffffffff,main,block(71)));
+  assert.equal(calls.length,0);assert.ok(d.hasPendingMain());
+  await d.pollMain();assert.deepEqual(calls,[69,67]);
+  assert.ok(!d.hasPendingMain());await d.pollMain();assert.equal(calls.length,2);
+});
+
+test('sockets report their names, and interface requests describe the loopback device',async()=>{
+  const {networkImports}=await import('../src/runtime/ios/libc/network.ts');
+  const {cpu,heap}=memory(),states=new Map(),errno=heap.zero(4),sa=heap.zero(16),size=heap.zero(4);
+  const table={get:fd=>states.get(fd),exists:fd=>states.has(fd),
+    setNonblocking:(fd,value)=>{states.get(fd).nonblocking=value;},
+    install:device=>{const fd=3+states.size;states.set(fd,{device});return fd;}};
+  const f=networkImports(cpu,heap,errno,table),listen=f._socket(args(2,1,0)),client=f._socket(args(2,1,0));
+  assert.equal(f._getpeername(args(client,sa,size)),-1);assert.equal(read32(cpu,errno),57);
+  cpu.write(sa,Uint8Array.of(16,2,0x5a,0xc1,127,0,0,1));
+  f._bind(args(listen,sa,16));f._listen(args(listen,5));f._connect(args(client,sa,16));
+  const out=heap.zero(16);write32(cpu,size,16);
+  assert.equal(f._getsockname(args(listen,out,size)),0);
+  assert.deepEqual([...cpu.read(out,8)],[16,2,0x5a,0xc1,127,0,0,1]);assert.equal(read32(cpu,size),16);
+  assert.equal(f._getpeername(args(client,out,size)),0);assert.deepEqual([...cpu.read(out+2,2)],[0x5a,0xc1]);
+  const list=heap.zero(8),buffer=heap.zero(64);write32(cpu,list,64);write32(cpu,list+4,buffer);
+  assert.equal(f._ioctl(args(client,0xc0086924,list)),0);assert.equal(read32(cpu,list),32);
+  assert.equal(readString(cpu,buffer),'lo0');assert.deepEqual([...cpu.read(buffer+20,4)],[127,0,0,1]);
+  assert.equal(f._ioctl(args(client,0xc0206911,buffer)),0);assert.equal(read32(cpu,buffer+16),0x8049);
+  write32(cpu,size,1);f._ioctl(args(client,0x8004667e,size));assert.equal(states.get(client).nonblocking,true);
+  assert.equal(f._ioctl(args(client,1,size)),-1);assert.equal(read32(cpu,errno),25);
+  assert.equal(f._inet_aton(args(heap.string('10.0.0.7'),out)),1);
+  assert.equal(f._inet_aton(args(heap.string('nonsense'),0)),0);
+  const text=heap.zero(16);
+  assert.equal(f._inet_ntop(args(2,out,text,16)),text);assert.equal(readString(cpu,text),'10.0.0.7');
+  assert.equal(f._inet_ntop(args(2,out,text,4)),0);assert.equal(read32(cpu,errno),28);
+});

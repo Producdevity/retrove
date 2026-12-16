@@ -1,6 +1,8 @@
+import { GeometryField } from "../abi/scalars";
 import { objectResult, UIKitClass } from "./host";
 import type { ControlHost, Controls } from "./control-host";
 import { ControlState } from "./control-actions";
+import { buttonLayout, type Insets, inset } from "./button-layout";
 import { TextAlignment } from "./text-layout";
 
 const TITLE_PADDING = 12;
@@ -9,7 +11,7 @@ const DISABLED_OPACITY = 0.5;
 export interface ButtonHost extends ControlHost {
   adjustImage(pointer: number, brightness: number, opacity: number): void;
   imageSize(pointer: number): [number, number];
-  labelSize(pointer: number): [number, number];
+  labelSize(pointer: number, width?: number): [number, number];
 }
 export interface Appearance {
   title: number;
@@ -27,19 +29,7 @@ const APPEARANCE_FIELDS: readonly AppearanceField[] = [
   "background",
   "shadow",
 ];
-/** UIEdgeInsets: top, left, bottom, right. */
-export type Insets = [number, number, number, number];
 export type InsetField = "content" | "title" | "image";
-const Edge = { Top: 0, Left: 1, Bottom: 2, Right: 3 } as const;
-type Frame = [number, number, number, number];
-export function inset([x, y, width, height]: readonly number[], edges: Insets): Frame {
-  return [
-    (x ?? 0) + edges[Edge.Left],
-    (y ?? 0) + edges[Edge.Top],
-    (width ?? 0) - edges[Edge.Left] - edges[Edge.Right],
-    (height ?? 0) - edges[Edge.Top] - edges[Edge.Bottom],
-  ];
-}
 export interface ButtonState {
   readonly label: number;
   readonly image: number;
@@ -49,6 +39,7 @@ export interface ButtonState {
   kind: number;
   adjustsHighlighted: boolean;
   adjustsDisabled: boolean;
+  showsTouch: boolean;
 }
 export class Buttons {
   private readonly states = new Map<number, Promise<ButtonState>>();
@@ -83,6 +74,7 @@ export class Buttons {
       kind: 0,
       adjustsHighlighted: true,
       adjustsDisabled: true,
+      showsTouch: false,
       insets: { content: [0, 0, 0, 0], title: [0, 0, 0, 0], image: [0, 0, 0, 0] },
       styles: new Map([
         [ControlState.Normal, { ...EMPTY_APPEARANCE, color: this.host.retain(white) }],
@@ -154,11 +146,26 @@ export class Buttons {
   }
   async layout(self: number): Promise<void> {
     const state = await this.refresh(self);
+    const { insets } = state,
+      { horizontalAlignment, verticalAlignment } = this.controls.get(self),
+      flags = this.controls.flags(self);
     const bounds = this.host.view(self).bounds,
-      content = inset(bounds, state.insets.content);
+      content = inset(bounds, insets.content),
+      image = this.host.imageSize(this.appearance(state, "image", flags, true));
+    const titleWidth = Math.max(0, inset(content, insets.title)[GeometryField.Width] - image[0]),
+      title = this.appearance(state, "title", flags, true);
+    const frames = buttonLayout({
+      content,
+      image,
+      title: title ? this.host.labelSize(state.label, titleWidth) : [0, 0],
+      imageInsets: insets.image,
+      titleInsets: insets.title,
+      horizontal: horizontalAlignment,
+      vertical: verticalAlignment,
+    });
     this.host.setFrame(state.background, [...bounds]);
-    this.host.setFrame(state.image, inset(content, state.insets.image));
-    this.host.setFrame(state.label, inset(content, state.insets.title));
+    this.host.setFrame(state.image, frames.image);
+    this.host.setFrame(state.label, frames.title);
   }
   async size(self: number): Promise<[number, number]> {
     const state = await this.refresh(self),
@@ -172,7 +179,7 @@ export class Buttons {
     const title = this.appearance(state, "title", flags, true);
     const [textWidth, textHeight] = title ? this.host.labelSize(state.label) : [0, 0];
     return [
-      Math.max(imageWidth, backgroundWidth, title ? textWidth + TITLE_PADDING : 0),
+      Math.max(imageWidth + (title ? textWidth + TITLE_PADDING : 0), backgroundWidth),
       Math.max(imageHeight, backgroundHeight, title ? textHeight + TITLE_PADDING : 0),
     ];
   }

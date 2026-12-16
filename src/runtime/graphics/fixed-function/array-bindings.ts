@@ -14,7 +14,7 @@ export function arrayAttribute(state: FixedState, name: number): number | undefi
     case GL.ColorArray:
       return Attribute.Color;
     case GL.NormalArray:
-      return Attribute.TextureStart + state.textures.length;
+      return Attribute.Normal;
     case GL.TextureArray:
       return Attribute.TextureStart + state.clientTexture;
     case GL.PointSizeArray:
@@ -22,10 +22,11 @@ export function arrayAttribute(state: FixedState, name: number): number | undefi
   }
   return undefined;
 }
-/** The attributes a draw feeds: position, colour, texture units and OES point sizes. */
+/** The attributes a draw feeds: position, colour, texture units, lit normals and point sizes. */
 function drawAttributes(state: FixedState): number[] {
   return [
     ...Array.from({ length: Attribute.TextureStart + state.textures.length }, (_, index) => index),
+    ...(state.capabilities.has(GL.Lighting) ? [Attribute.Normal] : []),
     Attribute.PointSize,
   ];
 }
@@ -96,7 +97,7 @@ export function installArrays(bridge: GraphicsBridge, current: () => FixedState)
         return;
       }
       const index = normal
-        ? Attribute.TextureStart + state.textures.length
+        ? Attribute.Normal
         : (attribute ?? Attribute.TextureStart + state.clientTexture);
       state.arrays.set(index, { size, type, stride, pointer, buffer: bridge.host.boundArray() });
     });
@@ -151,7 +152,7 @@ export function prepareArrays(bridge: GraphicsBridge, state: FixedState): boolea
         index,
         pointer.size,
         pointer.type,
-        Number(index === Attribute.Color),
+        Number(index === Attribute.Color || index === Attribute.Normal),
         pointer.stride,
         pointer.pointer,
       ]);
@@ -159,6 +160,8 @@ export function prepareArrays(bridge: GraphicsBridge, state: FixedState): boolea
     }
     if (!state.enabledArrays.has(Attribute.Color))
       bridge.host.gl().vertexAttrib4f(Attribute.Color, ...state.color);
+    if (state.capabilities.has(GL.Lighting) && !state.enabledArrays.has(Attribute.Normal))
+      bridge.host.gl().vertexAttrib3f(Attribute.Normal, ...state.normal);
     return true;
   } finally {
     bridge.call("BindBuffer", [GL.ArrayBuffer, saved]);

@@ -1,3 +1,4 @@
+import { HEX_RADIX } from "./constants";
 import { installPasteboards } from "../../uikit/pasteboard";
 import { installCalendars } from "../calendar/bindings";
 import { installDates } from "../dates";
@@ -52,6 +53,9 @@ export function installServices(ctx: FoundationContext): void {
     isKind,
     items: ctx.items,
     property: h.property,
+    entries: h.entries,
+    url: h.url,
+    urlValue: (pointer) => ctx.state.urls.get(pointer),
     identifier: bundleIdentifier(ctx.ipa),
     unique: () => crypto.randomUUID(),
     bytes: (pointer) =>
@@ -94,6 +98,8 @@ function installDefaults(ctx: FoundationContext): void {
     method: ctx.method,
     text: ctx.text,
     string: ctx.string,
+    retain: ctx.retain,
+    autorelease: ctx.autorelease,
     singleton: h.singleton,
     property: h.property,
     plist: h.plist,
@@ -121,6 +127,9 @@ export function installProcessInfo(ctx: FoundationContext): void {
   const { method, h } = ctx;
   ctx.hostClass("NSProcessInfo", "NSObject");
   method("NSProcessInfo", true, "processInfo", h.singleton("NSProcessInfo"));
+  method("NSProcessInfo", false, "globallyUniqueString", () =>
+    ctx.string(`${crypto.randomUUID().toUpperCase()}-1-${Date.now().toString(HEX_RADIX)}`),
+  );
   method("NSProcessInfo", false, "physicalMemory", () => PHYSICAL_MEMORY_BYTES);
   for (const name of ["processorCount", "activeProcessorCount"]) {
     method("NSProcessInfo", false, name, () => PROCESSOR_COUNT);

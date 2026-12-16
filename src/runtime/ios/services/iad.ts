@@ -4,6 +4,7 @@ const DOMAIN = "ADErrorDomain";
 /** ADErrorInventoryUnavailable: no ad is ever served. */
 const AD_ERROR_INVENTORY_UNAVAILABLE = 3;
 const CLASS = "ADBannerView";
+const INTERSTITIAL = "ADInterstitialAd";
 /** Exported ADBannerContentSizeIdentifier strings. */
 export const AdSymbols: Readonly<Record<string, string>> = Object.fromEntries(
   ["320x50", "480x32", "Portrait", "Landscape"].map((size) => [
@@ -27,6 +28,7 @@ export function installAdBanners(host: ServiceHost): void {
     );
   for (const name of [
     "bannerLoaded",
+    "isBannerLoaded",
     "isBannerViewActionInProgress",
     "requiredContentSizeIdentifiers",
     "currentContentSizeIdentifier",
@@ -43,5 +45,30 @@ export function installAdBanners(host: ServiceHost): void {
       delegates.set(self, args(0));
       fail(self);
     } else delegates.delete(self);
+  });
+  installInterstitials(host);
+}
+
+function installInterstitials(host: ServiceHost): void {
+  host.hostClass(INTERSTITIAL, "NSObject");
+  const delegates = new Map<number, number>();
+  delegateAccessors(host, INTERSTITIAL, delegates);
+  host.method(INTERSTITIAL, false, "init", (self) => {
+    failLater(
+      host,
+      () => delegates.get(self) ?? 0,
+      "interstitialAd:didFailWithError:",
+      [self],
+      () => host.error(AD_ERROR_INVENTORY_UNAVAILABLE, DOMAIN),
+    );
+    return self;
+  });
+  for (const name of ["isLoaded", "isActionInProgress", "presentInView:"])
+    host.method(INTERSTITIAL, false, name, () => 0);
+  for (const name of ["cancelAction", "presentFromViewController:"])
+    host.method(INTERSTITIAL, false, name, () => undefined);
+  host.method(INTERSTITIAL, false, "dealloc", (self) => {
+    delegates.delete(self);
+    host.destroy(self);
   });
 }

@@ -5,6 +5,7 @@ import type { TouchContext, UiContext } from "./context";
 import { classPointer } from "./context";
 import { readRectangle } from "./geometry";
 import { rectangleMethod } from "./helpers";
+import { installSizing } from "./sizing";
 import { installCenter, installScalarProperties, installTransformMethods } from "./view-properties";
 import { applyAnimation, type Rect, type ViewData } from "./view-data";
 
@@ -70,6 +71,7 @@ export function installFrameMethods(ctx: UiContext, layout: (view: number) => Pr
   method(VIEW_CLASS, false, "setBounds:", (self, args) => {
     const view = data(self);
     const bounds = readRectangle(args);
+    const before = view.bounds;
     const [x, y, width, height] = view.frame;
     withLayoutAnimation(ctx, view);
     view.bounds = bounds;
@@ -81,6 +83,7 @@ export function installFrameMethods(ctx: UiContext, layout: (view: number) => Pr
       bounds[GeometryField.Width],
       bounds[GeometryField.Height],
     ];
+    kit.resizeSubviews(view, before);
   });
   method(VIEW_CLASS, false, "layoutSubviews", () => undefined);
   method(VIEW_CLASS, false, "setNeedsLayout", (self) => {
@@ -112,30 +115,24 @@ export function installFrameMethods(ctx: UiContext, layout: (view: number) => Pr
 }
 
 export function installHierarchyMethods(ctx: UiContext): void {
-  const { method, kit, state, releaseFromHost, collections, autorelease } = ctx;
+  const { method, kit, state, collections, autorelease } = ctx;
+  const appearance = () => ctx.services.appearance.get();
   const { data } = kit;
-  method(VIEW_CLASS, false, "addSubview:", (self, args) => {
-    kit.attach(self, args(0));
-  });
-  method(VIEW_CLASS, false, "removeFromSuperview", async (self) => {
-    if (data(self).parent) {
-      kit.detach(self);
-      await releaseFromHost(self);
-    }
-  });
+  method(VIEW_CLASS, false, "addSubview:", (self, args) => appearance().attach(self, args(0)));
+  method(VIEW_CLASS, false, "removeFromSuperview", (self) => appearance().detach(self));
   method(VIEW_CLASS, false, "superview", (self) => data(self).parent);
-  method(VIEW_CLASS, false, "window", (self) => {
-    let view = self;
-    while (data(view).parent) view = data(view).parent;
-    return view === state.window ? view : 0;
-  });
+  method(VIEW_CLASS, false, "window", (self) => (appearance().inWindow(self) ? state.window : 0));
   method(VIEW_CLASS, false, "subviews", (self) =>
     autorelease(collections.collection("NSArray", data(self).children)),
   );
   installViewOrdering({
     method,
     children: (pointer) => data(pointer).children,
-    attach: kit.attach,
+    attach: (parent, child, arrange) =>
+      appearance().attach(parent, child, () => {
+        kit.attach(parent, child);
+        arrange();
+      }),
   });
   method(VIEW_CLASS, false, "viewWithTag:", (self, args) => {
     const target = args(0);
@@ -191,6 +188,7 @@ export function installViewMethods(ctx: UiContext, layout: (view: number) => Pro
   installHierarchyMethods(ctx);
   installVisibilityMethods(ctx);
   installScalarProperties(ctx);
+  installSizing(ctx);
   installCenter(ctx);
   installTransformMethods(ctx);
 }
@@ -211,6 +209,7 @@ export function createViewDeallocation(
         view.image,
         view.highlightedImage,
         view.backgroundColor,
+        view.tintColor,
         view.layer,
         view.rootController,
       ];

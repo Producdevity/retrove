@@ -54,6 +54,9 @@ export function installCellMethods(host: TableHost, cells: Cells): void {
   for (const [getter, setter, field] of [
     ["selectionStyle", "setSelectionStyle:", "selectionStyle"],
     ["accessoryType", "setAccessoryType:", "accessory"],
+    ["target", "setTarget:", "target"],
+    ["accessoryAction", "setAccessoryAction:", "accessoryAction"],
+    ["editAction", "setEditAction:", "editAction"],
   ] as const) {
     method(getter, (self) => cells.get(self)[field]);
     method(setter, (self, args) => {

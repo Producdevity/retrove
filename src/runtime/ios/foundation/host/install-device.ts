@@ -24,6 +24,11 @@ export function installDevice(ctx: FoundationContext): void {
   installPlatformVersions({ method, string });
   method(DEVICE, false, "model", () => string("iPhone"));
   method(DEVICE, false, "userInterfaceIdiom", () => 0);
+  method(DEVICE, false, "isMultitaskingSupported", () => 1);
+  // Without a proximity sensor the setting stays off, as on an iPod touch.
+  method(DEVICE, false, "setProximityMonitoringEnabled:", () => undefined);
+  method(DEVICE, false, "isProximityMonitoringEnabled", () => 0);
+  method(DEVICE, false, "proximityState", () => 0);
   let orientationRequests = 0;
   method(DEVICE, false, "beginGeneratingDeviceOrientationNotifications", () => {
     orientationRequests++;

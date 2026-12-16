@@ -1,4 +1,4 @@
-import { Argument } from "../objc/host";
+import { Argument, type GuestArguments } from "../objc/host";
 import { showFullscreen, playElement } from "./movie-presentation";
 import { MovieControl, objectFit, validRate } from "./movie-state";
 import type { MovieContext, MovieMethod, PlayerState } from "./movie-state";
@@ -83,22 +83,37 @@ function installRate(context: MovieContext, method: Installer): void {
 }
 
 function installTimes(context: MovieContext, method: Installer): void {
+  const bits = (value: number): bigint => {
+    floatBits.setFloat64(0, Number.isFinite(value) ? value : 0, true);
+    return floatBits.getBigUint64(0, true);
+  };
+  const seconds = (args: GuestArguments): number => {
+    floatBits.setUint32(0, args(Argument.First), true);
+    floatBits.setUint32(WORD_BYTES, args(Argument.Second), true);
+    return floatBits.getFloat64(0, true);
+  };
   const reading = (selector: string, read: (video: HTMLVideoElement) => number) =>
     method(selector, (self) => {
-      const video = context.state(self).video,
-        value = video ? read(video) : undefined;
-      floatBits.setFloat64(0, value !== undefined && Number.isFinite(value) ? value : 0, true);
-      return floatBits.getBigUint64(0, true);
+      const { video } = context.state(self);
+      return bits(video ? read(video) : 0);
     });
   reading("duration", (video) => video.duration);
   reading("currentPlaybackTime", (video) => video.currentTime);
   method("setCurrentPlaybackTime:", (self, args) => {
-    floatBits.setUint32(0, args(Argument.First), true);
-    floatBits.setUint32(WORD_BYTES, args(Argument.Second), true);
-    const time = floatBits.getFloat64(0, true),
-      video = context.state(self).video;
+    const time = seconds(args),
+      { video } = context.state(self);
     if (video && Number.isFinite(time)) video.currentTime = Math.max(0, time);
   });
+  method("initialPlaybackTime", (self) => bits(context.state(self).initialTime));
+  method("setInitialPlaybackTime:", (self, args) => {
+    const player = context.state(self),
+      time = seconds(args);
+    player.initialTime = Number.isFinite(time) ? Math.max(0, time) : 0;
+    if (player.video?.src && player.video.paused && !player.video.currentTime)
+      player.video.currentTime = player.initialTime;
+  });
+  // UIKit returns nil when a frame cannot be captured.
+  method("thumbnailImageAtTime:timeOption:", () => 0);
 }
 
 type Installer = (selector: string, implementation: MovieMethod) => void;

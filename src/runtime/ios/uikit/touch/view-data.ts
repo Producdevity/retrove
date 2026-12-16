@@ -1,6 +1,7 @@
 import type { ViewState } from "../host";
 import type { installAnimationGroups } from "../animation/groups";
 import type { Presented } from "../animation/presentation";
+import type { LayerTiming } from "../layer-timing";
 
 export type Point = [number, number];
 export type PointLike = Readonly<Point>;
@@ -31,9 +32,14 @@ export interface ViewData extends ViewState {
   image?: number;
   highlightedImage?: number;
   backgroundColor?: number;
+  tintColor?: number;
   rootController?: number;
   contents?: number;
   borderColor?: number;
+  shadowColor?: number;
+  shadowOpacity?: number;
+  shadowRadius?: number;
+  timing?: LayerTiming;
   layerBackgroundColor?: number;
   drawableProperties?: number;
   backingView?: number;

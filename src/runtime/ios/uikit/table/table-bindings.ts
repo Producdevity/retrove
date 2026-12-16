@@ -2,7 +2,15 @@ import { floatBits, floatFromBits, GeometryField, WORD_BYTES } from "../../abi/s
 import { Argument, type HostMethod } from "../../objc/host";
 import { structureMethod } from "../host";
 import { TableClass } from "./host";
-import { TableStyle, rowAt, rowKey, rowPosition, rowsBetween, scrollOffset } from "./model";
+import {
+  TableStyle,
+  rowAt,
+  rowKey,
+  rowPosition,
+  rowsBetween,
+  scrollOffset,
+  type TableLayout,
+} from "./model";
 import type { TableSelection } from "./selection";
 import type { Path, TableState, TableViews } from "./table-views";
 
@@ -196,15 +204,28 @@ export class TableBindings {
     this.method("indexPathsForVisibleRows", (self) =>
       this.host.array(visibleRows(self).map((row) => this.created([row.section, row.row]))),
     );
+    this.rectangle("rectForRowAtIndexPath:", (layout, index) => {
+      const path = this.tables.path(index);
+      return path ? rowPosition(layout, ...path) : undefined;
+    });
+    this.rectangle("rectForSection:", (layout, index) => {
+      const section = layout.sections[index];
+      return section && { top: section.top, height: section.bottom - section.top };
+    });
+  }
+  /** A full-width rectangle in content coordinates, empty when the part does not exist. */
+  private rectangle(
+    selector: string,
+    find: (layout: TableLayout, index: number) => { top: number; height: number } | undefined,
+  ): void {
     this.host.structure(
       TableClass.Table,
       false,
-      "rectForRowAtIndexPath:",
+      selector,
       structureMethod((self, args, out) => {
-        const path = this.tables.path(args(Argument.First)),
-          row = path ? rowPosition(this.tables.get(self).layout, ...path) : undefined,
+        const part = find(this.tables.get(self).layout, args(Argument.First)),
           width = this.host.view(self).bounds[GeometryField.Width] ?? 0,
-          rect = row ? [0, row.top, width, row.height] : [0, 0, 0, 0];
+          rect = part ? [0, part.top, width, part.height] : [0, 0, 0, 0];
         rect.forEach((value, index) => this.host.write(out + index * WORD_BYTES, floatBits(value)));
       }),
     );

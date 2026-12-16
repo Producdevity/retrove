@@ -12,7 +12,9 @@ import { drawingStateImports } from "./drawing-state";
 import { decodeImageFile, encodedImageImports } from "./encoded-images";
 import { fileProviders, type FileProviders } from "./file-providers";
 import { gradientImports } from "./gradients";
+import { imageContexts, type ImageContexts } from "./image-contexts";
 import { imageMetadataImports } from "./image-metadata";
+import { layerImports } from "./layers";
 import { objectImports } from "./object-imports";
 import { pathImports } from "./path-imports";
 import { cgPathImports } from "./paths";
@@ -41,7 +43,10 @@ export interface CoreGraphics {
   setColor(channels: readonly number[], fill: boolean, stroke: boolean): void;
   withContext<T>(canvas: RasterContext, callback: () => Promise<T> | T): Promise<T>;
   drawCurrent(draw: (canvas: RasterContext) => void): boolean;
+  /** Draws into the CGContext at `pointer`; false when it is not one. */
+  paint(pointer: number, draw: (canvas: RasterContext) => void): boolean;
   currentCanvas(): RasterContext | null;
+  readonly imageContexts: ImageContexts;
 }
 
 function fontSet(): FontFaceSet | undefined {
@@ -189,11 +194,13 @@ export function coreGraphics(
     providerBytes: (pointer) => files.bytes(pointer),
     loadFont,
   });
-  objects.tables.push(files.table, paths.paths, gradients.gradients, ...text.tables);
+  const layers = layerImports(objects, memory, (address, value) => write32(cpu, address, value));
+  objects.tables.push(layers.layers, files.table, paths.paths, gradients.gradients, ...text.tables);
   objects.forgetContext = (pointer) => void text.forget(pointer);
   const funcs: Imports = {
     ...paths.imports,
     ...files.imports,
+    ...layers.imports,
     ...text.imports,
     ...gradients.imports,
     ...drawingImports(objects),
@@ -224,6 +231,8 @@ export function coreGraphics(
     setColor: (channels, fill, stroke) => objects.setColor(channels, fill, stroke),
     withContext: (canvas, callback) => objects.withContext(canvas, callback),
     drawCurrent: (draw) => objects.drawCurrent(draw),
+    paint,
     currentCanvas: () => objects.canvas(objects.current()),
+    imageContexts: imageContexts(objects),
   };
 }

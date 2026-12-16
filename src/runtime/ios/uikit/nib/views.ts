@@ -1,38 +1,13 @@
 import { GeometryField, WORD_BYTES } from "../../abi/scalars";
 import { objectResult, type Rectangle } from "../host";
 import { installNibControls, type NibControlHost } from "./controls";
-const FLOAT_VECTOR = 6;
-const RECT_COMPONENTS = 4;
-const POINT_COMPONENTS = 2;
+import { Components, geometry } from "./geometry";
 export interface NibViewHost extends NibControlHost {
-  bytes(pointer: number): Uint8Array;
-  isString(pointer: number): boolean;
   items(pointer: number): number[];
+  screenBounds(): Rectangle;
 }
 async function decoded(host: NibViewHost, coder: number, key: string): Promise<number> {
   return objectResult(await host.send(coder, "decodeObjectForKey:", [host.string(key)]));
-}
-function component(bytes: Uint8Array, count: number, index: number): number {
-  if (bytes.length !== 1 + count * WORD_BYTES || bytes[0] !== FLOAT_VECTOR)
-    throw new Error("Unsupported nib geometry encoding.");
-  const value = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getFloat32(
-    1 + index * WORD_BYTES,
-    true,
-  );
-  if (!Number.isFinite(value)) throw new Error("Invalid nib geometry coordinate.");
-  return value;
-}
-const NUMBER = /-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi;
-/** Geometry is a float vector in NIBArchive nibs and a string such as "{{0, 0}, {320, 44}}" in keyed-archive nibs. */
-function geometry(host: NibViewHost, pointer: number, count: number): number[] {
-  if (!host.isString(pointer)) {
-    const bytes = host.bytes(pointer);
-    return Array.from({ length: count }, (_, index) => component(bytes, count, index));
-  }
-  const values = (host.text(pointer).match(NUMBER) ?? []).map(Number);
-  if (values.length !== count || !values.every(Number.isFinite))
-    throw new Error("Unsupported nib geometry string.");
-  return values;
 }
 /** UIView's keyed-archive decoding, shared by subclasses that decode more keys. */
 export async function decodeView(host: NibViewHost, self: number, coder: number): Promise<number> {
@@ -40,10 +15,10 @@ export async function decodeView(host: NibViewHost, self: number, coder: number)
     const boundsPointer = await decoded(host, coder, "UIBounds"),
       centerPointer = await decoded(host, coder, "UICenter");
     const [bx = 0, by = 0, bw = 0, bh = 0] = boundsPointer
-        ? geometry(host, boundsPointer, RECT_COMPONENTS)
+        ? geometry(host, boundsPointer, Components.Rectangle)
         : [],
       bounds: Rectangle = [bx, by, bw, bh];
-    const center = centerPointer ? geometry(host, centerPointer, POINT_COMPONENTS) : undefined;
+    const center = centerPointer ? geometry(host, centerPointer, Components.Point) : undefined;
     const half = 2;
     const x = center ? (center[0] ?? 0) - bounds[GeometryField.Width] / half : 0,
       y = center ? (center[1] ?? 0) - bounds[GeometryField.Height] / half : 0;
@@ -76,6 +51,13 @@ export async function decodeView(host: NibViewHost, self: number, coder: number)
 }
 export function installNibViews(host: NibViewHost): void {
   host.method("UIView", false, "initWithCoder:", (self, args) => decodeView(host, self, args(0)));
+  host.method("UIWindow", false, "initWithCoder:", async (self, args) => {
+    const window = await decodeView(host, self, args(0));
+    const key = host.string("UIResizesToFullScreen");
+    if (await host.send(args(0), "decodeBoolForKey:", [key]))
+      host.setFrame(window, host.screenBounds());
+    return window;
+  });
   installNibControls(host, (self, coder) => decodeView(host, self, coder));
   host.method("UIColor", false, "initWithCoder:", async (self, args) => {
     const coder = args(0),
@@ -86,10 +68,10 @@ export function installNibViews(host: NibViewHost): void {
     );
     const white = await read("UIWhite"),
       alpha = await read("UIAlpha");
-    if (count !== POINT_COMPONENTS && count !== RECT_COMPONENTS)
+    if (count !== Components.Point && count !== Components.Rectangle)
       throw new Error("Unsupported nib color space.");
     const channels =
-      count === POINT_COMPONENTS
+      count === Components.Point
         ? [white, white, white, alpha]
         : [await read("UIRed"), await read("UIGreen"), await read("UIBlue"), alpha];
     channels.forEach((value, index) => host.write(self + (index + 1) * WORD_BYTES, value));

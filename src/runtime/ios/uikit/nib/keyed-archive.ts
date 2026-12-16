@@ -6,6 +6,9 @@ import {
 } from "../../foundation/archives/graph";
 import type { NibArchive, NibObject } from "./archive";
 const TEXT = new TextDecoder("utf-8", { fatal: true });
+const LISTS = new Set(["NSArray", "NSMutableArray", "NSSet", "NSMutableSet"]);
+const DICTIONARIES = new Set(["NSDictionary", "NSMutableDictionary"]);
+const KEY_AND_VALUE = 2;
 export const NibKey = {
   Objects: "UINibObjectsKey",
   TopLevel: "UINibTopLevelObjectsKey",
@@ -20,6 +23,14 @@ function fields(object: NibObject): ArchiveFields {
       value instanceof ArchiveReference ? new ArchiveReference(value.index + 1) : value,
     ]),
   );
+}
+/** Collection items share one key; a dictionary alternates its keys and values. */
+function entries(object: NibObject): unknown[] {
+  return object.values
+    .filter(([key]) => key === "UINibEncoderEmptyKey")
+    .map(([, value]) =>
+      value instanceof ArchiveReference ? new ArchiveReference(value.index + 1) : value,
+    );
 }
 function string(archive: NibArchive, reference: unknown): string {
   if (!(reference instanceof ArchiveReference)) throw new Error("Missing nib class name.");
@@ -46,17 +57,12 @@ export function keyedNib(archive: NibArchive): ArchiveFields {
       if (!(bytes instanceof Uint8Array)) throw new Error("Invalid nib string.");
       value["NS.string"] = TEXT.decode(bytes);
     }
-    if (
-      name === "NSArray" ||
-      name === "NSMutableArray" ||
-      name === "NSSet" ||
-      name === "NSMutableSet"
-    )
-      value["NS.objects"] = object.values
-        .filter(([key]) => key === "UINibEncoderEmptyKey")
-        .map(([, value]) =>
-          value instanceof ArchiveReference ? new ArchiveReference(value.index + 1) : value,
-        );
+    if (LISTS.has(name)) value["NS.objects"] = entries(object);
+    if (DICTIONARIES.has(name)) {
+      const items = entries(object);
+      value["NS.keys"] = items.filter((_, index) => index % KEY_AND_VALUE === 0);
+      value["NS.objects"] = items.filter((_, index) => index % KEY_AND_VALUE !== 0);
+    }
     return { name, value };
   });
   for (const { value } of converted) objects.push(value);

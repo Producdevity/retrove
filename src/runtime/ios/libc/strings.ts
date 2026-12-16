@@ -3,7 +3,7 @@ import type { GuestArguments } from "../objc/host";
 import { Errno } from "./bsd-errno";
 import { UINT32_MAX } from "./guest-imports";
 import { asciiLower, asciiUpper, runeFlags } from "./rune-locale";
-import { StringNumbers } from "./string-numbers";
+import { StringNumbers, type IntegerFormat } from "./string-numbers";
 import { GuestStrings, Width } from "./string-units";
 
 export { defaultRuneLocale } from "./rune-locale";
@@ -14,7 +14,12 @@ const BYTE_MASK = 0xff;
 const ASCII_LIMIT = 128;
 const PATTERN_BYTES = 16;
 const PATTERN_CHUNK = 4096;
-const Bits = { Word: 32, Long: 64 } as const;
+const Format = {
+  Long: { bits: 32, signed: true },
+  UnsignedLong: { bits: 32, signed: false },
+  LongLong: { bits: 64, signed: true },
+  UnsignedLongLong: { bits: 64, signed: false },
+} as const;
 const Arg = { Third: 2, Fourth: 3 } as const;
 
 function memsetPattern(cpu: GuestMemory): StringImport {
@@ -79,6 +84,7 @@ function narrowImports(strings: GuestStrings): Record<string, StringImport> {
     _strcoll: (a) => strings.compare(a(0), a(1), Narrow, undefined, false),
     _strrchr: (a) => strings.findChar(a(0), a(1) & BYTE_MASK, Narrow, true),
     _strcspn: (a) => strings.scan(a(0), Narrow, strings.members(a(1), Narrow)).n,
+    _strnstr: (a) => strings.substring(a(0), a(1), Narrow, a(Arg.Third)),
     ___strcpy_chk: (a) => strings.copy(a(0), a(1), Narrow, undefined, false, a(Arg.Third)),
     ___strncpy_chk: (a) => strings.copy(a(0), a(1), Narrow, a(Arg.Third), false, a(Arg.Fourth)),
     ___strcat_chk: (a) => strings.copy(a(0), a(1), Narrow, undefined, true, a(Arg.Third)),
@@ -116,12 +122,14 @@ function numberImports(
   strings: GuestStrings,
 ): Record<string, StringImport> {
   const numbers = new StringNumbers(cpu, errno, (address, width) => strings.units(address, width));
-  const unsigned = (a: GuestArguments, width: number, bits: number) =>
-    numbers.unsigned(a(0), a(1), a(Arg.Third), width, bits);
+  const integer = (a: GuestArguments, width: number, format: IntegerFormat) =>
+    numbers.integer(a(0), a(1), a(Arg.Third), width, format);
   return {
-    _strtoul: (a) => Number(unsigned(a, Width.Narrow, Bits.Word)),
-    _strtoull: (a) => unsigned(a, Width.Narrow, Bits.Long),
-    _wcstoul: (a) => Number(unsigned(a, Width.Wide, Bits.Word)),
+    _strtol: (a) => Number(integer(a, Width.Narrow, Format.Long)),
+    _strtoll: (a) => integer(a, Width.Narrow, Format.LongLong),
+    _strtoul: (a) => Number(integer(a, Width.Narrow, Format.UnsignedLong)),
+    _strtoull: (a) => integer(a, Width.Narrow, Format.UnsignedLongLong),
+    _wcstoul: (a) => Number(integer(a, Width.Wide, Format.UnsignedLong)),
     _strtod: (a) => numbers.real(a(0), a(1)),
     _atof: (a) => numbers.real(a(0), 0),
   };

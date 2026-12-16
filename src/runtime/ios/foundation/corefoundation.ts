@@ -2,7 +2,8 @@ import { bitVectorFunctions } from "./bit-vectors";
 import { collectionFunctions } from "./core-foundation/collection-functions";
 import { Collections } from "./core-foundation/collections";
 import { dataSymbols } from "./core-foundation/data-symbols";
-import { numberValue } from "./core-foundation/number-value";
+import { numberType, numberValue } from "./core-foundation/number-value";
+import { mutableStringFunctions } from "./core-foundation/mutable-strings";
 import { percentFunctions } from "./core-foundation/percent";
 import { stringFunctions } from "./core-foundation/strings";
 import { uuidFunctions } from "./core-foundation/uuid";
@@ -28,9 +29,11 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
       }),
       ...collectionFunctions(host, collections),
       _CFNumberGetValue: numberValue(host.cpu, host.foundation),
+      _CFNumberGetType: numberType(host),
       _CFMakeCollectable: (a) => a(0),
       _CFRunLoopGetCurrent: () => host.getRunLoop(),
       ...stringFunctions(host),
+      ...mutableStringFunctions(host),
       ...percentFunctions(host),
       ...uuidFunctions(host),
     },

@@ -6,7 +6,12 @@ import {
   rgbaImageMetadata,
   type ImageMetadata,
 } from "./image-metadata";
-import type { ImageObject, ImageSource, QuartzObjects } from "./quartz-objects";
+import {
+  floatWords,
+  type ImageObject,
+  type ImageSource,
+  type QuartzObjects,
+} from "./quartz-objects";
 
 const COLOR_MAXIMUM = 255;
 const RGB_CHANNELS = 3;
@@ -115,6 +120,27 @@ export function createQuartzImage(
     objects.heap.free(space);
   }
   return pointer;
+}
+
+const CROP_FLOATS = 4;
+
+/** CGImageCreateWithImageInRect: the part of an image inside a rectangle, or null outside it. */
+export function croppedImage(objects: QuartzObjects, a: GuestArguments): number {
+  const image = quartzPixels(objects, a(0));
+  if (!image) return 0;
+  const [x = 0, y = 0, width = 0, height = 0] = floatWords(a, 1, CROP_FLOATS);
+  const left = Math.max(0, Math.floor(x)),
+    top = Math.max(0, Math.floor(y)),
+    right = Math.min(image.width, Math.ceil(x + width)),
+    bottom = Math.min(image.height, Math.ceil(y + height));
+  if (right <= left || bottom <= top) return 0;
+  const rowBytes = (right - left) * ImageComponents.RGBA;
+  const rgba = new Uint8ClampedArray(rowBytes * (bottom - top));
+  for (let row = top; row < bottom; row++) {
+    const start = (row * image.width + left) * ImageComponents.RGBA;
+    rgba.set(image.rgba.subarray(start, start + rowBytes), (row - top) * rowBytes);
+  }
+  return createQuartzImage(objects, right - left, bottom - top, rgba);
 }
 
 function supportedLayout(

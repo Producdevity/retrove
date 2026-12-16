@@ -2,6 +2,7 @@ import type { Diagnostic } from "../runtime/ios/package/ipa";
 import { GRAPHICS_CONTEXT_ATTRIBUTES, graphicsContextInfo } from "../runtime/graphics/context-info";
 import { isLandscape, TALL_SCREEN, type ScreenSize } from "../runtime/ios/uikit/screen";
 import { appProfile } from "../runtime/ios/profiles/app-manifest";
+import type { AppBundle } from "../runtime/ios/profiles/launch-screen";
 import { element } from "../ui/dom";
 
 /** A display canvas whose WebGL context another thread creates. */
@@ -29,8 +30,8 @@ export class PlayerDisplay {
     });
     this.observer.observe(this.host, { childList: true });
   }
-  configure(info: Record<string, unknown>): void {
-    const profile = appProfile(info);
+  configure(bundle: AppBundle): void {
+    const profile = appProfile(bundle);
     this.screen = profile.screen;
     this.landscape = isLandscape(profile.orientation);
     this.host.style.setProperty(

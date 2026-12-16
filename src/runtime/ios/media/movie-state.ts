@@ -50,6 +50,8 @@ export interface PlayerState {
   view: number;
   url: number;
   rate: number;
+  /** The time in seconds at which the movie starts. */
+  initialTime: number;
   loading: MovieLoading;
   prepared: boolean;
   scaling: number;
@@ -82,6 +84,7 @@ export function newPlayer(host: MovieHost): PlayerState {
     view: host.alloc(view),
     url: 0,
     rate: 1,
+    initialTime: 0,
     loading: new MovieLoading(),
     prepared: false,
     scaling: 1,

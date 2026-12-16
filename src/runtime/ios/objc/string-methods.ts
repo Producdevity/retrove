@@ -91,6 +91,7 @@ export function installStringMethods(host: StringMethodHost): void {
     autorelease: ownership.autorelease,
     destroy: ownership.destroy,
     bytes: memory.cStringBytes,
+    read: memory.bytes,
     decode: decodeText,
     initialize: (pointer, value) => makeString(value, pointer),
     utf8: strings.utf8,

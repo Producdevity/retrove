@@ -24,6 +24,9 @@ export function installTextFields(host: Host) {
     ]);
   });
   installProperties(host, fields);
+  // The page's own input element draws the text, so an override's call to super adds nothing.
+  for (const selector of ["drawTextInRect:", "drawPlaceholderInRect:"])
+    host.method(CLASS, false, selector, () => undefined);
   host.method(CLASS, false, "isEditing", (self) => Number(fields.get(self).editing));
   host.method(CLASS, false, "canBecomeFirstResponder", (self) => Number(host.enabled(self)));
   host.method(CLASS, false, "becomeFirstResponder", (self) => {
@@ -71,6 +74,7 @@ function installProperties(host: Host, fields: TextFields): void {
     ["autocorrectionType", "setAutocorrectionType:", "autocorrection"],
     ["autocapitalizationType", "setAutocapitalizationType:", "capitalization"],
     ["delegate", "setDelegate:", "delegate"],
+    ["minimumFontSize", "setMinimumFontSize:", "minimumFontSize"],
   ] as const) {
     host.method(CLASS, false, getter, (self) => fields.get(self)[key]);
     host.method(CLASS, false, setter, (self, args) => {
@@ -79,6 +83,7 @@ function installProperties(host: Host, fields: TextFields): void {
   }
   for (const [getter, setter, key] of [
     ["isSecureTextEntry", "setSecureTextEntry:", "secure"],
+    ["adjustsFontSizeToFitWidth", "setAdjustsFontSizeToFitWidth:", "adjustsFontSize"],
     ["clearsOnBeginEditing", "setClearsOnBeginEditing:", "clearsOnBegin"],
     ["enablesReturnKeyAutomatically", "setEnablesReturnKeyAutomatically:", "automaticReturn"],
   ] as const) {

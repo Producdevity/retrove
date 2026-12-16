@@ -59,15 +59,25 @@ export function installDataWrites(
 
 export function installDataReads(files: HostFiles): void {
   const { host } = files;
-  host.method("NSData", true, "dataWithContentsOfFile:", async (_, a) => {
-    const bytes = await files.contents(a(0));
-    if (!bytes) return 0;
+  const read = async (path: number, self: number): Promise<number> => {
+    const bytes = await files.contents(path);
+    if (!bytes) {
+      host.destroy(self);
+      return 0;
+    }
     const pointer = host.heap.alloc(Math.max(1, bytes.length));
     try {
       host.cpu.write(pointer, bytes);
-      return host.autorelease(host.dataFrom(pointer, bytes.length));
+      return host.dataFrom(pointer, bytes.length, self);
     } finally {
       host.heap.free(pointer);
     }
-  });
+  };
+  for (const name of ["ContentsOfFile:", "ContentsOfMappedFile:"]) {
+    host.method("NSData", true, `dataWith${name}`, async (cls, a) => {
+      const data = await read(a(0), host.alloc(cls));
+      return data && host.autorelease(data);
+    });
+    host.method("NSData", false, `initWith${name}`, (self, a) => read(a(0), self));
+  }
 }

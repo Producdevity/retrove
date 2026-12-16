@@ -15,16 +15,20 @@ export function activeDuration(schedule: Schedule): number {
   if (!(speed > 0)) return Infinity;
   return (duration * (repeatCount || 1) * (autoreverses ? AUTOREVERSE_FACTOR : 1)) / speed;
 }
-/** Eased progress from 0 to 1 at `elapsed` seconds, held at the final position after the end. */
-export function progressAt(schedule: Schedule, elapsed: number): number {
-  const { duration, speed, autoreverses, curve } = schedule;
+/** Seconds into the animation's own timeline at `elapsed` seconds, held at the end. */
+export function localTime(schedule: Schedule, elapsed: number): number {
+  const { duration, speed, autoreverses } = schedule;
   const end = activeDuration(schedule);
   const time = Math.max(0, Math.min(elapsed, end)) * Math.max(0, speed);
   const period = duration * (autoreverses ? AUTOREVERSE_FACTOR : 1);
-  let position = (time % period) / duration;
+  let position = time % period;
   // The end of a whole cycle is that cycle's last position, not the next one's first.
-  if (elapsed >= end && position === 0) position = period / duration;
-  return ease(curve, position > 1 ? AUTOREVERSE_FACTOR - position : position);
+  if (elapsed >= end && position === 0) position = period;
+  return position > duration ? period - position : position;
+}
+/** Eased progress from 0 to 1 at `elapsed` seconds, held at the final position after the end. */
+export function progressAt(schedule: Schedule, elapsed: number): number {
+  return ease(schedule.curve, localTime(schedule, elapsed) / schedule.duration);
 }
 /** The value between `frames` at `progress`, with evenly spaced key times unless given. */
 export function interpolate(

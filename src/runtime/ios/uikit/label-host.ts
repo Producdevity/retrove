@@ -5,7 +5,7 @@ import { LabelDrawing } from "./label-drawing";
 import { Labels } from "./label-state";
 import { lineBreak } from "./text-layout";
 import { installStringDrawing, type CurrentContext } from "./string-drawing";
-import { UIKitClass, structureMethod, type UIKitHost } from "./host";
+import { UIKitClass, structureMethod, type Rectangle, type UIKitHost } from "./host";
 import { installTextViews } from "./text-view";
 
 function installProperties(host: UIKitHost, labels: Labels): void {
@@ -80,7 +80,7 @@ export function installLabels(
 ): {
   has(pointer: number): boolean;
   font(pointer: number): Font;
-  size(pointer: number): [number, number];
+  size(pointer: number, width?: number): [number, number];
   draw(pointer: number, context: CanvasRenderingContext2D): void;
   /** Installs UITextView once UIScrollView exists. */
   installTextViews(scrollDealloc: (self: number) => unknown): void;
@@ -105,6 +105,15 @@ export function installLabels(
     ]);
   });
   host.method(UIKitClass.Label, false, "sizeToFit", (self) => drawing.fit(self));
+  host.method(UIKitClass.Label, false, "drawTextInRect:", (self, args) => {
+    const rectangle: Rectangle = [
+      floatFromBits(args(GeometryField.X)),
+      floatFromBits(args(GeometryField.Y)),
+      floatFromBits(args(GeometryField.Width)),
+      floatFromBits(args(GeometryField.Height)),
+    ];
+    current?.((context) => drawing.draw(self, context, rectangle));
+  });
   host.method(UIKitClass.Label, false, "dealloc", (self) => labels.destroy(self));
   installProperties(host, labels);
   installStringDrawing(host, fonts, (...input) => drawing.measure(...input), current);

@@ -51,6 +51,7 @@ export interface BarItemState {
   target: number;
   action: number;
   customView: number;
+  tint: number;
   width: number;
   enabled: boolean;
   tag: number;
@@ -64,6 +65,7 @@ export function barItemState(): BarItemState {
     target: 0,
     action: 0,
     customView: 0,
+    tint: 0,
     width: 0,
     enabled: true,
     tag: 0,

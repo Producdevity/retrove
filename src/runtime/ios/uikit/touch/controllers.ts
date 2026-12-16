@@ -11,13 +11,9 @@ const CONTROLLER_CLASS = "UIViewController";
 const RESPONDER_CLASS = "UIResponder";
 
 export function installApplicationMethods(ctx: UiContext): void {
-  const { method, state, kit, collections, autorelease } = ctx;
-  method(WINDOW_CLASS, false, "makeKeyAndVisible", (self) => {
-    kit.key(self);
-  });
-  method(WINDOW_CLASS, false, "makeKeyWindow", (self) => {
-    kit.key(self);
-  });
+  const { method, state, collections, autorelease } = ctx;
+  for (const selector of ["makeKeyAndVisible", "makeKeyWindow"])
+    method(WINDOW_CLASS, false, selector, (self) => ctx.services.appearance.get().makeKey(self));
   method(APPLICATION_CLASS, false, "beginIgnoringInteractionEvents", () => {
     state.ignoring++;
   });
@@ -64,6 +60,7 @@ export function installControllerViews(ctx: UiContext): void {
   method(CONTROLLER_CLASS, false, "dealloc", async (self) => {
     const view = state.controllerViews.get(self);
     state.controllerViews.delete(self);
+    ctx.services.appearance.get().forget(self);
     if (view) {
       data(view).controller = 0;
       await releaseFromHost(view);
@@ -91,8 +88,7 @@ export function installWindowControllers(ctx: UiContext): void {
     if (previous) {
       const old = state.controllerViews.get(previous);
       if (old && data(old).parent === self) {
-        kit.detach(old);
-        await releaseFromHost(old);
+        await ctx.services.appearance.get().detach(old);
       }
       await releaseFromHost(previous);
     }
@@ -103,7 +99,7 @@ export function installWindowControllers(ctx: UiContext): void {
     if (!data(root).bounds[GeometryField.Width]) {
       kit.setFrame(root, view.bounds[GeometryField.Width] ? view.bounds : kit.bounds());
     }
-    kit.attach(self, root);
+    await ctx.services.appearance.get().attach(self, root);
   });
   method(WINDOW_CLASS, false, "rootViewController", (self) => data(self).rootController ?? 0);
 }

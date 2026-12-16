@@ -1,29 +1,19 @@
 import { read32, write32 } from "../../memory/guest-memory";
 import { compareExchange32, store32, type AtomicGuestMemory } from "../../memory/guest-atomics";
 import { WORD_BYTES } from "../abi/scalars";
-import {
-  UINT32_MAX,
-  type GuestHeap,
-  type GuestImport,
-  type GuestJump,
-  type HostWait,
-} from "../libc/guest-imports";
+import { UINT32_MAX, type GuestImport, type GuestJump, type HostWait } from "../libc/guest-imports";
+import { DispatchQueues, QueuePriority, type DispatchHeap, type Job } from "./dispatch-queues";
+import { DelayedBlocks, dispatchTime, wideArgument } from "./delayed-blocks";
 import { BlockField, BlockRuntime, type BlockObjects, type NestedCall } from "./block-runtime";
 
 const Register = { Argument: 0, Stack: 13, Link: 14 } as const;
-const QUEUE_BYTES = 4;
-const QueuePriority = { Default: 0, High: 2, Low: -2, Background: -0x8000 } as const;
-const PRIORITIES = [
-  QueuePriority.Default,
-  QueuePriority.High,
-  QueuePriority.Low,
-  QueuePriority.Background,
-];
-const MAIN_QUEUE = "__dispatch_main_q";
 const ONCE_PENDING = 1;
 const FRAME_BYTES = 8;
 const Once = { Predicate: 0, Block: 1 } as const;
 const QueueCall = { Queue: 0, Block: 1 } as const;
+/** The 64-bit time fills the first two argument words. */
+const AfterCall = { Queue: 2, Block: 3 } as const;
+const TIME_DELTA = 2;
 const Priority = { Identifier: 0, Flags: 1 } as const;
 const Assign = { Destination: 0, Value: 1, Flags: 2 } as const;
 const Dispose = { Value: 0, Flags: 1 } as const;
@@ -44,32 +34,10 @@ export type HostGate = (
   identity: { library: string; name: string },
   handler: () => GuestJump,
 ) => number;
-export type DispatchHeap = Pick<GuestHeap, "zero" | "alloc" | "free">;
-interface Job {
-  readonly block: number;
-  readonly waiting?: boolean;
-  done?: boolean;
-}
-
-class DispatchQueues {
-  readonly main: number;
-  readonly global = new Map<number, number>();
-  readonly data: Map<string, number>;
-  readonly ids: Set<number>;
-  readonly current = new Map<number, number>();
-  readonly pending: Job[] = [];
-  polling = false;
-  constructor(heap: DispatchHeap) {
-    this.main = heap.zero(QUEUE_BYTES);
-    for (const priority of PRIORITIES) this.global.set(priority, heap.zero(QUEUE_BYTES));
-    this.data = new Map([[MAIN_QUEUE, this.main]]);
-    this.ids = new Set([this.main, ...this.global.values()]);
-  }
-}
-
 class Dispatch {
   private readonly queues: DispatchQueues;
   private readonly blocks: BlockRuntime;
+  private readonly delayed = new DelayedBlocks();
   private onceReturn = 0;
   private syncReturn = 0;
   constructor(
@@ -94,7 +62,7 @@ class Dispatch {
     return (block, byref) => this.blocks.release(block, byref);
   }
   hasPendingMain(): boolean {
-    return this.queues.pending.length !== 0;
+    return this.queues.pending.length !== 0 || this.delayed.isDue();
   }
 
   private read(at: number): number {
@@ -159,6 +127,7 @@ class Dispatch {
   }
 
   async pollMain(): Promise<void> {
+    for (const { queue, block } of this.delayed.take()) await this.enqueue(queue, block);
     const { queues } = this;
     if (queues.polling || !this.threads.funcs._pthread_main_np() || !queues.pending.length) return;
     queues.polling = true;
@@ -224,12 +193,21 @@ class Dispatch {
     return { wait: () => (job.done ? 0 : undefined) };
   }
 
-  private async dispatchAsync(a: (index: number) => number): Promise<void> {
-    const queue = a(QueueCall.Queue),
-      original = a(QueueCall.Block),
-      { current, pending } = this.queues;
-    this.validate(queue, original);
-    const block = await this.copy(original);
+  private async dispatchAsync(queue: number, block: number): Promise<void> {
+    this.validate(queue, block);
+    await this.enqueue(queue, await this.copy(block));
+  }
+
+  private async dispatchAfter(a: (index: number) => number): Promise<void> {
+    const queue = a(AfterCall.Queue),
+      block = a(AfterCall.Block);
+    this.validate(queue, block);
+    this.delayed.add(wideArgument(a, 0), queue, await this.copy(block));
+  }
+
+  /** Runs an already copied block on its queue, then releases it. */
+  private async enqueue(queue: number, block: number): Promise<void> {
+    const { current, pending } = this.queues;
     if (queue === this.queues.main) {
       pending.push({ block });
       return;
@@ -270,7 +248,9 @@ class Dispatch {
           ? queues.main
           : queues.global.get(QueuePriority.Default)),
       _dispatch_sync: (a) => this.dispatchSync(a),
-      _dispatch_async: (a) => this.dispatchAsync(a),
+      _dispatch_async: (a) => this.dispatchAsync(a(QueueCall.Queue), a(QueueCall.Block)),
+      _dispatch_after: (a) => this.dispatchAfter(a),
+      _dispatch_time: (a) => dispatchTime(wideArgument(a, 0), wideArgument(a, TIME_DELTA)),
     };
   }
 }

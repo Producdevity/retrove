@@ -5,14 +5,20 @@ import { installNumberFormatter } from "../foundation/number-formatter";
 import { installOfflineGameKit } from "../gamekit/offline";
 import { moviePlayers } from "../media/movie";
 import { installMovieViewControllers } from "../media/movie-view-controller";
+import { installAccounts } from "../services/accounts";
 import { installAdBanners } from "../services/iad";
 import { installLocationManager } from "../services/core-location";
+import { installMotionManager } from "../services/core-motion";
+import { installCalendarEvents } from "../services/event-kit";
 import type { ServiceHost } from "../services/host";
+import { installLocationValues } from "../services/location-values";
 import { installMessageComposers } from "../services/message-ui";
 import { installStoreRequests } from "../services/store-kit";
+import { installTweetComposer } from "../services/twitter";
 import { installPaymentQueue } from "../storekit/payment-queue";
 import type { Diagnostic } from "../package/ipa";
 import { installBackgroundTasks } from "../uikit/application/background-tasks";
+import { installPasteboardImages } from "../uikit/pasteboard-images";
 import type { Application } from "./application";
 import { installApplicationServices } from "./application";
 import type { ObjcCore } from "./core";
@@ -45,7 +51,7 @@ function installNetworkServices(
   application: Application,
   service: ServiceHost,
 ): void {
-  const { memory, registry, ownership, strings, messenger, guest, late } = core;
+  const { registry, ownership, strings, messenger, late } = core;
   const { input } = frameworks;
   installCookieStorage({
     ...standardHost(core),
@@ -62,26 +68,27 @@ function installNetworkServices(
     copyBlock: (block) => late.dispatch().copy(block),
     releaseBlock: (block) => late.dispatch().release(block),
   });
-  installOfflineGameKit({
-    ...standardHost(core),
-    callBlock: (block, args) =>
-      guest.callGuest(memory.read(block + BLOCK_INVOKE_OFFSET), [block, ...args]),
-    copyBlock: (block) => late.dispatch().copy(block),
-    releaseBlock: (block) => late.dispatch().release(block),
-    later: (task) => service.later(task),
-    error: (code, domain) => service.error(code, domain),
-  });
   for (const install of [
+    installOfflineGameKit,
     installStoreRequests,
+    installPaymentQueue,
     installMessageComposers,
+    installTweetComposer,
+    installAccounts,
+    installCalendarEvents,
     installLocationManager,
     installAdBanners,
   ])
     install(service);
-  installPaymentQueue({
+  installPasteboardImages({
     ...service,
-    array: (values) => ownership.autorelease(input.array([...values])),
+    classNamed: (name) => registry.names.get(name) ?? 0,
+    encode: (image, type) => late.input().images.encode(image, type),
+    property: (value) => frameworks.foundation.property(value),
   });
+  const structures = { ...service, structure: registry.method };
+  installLocationValues(structures);
+  installMotionManager(structures);
 }
 /** NSException, NSNumberFormatter and CoreTelephony. */
 function installFoundationServices(
@@ -150,12 +157,7 @@ function installMovies(core: ObjcCore, service: ServiceHost): AppServices["audio
       if (!pointer) throw new Error(`Unknown class ${name}`);
       return pointer;
     },
-    deallocController: async (self) => {
-      const dealloc = registry.lookup(registry.names.get("UIViewController") ?? 0, "dealloc");
-      if (!dealloc || typeof dealloc === "number")
-        throw new TypeError("UIViewController dealloc is not a host method");
-      await callWithReceiver(dealloc, self);
-    },
+    deallocController: (self) => service.deallocAs("UIViewController", self),
   });
   registry.hostClass(AUDIO_SESSION, "NSObject");
   let session = 0;
@@ -166,6 +168,39 @@ function installMovies(core: ObjcCore, service: ServiceHost): AppServices["audio
   );
   return audioSession;
 }
+function serviceHost(
+  core: ObjcCore,
+  frameworks: FoundationFrameworks,
+  application: Application,
+  runLoop: RunLoopServices,
+): ServiceHost {
+  const { memory, registry, ownership, strings, messenger, guest, late } = core;
+  return {
+    ...standardHost(core),
+    later: (task) => runLoop.scheduler.later(task),
+    onForeground: (task) => application.lifecycle.onForeground(task),
+    post: async (notification, object) => {
+      const centers = registry.names.get("NSNotificationCenter") ?? 0,
+        center = pointerResult(await messenger.send(centers, "defaultCenter"));
+      await messenger.send(center, "postNotificationName:object:", [
+        strings.string(notification),
+        object,
+      ]);
+    },
+    error: (code, domain) => frameworks.files.error(code, domain),
+    array: (values) => ownership.autorelease(frameworks.input.array([...values])),
+    callBlock: (block, args) =>
+      guest.callGuest(memory.read(block + BLOCK_INVOKE_OFFSET), [block, ...args]),
+    copyBlock: (block) => late.dispatch().copy(block),
+    releaseBlock: (block) => late.dispatch().release(block),
+    deallocAs: async (className, self) => {
+      const dealloc = registry.lookup(registry.names.get(className) ?? 0, "dealloc");
+      if (!dealloc || typeof dealloc === "number")
+        throw new TypeError(`${className} dealloc is not a host method`);
+      await callWithReceiver(dealloc, self);
+    },
+  };
+}
 /** The services apps reach through UIKit and Foundation, after the run loop exists. */
 export function installAppServices(
   core: ObjcCore,
@@ -174,11 +209,7 @@ export function installAppServices(
   runLoop: RunLoopServices,
   throwException: (exception: number) => HostResult | Promise<HostResult>,
 ): AppServices {
-  const service: ServiceHost = {
-    ...standardHost(core),
-    later: (task) => runLoop.scheduler.later(task),
-    error: (code, domain) => frameworks.files.error(code, domain),
-  };
+  const service = serviceHost(core, frameworks, application, runLoop);
   installNetworkServices(core, frameworks, application, service);
   const exceptions = installFoundationServices(core, frameworks, throwException);
   installApplicationServices(core, application, {

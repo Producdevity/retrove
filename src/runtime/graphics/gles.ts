@@ -33,18 +33,17 @@ export function glesImports(
   installVertex(host);
   installTextures(host);
   installFramebuffers(host);
-  options.onClose?.(
-    installFixedFunction({
-      api: host.api,
-      gl: () => host.gl(),
-      currentAPI: host.currentAPI,
-      currentContext: host.currentContext,
-      boundArray: () => host.array,
-      read: (pointer, bytes) => cpu.read(pointer, bytes),
-      write: (pointer, bytes) => cpu.write(pointer, bytes),
-      string: (value) => heap.string(value),
-      error: (code) => host.setError(code),
-    }),
-  );
+  const closeFixedFunction = installFixedFunction({
+    api: host.api,
+    gl: () => host.gl(),
+    currentAPI: host.currentAPI,
+    currentContext: host.currentContext,
+    boundArray: () => host.array,
+    read: (pointer, bytes) => cpu.read(pointer, bytes),
+    write: (pointer, bytes) => cpu.write(pointer, bytes),
+    string: (value) => heap.string(value),
+    error: (code) => host.setError(code),
+  });
+  options.onClose?.(closeFixedFunction);
   return host.api;
 }

@@ -136,3 +136,49 @@ test('strtod preserves binary64 precision, signed zero, exponents and C-locale e
   assert.deepEqual(parse('-Infinity'), [-Infinity, 9]);
   assert.ok(Number.isNaN(parse('nan(payload)')[0]));
 });
+
+test('strtol and strtoll clamp to the signed limits, and strnstr stops at its length', () => {
+  const {cpu, heap} = pageFixture(), errno = heap.zero(4), end = heap.zero(4);
+  const funcs = stringImports(cpu, errno);
+  const parse = (name, text) => {
+    write32(cpu, errno, 0);
+    const p = heap.string(text), value = funcs[name](i => [p, end, 10][i]);
+    return [value, read32(cpu, end) - p, read32(cpu, errno)];
+  };
+  assert.deepEqual(parse('_strtol', '-12x'), [0xfffffff4, 3, 0]);
+  assert.deepEqual(parse('_strtol', '2147483647'), [0x7fffffff, 10, 0]);
+  assert.deepEqual(parse('_strtol', '2147483648'), [0x7fffffff, 10, 34]);
+  assert.deepEqual(parse('_strtol', '-2147483648'), [0x80000000, 11, 0]);
+  assert.deepEqual(parse('_strtol', '-2147483649'), [0x80000000, 11, 34]);
+  assert.deepEqual(parse('_strtoll', '-9223372036854775809'), [0x8000000000000000n, 20, 34]);
+  assert.deepEqual(parse('_strtoll', '9223372036854775807'), [0x7fffffffffffffffn, 19, 0]);
+  const text = heap.string('score=10'), needle = heap.string('=10');
+  assert.equal(funcs._strnstr(i => [text, needle, 8][i]), text + 5);
+  assert.equal(funcs._strnstr(i => [text, needle, 7][i]), 0);
+});
+
+test('dladdr and the dyld image list describe the app executable', async () => {
+  const {cpu, heap} = pageFixture(), calls = [];
+  const {dynamicLoaderImports} = await import('../src/runtime/ios/libc/dynamic-loader.ts');
+  const image = {
+    segments: [{address: 0, size: 0x1000, fileOffset: 0, fileSize: 0}, {address: 0x1000, size: 0x2000, fileOffset: 0, fileSize: 0x2000}],
+    symbolAt: p => p >= 0x1100 ? {name: '_main', offset: p - 0x1100} : undefined
+  };
+  const funcs = dynamicLoaderImports(cpu, heap, async (pc, args) => { calls.push([pc, args]); return 0; }, image, '/Game.app/Game');
+  const call = (name, ...args) => funcs[name](i => args[i] ?? 0);
+  const info = heap.zero(16), text = p => new TextDecoder().decode(cpu.read(p, 14)).split('\0')[0];
+  assert.equal(call('_dladdr', 0x1109, info), 1);
+  assert.equal(text(read32(cpu, info)), '/Game.app/Game');
+  assert.equal(read32(cpu, info + 4), 0x1000);
+  assert.equal(text(read32(cpu, info + 8)), 'main');
+  assert.equal(read32(cpu, info + 12), 0x1100);
+  assert.equal(call('_dladdr', 0x1010, info), 1);
+  assert.equal(read32(cpu, info + 8), 0);
+  assert.equal(call('_dladdr', 0x10, info), 0);
+  assert.equal(call('__dyld_image_count'), 1);
+  assert.equal(call('__dyld_get_image_header', 0), 0x1000);
+  assert.equal(call('__dyld_get_image_header', 1), 0);
+  assert.equal(text(call('__dyld_get_image_name', 0)), '/Game.app/Game');
+  await call('__dyld_register_func_for_add_image', 0x2001);
+  assert.deepEqual(calls, [[0x2001, [0x1000, 0]]]);
+});

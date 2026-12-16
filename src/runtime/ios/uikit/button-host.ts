@@ -47,11 +47,13 @@ export function installButtons(host: ButtonHost, controls: Controls): void {
     host.setFrame(self, [frame[GeometryField.X], frame[GeometryField.Y], width, height]);
   });
   host.method(BUTTON_CLASS, false, "buttonType", async (self) => (await buttons.get(self)).kind);
-  host.method(BUTTON_CLASS, false, "titleLabel", async (self) => (await buttons.get(self)).label);
-  host.method(BUTTON_CLASS, false, "setTitleShadowOffset:", async (self, args) => {
+  host.method(BUTTON_CLASS, false, "titleLabel", async (self) => {
     const { label } = await buttons.get(self);
-    await host.send(label, "setShadowOffset:", [args(Argument.First), args(Argument.Second)]);
+    // Apps change the label's font or text directly, which moves the title.
+    host.view(self).needsLayout = true;
+    return label;
   });
+  installTitleForwards(host, buttons);
   host.method(BUTTON_CLASS, false, "imageView", async (self) => (await buttons.get(self)).image);
   host.method(BUTTON_CLASS, false, "layoutSubviews", (self) => buttons.layout(self));
   host.method(BUTTON_CLASS, false, "dealloc", (self) => buttons.destroy(self));
@@ -117,6 +119,7 @@ function installImageAdjustments(host: ButtonHost, buttons: Buttons, controls: C
   for (const [getter, setter, key] of [
     ["adjustsImageWhenHighlighted", "setAdjustsImageWhenHighlighted:", "adjustsHighlighted"],
     ["adjustsImageWhenDisabled", "setAdjustsImageWhenDisabled:", "adjustsDisabled"],
+    ["showsTouchWhenHighlighted", "setShowsTouchWhenHighlighted:", "showsTouch"],
   ] as const) {
     host.method(BUTTON_CLASS, false, getter, async (self) =>
       Number((await buttons.get(self))[key]),
@@ -124,6 +127,26 @@ function installImageAdjustments(host: ButtonHost, buttons: Buttons, controls: C
     host.method(BUTTON_CLASS, false, setter, async (self, args) => {
       (await buttons.get(self))[key] = Boolean(args(Argument.First));
       controls.changed(self);
+    });
+  }
+}
+
+/** UIButton properties that older apps set on the button and that belong to its title label. */
+function installTitleForwards(host: ButtonHost, buttons: Buttons): void {
+  host.method(BUTTON_CLASS, false, "setTitleShadowOffset:", async (self, args) => {
+    const { label } = await buttons.get(self);
+    await host.send(label, "setShadowOffset:", [args(Argument.First), args(Argument.Second)]);
+  });
+  for (const [getter, setter] of [
+    ["font", "setFont:"],
+    ["lineBreakMode", "setLineBreakMode:"],
+  ] as const) {
+    host.method(BUTTON_CLASS, false, getter, async (self) =>
+      host.send((await buttons.get(self)).label, getter),
+    );
+    host.method(BUTTON_CLASS, false, setter, async (self, args) => {
+      await host.send((await buttons.get(self)).label, setter, [args(Argument.First)]);
+      host.view(self).needsLayout = true;
     });
   }
 }

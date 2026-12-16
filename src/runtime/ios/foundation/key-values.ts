@@ -1,0 +1,121 @@
+import { doubleFromBigInt, doubleWords, floatBits, floatFromBits } from "../abi/scalars";
+import { Argument, type HostResult } from "../objc/host";
+import { storeInstanceObject } from "../objc/outlets";
+import { readString } from "../../memory/guest-memory";
+import type { FoundationContext } from "./host/types";
+
+const OBJECT_TYPES = "@#";
+const CHAR_SHIFT = 24;
+/** Guest objects never live in the first page. */
+const FIRST_OBJECT_ADDRESS = 4096;
+const COUNT_KEY = "@count";
+const WIDE_TYPES = "qQ";
+const INTEGER_TYPES = "cCsSiIlLB";
+
+/** Boxes a getter's result by the type its method encoding declares, as key-value coding does. */
+function boxed(ctx: FoundationContext, result: HostResult, type: string): number {
+  if (typeof result === "bigint") {
+    return ctx.h.number(type === "d" ? doubleFromBigInt(result) : result);
+  }
+  if (typeof result !== "number") return 0;
+  if (OBJECT_TYPES.includes(type)) return result;
+  if (type === "f") return ctx.h.number(floatFromBits(result));
+  if (type === "c") return ctx.h.number((result << CHAR_SHIFT) >> CHAR_SHIFT);
+  return ctx.h.number("ILSCB".includes(type) ? result >>> 0 : result | 0);
+}
+async function property(ctx: FoundationContext, self: number, key: string): Promise<number> {
+  for (const selector of [key, `is${key.charAt(0).toUpperCase()}${key.slice(1)}`]) {
+    const implementation = ctx.lookup(ctx.read(self), selector);
+    if (!implementation) continue;
+    const result = await ctx.send(self, selector);
+    if (typeof implementation === "number")
+      return boxed(ctx, result, ctx.returnType(self, selector));
+    const object =
+      typeof result === "number" &&
+      (!result || (result >= FIRST_OBJECT_ADDRESS && ctx.isKind(result, "NSObject")));
+    return boxed(ctx, result, object ? "@" : "i");
+  }
+  throw new Error(`NSUnknownKeyException: the object has no value for the key ${key}`);
+}
+
+/** The argument words for a scalar setter of the encoded type. */
+function unboxed(ctx: FoundationContext, pointer: number, type: string): number[] {
+  const value = ctx.state.numbers.get(pointer);
+  if (value === undefined)
+    throw new Error("NSInvalidArgumentException: a scalar key needs a number value");
+  if (type === "f") return [floatBits(Number(value))];
+  if (type === "d") return doubleWords(Number(value));
+  if (WIDE_TYPES.includes(type)) {
+    const words = new Uint32Array(new BigInt64Array([BigInt(value)]).buffer);
+    return [...words];
+  }
+  if (INTEGER_TYPES.includes(type)) return [Number(value) | 0];
+  throw new Error(`Key-value coding cannot set a value of type ${type}`);
+}
+async function setProperty(
+  ctx: FoundationContext,
+  self: number,
+  key: string,
+  value: number,
+): Promise<void> {
+  const selector = `set${key.charAt(0).toUpperCase()}${key.slice(1)}:`;
+  if (ctx.lookup(ctx.read(self), selector)) {
+    const type = ctx.argumentType(self, selector);
+    if (type === undefined && ctx.state.numbers.has(value))
+      throw new Error(`Key-value coding does not know the type of ${key}`);
+    const args = OBJECT_TYPES.includes(type ?? "@") ? [value] : unboxed(ctx, value, type ?? "");
+    await ctx.send(self, selector, args);
+    return;
+  }
+  const host = { ...ctx, cString: (pointer: number) => readString(ctx.cpu, pointer) };
+  if (!(await storeInstanceObject(host, self, key, value)))
+    throw new Error(`NSUnknownKeyException: the object has no key ${key}`);
+}
+
+export function installKeyValues(ctx: FoundationContext): void {
+  const { method, text, items } = ctx;
+  method("NSObject", false, "valueForKey:", (self, args) =>
+    property(ctx, self, text(args(Argument.First))),
+  );
+  for (const cls of ["NSArray", "NSSet"])
+    method(cls, false, "valueForKey:", async (self, args) => {
+      if (text(args(Argument.First)) === COUNT_KEY) return ctx.h.number(items(self).length);
+      const values: number[] = [];
+      for (const member of [...items(self)]) {
+        const value = await ctx.send(member, "valueForKey:", [args(Argument.First)]);
+        values.push(typeof value === "number" && value ? value : await nullObject(ctx));
+      }
+      return ctx.autorelease(ctx.array(values));
+    });
+  method("NSObject", false, "setValue:forKey:", (self, args) =>
+    setProperty(ctx, self, text(args(Argument.Second)), args(Argument.First)),
+  );
+  for (const cls of ["NSArray", "NSSet"])
+    method(cls, false, "setValue:forKey:", async (self, args) => {
+      const words = [args(Argument.First), args(Argument.Second)];
+      for (const member of [...items(self)]) await ctx.send(member, "setValue:forKey:", words);
+    });
+  method("NSObject", false, "setValue:forKeyPath:", async (self, args) => {
+    const [value, path] = [args(Argument.First), text(args(Argument.Second))];
+    const split = path.lastIndexOf(".");
+    const target =
+      split < 0
+        ? self
+        : await ctx.send(self, "valueForKeyPath:", [ctx.string(path.slice(0, split))]);
+    if (typeof target === "number" && target)
+      await ctx.send(target, "setValue:forKey:", [value, ctx.string(path.slice(split + 1))]);
+  });
+  method("NSObject", false, "valueForKeyPath:", async (self, args) => {
+    let target = self;
+    for (const key of text(args(Argument.First)).split(".")) {
+      if (!target) return 0;
+      const value = await ctx.send(target, "valueForKey:", [ctx.string(key)]);
+      target = typeof value === "number" ? value : 0;
+    }
+    return target;
+  });
+}
+async function nullObject(ctx: FoundationContext): Promise<number> {
+  const value = await ctx.send(ctx.h.classPointer("NSNull"), "null");
+  return typeof value === "number" ? value : 0;
+}

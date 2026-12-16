@@ -6,6 +6,7 @@ import { backtraceImports } from "./backtrace";
 import { calendarImports } from "./calendar";
 import { darwinAlgorithms } from "./darwin-algorithms";
 import { TASK, darwinSystem } from "./darwin-system";
+import { dynamicLoaderImports, type LoaderImage } from "./dynamic-loader";
 import { fileImports, type FileImports } from "./files";
 import type { BundleArchive, DiagnosticSink } from "./files/types";
 import type { ScanFiles } from "./scan";
@@ -26,6 +27,7 @@ import type { GuestImport } from "./guest-imports";
 export type { CallGuest, Finalizer, SystemCpu, SystemImport } from "./system/types";
 
 const STACK_GUARD_MASK = 0xffffff00;
+const IPV6_BYTES = 16;
 
 export interface SystemImports {
   readonly data: Map<string, number>;
@@ -57,6 +59,10 @@ function socketTable(files: FileImports): DescriptorTable {
         ...(file.device instanceof LoopbackSocket ? { device: file.device } : {}),
         ...(file.nonblocking === undefined ? {} : { nonblocking: file.nonblocking }),
       };
+    },
+    setNonblocking(fd, nonblocking) {
+      const file = files.descriptors.get(fd);
+      if (file) file.nonblocking = nonblocking;
     },
     exists: (fd) => files.descriptors.exists(fd),
     install: (device) => files.descriptors.install(device),
@@ -94,7 +100,7 @@ export function systemImports(
   missingAsset: ((path: string) => void) | undefined,
   hostGate: HostGate,
   callGuest: CallGuest,
-  image?: BacktraceImage,
+  image?: BacktraceImage & LoaderImage,
 ): SystemImports {
   const data = new Map<string, number>();
   const errno = heap.zero(Uint32Array.BYTES_PER_ELEMENT);
@@ -102,6 +108,10 @@ export function systemImports(
   guestWord(cpu, heap, data, "___stack_chk_guard", (guard[0] ?? 0) & STACK_GUARD_MASK);
   guestWord(cpu, heap, data, "_mach_task_self_", TASK);
   data.set("__DefaultRuneLocale", defaultRuneLocale(cpu, heap));
+  data.set("_in6addr_any", heap.zero(IPV6_BYTES));
+  const loopback = heap.zero(IPV6_BYTES);
+  cpu.write(loopback + IPV6_BYTES - 1, Uint8Array.of(1));
+  data.set("_in6addr_loopback", loopback);
   const locale = localeImports(cpu, heap);
   const files = fileImports(cpu, ipa, heap, errno, log, undefined, diagnostic, missingAsset, data);
   const finalizers: Finalizer[] = [];
@@ -120,6 +130,7 @@ export function systemImports(
     ...darwinAlgorithms(cpu, callGuest),
     ...scanImports(cpu, heap, scanFiles(files)),
     ...backtraceImports(cpu, heap, errno, image, executableName(ipa)),
+    ...dynamicLoaderImports(cpu, heap, callGuest, image, `/${ipa.executablePath ?? ""}`),
     ...networkImports(cpu, heap, errno, socketTable(files)),
     ...calendarImports(cpu, heap, errno, threadID),
     ...allocationImports(cpu, heap),

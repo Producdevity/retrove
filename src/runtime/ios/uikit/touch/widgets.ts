@@ -1,6 +1,6 @@
 import { installActivityIndicators } from "../activity-indicator";
 import { installAnimationGroups } from "../animation/groups";
-import { installAlerts } from "../alerts/bindings";
+import { installActionSheets, installAlerts } from "../alerts/bindings";
 import { installButtons } from "../button-host";
 import { installControls } from "../control-host";
 import { installLabels } from "../label-host";
@@ -8,7 +8,8 @@ import { installNavigation } from "../navigation/controller";
 import { installPageControls } from "../page-control/bindings";
 import { installPickers } from "../picker/bindings";
 import { installSegmentedControls } from "../segmented-control/bindings";
-import { installSwitches } from "../switch";
+import { installProgressViews } from "../progress-view";
+import { installSwitches, tintCss } from "../switch";
 import { installToolbars } from "../toolbar/bindings";
 import type { TouchControlHost, TouchUiHost } from "./ui-host";
 import type { UiContext } from "./context";
@@ -27,7 +28,9 @@ export function installPrimaryWidgets(ctx: UiContext, uiHost: TouchUiHost): void
       selectorName: ctx.selectorName,
     }),
   );
-  services.alerts.set(installAlerts({ ...uiHost, responds: helpers.responds }));
+  const alertHost = { ...uiHost, responds: helpers.responds };
+  services.alerts.set(installAlerts(alertHost));
+  services.actionSheets.set(installActionSheets(alertHost));
   services.textViews.set(
     installLabels(uiHost, (draw) => getCoreGraphics()?.drawCurrent(draw) ?? false),
   );
@@ -59,7 +62,7 @@ export function installControlWidgets(
         kit.data(pointer).imageAdjustment = { brightness, opacity };
       },
       imageSize: (image) => images.size(image),
-      labelSize: (label) => labels.size(label),
+      labelSize: (label, width) => labels.size(label, width),
     },
     controls,
   );
@@ -74,22 +77,24 @@ export function installControlWidgets(
     touchPoint: helpers.touchPoint,
   });
   services.toolbars.set(toolbars);
-  installNavigation({
-    ...host,
-    selector: ctx.selector,
-    elements: collections.items,
-    bars: toolbars,
-    keyWindow: () => state.window,
-    callBlock: ctx.callBlock,
-    array: collections.array,
-    deallocController: async (self) => {
-      await callImplementation(
-        ctx.lookup(classPointer(ctx.names, VIEW_CLASS), "dealloc"),
-        self,
-        NO_ARGUMENTS,
-      );
-    },
-  });
+  services.controllerTree.set(
+    installNavigation({
+      ...host,
+      selector: ctx.selector,
+      elements: collections.items,
+      bars: toolbars,
+      keyWindow: () => state.window,
+      callBlock: ctx.callBlock,
+      array: collections.array,
+      deallocController: async (self) => {
+        await callImplementation(
+          ctx.lookup(classPointer(ctx.names, VIEW_CLASS), "dealloc"),
+          self,
+          NO_ARGUMENTS,
+        );
+      },
+    }),
+  );
   services.pageControls.set(
     installPageControls({ ...host, touchPoint: helpers.touchPoint }, controls),
   );
@@ -111,4 +116,7 @@ export function installControlWidgets(
     ),
   );
   services.switches.set(installSwitches({ ...host, rgba }, controls));
+  services.progressViews.set(
+    installProgressViews({ ...uiHost, css: (color) => (color ? tintCss(rgba(color)) : undefined) }),
+  );
 }

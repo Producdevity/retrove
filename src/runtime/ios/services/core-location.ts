@@ -23,6 +23,7 @@ export function installLocationManager(host: ServiceHost): void {
   host.method(CLASS, true, "locationServicesEnabled", () => 0);
   host.method(CLASS, false, "locationServicesEnabled", () => 0);
   host.method(CLASS, true, "authorizationStatus", () => CL_AUTHORIZATION_DENIED);
+  host.method(CLASS, false, "headingAvailable", () => 0);
   for (const name of [
     "headingAvailable",
     "significantLocationChangeMonitoringAvailable",

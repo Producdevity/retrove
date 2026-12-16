@@ -2,6 +2,7 @@ import { DropReason } from "../../../diagnostics/input-metrics";
 import { ScrollTiming } from "../scroll/state";
 import { touchConflict } from "./view-policy";
 import type { TouchRecord, UiContext } from "./context";
+import type { HitTest } from "./hit-testing";
 import { classPointer } from "./context";
 import { BEGAN_SELECTOR, CANCELLED_SELECTOR, POINTER_PHASES } from "./phases";
 import { PointerPhase, TouchPhase } from "./pointer-queue";
@@ -14,7 +15,6 @@ const DOUBLE_TAP_SECONDS = 0.35;
 const DOUBLE_TAP_DISTANCE = 10;
 const GL_LAYER_CLASS = "CAEAGLLayer";
 
-type Hit = (self: number, x: number, y: number) => number;
 type Layout = (view: number) => Promise<void>;
 
 function createDelivery(ctx: UiContext) {
@@ -128,7 +128,7 @@ function isDoubleTap(ctx: UiContext, target: number, sample: PointerSample): boo
   );
 }
 
-function createStarter(ctx: UiContext, hit: Hit) {
+function createStarter(ctx: UiContext, hit: HitTest) {
   const { state, kit, services, alloc, names, retain, className } = ctx;
   return async (event: PointerSample): Promise<TouchRecord | undefined> => {
     const { inputMetrics } = state;
@@ -136,7 +136,7 @@ function createStarter(ctx: UiContext, hit: Hit) {
       inputMetrics.drop(DropReason.Duplicate);
       return undefined;
     }
-    const target = hit(state.window, event.point[0], event.point[1]);
+    const target = await hit(state.window, event.point[0], event.point[1]);
     if (!target) {
       inputMetrics.drop(DropReason.NoTarget);
       return undefined;
@@ -205,7 +205,7 @@ function createFrame(ctx: UiContext, layout: Layout) {
   };
 }
 
-export function createDispatcher(ctx: UiContext, hit: Hit, layout: Layout) {
+export function createDispatcher(ctx: UiContext, hit: HitTest, layout: Layout) {
   const { state, services } = ctx;
   const deliver = createDelivery(ctx);
   const sample = createSampler(ctx, deliver);
@@ -227,8 +227,11 @@ export function createDispatcher(ctx: UiContext, hit: Hit, layout: Layout) {
       const [phase] = POINTER_PHASES[event.type];
       try {
         const claimed = await services.gestures.get().handle(touch, event);
-        const seen = claimed ? { ...event, type: PointerPhase.Cancel } : event;
-        await sample(touch, seen, ...POINTER_PHASES[seen.type]);
+        if (!touch.claimed) {
+          touch.claimed = claimed;
+          const seen = claimed ? { ...event, type: PointerPhase.Cancel } : event;
+          await sample(touch, seen, ...POINTER_PHASES[seen.type]);
+        }
       } finally {
         await finish(event, touch, phase);
       }

@@ -3,7 +3,10 @@ import { objectResult, type Rectangle } from "../host";
 import { NavigationBars } from "./bar";
 import { BAR_HEIGHT, ControllerTree, NavigationClass, type NavigationHost } from "./host";
 import { NavigationItems } from "./items";
+import { installImagePicker } from "./image-picker";
 import { installModalPresentation } from "./modal";
+import { installPopovers } from "./popover";
+import { installTabBars } from "./tab-bar";
 
 const CLASS = NavigationClass.Navigation;
 interface Navigation {
@@ -198,7 +201,7 @@ function installBarControl(host: NavigationControllerHost, controllers: Navigati
 }
 
 /** UINavigationController with its bar, items and modal presentation. */
-export function installNavigation(host: NavigationControllerHost): void {
+export function installNavigation(host: NavigationControllerHost): ControllerTree {
   const controllers = new NavigationControllers(host);
   controllers.items.install();
   controllers.bars.install();
@@ -209,10 +212,14 @@ export function installNavigation(host: NavigationControllerHost): void {
   host.method(CLASS, false, "loadView", (self) => controllers.load(self));
   host.method(CLASS, false, "dealloc", (self) => controllers.dispose(self));
   const tree = controllers.tree;
+  installImagePicker(host, (self) => controllers.dispose(self));
+  installPopovers(host);
+  installTabBars(host, tree, (self) => host.deallocController(self));
   host.method(NavigationClass.Controller, false, "navigationController", (self) =>
     tree.navigation(tree.parent(self), (pointer) => controllers.navigations.has(pointer)),
   );
   host.method(NavigationClass.Controller, false, "navigationItem", (self) =>
     controllers.navigationItem(self),
   );
+  return tree;
 }

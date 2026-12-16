@@ -79,6 +79,20 @@ async function temporaryFile(fs: FileSystem): Promise<number> {
   return newStream(fs, fd, Open.ReadWrite);
 }
 
+function streamStatusImports(fs: FileSystem): Record<string, GuestImport> {
+  const checked = fs.checked.bind(fs);
+  return {
+    _feof: checked((a) => Number(fs.streamFor(a(0)).eof)),
+    _ferror: checked((a) => Number(fs.streamFor(a(0)).error)),
+    _clearerr: checked((a) => {
+      const pointer = a(0),
+        stream = fs.streamFor(pointer);
+      stream.eof = stream.error = false;
+      setStreamStatus(fs, pointer, stream);
+    }),
+  };
+}
+
 export function streamLifecycleImports(fs: FileSystem): Record<string, GuestImport> {
   const checked = fs.checked.bind(fs);
   return {
@@ -90,6 +104,15 @@ export function streamLifecycleImports(fs: FileSystem): Record<string, GuestImpo
       0,
       "fopen",
     ),
+    _fdopen: checked((a) => {
+      const fd = a(0) | 0,
+        { access } = streamMode(fs, a(1));
+      if (!fs.isStandard(fd)) {
+        const { mode } = fs.fdFor(fd);
+        if (mode !== Open.ReadWrite && mode !== access) raise(Errno.Invalid);
+      }
+      return newStream(fs, fd, access);
+    }, 0),
     _freopen: checked((a) => reopen(fs, a(0), a(1), a(Argument.Third)), 0),
     _tmpnam: checked((a) => temporaryName(fs, a(0)), 0),
     _tmpfile: checked(() => temporaryFile(fs), 0),
@@ -112,14 +135,7 @@ export function streamLifecycleImports(fs: FileSystem): Record<string, GuestImpo
       if (a(Argument.Third) > LAST_BUFFER_MODE) raise(Errno.Invalid);
       return 0;
     }),
-    _feof: checked((a) => Number(fs.streamFor(a(0)).eof)),
-    _ferror: checked((a) => Number(fs.streamFor(a(0)).error)),
-    _clearerr: checked((a) => {
-      const pointer = a(0),
-        stream = fs.streamFor(pointer);
-      stream.eof = stream.error = false;
-      setStreamStatus(fs, pointer, stream);
-    }),
+    ...streamStatusImports(fs),
     _ungetc: checked((a) => {
       const pointer = a(1),
         stream = fs.streamFor(pointer),

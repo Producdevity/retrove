@@ -1,3 +1,4 @@
+import {measuringDocument} from './objc/canvas.mjs';
 import {test, vi} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { readString, write32 } from '../src/runtime/memory/guest-memory.ts';
@@ -98,6 +99,7 @@ test('UIApplication forwards visibility changes and notifications through guest 
   await assert.rejects(x.f('_UIApplicationMain',0,0,0,name),/without a supported event source/);
   assert.equal(await x.send(timer,'isValid'),0);
   assert.deepEqual(calls,[
+    ['UIApplicationDidFinishLaunchingNotification',1],
     ['applicationDidBecomeActive:',0],['UIApplicationDidBecomeActiveNotification',0],
     ['applicationWillResignActive:',1],['UIApplicationWillResignActiveNotification',1],
     ['applicationDidEnterBackground:',2],['UIApplicationDidEnterBackgroundNotification',2],
@@ -337,7 +339,7 @@ test('a port run loop yields until its deadline and exposes the current mode whi
 });
 
 test('UIButton preserves title state and forwards actions to the guest without retaining targets', async t => {
-  const calls = [], x = await fixture(t, (pc,args)=>{calls.push([pc,args]);return 0;});
+  const calls = [], x = await fixture(t, (pc,args)=>{calls.push([pc,args]);return 0;},undefined,{mediaHost:{ownerDocument:measuringDocument()}});
   const targetClass = x.instance('ButtonTarget', [['pressed:',0x5100]]);
   x.install({'__objc_classlist':[targetClass]});
   const target = await x.send(targetClass,'alloc');
@@ -374,6 +376,7 @@ test('NSURL backup exclusion checks file existence and reports unsupported resou
   const yes=await x.send(x.cls('NSNumber'),'numberWithBool:',1), no=await x.send(x.cls('NSNumber'),'numberWithBool:',0);
   const key=await string('NSURLIsExcludedFromBackupKey');
   const url=await x.send(x.cls('NSURL'),'fileURLWithPath:',await string('/Documents/a b.dat'));
+  paths.length=0;
   const error=x.heap.zero(4);x.write(error,0x1234);
   assert.equal(await x.send(url,'setResourceValue:forKey:error:',yes,key,error),1);
   assert.equal(x.read(error),0x1234);

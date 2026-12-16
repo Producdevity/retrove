@@ -1,3 +1,4 @@
+import { floatBits, writeDouble } from "../abi/scalars";
 import { Argument, FoundationClass, type FoundationHost } from "../objc/host";
 import { CharacterSet } from "./character-set";
 import { installCharacterSets, type CharacterSets } from "./character-set-host";
@@ -61,11 +62,25 @@ function installScanMethods(
     if (destination) host.write(destination, host.string(value));
     return 1;
   };
-  host.method(FoundationClass.Scanner, false, "scanInt:", (self, args) => {
-    const value = objects.get(self).scanner.integer();
+  for (const selector of ["scanInt:", "scanInteger:"])
+    host.method(FoundationClass.Scanner, false, selector, (self, args) => {
+      const value = objects.get(self).scanner.integer();
+      if (value === null) return 0;
+      const destination = args(Argument.First);
+      if (destination) host.write(destination, value >>> 0);
+      return 1;
+    });
+  host.method(FoundationClass.Scanner, false, "scanFloat:", (self, args) => {
+    const value = objects.get(self).scanner.decimal();
     if (value === null) return 0;
-    const destination = args(Argument.First);
-    if (destination) host.write(destination, value >>> 0);
+    if (args(Argument.First)) host.write(args(Argument.First), floatBits(value));
+    return 1;
+  });
+  host.method(FoundationClass.Scanner, false, "scanDouble:", (self, args) => {
+    const value = objects.get(self).scanner.decimal();
+    if (value === null) return 0;
+    if (args(Argument.First))
+      writeDouble((at, word) => host.write(at, word), args(Argument.First), value);
     return 1;
   });
   host.method(FoundationClass.Scanner, false, "scanHexInt:", (self, args) => {
@@ -142,6 +157,8 @@ export function installScanners(host: FoundationHost): CharacterSets {
   host.method(FoundationClass.Scanner, false, "setCharactersToBeSkipped:", (self, args) =>
     objects.setSkipped(self, args(Argument.First)),
   );
+  // Numbers are always scanned with "." as the decimal separator, as without a locale.
+  host.method(FoundationClass.Scanner, false, "setLocale:", () => undefined);
   host.method(FoundationClass.Scanner, false, "dealloc", (self) => objects.destroy(self));
   installScanMethods(host, objects, sets);
   return sets;

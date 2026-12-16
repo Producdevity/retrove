@@ -113,6 +113,12 @@ export class Collections {
     collection.list.splice(index, 1);
     await this.drop(collection.keys[CallbackSlot.Release], old);
   }
+  async clearArray(pointer: number): Promise<HostResult> {
+    const collection = this.arrayState(pointer);
+    if (!collection) return this.host.send(pointer, "removeAllObjects");
+    for (const old of collection.list.splice(0))
+      await this.drop(collection.keys[CallbackSlot.Release], old);
+  }
   async appendArray(pointer: number, value: number): Promise<HostResult> {
     const collection = this.arrayState(pointer);
     if (!collection) return this.host.send(pointer, "addObject:", [value]);

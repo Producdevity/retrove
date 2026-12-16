@@ -45,54 +45,88 @@ function fileError(errno: number): number {
       return ReadError.Unknown;
   }
 }
+interface DecodedText {
+  readonly value: string;
+  readonly encoding: number;
+}
+/** The sources every string reader accepts, each resolved to an NSString path. */
+const sourcesOf = (host: StringFileHost) =>
+  [
+    ["File", (pointer: number) => Promise.resolve(pointer)],
+    ["URL", (pointer: number) => fileURLPath(host, pointer)],
+  ] as const;
+/** The …encoding:error: readers, and the …usedEncoding:error: ones that report what they inferred. */
 export function installStringFiles(host: StringFileHost): void {
-  for (const factory of [true, false]) {
-    const selector = (factory ? "string" : "init") + "WithContentsOfFile:encoding:error:";
-    host.method(STRING_CLASS, factory, selector, async (receiver, args) => {
-      const path = args(0),
-        encoding = args(1),
-        output = args(Argument.Third);
-      const bytes = await host.contents(path);
-      const value = bytes === undefined ? null : host.decode(bytes, encoding);
-      if (value === null) {
-        const code = bytes === undefined ? fileError(host.errno()) : ReadError.Encoding;
-        if (output) host.write(output, host.error(code, ERROR_DOMAIN));
-        if (!factory) host.destroy(receiver);
-        return 0;
+  const read = async (
+    path: number,
+    decode: (bytes: Uint8Array) => DecodedText | undefined,
+    output: number,
+  ): Promise<DecodedText | undefined> => {
+    const bytes = await host.contents(path);
+    const text = bytes && decode(bytes);
+    if (!text && output)
+      host.write(
+        output,
+        host.error(bytes ? ReadError.Encoding : fileError(host.errno()), ERROR_DOMAIN),
+      );
+    return text;
+  };
+  for (const [source, toPath] of sourcesOf(host))
+    for (const factory of [true, false])
+      for (const infers of [false, true]) {
+        const prefix = `${factory ? "string" : "init"}WithContentsOf${source}`;
+        const selector = `${prefix}:${infers ? "usedEncoding" : "encoding"}:error:`;
+        host.method(STRING_CLASS, factory, selector, async (receiver, args) => {
+          const encoding = args(Argument.Second);
+          const text = await read(
+            await toPath(args(Argument.First)),
+            (bytes) => (infers ? inferredText(host, bytes) : decoded(host, bytes, encoding)),
+            args(Argument.Third),
+          );
+          if (!text) {
+            if (!factory) host.destroy(receiver);
+            return 0;
+          }
+          if (infers && encoding) host.write(encoding, text.encoding);
+          const pointer = host.initialize(factory ? host.alloc(receiver) : receiver, text.value);
+          return factory ? host.autorelease(pointer) : pointer;
+        });
       }
-      const pointer = host.initialize(factory ? host.alloc(receiver) : receiver, value);
-      return factory ? host.autorelease(pointer) : pointer;
-    });
-  }
+}
+function decoded(
+  host: StringFileHost,
+  bytes: Uint8Array,
+  encoding: number,
+): DecodedText | undefined {
+  const value = host.decode(bytes, encoding);
+  return value === null ? undefined : { value, encoding };
 }
 
 /** The encoding the deprecated readers infer: a UTF-16 byte order mark, then UTF-8, then MacRoman. */
-function inferredText(host: StringFileHost, bytes: Uint8Array): string | null {
+function inferredText(host: StringFileHost, bytes: Uint8Array): DecodedText | undefined {
   const [first, second] = bytes;
   const marked = UTF16_MARKS.findIndex(([a, b]) => first === a && second === b);
   if (marked >= 0)
-    return host.decode(
+    return decoded(
+      host,
       bytes.subarray(MARK_BYTES),
       marked ? StringEncoding.UTF16BE : StringEncoding.UTF16LE,
     );
-  return host.decode(bytes, StringEncoding.UTF8) ?? host.decode(bytes, StringEncoding.MacRoman);
+  return decoded(host, bytes, StringEncoding.UTF8) ?? decoded(host, bytes, StringEncoding.MacRoman);
 }
 /** stringWithContentsOfFile: and stringWithContentsOfURL:, deprecated in iOS 2 but still shipped. */
 export function installInferredStringFiles(host: StringFileHost): void {
-  for (const [source, toPath] of [
-    ["File", (pointer: number) => Promise.resolve(pointer)],
-    ["URL", (pointer: number) => fileURLPath(host, pointer)],
-  ] as const)
+  for (const [source, toPath] of sourcesOf(host))
     for (const factory of [true, false]) {
       const selector = (factory ? "string" : "init") + "WithContentsOf" + source + ":";
       host.method(STRING_CLASS, factory, selector, async (receiver, args) => {
         const bytes = await host.contents(await toPath(args(Argument.First)));
-        const value = bytes === undefined ? null : inferredText(host, bytes);
-        if (value === null) {
+        const text = bytes && inferredText(host, bytes);
+        if (!text) {
           if (!factory) host.destroy(receiver);
           return 0;
         }
-        const pointer = host.initialize(factory ? host.alloc(receiver) : receiver, value);
+        const pointer = host.initialize(factory ? host.alloc(receiver) : receiver, text.value);
         return factory ? host.autorelease(pointer) : pointer;
       });
     }

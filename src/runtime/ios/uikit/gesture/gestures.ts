@@ -1,10 +1,17 @@
 import { Argument, type HostResult } from "../../objc/host";
+import { callImplementation } from "../../objc/registrars";
 import { pointMethod } from "../touch/helpers";
-import type { TouchRecord, UiContext } from "../touch/context";
+import { classPointer, type TouchRecord, type UiContext } from "../touch/context";
 import { PointerPhase, type PointerSample } from "../touch/pointer-queue";
+import { SwipeTracker } from "./swipe-tracker";
 import { TapTracker } from "./tap-tracker";
+import type { GestureTracker } from "./tracker";
 
-const GestureClass = { Base: "UIGestureRecognizer", Tap: "UITapGestureRecognizer" } as const;
+const GestureClass = {
+  Base: "UIGestureRecognizer",
+  Tap: "UITapGestureRecognizer",
+  Swipe: "UISwipeGestureRecognizer",
+} as const;
 const VIEW_CLASS = "UIView";
 const GestureState = { Possible: 0, Ended: 3 } as const;
 /** Only UIControl implements it. */
@@ -27,7 +34,10 @@ interface Recognizer {
   delaysTouchesBegan: boolean;
   delaysTouchesEnded: boolean;
   readonly tap: TapTracker;
+  /** Set for a swipe recognizer, which tracks this instead of taps. */
+  swipe?: SwipeTracker;
 }
+const tracker = ({ tap, swipe }: Recognizer): GestureTracker => swipe ?? tap;
 function createRecognizer(): Recognizer {
   return {
     actions: [],
@@ -40,6 +50,19 @@ function createRecognizer(): Recognizer {
     delaysTouchesEnded: true,
     tap: new TapTracker(),
   };
+}
+function completes(gesture: GestureTracker, { type, id, point, time }: PointerSample): boolean {
+  switch (type) {
+    case PointerPhase.Down:
+      return gesture.begin(id, point, time);
+    case PointerPhase.Move:
+      return gesture.move(id, point, time);
+    case PointerPhase.Up:
+      return gesture.end(id, point, time);
+    default:
+      gesture.cancel(id);
+      return false;
+  }
 }
 const truthy = (value: HostResult): boolean => typeof value === "number" && !!(value & BOOL_MASK);
 
@@ -80,7 +103,7 @@ export class Gestures {
     );
     const recognizer = this.get(self);
     recognizer.view = 0;
-    recognizer.tap.reset();
+    tracker(recognizer).reset();
     await this.ctx.releaseFromHost(self);
   }
   async removeView(view: number): Promise<void> {
@@ -95,9 +118,9 @@ export class Gestures {
     let insideControl = false;
     for (let view = touch.target; view; view = kit.data(view).parent) {
       for (const self of this.attached(view)) {
-        const { enabled, delegate, tap } = this.get(self);
+        const { enabled, delegate, tap, swipe } = this.get(self);
         // A control's own action wins over a single tap on one of its ancestors.
-        if (!enabled || (insideControl && tap.taps === 1 && tap.touches === 1)) continue;
+        if (!enabled || (insideControl && !swipe && tap.taps === 1 && tap.touches === 1)) continue;
         if (await this.allows(delegate, SHOULD_RECEIVE, [self, touch.ptr])) accepted.push(self);
       }
       insideControl ||= helpers.responds(view, CONTROL_SELECTOR);
@@ -110,21 +133,9 @@ export class Gestures {
     for (const self of touch.recognizers) {
       const recognizer = this.recognizers.get(self);
       if (!recognizer?.view) continue;
-      const { tap, enabled } = recognizer;
-      if (touch.pan || !enabled) tap.reset();
-      switch (sample.type) {
-        case PointerPhase.Down:
-          tap.begin(sample.id, sample.point, sample.time);
-          break;
-        case PointerPhase.Move:
-          tap.move(sample.id, sample.point);
-          break;
-        case PointerPhase.Up:
-          if (tap.end(sample.id, sample.point, sample.time)) recognized.push(self);
-          break;
-        default:
-          tap.cancel(sample.id);
-      }
+      const gesture = tracker(recognizer);
+      if (touch.pan || !recognizer.enabled) gesture.reset();
+      if (completes(gesture, sample)) recognized.push(self);
     }
     recognized.sort((a, b) => this.get(b).tap.taps - this.get(a).tap.taps);
     for (const self of recognized) {
@@ -203,7 +214,7 @@ function installProperties(ctx: UiContext, gestures: Gestures): void {
     GestureClass.Base,
     false,
     "numberOfTouches",
-    (self) => gestures.get(self).tap.fingers.length,
+    (self) => tracker(gestures.get(self)).fingers.length,
   );
   method(
     GestureClass.Base,
@@ -211,7 +222,7 @@ function installProperties(ctx: UiContext, gestures: Gestures): void {
     "locationInView:",
     pointMethod(ctx, (self, args) =>
       ctx.geo.convertPoint(
-        gestures.get(self).tap.location() ?? [0, 0],
+        tracker(gestures.get(self)).location() ?? [0, 0],
         ctx.state.window,
         args(Argument.First),
       ),
@@ -228,13 +239,40 @@ function installProperties(ctx: UiContext, gestures: Gestures): void {
   }
 }
 
-/** UITapGestureRecognizer and the UIView methods that attach recognizers. */
+function installSwipes(ctx: UiContext, gestures: Gestures): void {
+  const swipe = (self: number) => (gestures.get(self).swipe ??= new SwipeTracker());
+  ctx.method(GestureClass.Swipe, false, "initWithTarget:action:", (self, args) => {
+    swipe(self);
+    return callImplementation(
+      ctx.lookup(classPointer(ctx.names, GestureClass.Base), "initWithTarget:action:"),
+      self,
+      args,
+    );
+  });
+  ctx.method(GestureClass.Swipe, false, "init", (self) => {
+    swipe(self);
+    return self;
+  });
+  for (const [getter, setter, field] of [
+    ["direction", "setDirection:", "direction"],
+    ["numberOfTouchesRequired", "setNumberOfTouchesRequired:", "touches"],
+  ] as const) {
+    ctx.method(GestureClass.Swipe, false, getter, (self) => swipe(self)[field]);
+    ctx.method(GestureClass.Swipe, false, setter, (self, args) => {
+      swipe(self)[field] = args(Argument.First);
+    });
+  }
+}
+
+/** Tap and swipe recognizers, and the UIView methods that attach recognizers. */
 export function installGestures(ctx: UiContext): Gestures {
   const { method, hostClass, destroy, collections } = ctx;
   const gestures = new Gestures(ctx);
   hostClass(GestureClass.Base, "NSObject");
   hostClass(GestureClass.Tap, GestureClass.Base);
+  hostClass(GestureClass.Swipe, GestureClass.Base);
   installTargets(ctx, gestures);
+  installSwipes(ctx, gestures);
   installProperties(ctx, gestures);
   method(GestureClass.Base, false, "dealloc", (self) => {
     gestures.remove(self);

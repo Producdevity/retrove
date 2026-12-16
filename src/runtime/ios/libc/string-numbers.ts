@@ -86,6 +86,10 @@ class Reader {
   }
 }
 
+export interface IntegerFormat {
+  readonly bits: number;
+  readonly signed: boolean;
+}
 interface Prefix {
   base: number;
   stop: number;
@@ -118,7 +122,14 @@ export class StringNumbers {
     private readonly units: Units,
   ) {}
 
-  unsigned(start: number, end: number, baseArgument: number, width: number, bits: number): bigint {
+  /** strtol and strtoul: values out of range clamp to the limit and set ERANGE. */
+  integer(
+    start: number,
+    end: number,
+    baseArgument: number,
+    width: number,
+    format: IntegerFormat,
+  ): bigint {
     const base = baseArgument | 0;
     if (base && (base < Radix.Min || base > Radix.Max)) {
       write32(this.cpu, this.errno, Errno.Invalid);
@@ -135,13 +146,20 @@ export class StringNumbers {
       if (end) write32(this.cpu, end, prefix.stop);
       return ZERO;
     }
-    return this.digits(reader, prefix, end, bits, negative);
+    return this.digits(reader, prefix, end, format, negative);
   }
 
-  private digits(reader: Reader, prefix: Prefix, end: number, bits: number, negative: boolean) {
+  private digits(
+    reader: Reader,
+    prefix: Prefix,
+    end: number,
+    { bits, signed }: IntegerFormat,
+    negative: boolean,
+  ): bigint {
     const base = prefix.base || Radix.Decimal;
     const radix = BigInt(base),
-      limit = (ONE << BigInt(bits)) - ONE;
+      range = ONE << BigInt(signed ? bits - 1 : bits),
+      limit = signed && negative ? range : range - ONE;
     let value = ZERO,
       overflow = false,
       stop = prefix.stop;
@@ -158,7 +176,7 @@ export class StringNumbers {
     if (end) write32(this.cpu, end, stop);
     if (overflow) {
       write32(this.cpu, this.errno, Errno.OutOfRange);
-      return limit;
+      return signed && negative ? BigInt.asUintN(bits, -limit) : limit;
     }
     return negative ? BigInt.asUintN(bits, -value) : value;
   }

@@ -26,3 +26,35 @@ test('typed persistent pasteboards restore strings and bytes in a new guest runt
   await y.send(restored,'setPersistent:',0);
   assert.equal(saved.size,0);
 });
+test('a pasteboard holds several items, links and images',async t=>{
+  const saved=new Map();
+  vi.stubGlobal('localStorage',{getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)});
+  t.onTestFinished(()=>vi.unstubAllGlobals());
+  const x=await fixture(t), str=s=>x.send(x.cls('NSString'),'stringWithUTF8String:',x.heap.string(s));
+  const text=async p=>readString(x.cpu,await x.send(p,'UTF8String'));
+  const board=await x.send(x.cls('UIPasteboard'),'generalPasteboard');
+  const type=await str('public.url'), plain=await str('public.utf8-plain-text');
+  const item=async(value,key)=>x.send(x.cls('NSDictionary'),'dictionaryWithObject:forKey:',value,key);
+  await x.send(board,'setItems:',await x.send(x.cls('NSArray'),'arrayWithObjects:',await item(await str('one'),plain),await item(await str('two'),plain),0));
+  assert.equal(await x.send(board,'numberOfItems'),2);
+  assert.equal(await text(await x.send(board,'string')),'one');
+  const items=await x.send(board,'items');
+  assert.equal(await text(await x.send(await x.send(items,'objectAtIndex:',1),'objectForKey:',plain)),'two');
+  await x.send(board,'setURL:',await x.send(x.cls('NSURL'),'URLWithString:',await str('https://example.com/a')));
+  assert.equal(await x.send(board,'numberOfItems'),1);
+  assert.equal(await text(await x.send(await x.send(board,'URL'),'absoluteString')),'https://example.com/a');
+  assert.equal(await text(await x.send(board,'valueForPasteboardType:',type)),'https://example.com/a');
+  assert.equal(await x.send(board,'image'),0);
+  await x.send(board,'setImage:',0);
+  assert.equal(await x.send(board,'numberOfItems'),0);
+});
+test('a pasteboard keeps large data for the session without filling the page storage',async t=>{
+  const saved=new Map();
+  vi.stubGlobal('localStorage',{getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)});
+  t.onTestFinished(()=>vi.unstubAllGlobals());
+  const x=await fixture(t), size=70000, type=await x.send(x.cls('NSString'),'stringWithUTF8String:',x.heap.string('public.png'));
+  const board=await x.send(x.cls('UIPasteboard'),'generalPasteboard'), bytes=x.heap.zero(size);
+  await x.send(board,'setData:forPasteboardType:',x.f('_CFDataCreate',0,bytes,size),type);
+  assert.equal(await x.send(await x.send(board,'dataForPasteboardType:',type),'length'),size);
+  assert.ok([...saved.values()].every(value=>value.length<1000));
+});

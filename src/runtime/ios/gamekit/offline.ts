@@ -1,16 +1,12 @@
-import { Argument, type FoundationHost } from "../objc/host";
+import { Argument } from "../objc/host";
+import { replyLater, type ServiceHost } from "../services/host";
 import { installAchievements } from "./achievements";
+import { installMatches } from "./matches";
+import { installGameCenterScreens } from "./screens";
+import { installScores } from "./scores";
 
-export interface GameKitHost extends FoundationHost {
-  /** Calls a guest block with its arguments after the block pointer. */
-  callBlock(block: number, args: number[]): Promise<unknown>;
-  copyBlock(block: number): Promise<number>;
-  releaseBlock(block: number): Promise<void>;
-  later(task: () => Promise<void>): void;
-  /** An autoreleased NSError. */
-  error(code: number, domain: string): number;
-}
 const DOMAIN = "GKErrorDomain";
+export const AUTHENTICATION_CHANGED = "GKPlayerAuthenticationDidChangeNotificationName";
 /** GKErrorCode values: no Game Center account is ever signed in. */
 const GKError = { Cancelled: 2, NotAuthenticated: 6 } as const;
 
@@ -18,22 +14,18 @@ const GKError = { Cancelled: 2, NotAuthenticated: 6 } as const;
  * Game Center as on a device whose player never signs in: sign-in reports cancellation and
  * every network request reports that no player is authenticated, on the next run loop turn.
  */
-export function installOfflineGameKit(host: GameKitHost): void {
+export function installOfflineGameKit(host: ServiceHost): void {
   host.hostClass("GKPlayer", "NSObject");
   const player = host.hostClass("GKLocalPlayer", "GKPlayer");
+  for (const name of ["isFriend", "playerID", "alias", "displayName"])
+    host.method("GKPlayer", false, name, () => 0);
   installGameCenterScreens(host);
+  for (const name of ["GKScore", "GKAchievement", "GKLeaderboard", "GKAchievementDescription"])
+    host.hostClass(name, "NSObject");
   let local = 0;
-  const reply = async (block: number, code: number, leading: number[]): Promise<void> => {
-    if (!block) return;
-    const copy = await host.copyBlock(block);
-    host.later(async () => {
-      try {
-        await host.callBlock(copy, [...leading, host.error(code, DOMAIN)]);
-      } finally {
-        await host.releaseBlock(copy);
-      }
-    });
-  };
+  const error = (code: number) => host.error(code, DOMAIN);
+  const reply: Reply = (block, code, leading) =>
+    replyLater(host, block, () => [...leading, error(code)]);
   host.method("GKLocalPlayer", true, "localPlayer", () => {
     local ||= host.alloc(player);
     return local;
@@ -41,54 +33,57 @@ export function installOfflineGameKit(host: GameKitHost): void {
   for (const [name, value] of [
     ["isAuthenticated", 0],
     ["isUnderage", 0],
-    ["playerID", 0],
-    ["alias", 0],
-    ["displayName", 0],
     ["friends", 0],
   ] as const)
     host.method("GKLocalPlayer", false, name, () => value);
-  host.method("GKLocalPlayer", false, "authenticateWithCompletionHandler:", (_self, args) =>
-    reply(args(Argument.First), GKError.Cancelled, []),
-  );
-  host.method("GKLocalPlayer", false, "setAuthenticateHandler:", (_self, args) =>
-    reply(args(Argument.First), GKError.Cancelled, [0]),
-  );
+  installSignIn(host, reply);
   host.method("GKLocalPlayer", false, "loadFriendsWithCompletionHandler:", (_self, args) =>
     reply(args(Argument.First), GKError.NotAuthenticated, [0]),
   );
   host.method("GKPlayer", true, "loadPlayersForIdentifiers:withCompletionHandler:", (_self, args) =>
     reply(args(Argument.Second), GKError.NotAuthenticated, [0]),
   );
-  for (const [cls, initializers] of [
-    ["GKScore", ["initWithCategory:", "initWithLeaderboardIdentifier:"]],
-    ["GKLeaderboard", ["initWithPlayerIDs:"]],
-  ] as const) {
-    host.method(cls, false, "init", (self) => self);
-    for (const initializer of initializers) host.method(cls, false, initializer, (self) => self);
-  }
-  for (const [cls, setters] of [
-    [
-      "GKScore",
-      [
-        "setValue:",
-        "setContext:",
-        "setCategory:",
-        "setLeaderboardIdentifier:",
-        "setShouldSetDefaultLeaderboard:",
-      ],
-    ],
-    [
-      "GKLeaderboard",
-      ["setCategory:", "setTimeScope:", "setPlayerScope:", "setRange:", "setIdentifier:"],
-    ],
-  ] as const)
-    for (const setter of setters) host.method(cls, false, setter, () => undefined);
+  installScores(host);
   installAchievements(host);
   installRequests(host, reply);
+  installMatches(
+    host,
+    (block, leading) => reply(block, GKError.NotAuthenticated, leading),
+    () => error(GKError.NotAuthenticated),
+  );
+  for (const getter of ["identifier", "title", "achievedDescription", "unachievedDescription"])
+    host.method("GKAchievementDescription", false, getter, () => 0);
 }
 
+/** Answers a completion block with `leading` values and the not-signed-in error. */
+export type GameCenterReply = (block: number, leading: number[]) => Promise<void>;
 type Reply = (block: number, code: number, leading: number[]) => Promise<void>;
-function installRequests(host: GameKitHost, reply: Reply): void {
+/** GameKit keeps the handler and signs in again each time the app returns to the foreground. */
+function installSignIn(host: ServiceHost, reply: Reply): void {
+  let signIn: (() => Promise<void>) | undefined;
+  let kept = 0;
+  const register = async (self: number, block: number, leading: number[]) => {
+    const previous = kept;
+    kept = block ? await host.copyBlock(block) : 0;
+    if (previous) await host.releaseBlock(previous);
+    // Apps leave their waiting state on the notification, even when the player cancelled.
+    signIn = async () => {
+      await reply(kept, GKError.Cancelled, leading);
+      host.later(() => host.post(AUTHENTICATION_CHANGED, self));
+    };
+    await signIn();
+  };
+  host.onForeground(() => {
+    if (signIn) host.later(signIn);
+  });
+  host.method("GKLocalPlayer", false, "authenticateWithCompletionHandler:", (self, args) =>
+    register(self, args(Argument.First), []),
+  );
+  host.method("GKLocalPlayer", false, "setAuthenticateHandler:", (self, args) =>
+    register(self, args(Argument.First), [0]),
+  );
+}
+function installRequests(host: ServiceHost, reply: Reply): void {
   host.method("GKScore", false, "reportScoreWithCompletionHandler:", (_self, args) =>
     reply(args(Argument.First), GKError.NotAuthenticated, []),
   );
@@ -116,27 +111,4 @@ function installRequests(host: GameKitHost, reply: Reply): void {
   host.method("GKLeaderboard", true, "loadCategoriesWithCompletionHandler:", (_self, args) =>
     reply(args(Argument.First), GKError.NotAuthenticated, [0, 0]),
   );
-}
-
-/** Game Center screens exist so apps can create them; they are never shown while signed out. */
-function installGameCenterScreens(host: GameKitHost): void {
-  for (const name of [
-    "GKAchievementViewController",
-    "GKLeaderboardViewController",
-    "GKGameCenterViewController",
-  ]) {
-    host.hostClass(name, "UIViewController");
-    for (const setter of [
-      "setAchievementDelegate:",
-      "setLeaderboardDelegate:",
-      "setGameCenterDelegate:",
-      "setCategory:",
-      "setTimeScope:",
-      "setViewState:",
-      "setLeaderboardIdentifier:",
-    ])
-      host.method(name, false, setter, () => undefined);
-  }
-  for (const name of ["GKScore", "GKAchievement", "GKLeaderboard", "GKAchievementDescription"])
-    host.hostClass(name, "NSObject");
 }

@@ -3,8 +3,6 @@ import type { FoundationHost, HostResult } from "../../objc/host";
 const VIEW_CLASS = "UIView";
 const DEFAULT_DURATION = 0.2;
 const MILLISECONDS_PER_SECOND = 1000;
-/** UIViewAnimationTransition: none, two flips and two page curls. */
-const LAST_TRANSITION = 4;
 const CURVES = ["ease-in-out", "ease-in", "ease-out", "linear"] as const;
 interface Timing {
   duration: number;
@@ -34,11 +32,6 @@ class AnimationGroups {
   current() {
     return this.stacks.get(this.host.thread())?.at(-1);
   }
-  requireGroup() {
-    const group = this.current();
-    if (!group) throw new Error("UIView animation setting outside beginAnimations.");
-    return group;
-  }
   begin(identifier: number, context: number) {
     const thread = this.host.thread();
     let stack = this.stacks.get(thread);
@@ -63,7 +56,7 @@ class AnimationGroups {
     const thread = this.host.thread(),
       stack = this.stacks.get(thread),
       group = stack?.pop();
-    if (!group) throw new Error("Unbalanced UIView animation commit.");
+    if (!group) return;
     if (!stack?.length) this.stacks.delete(thread);
     group.timing.start = this.host.now();
     if (!this.enabled) group.timing.duration = 0;
@@ -102,9 +95,9 @@ class AnimationGroups {
     return this.waiting.length > 0;
   }
 }
+/** Settings made outside an animation block have no effect, as in UIKit. */
 export function installAnimationGroups(host: AnimationHost) {
-  const groups = new AnimationGroups(host),
-    requireGroup = () => groups.requireGroup();
+  const groups = new AnimationGroups(host);
   host.method(VIEW_CLASS, true, "beginAnimations:context:", (_, args) =>
     groups.begin(args(0), args(1)),
   );
@@ -114,18 +107,18 @@ export function installAnimationGroups(host: AnimationHost) {
   ] as const)
     host.method(VIEW_CLASS, true, name, (_, args) => {
       const value = doubleFromBits(args(0), args(1));
-      if (!Number.isFinite(value) || value < 0)
-        throw new Error("Invalid UIView animation interval.");
-      requireGroup().timing[key] = value;
+      const group = groups.current();
+      if (group) group.timing[key] = Number.isFinite(value) ? Math.max(0, value) : 0;
     });
   host.method(VIEW_CLASS, true, "setAnimationCurve:", (_, args) => {
-    const curve = CURVES[args(0)];
-    if (!curve) throw new Error("Invalid UIView animation curve.");
-    requireGroup().timing.curve = curve;
+    const curve = CURVES[args(0)],
+      group = groups.current();
+    if (curve && group) group.timing.curve = curve;
   });
   host.method(VIEW_CLASS, true, "setAnimationDelegate:", async (_, args) => {
-    const group = requireGroup(),
-      old = group.delegate;
+    const group = groups.current();
+    if (!group) return;
+    const old = group.delegate;
     group.delegate = host.retain(args(0));
     await host.release(old);
   });
@@ -134,17 +127,13 @@ export function installAnimationGroups(host: AnimationHost) {
     ["setAnimationDidStopSelector:", "didStop"],
   ] as const)
     host.method(VIEW_CLASS, true, name, (_, args) => {
-      requireGroup()[key] = args(0) ? host.selectorName(args(0)) : "";
+      const group = groups.current();
+      if (group) group[key] = args(0) ? host.selectorName(args(0)) : "";
     });
   // The views change at once; only the group's timing and callbacks follow the transition.
-  host.method(VIEW_CLASS, true, "setAnimationTransition:forView:cache:", (_, args) => {
-    if (args(0) > LAST_TRANSITION) throw new Error("Invalid UIView animation transition.");
-    requireGroup();
-  });
+  host.method(VIEW_CLASS, true, "setAnimationTransition:forView:cache:", () => undefined);
   // Animations render as CSS transitions, which already start from the in-flight value YES asks for.
-  host.method(VIEW_CLASS, true, "setAnimationBeginsFromCurrentState:", () => {
-    requireGroup();
-  });
+  host.method(VIEW_CLASS, true, "setAnimationBeginsFromCurrentState:", () => undefined);
   host.method(VIEW_CLASS, true, "setAnimationsEnabled:", (_, args) => {
     groups.enabled = Boolean(args(0));
   });

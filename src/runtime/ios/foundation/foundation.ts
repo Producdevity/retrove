@@ -1,3 +1,8 @@
+import { installArrayBlocksAndRanges } from "./collections/array-methods";
+import { installCountedSets } from "./collections/counted-set";
+import { installDictionaryBlocksAndKeys } from "./collections/dictionary-methods";
+import { installOrderedSets } from "./collections/ordered-set";
+import { installSetAlgebra } from "./collections/set-methods";
 import { FastEnumeration } from "./fast-enumeration";
 import { createHelpers } from "./host/helpers";
 import { installDevice } from "./host/install-device";
@@ -20,7 +25,13 @@ import {
   type FoundationContext,
   type FoundationParams,
 } from "./host/types";
+import { installKeyValues } from "./key-values";
+import { installCookies } from "./networking/cookies";
+import { installCredentials } from "./networking/credentials";
+import { installNetServices } from "./networking/net-services";
 import { RunLoopMode } from "./ports";
+import { installPredicates } from "./predicates/bindings";
+import { installRegularExpressions } from "./text/regular-expression-host";
 
 function createBase(params: FoundationParams): FoundationBase {
   const { read, write, heap } = params;
@@ -52,12 +63,24 @@ function installAll(ctx: FoundationContext) {
   installNumberHosts(ctx);
   installDictionaries(ctx);
   installEnumerators(ctx);
+  installArrayBlocksAndRanges(ctx);
+  installDictionaryBlocksAndKeys(ctx);
+  installSetAlgebra(ctx);
+  installCountedSets(ctx);
+  installOrderedSets(ctx);
+  installKeyValues(ctx);
+  ctx.method("NSObject", false, "description", (self) => ctx.string(ctx.h.description(self)));
+  installPredicates(ctx);
+  installRegularExpressions(ctx);
   installNullAndJson(ctx);
   installLocales(ctx);
   installStrings(ctx);
   installServices(ctx);
   installProcessInfo(ctx);
   installUrls(ctx);
+  installCookies(ctx);
+  installCredentials(ctx);
+  installNetServices(ctx);
   installUuids(ctx);
   installWebViews(ctx);
   const operations = installOperationService(ctx);

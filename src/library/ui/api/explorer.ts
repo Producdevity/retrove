@@ -6,7 +6,7 @@ import {
 import { element, node } from "../../../ui/dom";
 import { Filter, includesAny, isFilter, search } from "./filter";
 import { frameworkView } from "./framework-view";
-import { missingView } from "./missing-view";
+import { missingView, type UncountedMethods } from "./missing-view";
 import { formatCount, formatTally, itemRow, meterRow } from "./parts";
 
 const MAX_RESULTS = 200;
@@ -17,8 +17,8 @@ export interface ExplorerContent {
   /** Completes "450 of 456 …". */
   readonly unit: string;
   readonly note: string;
-  /** Set for a game: missing names that belong to no framework, shown apart and not counted. */
-  readonly unidentified?: readonly string[];
+  /** Set for a game: missing names that are not counted, shown apart. */
+  readonly game?: UncountedMethods;
 }
 
 /** Browses a report: frameworks, then one framework's classes and functions, or search results. */
@@ -87,7 +87,7 @@ export class ApiExplorer {
     this.render();
   }
   private overview(content: ExplorerContent): HTMLElement[] {
-    const { report, note, unidentified } = content,
+    const { report, note, game } = content,
       filter = this.filter();
     const groups = new Map<string, HTMLElement>();
     for (const framework of report.frameworks) {
@@ -97,8 +97,8 @@ export class ApiExplorer {
       box.append(meterRow(framework.name, framework, () => this.show(framework)));
     }
     const sections =
-      unidentified && filter === Filter.Missing
-        ? missingView(content.title, report, unidentified)
+      game && filter === Filter.Missing
+        ? missingView(content.title, report, game)
         : [...groups].flatMap(([name, box]) => [node("h3", "section-title", name), box]);
     if (!sections.length) sections.push(node("p", "api-empty", "Nothing here with this filter."));
     return [...sections, node("p", "group-footer", note)];

@@ -1,24 +1,10 @@
 import {test} from "vite-plus/test";
 import assert from "node:assert/strict";
 import { prepareBioShockConfig } from "../src/runtime/ios/profiles/bioshock/bioshock-config.ts";
-import { homeDirectories } from "../src/runtime/storage/records.ts";
+import { memoryStorage } from "./memory-storage.mjs";
 import { fixture, writeSave, verifySave, isolated } from "./files-cases.mjs";
 
 // Use identical guest calls against real IndexedDB in files-browser.py.
-function memoryStorage() {
-  const paths = new Map(homeDirectories.map(name => [name, { dir: true }]));
-  const inodes = new Map();
-  const chunks = new Map();
-  let next = 1;
-  const store = m => ({
-    get: key => structuredClone(m.get(key)), keys: () => [...m.keys()], put: (k, v) => m.set(k, structuredClone(v)),
-    add: v => { m.set(next, structuredClone(v)); return next++; }, delete: k => m.delete(k)
-  });
-  return { run: (_mode, fn) => fn({ paths: store(paths), inodes: store(inodes), chunks: {
-    get: k => structuredClone(chunks.get(k.join(":"))), put: (k,v) => chunks.set(k.join(":"), structuredClone(v)),
-    deleteInode: id => { for (const key of chunks.keys()) if (key.startsWith(id + ":")) chunks.delete(key); }
-  } }), close() {}, inodes, chunks };
-}
 test("Darwin file and stdio calls preserve saves, descriptor identity and append semantics", async () => {
   const storage = memoryStorage();
   await writeSave("a", storage);
@@ -232,4 +218,28 @@ test("unsupported extended attributes report Darwin errors without changing file
   assert.equal(await call("_setxattr",heap.string("/Documents/missing"),name,value,4,0,0),-1);assert.equal(errno(),2);
   await call("_lseek",fd,0,0,0);cpu.write(value,new Uint8Array(4));assert.equal(await call("_read",fd,value,4),4);
   assert.deepEqual(cpu.read(value,4),Uint8Array.of(7,8,9,10));await files.closeFiles();
+});
+
+test("fdopen shares the descriptor, utimes sets the modification time and statfs reports the volume", async () => {
+  const {call,files,heap,cpu,errno}=fixture("volume",memoryStorage());
+  const path=heap.string("/Documents/score"),data=heap.string("42"),view=p=>new DataView(cpu.read(p,24).slice().buffer);
+  const fd=await call("_open",path,0x202);
+  const stream=await call("_fdopen",fd,heap.string("r+"));
+  assert.equal(await call("_fileno",stream),fd);
+  assert.equal(await call("_fwrite",data,1,2,stream),2);
+  assert.equal(await call("_fclose",stream),0);
+  assert.equal(await call("_close",fd),-1);
+  assert.equal(await call("_fdopen",99,heap.string("r")),0);assert.equal(errno(),9);
+  const times=heap.zero(16),stat=heap.zero(108);
+  cpu.write(times+8,new Uint8Array(Uint32Array.of(1000000000,500000).buffer));
+  assert.equal(await call("_utimes",path,times),0);
+  assert.equal(await call("_stat",path,stat),0);
+  const words=new Uint32Array(cpu.read(stat,108).slice().buffer);assert.ok(words.includes(1000000000));
+  const volume=heap.zero(2168);
+  assert.equal(await call("_statfs",path,volume),0);
+  const fields=view(volume),block=fields.getUint32(0,true);
+  assert.equal(Number(fields.getBigUint64(8,true))*block,16_000_000_000);
+  assert.equal(Number(fields.getBigUint64(16,true))*block,1_999_998_976);
+  assert.equal(await call("_statfs",heap.string("/Documents/none"),volume),-1);assert.equal(errno(),2);
+  await files.closeFiles();
 });
