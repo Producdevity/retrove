@@ -37,12 +37,20 @@ export class LabelDrawing {
     ];
   }
   private measurementContext(): CanvasRenderingContext2D {
-    if (!this.context) {
-      const context = this.host.document?.createElement("canvas").getContext("2d");
-      if (!context) throw new Error("UIKit text measurement requires a browser canvas.");
-      this.context = context;
-    }
+    const context = this.canvas();
+    if (!context) throw new Error("UIKit text measurement requires a browser canvas.");
+    return context;
+  }
+  private canvas(): CanvasRenderingContext2D | undefined {
+    this.context ??= this.host.document?.createElement("canvas").getContext("2d") ?? undefined;
     return this.context;
+  }
+  /** The width of one run of text, or undefined where there is no canvas to measure with. */
+  width(text: string, font: Font): number | undefined {
+    const context = this.canvas();
+    if (!context) return undefined;
+    context.font = canvasFont(font);
+    return context.measureText(text).width;
   }
   private fittedFont(context: RasterContext, state: LabelState, text: string, width: number): Font {
     const font = this.fonts.get(state.font);

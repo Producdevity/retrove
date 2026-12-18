@@ -3,6 +3,7 @@ import { SYSTEM_FONT_SIZE } from "../fonts";
 import { objectResult } from "../host";
 import { FieldEditors } from "./editor";
 import { installTextFieldExtras } from "./extras";
+import { installFieldInput } from "./input";
 import { CLASS, TextFields, type TextFieldHost } from "./state";
 interface Host extends TextFieldHost {
   classNamed(name: string): number;
@@ -29,9 +30,11 @@ export function installTextFields(host: Host) {
       const node = editors.node(self);
       const start = node?.selectionStart,
         end = node?.selectionEnd;
-      return typeof start === "number" && typeof end === "number" ? [start, end] : undefined;
+      if (typeof start === "number" && typeof end === "number") return [start, end];
+      return fields.get(self).selection;
     },
     set: (self, start, end) => {
+      fields.get(self).selection = [start, end];
       const node = editors.node(self);
       if (!node) return;
       if (node.value !== fields.get(self).text) node.value = fields.get(self).text;
@@ -40,6 +43,7 @@ export function installTextFields(host: Host) {
   };
   installProperties(host, fields);
   installTextFieldExtras(host, fields);
+  installFieldInput(host, fields);
   // The page's own input element draws the text, so an override's call to super adds nothing.
   for (const selector of ["drawTextInRect:", "drawPlaceholderInRect:"])
     host.method(CLASS, false, selector, () => undefined);
@@ -61,6 +65,7 @@ export function installTextFields(host: Host) {
   );
   host.method(CLASS, false, "dealloc", async (self) => {
     editors.remove(self);
+    await host.input.dispose(self);
     await fields.destroy(self);
   });
   return {
@@ -80,6 +85,7 @@ function installProperties(host: Host, fields: TextFields): void {
     host.method(CLASS, false, getter, (self) => host.string(fields.get(self)[key]));
     host.method(CLASS, false, setter, (self, args) => {
       fields.get(self)[key] = args(0) ? host.text(args(0)) : "";
+      if (key === "text") fields.get(self).selection = undefined;
     });
   }
   for (const [getter, setter, key] of [

@@ -1096,6 +1096,11 @@
       "instance": "constant copyWithZone: dealloc firstAttribute firstItem identifier initWithCoder: multiplier priority relation secondAttribute secondItem setConstant: setIdentifier: setPriority: setShouldBeArchived: shouldBeArchived",
       "class": "constraintWithItem:attribute:relatedBy:toItem:attribute:multiplier:constant: constraintsWithVisualFormat:options:metrics:views:"
     },
+    "NSLayoutManager": {
+      "parent": "NSObject",
+      "instance": "addTextContainer: dealloc delegate init insertTextContainer:atIndex: removeTextContainerAtIndex: setDelegate: setTextStorage: textContainers textStorage",
+      "class": ""
+    },
     "NSLocale": {
       "parent": "NSObject",
       "instance": "displayNameForKey:value: initWithLocaleIdentifier: localeIdentifier objectForKey:",
@@ -1361,6 +1366,16 @@
       "instance": "copy copyWithZone: dealloc numberOfRanges range rangeAtIndex: regularExpression resultType",
       "class": ""
     },
+    "NSTextContainer": {
+      "parent": "NSObject",
+      "instance": "dealloc exclusionPaths heightTracksTextView init initWithSize: layoutManager lineBreakMode lineFragmentPadding maximumNumberOfLines replaceLayoutManager: setExclusionPaths: setHeightTracksTextView: setLineBreakMode: setLineFragmentPadding: setMaximumNumberOfLines: setSize: setWidthTracksTextView: size widthTracksTextView",
+      "class": ""
+    },
+    "NSTextStorage": {
+      "parent": "NSMutableAttributedString",
+      "instance": "addLayoutManager: dealloc layoutManagers removeLayoutManager:",
+      "class": ""
+    },
     "NSThread": {
       "parent": "NSObject",
       "instance": "cancel dealloc initWithTarget:selector:object: isCancelled isExecuting isFinished isMainThread main name setName: start threadDictionary",
@@ -1489,6 +1504,16 @@
     "NSXMLParser": {
       "parent": "NSObject",
       "instance": "abortParsing dealloc delegate initWithContentsOfURL: initWithData: parse parserError setDelegate: setShouldProcessNamespaces: setShouldReportNamespacePrefixes: setShouldResolveExternalEntities: shouldProcessNamespaces shouldReportNamespacePrefixes shouldResolveExternalEntities",
+      "class": ""
+    },
+    "RetroveTextPosition": {
+      "parent": "UITextPosition",
+      "instance": "dealloc description hash isEqual:",
+      "class": ""
+    },
+    "RetroveTextRange": {
+      "parent": "UITextRange",
+      "instance": "dealloc description end hash isEmpty isEqual: start",
       "class": ""
     },
     "SCNetworkReachability": {
@@ -1873,7 +1898,7 @@
     },
     "UISearchBar": {
       "parent": "UIView",
-      "instance": "_bookmarkTapped: _cancelTapped: _resultsTapped: _scopeChanged: _textChanged: autocapitalizationType autocorrectionType backgroundImage barPosition barStyle barTintColor becomeFirstResponder canBecomeFirstResponder dealloc delegate enablesReturnKeyAutomatically init initWithFrame: inputAccessoryView isFirstResponder isSearchResultsButtonSelected isTranslucent keyboardAppearance keyboardType layoutSubviews placeholder prompt resignFirstResponder returnKeyType scopeBarBackgroundImage scopeButtonTitles searchBarStyle selectedScopeButtonIndex setAutocapitalizationType: setAutocorrectionType: setBackgroundImage: setBarPosition: setBarStyle: setBarTintColor: setDelegate: setEnablesReturnKeyAutomatically: setInputAccessoryView: setKeyboardAppearance: setKeyboardType: setPlaceholder: setPrompt: setReturnKeyType: setScopeBarBackgroundImage: setScopeButtonTitles: setSearchBarStyle: setSearchResultsButtonSelected: setSelectedScopeButtonIndex: setShowsBookmarkButton: setShowsCancelButton: setShowsCancelButton:animated: setShowsScopeBar: setShowsSearchResultsButton: setSpellCheckingType: setText: setTranslucent: showsBookmarkButton showsCancelButton showsScopeBar showsSearchResultsButton sizeThatFits: spellCheckingType text textField:shouldChangeCharactersInRange:replacementString: textFieldDidBeginEditing: textFieldDidEndEditing: textFieldShouldBeginEditing: textFieldShouldEndEditing: textFieldShouldReturn:",
+      "instance": "_bookmarkTapped: _cancelTapped: _resultsTapped: _scopeChanged: _textChanged: autocapitalizationType autocorrectionType backgroundImage backgroundImageForBarPosition:barMetrics: barPosition barStyle barTintColor becomeFirstResponder canBecomeFirstResponder dealloc delegate enablesReturnKeyAutomatically imageForSearchBarIcon:state: init initWithFrame: inputAccessoryView isFirstResponder isSearchResultsButtonSelected isSecureTextEntry isTranslucent keyboardAppearance keyboardType layoutSubviews placeholder positionAdjustmentForSearchBarIcon: prompt resignFirstResponder returnKeyType scopeBarBackgroundImage scopeBarButtonBackgroundImageForState: scopeBarButtonDividerImageForLeftSegmentState:rightSegmentState: scopeBarButtonTitleTextAttributesForState: scopeButtonTitles searchBarStyle searchFieldBackgroundImageForState: searchFieldBackgroundPositionAdjustment searchTextPositionAdjustment selectedScopeButtonIndex setAutocapitalizationType: setAutocorrectionType: setBackgroundImage: setBackgroundImage:forBarPosition:barMetrics: setBarPosition: setBarStyle: setBarTintColor: setDelegate: setEnablesReturnKeyAutomatically: setImage:forSearchBarIcon:state: setInputAccessoryView: setKeyboardAppearance: setKeyboardType: setPlaceholder: setPositionAdjustment:forSearchBarIcon: setPrompt: setReturnKeyType: setScopeBarBackgroundImage: setScopeBarButtonBackgroundImage:forState: setScopeBarButtonDividerImage:forLeftSegmentState:rightSegmentState: setScopeBarButtonTitleTextAttributes:forState: setScopeButtonTitles: setSearchBarStyle: setSearchFieldBackgroundImage:forState: setSearchFieldBackgroundPositionAdjustment: setSearchResultsButtonSelected: setSearchTextPositionAdjustment: setSecureTextEntry: setSelectedScopeButtonIndex: setShowsBookmarkButton: setShowsCancelButton: setShowsCancelButton:animated: setShowsScopeBar: setShowsSearchResultsButton: setSpellCheckingType: setText: setTranslucent: showsBookmarkButton showsCancelButton showsScopeBar showsSearchResultsButton sizeThatFits: spellCheckingType text textField:shouldChangeCharactersInRange:replacementString: textFieldDidBeginEditing: textFieldDidEndEditing: textFieldShouldBeginEditing: textFieldShouldEndEditing: textFieldShouldReturn:",
       "class": ""
     },
     "UISegmentedControl": {
@@ -2043,12 +2068,27 @@
     },
     "UITextField": {
       "parent": "UIControl",
-      "instance": "adjustsFontSizeToFitWidth attributedPlaceholder attributedText autocapitalizationType autocorrectionType background becomeFirstResponder borderRectForBounds: borderStyle canBecomeFirstResponder clearButtonMode clearButtonRectForBounds: clearsOnBeginEditing copy: cut: dealloc delegate delete: deleteBackward disabledBackground drawPlaceholderInRect: drawTextInRect: editingRectForBounds: enablesReturnKeyAutomatically font hasText init initWithFrame: inputAccessoryView inputView insertText: intrinsicContentSize isEditing isFirstResponder isSecureTextEntry keyboardAppearance keyboardType leftView leftViewMode leftViewRectForBounds: minimumFontSize paste: placeholder placeholderRectForBounds: resignFirstResponder returnKeyType rightView rightViewMode rightViewRectForBounds: select: selectAll: setAdjustsFontSizeToFitWidth: setAttributedPlaceholder: setAttributedText: setAutocapitalizationType: setAutocorrectionType: setBackground: setBorderStyle: setClearButtonMode: setClearsOnBeginEditing: setDelegate: setDisabledBackground: setEnablesReturnKeyAutomatically: setFont: setInputAccessoryView: setInputView: setKeyboardAppearance: setKeyboardType: setLeftView: setLeftViewMode: setMinimumFontSize: setPlaceholder: setReturnKeyType: setRightView: setRightViewMode: setSecureTextEntry: setSpellCheckingType: setText: setTextAlignment: setTextColor: spellCheckingType text textAlignment textColor textRectForBounds:",
+      "instance": "adjustsFontSizeToFitWidth allowsEditingTextAttributes attributedPlaceholder attributedText autocapitalizationType autocorrectionType background baseWritingDirectionForPosition:inDirection: becomeFirstResponder beginningOfDocument borderRectForBounds: borderStyle canBecomeFirstResponder caretRectForPosition: characterOffsetOfPosition:withinRange: characterRangeAtPoint: characterRangeByExtendingPosition:inDirection: clearButtonMode clearButtonRectForBounds: clearsOnBeginEditing clearsOnInsertion closestPositionToPoint: closestPositionToPoint:withinRange: comparePosition:toPosition: copy: cut: dealloc defaultTextAttributes delegate delete: deleteBackward dictationRecognitionFailed dictationRecordingDidEnd disabledBackground drawPlaceholderInRect: drawTextInRect: editingRectForBounds: enablesReturnKeyAutomatically endOfDocument firstRectForRange: font frameForDictationResultPlaceholder: hasText init initWithFrame: inputAccessoryView inputDelegate inputView insertDictationResult: insertDictationResultPlaceholder insertText: insertText:alternatives:style: insertTextPlaceholderWithSize: intrinsicContentSize isEditing isFirstResponder isSecureTextEntry keyboardAppearance keyboardType leftView leftViewMode leftViewRectForBounds: markedTextRange markedTextStyle minimumFontSize offsetFromPosition:toPosition: paste: placeholder placeholderRectForBounds: positionFromPosition:inDirection:offset: positionFromPosition:offset: positionWithinRange:atCharacterOffset: positionWithinRange:farthestInDirection: removeDictationResultPlaceholder:willInsertResult: removeTextPlaceholder: replaceRange:withText: resignFirstResponder returnKeyType rightView rightViewMode rightViewRectForBounds: select: selectAll: selectedTextRange selectionAffinity selectionRectsForRange: setAdjustsFontSizeToFitWidth: setAllowsEditingTextAttributes: setAttributedMarkedText:selectedRange: setAttributedPlaceholder: setAttributedText: setAutocapitalizationType: setAutocorrectionType: setBackground: setBaseWritingDirection:forRange: setBorderStyle: setClearButtonMode: setClearsOnBeginEditing: setClearsOnInsertion: setDefaultTextAttributes: setDelegate: setDisabledBackground: setEnablesReturnKeyAutomatically: setFont: setInputAccessoryView: setInputDelegate: setInputView: setKeyboardAppearance: setKeyboardType: setLeftView: setLeftViewMode: setMarkedText:selectedRange: setMarkedTextStyle: setMinimumFontSize: setPlaceholder: setReturnKeyType: setRightView: setRightViewMode: setSecureTextEntry: setSelectedTextRange: setSelectionAffinity: setSpellCheckingType: setText: setTextAlignment: setTextColor: setTypingAttributes: shouldChangeTextInRange:replacementText: spellCheckingType text textAlignment textColor textInRange: textInputView textRangeFromPosition:toPosition: textRectForBounds: textStylingAtPosition:inDirection: tokenizer typingAttributes unmarkText",
+      "class": ""
+    },
+    "UITextInputStringTokenizer": {
+      "parent": "NSObject",
+      "instance": "dealloc initWithTextInput: isPosition:atBoundary:inDirection: isPosition:withinTextUnit:inDirection: positionFromPosition:toBoundary:inDirection: rangeEnclosingPosition:withGranularity:inDirection:",
+      "class": ""
+    },
+    "UITextPosition": {
+      "parent": "NSObject",
+      "instance": "",
+      "class": ""
+    },
+    "UITextRange": {
+      "parent": "NSObject",
+      "instance": "end isEmpty start",
       "class": ""
     },
     "UITextView": {
       "parent": "UIScrollView",
-      "instance": "attributedText autocapitalizationType autocorrectionType becomeFirstResponder canBecomeFirstResponder copy: cut: dataDetectorTypes dealloc delegate delete: deleteBackward detectsPhoneNumbers enablesReturnKeyAutomatically font hasText init initWithFrame: inputAccessoryView inputView insertText: isEditable isFirstResponder isSecureTextEntry isSelectable keyboardAppearance keyboardType paste: resignFirstResponder returnKeyType scrollRangeToVisible: select: selectAll: selectedRange setAttributedText: setAutocapitalizationType: setAutocorrectionType: setDataDetectorTypes: setDelegate: setDetectsPhoneNumbers: setEditable: setEnablesReturnKeyAutomatically: setFont: setInputAccessoryView: setInputView: setKeyboardAppearance: setKeyboardType: setReturnKeyType: setSecureTextEntry: setSelectable: setSelectedRange: setSpellCheckingType: setText: setTextAlignment: setTextColor: setTextContainerInset: spellCheckingType text textAlignment textColor textContainerInset",
+      "instance": "allowsEditingTextAttributes attributedText autocapitalizationType autocorrectionType baseWritingDirectionForPosition:inDirection: becomeFirstResponder beginningOfDocument canBecomeFirstResponder caretRectForPosition: characterOffsetOfPosition:withinRange: characterRangeAtPoint: characterRangeByExtendingPosition:inDirection: clearsOnInsertion closestPositionToPoint: closestPositionToPoint:withinRange: comparePosition:toPosition: copy: cut: dataDetectorTypes dealloc delegate delete: deleteBackward detectsPhoneNumbers dictationRecognitionFailed dictationRecordingDidEnd enablesReturnKeyAutomatically endOfDocument firstRectForRange: font frameForDictationResultPlaceholder: hasText init initWithFrame: initWithFrame:textContainer: inputAccessoryView inputDelegate inputView insertDictationResult: insertDictationResultPlaceholder insertText: insertText:alternatives:style: insertTextPlaceholderWithSize: isEditable isFirstResponder isSecureTextEntry isSelectable keyboardAppearance keyboardType layoutManager linkTextAttributes markedTextRange markedTextStyle offsetFromPosition:toPosition: paste: positionFromPosition:inDirection:offset: positionFromPosition:offset: positionWithinRange:atCharacterOffset: positionWithinRange:farthestInDirection: removeDictationResultPlaceholder:willInsertResult: removeTextPlaceholder: replaceRange:withText: resignFirstResponder returnKeyType scrollRangeToVisible: select: selectAll: selectedRange selectedTextRange selectionAffinity selectionRectsForRange: setAllowsEditingTextAttributes: setAttributedMarkedText:selectedRange: setAttributedText: setAutocapitalizationType: setAutocorrectionType: setBaseWritingDirection:forRange: setClearsOnInsertion: setDataDetectorTypes: setDelegate: setDetectsPhoneNumbers: setEditable: setEnablesReturnKeyAutomatically: setFont: setInputAccessoryView: setInputDelegate: setInputView: setKeyboardAppearance: setKeyboardType: setLinkTextAttributes: setMarkedText:selectedRange: setMarkedTextStyle: setReturnKeyType: setSecureTextEntry: setSelectable: setSelectedRange: setSelectedTextRange: setSelectionAffinity: setSpellCheckingType: setText: setTextAlignment: setTextColor: setTextContainerInset: setTypingAttributes: shouldChangeTextInRange:replacementText: spellCheckingType text textAlignment textColor textContainer textContainerInset textInRange: textInputView textRangeFromPosition:toPosition: textStorage textStylingAtPosition:inDirection: tokenizer typingAttributes unmarkText",
       "class": ""
     },
     "UIToolbar": {

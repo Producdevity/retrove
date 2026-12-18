@@ -4,6 +4,7 @@ import { ControlEvent } from "../control-actions";
 import { objectResult } from "../host";
 import { classPointer, type UiContext } from "../touch/context";
 import { Action, CLASS, FLEXIBLE_WIDTH, Frame, Metrics, Slot } from "./constants";
+import { installSearchAppearance } from "./appearance";
 import { installDelegateForwarding } from "./delegate";
 import { SearchLayout } from "./layout";
 import { installSearchRows } from "./rows";
@@ -65,6 +66,7 @@ export function installSearchBars(ctx: UiContext): void {
     ),
   );
   installSearchRows(ctx, layout);
+  installSearchAppearance(ctx);
   installDelegateForwarding(ctx);
   layout.install(method);
   method("dealloc", async (self) => {

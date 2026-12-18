@@ -4,6 +4,7 @@ import { defaultFont, type Fonts } from "./fonts";
 import type { Labels, OwnedLabelField } from "./label-state";
 import { LineBreak } from "./text-layout";
 import type { UIKitHost } from "./host";
+import type { TextInputSystem } from "./text-input";
 import { installTextViewActions } from "./text-view-actions";
 import { installTextViewTraits, newTraits, type TextViewTraits } from "./text-view-traits";
 
@@ -118,6 +119,7 @@ export function installTextViews(
   labels: Labels,
   fonts: Fonts,
   scrollDealloc: (self: number) => unknown,
+  input: TextInputSystem,
 ): void {
   host.hostClass(CLASS, SUPERCLASS);
   const views = textViewStates(host, labels, fonts);
@@ -143,7 +145,7 @@ export function installTextViews(
       return text ? host.text(text).length : 0;
     },
   );
-  installTextViewActions(host, labels, (self) => views.state(self));
+  installTextViewActions(host, labels, fonts, (self) => views.state(self), input);
   host.method(CLASS, false, "scrollRangeToVisible:", () => undefined);
   host.method(CLASS, false, "canBecomeFirstResponder", () => 0);
   host.method(CLASS, false, "becomeFirstResponder", () => 0);
@@ -152,6 +154,7 @@ export function installTextViews(
   host.method(CLASS, false, "dealloc", async (self) => {
     for (const pointer of Object.values(views.state(self).traits.objects))
       await host.release(pointer);
+    await input.dispose(self);
     views.forget(self);
     await labels.release(self);
     await scrollDealloc(self);
