@@ -175,7 +175,11 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
       await services.actionSheets.get().pump();
     },
     hasAlerts: () => services.alerts.get().pending() || services.actionSheets.get().pending(),
-    pump,
+    // A window can become key after launch, such as from an orientation notification.
+    pump: async () => {
+      connect();
+      await pump();
+    },
     cancelTouches,
     hasWindow: () => !!state.window,
     launchStoryboard: (application) => launchMainStoryboard(ctx, application),
