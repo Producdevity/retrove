@@ -20,6 +20,7 @@ const FIELD_FORWARDS: readonly (readonly [string, string])[] = [
   ["enablesReturnKeyAutomatically", "setEnablesReturnKeyAutomatically:"],
   ["returnKeyType", "setReturnKeyType:"],
   ["keyboardAppearance", "setKeyboardAppearance:"],
+  ["isSecureTextEntry", "setSecureTextEntry:"],
 ];
 const FIRST_RESPONDER: readonly string[] = [
   "canBecomeFirstResponder",

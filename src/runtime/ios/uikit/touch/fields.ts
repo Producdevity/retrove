@@ -8,6 +8,7 @@ import { installSearchBars } from "../search-bar";
 import { installTables } from "../table/bindings";
 import { installTextFields } from "../text-field/bindings";
 import { postNotification } from "../notifications";
+import { installTextInput } from "../text-input";
 import { WebViews } from "../web-view";
 import { callImplementation } from "../../objc/registrars";
 import type { TouchControlHost, TouchUiHost } from "./ui-host";
@@ -17,6 +18,7 @@ import { createFieldLayout } from "./field-layout";
 
 const VIEW_CLASS = "UIView";
 const SCROLL_CLASS = "UIScrollView";
+const MUTABLE_ATTRIBUTED_CLASS = "NSMutableAttributedString";
 const CONTROL_SELECTOR = "sendActionsForControlEvents:";
 
 function installScrollers(ctx: UiContext, uiHost: TouchUiHost) {
@@ -117,9 +119,19 @@ export function installFieldWidgets(
       layout,
     }),
   );
+  const input = installTextInput(host, {
+    measure: (text, font) => labels.width(text, font),
+    storageDealloc: (self) =>
+      callImplementation(
+        lookup(classPointer(names, MUTABLE_ATTRIBUTED_CLASS), "dealloc"),
+        self,
+        NO_ARGUMENTS,
+      ),
+  });
   services.textFields.set(
     installTextFields({
       ...host,
+      input,
       selector: ctx.selector,
       ...(mediaHost ? { mount: mediaHost } : {}),
       font: (pointer) => labels.font(pointer),
@@ -129,8 +141,10 @@ export function installFieldWidgets(
     }),
   );
   const scrollers = installScrollers(ctx, uiHost);
-  labels.installTextViews((self) =>
-    callImplementation(lookup(classPointer(names, SCROLL_CLASS), "dealloc"), self, NO_ARGUMENTS),
+  labels.installTextViews(
+    (self) =>
+      callImplementation(lookup(classPointer(names, SCROLL_CLASS), "dealloc"), self, NO_ARGUMENTS),
+    input,
   );
   installTableWidgets(ctx, host, scrollers);
 }

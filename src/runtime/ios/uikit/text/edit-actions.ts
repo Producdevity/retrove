@@ -1,7 +1,4 @@
-import { Argument } from "../../objc/host";
 import { objectResult, type UIKitHost } from "../host";
-
-const BACKSPACE = 1;
 
 export interface EditTarget {
   text(self: number): string;
@@ -63,21 +60,5 @@ export function installEditActions(host: UIKitHost, className: string, target: E
     const word = length ? [start, length] : wordRange(target.text(self), start);
     if (word && word[0] !== undefined && word[1] !== undefined)
       target.select(self, word[0], word[1]);
-  });
-}
-
-/** UIKeyInput: insertText: replaces the selection, deleteBackward removes it or the character before the caret. */
-export function installKeyInput(host: UIKitHost, className: string, target: EditTarget): void {
-  host.method(className, false, "insertText:", async (self, args) => {
-    const pointer = args(Argument.First);
-    if (!pointer || !target.editable(self)) return;
-    const [start, length] = target.selection(self);
-    await target.replace(self, start, length, host.text(pointer));
-  });
-  host.method(className, false, "deleteBackward", async (self) => {
-    if (!target.editable(self)) return;
-    const [start, length] = target.selection(self);
-    if (length) await target.replace(self, start, length, "");
-    else if (start > 0) await target.replace(self, start - BACKSPACE, BACKSPACE, "");
   });
 }

@@ -7,6 +7,7 @@ import { lineBreak } from "./text-layout";
 import { installStringDrawing, type CurrentContext } from "./string-drawing";
 import { UIKitClass, structureMethod, type Rectangle, type UIKitHost } from "./host";
 import { installTextViews, type LabelHost } from "./text-view";
+import type { TextInputSystem } from "./text-input";
 import { installLabelExtras } from "./label-extras";
 import { installAttributedDrawing } from "./text/methods";
 import { installAttributedStrings, type AttributedStrings } from "./text/attributed-string";
@@ -109,7 +110,9 @@ export function installLabels(
   /** What a CATextLayer lays its text out with. */
   text: { fonts: Fonts; styles: TextStyles; strings: AttributedStrings };
   /** Installs UITextView once UIScrollView exists. */
-  installTextViews(scrollDealloc: (self: number) => unknown): void;
+  installTextViews(scrollDealloc: (self: number) => unknown, input: TextInputSystem): void;
+  /** The width of text in a font; undefined where nothing can measure it. */
+  width(text: string, font: Font): number | undefined;
   close(): void;
 } {
   const fonts = new Fonts(host);
@@ -163,8 +166,9 @@ export function installLabels(
     size: (pointer) => drawing.size(pointer),
     draw: (pointer, context) => drawing.draw(pointer, context),
     text: { fonts, styles, strings },
-    installTextViews: (scrollDealloc) => {
-      installTextViews(host, labels, fonts, scrollDealloc);
+    width: (text, font) => drawing.width(text, font),
+    installTextViews: (scrollDealloc, input) => {
+      installTextViews(host, labels, fonts, scrollDealloc, input);
       attributedTextFor("UITextView");
     },
     close: () => {

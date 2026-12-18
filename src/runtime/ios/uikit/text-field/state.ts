@@ -1,5 +1,6 @@
 import { objectResult, type UIKitHost } from "../host";
 import type { Font } from "../fonts";
+import type { TextInputSystem } from "../text-input";
 export const CLASS = "UITextField";
 export interface Field {
   text: string;
@@ -19,6 +20,8 @@ export interface Field {
   clearsOnBegin: boolean;
   automaticReturn: boolean;
   editing: boolean;
+  /** Where the app last put the selection, used when the page has no input to read it from. */
+  selection: readonly [number, number] | undefined;
   clearButtonMode: number;
   leftViewMode: number;
   rightViewMode: number;
@@ -44,6 +47,7 @@ export interface TextFieldHost extends UIKitHost {
   layout(pointer: number): Partial<CSSStyleDeclaration> | undefined;
   enabled(pointer: number): boolean;
   dispatch(pointer: number, events: number): Promise<void>;
+  readonly input: TextInputSystem;
 }
 /** The page input's selection; the field model itself has no caret. */
 export interface FieldSelection {
@@ -75,6 +79,7 @@ export class TextFields {
         clearsOnBegin: false,
         automaticReturn: false,
         editing: false,
+        selection: undefined,
         clearButtonMode: 0,
         leftViewMode: 0,
         rightViewMode: 0,
