@@ -3,6 +3,8 @@ import type { geometry } from "../../graphics/core-graphics/geometry";
 import { geometryStringFunctions } from "../foundation/archives/geometry-coding";
 import { imageDrawingFunctions } from "../uikit/image/drawing-functions";
 import { rectDrawingFunctions } from "../uikit/image/rect-functions";
+import { textAlignmentFunctions } from "../uikit/text-alignment-functions";
+import { avGeometryFunctions } from "../media/av-geometry";
 import { cfNetwork } from "../cfnetwork/cfnetwork";
 import { addressBookFunctions } from "../services/address-book";
 import { coreMediaTimeFunctions } from "../media/core-media-time";
@@ -247,6 +249,8 @@ export function runtimeFunctions(parts: FunctionParts): GuestFunctions {
       data: (bytes) => ownership.autorelease(data.archivedData(bytes)),
     }),
     ...rectDrawingFunctions({ coreGraphics: () => ownership.coreGraphics }),
+    ...textAlignmentFunctions,
+    ...avGeometryFunctions(memory.write),
     ...addressBookFunctions({
       ...standardHost(core),
       ...blockServices(core),

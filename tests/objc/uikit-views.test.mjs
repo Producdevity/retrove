@@ -134,6 +134,20 @@ test('range functions, user names and NSLogv', async t => {
   x.write(list, 42);
   await x.f('_NSLogv', await v.str('answer %d'), list);
 });
+test('aspect-fit rects and text alignment conversions', async t => {
+  const {x} = await setup(t);
+  const fit = async (...floats) => {
+    const at = x.heap.zero(16);
+    await x.f('_AVMakeRectWithAspectRatioInsideRect', at, ...bits(floats));
+    return Array.from({length:4}, (_, index) => floatFromBits(x.read(at + index * 4)));
+  };
+  assert.deepEqual(await fit(16, 9, 0, 0, 320, 480), [0, 150, 320, 180]);
+  assert.deepEqual(await fit(1, 2, 10, 20, 100, 100), [35, 20, 50, 100]);
+  const to = [];
+  for (const value of [0, 1, 2, 3, 4]) to.push(await x.f('_NSTextAlignmentToCTTextAlignment', value));
+  assert.deepEqual(to, [0, 2, 1, 3, 4]);
+  assert.equal(await x.f('_NSTextAlignmentFromCTTextAlignment', 1), 2);
+});
 test('fonts and device answers match an iPhone', async t => {
   const {x} = await setup(t), font = x.cls('UIFont'), device = await x.send(x.cls('UIDevice'),'currentDevice');
   assert.deepEqual([await x.send(font,'labelFontSize'), await x.send(font,'systemFontSize')], bits([17,14]));
