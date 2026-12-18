@@ -1,22 +1,49 @@
 import { Argument } from "../../objc/host";
-import { NOTIFICATION_BYTES, NOTIFICATION_FIELDS, NotificationField } from "./constants";
+import {
+  BLOCK_INVOKE_OFFSET,
+  NOTIFICATION_BYTES,
+  NOTIFICATION_FIELDS,
+  NotificationField,
+} from "./constants";
 import type { FoundationContext } from "./types";
 import { readString } from "../../../memory/guest-memory";
 
 const CENTER = "NSNotificationCenter";
 const NOTIFICATION = "NSNotification";
+const BLOCK_OBSERVER = "__NSObserver";
 interface Observer {
   observer: number;
   sel: number;
   name: string | null;
   sender: number;
+  /** Copied handler of a block registration; the center owns it and the observer token. */
+  block?: number;
 }
 
 export function installNotifications(ctx: FoundationContext): void {
-  const { method, hostClass, h, text, read, write, retain, release, autorelease, send } = ctx;
+  const { method, hostClass, h, text, read, retain, release, autorelease, send } = ctx;
   hostClass(CENTER, "NSObject");
-  hostClass(NOTIFICATION, "NSObject", NOTIFICATION_BYTES);
+  hostClass(BLOCK_OBSERVER, "NSObject");
+  const notification = installNotificationObjects(ctx);
   const observers: Observer[] = [];
+  const dispatch = () => {
+    const service = ctx.getDispatch();
+    if (!service) throw new Error("Dispatch services are unavailable");
+    return service;
+  };
+  // Delivery is synchronous on the posting thread: Apple waits for queued observers before returning.
+  method(CENTER, false, "addObserverForName:object:queue:usingBlock:", async (_, args) => {
+    const block = await dispatch().copy(args(Argument.Fourth));
+    const observer = ctx.alloc(h.classPointer(BLOCK_OBSERVER));
+    observers.push({
+      observer,
+      sel: 0,
+      name: args(0) ? text(args(0)) : null,
+      sender: args(1),
+      block,
+    });
+    return autorelease(retain(observer));
+  });
   method(CENTER, true, "defaultCenter", h.singleton(CENTER));
   method(CENTER, false, "addObserver:selector:name:object:", (_, args) => {
     observers.push({
@@ -26,7 +53,7 @@ export function installNotifications(ctx: FoundationContext): void {
       sender: args(Argument.Fourth),
     });
   });
-  const remove = (args: (index: number) => number, filtering: boolean): void => {
+  const remove = async (args: (index: number) => number, filtering: boolean): Promise<void> => {
     const name = filtering && args(1) ? text(args(1)) : null;
     const sender = filtering ? args(Argument.Third) : 0;
     for (let index = observers.length - 1; index >= 0; index--) {
@@ -38,22 +65,14 @@ export function installNotifications(ctx: FoundationContext): void {
         (!sender || entry.sender === sender)
       ) {
         observers.splice(index, 1);
+        if (entry.block === undefined) continue;
+        await dispatch().release(entry.block);
+        await release(entry.observer);
       }
     }
   };
-  method(CENTER, false, "removeObserver:", (_, args) => {
-    remove(args, false);
-  });
-  method(CENTER, false, "removeObserver:name:object:", (_, args) => {
-    remove(args, true);
-  });
-  const notification = (name: number, sender: number, userInfo: number): number => {
-    const pointer = ctx.alloc(h.classPointer(NOTIFICATION));
-    write(pointer + NotificationField.Name, retain(name));
-    write(pointer + NotificationField.Sender, retain(sender));
-    write(pointer + NotificationField.UserInfo, retain(userInfo));
-    return autorelease(pointer);
-  };
+  method(CENTER, false, "removeObserver:", (_, args) => remove(args, false));
+  method(CENTER, false, "removeObserver:name:object:", (_, args) => remove(args, true));
   const post = async (pointer: number): Promise<void> => {
     const name = text(read(pointer + NotificationField.Name));
     const sender = read(pointer + NotificationField.Sender);
@@ -62,9 +81,34 @@ export function installNotifications(ctx: FoundationContext): void {
         (entry.name === null || entry.name === name) &&
         (!entry.sender || entry.sender === sender)
       ) {
-        await send(entry.observer, readString(ctx.cpu, entry.sel), [pointer]);
+        if (entry.block === undefined) {
+          await send(entry.observer, readString(ctx.cpu, entry.sel), [pointer]);
+        } else {
+          await ctx.callBlock(read(entry.block + BLOCK_INVOKE_OFFSET), [entry.block, pointer]);
+        }
       }
     }
+  };
+  method(CENTER, false, "postNotification:", (_, args) => post(args(0)));
+  method(CENTER, false, "postNotificationName:object:", (_, args) =>
+    post(notification(args(0), args(1), 0)),
+  );
+  method(CENTER, false, "postNotificationName:object:userInfo:", (_, args) =>
+    post(notification(args(0), args(1), args(Argument.Third))),
+  );
+}
+
+function installNotificationObjects(
+  ctx: FoundationContext,
+): (name: number, sender: number, userInfo: number) => number {
+  const { method, hostClass, h, read, write, retain, release, autorelease } = ctx;
+  hostClass(NOTIFICATION, "NSObject", NOTIFICATION_BYTES);
+  const notification = (name: number, sender: number, userInfo: number): number => {
+    const pointer = ctx.alloc(h.classPointer(NOTIFICATION));
+    write(pointer + NotificationField.Name, retain(name));
+    write(pointer + NotificationField.Sender, retain(sender));
+    write(pointer + NotificationField.UserInfo, retain(userInfo));
+    return autorelease(pointer);
   };
   method(NOTIFICATION, true, "notificationWithName:object:", (_, args) =>
     notification(args(0), args(1), 0),
@@ -83,11 +127,5 @@ export function installNotifications(ctx: FoundationContext): void {
     for (const offset of NOTIFICATION_FIELDS) await release(read(self + offset));
     ctx.destroy(self);
   });
-  method(CENTER, false, "postNotification:", (_, args) => post(args(0)));
-  method(CENTER, false, "postNotificationName:object:", (_, args) =>
-    post(notification(args(0), args(1), 0)),
-  );
-  method(CENTER, false, "postNotificationName:object:userInfo:", (_, args) =>
-    post(notification(args(0), args(1), args(Argument.Third))),
-  );
+  return notification;
 }
