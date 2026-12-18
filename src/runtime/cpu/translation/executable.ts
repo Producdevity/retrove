@@ -1,4 +1,5 @@
 import { callTargets } from "./call-targets";
+import { MaxCodeBytes } from "./layout";
 import type { FunctionRange } from "./translate";
 
 const MachO = {
@@ -13,6 +14,7 @@ const MachO = {
   NameOffset: 8,
   NameBytes: 16,
   SegmentAddressOffset: 24,
+  SegmentSizeOffset: 28,
   SegmentFileOffset: 32,
   SectionCountOffset: 48,
   SectionsOffset: 56,
@@ -46,6 +48,8 @@ interface Span {
 }
 interface Commands {
   text: Span;
+  /** End of the segment holding __text; Marmalade links game code into later __TEXT sections. */
+  textSegmentEnd: number;
   stubs: Span & { size: number };
   linkedit: { address: number; fileOffset: number };
   starts: { offset: number; size: number };
@@ -69,7 +73,11 @@ function segment(reader: ExecutableReader, at: number, commands: Commands): void
       start = word(section + MachO.SectionAddressOffset),
       end = start + word(section + MachO.SectionSizeOffset),
       sectionName = name(reader, section);
-    if (sectionName === Section.Text) commands.text = { start, end };
+    if (sectionName === Section.Text) {
+      commands.text = { start, end };
+      commands.textSegmentEnd =
+        word(at + MachO.SegmentAddressOffset) + word(at + MachO.SegmentSizeOffset);
+    }
     if (STUB_SECTIONS.has(sectionName))
       commands.stubs = { start, end, size: word(section + MachO.StubSizeOffset) };
   }
@@ -78,6 +86,7 @@ function loadCommands(reader: ExecutableReader, header: number): Commands {
   const word = (address: number): number => reader.word(address) ?? 0;
   const commands: Commands = {
     text: { start: 0, end: 0 },
+    textSegmentEnd: 0,
     stubs: { start: 0, end: 0, size: 0 },
     linkedit: { address: 0, fileOffset: 0 },
     starts: { offset: 0, size: 0 },
@@ -130,7 +139,7 @@ function executableAt(reader: ExecutableReader, header: number): Executable | un
     reader.word(header + MachO.FileTypeOffset) !== MachO.Execute
   )
     return undefined;
-  const { text, stubs, linkedit, starts } = loadCommands(reader, header);
+  const { text, textSegmentEnd, stubs, linkedit, starts } = loadCommands(reader, header);
   if (!text.end) return undefined;
   const list =
     starts.size && linkedit.address
@@ -147,7 +156,9 @@ function executableAt(reader: ExecutableReader, header: number): Executable | un
   if (stubs.size >= MINIMUM_STUB_BYTES && stubs.start >= text.end)
     for (let stub = stubs.start; stub + stubs.size <= stubs.end; stub += stubs.size)
       ranges.push({ start: stub, end: stub + stubs.size });
-  return { codeStart: text.start, codeEnd: Math.max(text.end, stubs.end), ranges };
+  const codeEnd = Math.max(text.end, stubs.end);
+  const segmentEnd = textSegmentEnd - text.start <= MaxCodeBytes ? textSegmentEnd : 0;
+  return { codeStart: text.start, codeEnd: Math.max(codeEnd, segmentEnd), ranges };
 }
 /** Returns the first mapped region that starts with an MH_EXECUTE header and lists its functions. */
 export function discoverExecutable(

@@ -81,8 +81,8 @@ export class ImageCompositor {
       media.offsetWidth && media.offsetHeight && w && h
         ? media.offsetHeight / h / (media.offsetWidth / w)
         : 1;
-    const origin = toDisplay?.([0, 0], window, window);
-    const unit = toDisplay?.([1, 1], window, window);
+    const origin = screen && toDisplay?.([0, 0], window, window);
+    const unit = screen && toDisplay?.([1, 1], window, window);
     return {
       window,
       screen: screen ?? [0, 0, 0, 0],
