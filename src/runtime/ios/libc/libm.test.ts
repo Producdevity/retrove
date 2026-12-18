@@ -88,8 +88,8 @@ describe("single-argument libm", () => {
     expect(d("tgamma", 171)).toBe(7.257415615307994e306);
     expect(d("tgamma", 172)).toBe(Infinity);
     expect(Math.abs(d("tgamma", 0.5) / Math.sqrt(Math.PI) - 1)).toBeLessThan(1e-14);
-    expect(Math.abs(d("tgamma", -1.5) / 2.3632718012073547 - 1)).toBeLessThan(1e-14);
-    expect(Math.abs(d("tgamma", 10.5) / 1133278.3889487855 - 1)).toBeLessThan(1e-13);
+    expect(Math.abs(d("tgamma", -1.5) / 2.363271801207355 - 1)).toBeLessThan(1e-14);
+    expect(Math.abs(d("tgamma", 10.5) / 1133278.388948785 - 1)).toBeLessThan(1e-13);
     expect(d("tgamma", 0)).toBe(Infinity);
     expect(d("tgamma", -0)).toBe(-Infinity);
     expect(d("tgamma", -2)).toBeNaN();
@@ -130,7 +130,8 @@ describe("two- and three-argument libm", () => {
     expect(d("remainder", 7, 2)).toBe(-1);
     expect(d("remainder", -7, 2)).toBe(1);
     expect(d("remainder", 6.5, 2)).toBe(0.5);
-    expect(d("remainder", 1e300, 3)).toBe(1e300 % 3 > 1.5 ? (1e300 % 3) - 3 : 1e300 % 3);
+    const rest = 1e300 % 3;
+    expect(d("remainder", 1e300, 3)).toBe(rest > 1.5 ? rest - 3 : rest);
     expect(Object.is(d("remainder", -4, 2), -0)).toBe(true);
     expect(d("remainder", 1, 0)).toBeNaN();
     expect(d("remainder", Infinity, 1)).toBeNaN();
@@ -236,7 +237,7 @@ describe("memory-backed libm", () => {
     expect(Math.abs(lgamma(10) - Math.log(362880))).toBeLessThan(1e-13);
     expect(read32(cpu, signgam)).toBe(1);
     expect(lgamma(1)).toBe(0);
-    expect(Math.abs(lgamma(-1.5) - Math.log(2.3632718012073547))).toBeLessThan(1e-13);
+    expect(Math.abs(lgamma(-1.5) - Math.log(2.363271801207355))).toBeLessThan(1e-13);
     expect(read32(cpu, signgam) | 0).toBe(1);
     expect(Math.abs(lgamma(-0.5) - Math.log(3.5449077018110318))).toBeLessThan(1e-13);
     expect(read32(cpu, signgam) | 0).toBe(-1);
