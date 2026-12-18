@@ -1,7 +1,11 @@
 import { installInstanceValues } from "../../objc/instance-values";
+import { installStructure } from "./structure";
 import { NavigationClass, type NavigationHost } from "./host";
 
 const CLASS = "UIImagePickerController";
+/** NSTimeInterval a recording may last unless the app changes it. */
+const DEFAULT_VIDEO_SECONDS = 10;
+const IDENTITY_TRANSFORM = [1, 0, 0, 1, 0, 0] as const;
 const CANCELLED = "imagePickerControllerDidCancel:";
 
 /** UIImagePickerController with no camera and no photos: it cancels itself when shown. */
@@ -24,10 +28,13 @@ export function installImagePicker(
         cameraFlashMode: 0,
         cameraCaptureMode: 0,
         videoQuality: 0,
+        delegate: 0,
       },
+      doubles: { videoMaximumDuration: DEFAULT_VIDEO_SECONDS },
     },
     dealloc,
   );
+  installStructure(host, CLASS, "cameraViewTransform", IDENTITY_TRANSFORM);
   for (const selector of [
     "isSourceTypeAvailable:",
     "isCameraDeviceAvailable:",

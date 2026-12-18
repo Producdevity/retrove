@@ -30,6 +30,7 @@ import { createControlHost, createUiHost } from "./ui-host";
 import { createLayout, createViewDeallocation, installViewMethods } from "./views";
 import { installScreenModes } from "../screen/modes";
 import { installViewExtras } from "../view-extras";
+import { installInteractionExtras } from "../interaction";
 import { installApplicationExtras } from "../application/extras";
 import { installBarExtras } from "../bar-extras";
 import { installControllerExtras } from "../controller";
@@ -139,6 +140,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
   installViewMethods(ctx, layout);
   installScreenModes(ctx);
   installViewExtras(ctx);
+  installInteractionExtras(ctx);
   installUiColors(ctx, uiHost);
   installApplicationMethods(ctx);
   installControllerViews(ctx);

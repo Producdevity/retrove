@@ -14,6 +14,11 @@ import { installAdBanners } from "../services/iad";
 import { installCoreTelephony } from "../services/core-telephony";
 import { installGeocoding } from "../services/geocoder";
 import { installLocationRegions } from "../services/location-regions";
+import { installActivity } from "../services/activity";
+import { installActivityView } from "../services/activity-view";
+import { installDocumentInteraction } from "../services/document-interaction";
+import { installPrinting } from "../services/printing";
+import { installReferenceLibrary } from "../services/reference-library";
 import { installSocial } from "../services/social";
 import { installLocationManager } from "../services/core-location";
 import { installMotionManager } from "../services/core-motion";
@@ -89,6 +94,11 @@ function installNetworkServices(
     installCoreTelephony,
     installGeocoding,
     installSocial,
+    installPrinting,
+    installDocumentInteraction,
+    installReferenceLibrary,
+    installActivity,
+    installActivityView,
   ])
     install(service);
   installPasteboardImages({

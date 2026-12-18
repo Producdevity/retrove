@@ -3,9 +3,14 @@ import { Argument } from "../../objc/host";
 import { installInstanceValues } from "../../objc/instance-values";
 import { structureMethod } from "../host";
 import type { NavigationHost } from "./host";
+import { installStructure } from "./structure";
 
 const CLASS = "UIPopoverController";
 const INVALID_ARGUMENT = "NSInvalidArgumentException";
+/** UIPopoverArrowDirectionUnknown, which a popover that was never shown still reports. */
+const ARROW_UNKNOWN = 0xffffffff;
+const DEFAULT_MARGIN = 10;
+const INSET_WORDS = 4;
 const Size = { Width: "contentWidth", Height: "contentHeight" } as const;
 
 /** UIPopoverController on an iPhone, where creating or presenting one raises before iOS 9. */
@@ -13,8 +18,13 @@ export function installPopovers(host: NavigationHost): void {
   host.hostClass(CLASS, "NSObject");
   const values = installInstanceValues(host, CLASS, {
     objects: ["contentViewController", "passthroughViews", "backgroundColor"],
-    words: { delegate: 0 },
+    words: { delegate: 0, popoverBackgroundViewClass: 0 },
   });
+  host.method(CLASS, false, "popoverArrowDirection", () => ARROW_UNKNOWN);
+  host.method(CLASS, false, "setContentViewController:animated:", (self, args) =>
+    values.hold(self, "contentViewController", args(Argument.First)),
+  );
+  installStructure(host, CLASS, "popoverLayoutMargins", Array(INSET_WORDS).fill(DEFAULT_MARGIN));
   const raise = (selector: string) =>
     host.method(CLASS, false, selector, () =>
       host.send(host.classNamed("NSException"), "raise:format:", [

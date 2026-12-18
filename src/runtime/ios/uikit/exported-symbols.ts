@@ -1,3 +1,4 @@
+import { MenuNotification } from "./interaction/menu-layout";
 import { PasteboardName } from "./pasteboard-board";
 /** Exported UIKit NSString constants whose value is their own name. */
 export const UIKIT_SELF_NAMED = [
@@ -66,6 +67,8 @@ export const UIKIT_SELF_NAMED = [
   "UICollectionElementKindSectionHeader",
   "UICollectionElementKindSectionFooter",
   "UITableViewSelectionDidChangeNotification",
+  "UIPrintErrorDomain",
+  ...Object.values(MenuNotification),
   "UIPasteboardChangedNotification",
   "UIPasteboardRemovedNotification",
   "UIPasteboardChangedTypesAddedKey",

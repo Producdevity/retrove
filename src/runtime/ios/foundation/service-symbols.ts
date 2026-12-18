@@ -1,3 +1,4 @@
+import { ACCESSIBILITY_TRAIT_SYMBOLS } from "../objc/accessibility-traits";
 import { TRANSFER_SIZE_UNKNOWN } from "./url-session/constants";
 
 /** Exported NSString constants of the session, progress, undo and transformer APIs; each holds its own name. */
@@ -32,4 +33,5 @@ export const SERVICE_SELF_NAMED = [
 /** Exported 64 bit integer constants. */
 export const LONG_CONSTANTS = new Map<string, bigint>([
   ["_NSURLSessionTransferSizeUnknown", TRANSFER_SIZE_UNKNOWN],
+  ...ACCESSIBILITY_TRAIT_SYMBOLS,
 ]);
