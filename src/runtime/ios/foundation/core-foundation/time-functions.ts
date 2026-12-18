@@ -9,6 +9,9 @@ import {
   weekOfYear,
   type GregorianDate,
 } from "./gregorian";
+import { zoneOffset } from "./zone-offset";
+import { gregorianUnitFunctions } from "./gregorian-units-functions";
+import { zoneExtraFunctions } from "./zone-extra-functions";
 import { Argument, type CoreFoundationFunction, type CoreFoundationHost } from "./types";
 
 type Arguments = (index: number) => number;
@@ -41,12 +44,6 @@ function readGregorian(a: Arguments): GregorianDate {
 }
 
 /** The offset a time zone applies at an absolute time; a NULL zone is GMT. */
-async function zoneOffset(host: CoreFoundationHost, tools: Bridge, zone: number, at: number) {
-  if (!zone) return 0;
-  const result = await host.send(zone, "secondsFromGMTForDate:", [await tools.date(at)]);
-  return typeof result === "number" ? result | 0 : 0;
-}
-
 function gregorianFunctions(
   host: CoreFoundationHost,
   tools: Bridge,
@@ -152,6 +149,8 @@ function zoneFunctions(
 export function timeFunctions(host: CoreFoundationHost): Record<string, CoreFoundationFunction> {
   const tools = bridge(host);
   return {
+    ...gregorianUnitFunctions(host, tools),
+    ...zoneExtraFunctions(host, tools),
     ...dateFunctions(host, tools),
     ...gregorianFunctions(host, tools),
     ...zoneFunctions(host, tools),

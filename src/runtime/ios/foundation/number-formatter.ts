@@ -1,146 +1,90 @@
-import { WORD_BYTES } from "../abi/scalars";
-import { Argument, type FoundationHost } from "../objc/host";
+import { Argument } from "../objc/host";
+import { installAccessors, type AccessorHost } from "./number-format/accessors";
+import { formatNumber } from "./number-format/engine";
+import { parseNumber, type Parsed } from "./number-format/parse";
+import { newState, type NumberState } from "./number-format/state";
 
-export interface NumberFormatterHost extends FoundationHost {
-  /** The numeric value of an NSNumber, or undefined for anything else. */
-  numberValue(pointer: number): number | undefined;
-  /** An autoreleased NSNumber. */
-  number(value: number): number;
+export interface NumberFormatterHost extends AccessorHost {
+  read(address: number): number;
 }
-/** NSNumberFormatterStyle. */
-const Style = { None: 0, Decimal: 1, Currency: 2, Percent: 3, Scientific: 4, SpellOut: 5 } as const;
+export { formatNumber, parseNumber };
 const CLASS = "NSNumberFormatter";
-const PERCENT = 100;
-/** NSNumberFormatterDecimalStyle shows up to three fraction digits. */
-const DECIMAL_DIGITS = 3;
-interface State {
-  style: number;
-  minimumFraction: number | undefined;
-  maximumFraction: number | undefined;
-  grouping: boolean | undefined;
-  currency: string;
-}
+const WORD = Uint32Array.BYTES_PER_ELEMENT;
 
-export function formatNumber(state: State, value: number): string {
-  const options: Intl.NumberFormatOptions = {
-    maximumFractionDigits:
-      state.maximumFraction ?? (state.style === Style.Decimal ? DECIMAL_DIGITS : 0),
-    minimumFractionDigits: state.minimumFraction ?? 0,
-  };
-  if (state.style === Style.Currency)
-    Object.assign(options, { style: "currency", currency: state.currency });
-  if (state.style === Style.Percent) options.style = "percent";
-  if (state.style === Style.Scientific) options.notation = "scientific";
-  options.useGrouping = state.grouping ?? state.style !== Style.None;
-  if (state.style === Style.Currency) delete options.maximumFractionDigits;
-  if (options.minimumFractionDigits !== undefined && options.maximumFractionDigits !== undefined)
-    options.maximumFractionDigits = Math.max(
-      options.minimumFractionDigits,
-      options.maximumFractionDigits,
-    );
-  return new Intl.NumberFormat(undefined, options).format(value);
-}
-export function parseNumber(state: State, text: string): number | undefined {
-  const cleaned = text.replace(/[^\d.,eE+-]/gu, "").replace(/,/gu, "");
-  if (!cleaned) return undefined;
-  const value = Number(cleaned);
-  if (!Number.isFinite(value)) return undefined;
-  return state.style === Style.Percent ? value / PERCENT : value;
-}
-
-/** NSNumberFormatter over Intl.NumberFormat in the device locale. */
+/** NSNumberFormatter over Intl.NumberFormat, with ICU-style patterns, symbols and rounding. */
 export function installNumberFormatter(host: NumberFormatterHost): void {
   host.hostClass(CLASS, "NSObject");
-  const states = new Map<number, State>();
-  const get = (self: number): State => {
+  const states = new Map<number, NumberState>();
+  const get = (self: number): NumberState => {
     let state = states.get(self);
     if (!state) {
-      state = {
-        style: Style.None,
-        minimumFraction: undefined,
-        maximumFraction: undefined,
-        grouping: undefined,
-        currency: "USD",
-      };
+      state = newState();
       states.set(self, state);
     }
     return state;
   };
+  const identifier = (state: NumberState): string => host.localeIdentifier(state.locale);
   host.method(CLASS, false, "init", (self) => {
     get(self);
     return self;
   });
-  host.method(CLASS, false, "setNumberStyle:", (self, args) => {
-    get(self).style = args(Argument.First);
-  });
   host.method(CLASS, false, "numberStyle", (self) => get(self).style);
-  host.method(CLASS, false, "setMinimumFractionDigits:", (self, args) => {
-    get(self).minimumFraction = args(Argument.First);
+  host.method(CLASS, false, "setFormatterBehavior:", () => undefined);
+  host.method(CLASS, false, "setGeneratesDecimalNumbers:", () => undefined);
+  host.method(CLASS, false, "locale", (self) => get(self).locale || host.currentLocale());
+  host.method(CLASS, false, "setLocale:", async (self, args) => {
+    const state = get(self),
+      previous = state.locale,
+      value = args(Argument.First);
+    state.locale = value ? host.retain(value) : 0;
+    if (previous) await host.release(previous);
   });
-  host.method(CLASS, false, "setMaximumFractionDigits:", (self, args) => {
-    get(self).maximumFraction = args(Argument.First);
-  });
-  host.method(CLASS, false, "setUsesGroupingSeparator:", (self, args) => {
-    get(self).grouping = Boolean(args(Argument.First));
-  });
-  host.method(CLASS, false, "setCurrencyCode:", (self, args) => {
-    if (args(Argument.First)) get(self).currency = host.text(args(Argument.First));
-  });
-  for (const ignored of [
-    "setFormatterBehavior:",
-    "setLocale:",
-    "setGroupingSeparator:",
-    "setDecimalSeparator:",
-    "setGeneratesDecimalNumbers:",
-    "setRoundingMode:",
-    "setPositiveFormat:",
-    "setNegativeFormat:",
-  ])
-    host.method(CLASS, false, ignored, () => undefined);
   host.method(CLASS, false, "stringFromNumber:", (self, args) => {
     const value = host.numberValue(args(Argument.First));
-    return value === undefined ? 0 : host.string(formatNumber(get(self), value));
+    const state = get(self);
+    return value === undefined ? 0 : host.string(formatNumber(state, value, identifier(state)));
   });
-  installParsing(host, get);
+  installParsing(host, get, identifier);
   host.method(CLASS, true, "localizedStringFromNumber:numberStyle:", (_self, args) => {
     const value = host.numberValue(args(Argument.First));
     if (value === undefined) return 0;
-    return host.string(
-      formatNumber(
-        {
-          style: args(Argument.Second),
-          minimumFraction: undefined,
-          maximumFraction: undefined,
-          grouping: undefined,
-          currency: "USD",
-        },
-        value,
-      ),
-    );
+    const state = newState(args(Argument.Second));
+    return host.string(formatNumber(state, value, host.localeIdentifier(0)));
   });
-  host.method(CLASS, false, "dealloc", (self) => {
+  installAccessors(host, get, identifier);
+  host.method(CLASS, false, "dealloc", async (self) => {
+    const state = states.get(self);
     states.delete(self);
+    if (state?.locale) await host.release(state.locale);
     host.destroy(self);
   });
 }
 
-function installParsing(host: NumberFormatterHost, get: (self: number) => State): void {
+function installParsing(
+  host: NumberFormatterHost,
+  get: (self: number) => NumberState,
+  identifier: (state: NumberState) => string,
+): void {
+  const parse = (self: number, source: number, range: number): Parsed | undefined => {
+    if (!source) return undefined;
+    const start = range ? host.read(range) : 0;
+    const text = range
+      ? host.text(source).slice(0, start + host.read(range + WORD))
+      : host.text(source);
+    const state = get(self);
+    return parseNumber(state, text, start, identifier(state));
+  };
   host.method(CLASS, false, "numberFromString:", (self, args) => {
-    const value = args(Argument.First)
-      ? parseNumber(get(self), host.text(args(Argument.First)))
-      : undefined;
-    return value === undefined ? 0 : host.number(value);
+    const source = args(Argument.First);
+    const parsed = parse(self, source, 0);
+    return parsed && parsed.consumed === host.text(source).length ? host.number(parsed.value) : 0;
   });
   host.method(CLASS, false, "getObjectValue:forString:range:error:", (self, args) => {
-    const [output, text, range] = [
-      args(Argument.First),
-      args(Argument.Second),
-      args(Argument.Third),
-    ];
-    const value = text ? parseNumber(get(self), host.text(text)) : undefined;
-    if (value === undefined) return 0;
-    if (output) host.write(output, host.number(value));
-    if (range) host.write(range + WORD_BYTES, host.text(text).length);
+    const range = args(Argument.Third);
+    const parsed = parse(self, args(Argument.Second), range);
+    if (!parsed) return 0;
+    if (range) host.write(range + WORD, parsed.consumed);
+    if (args(Argument.First)) host.write(args(Argument.First), host.number(parsed.value));
     return 1;
   });
 }

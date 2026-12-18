@@ -2,12 +2,13 @@ import { doubleBits } from "../../abi/scalars";
 import { Argument } from "../../objc/host";
 import type { FoundationHost } from "../../objc/host";
 import {
-  ABBREVIATIONS,
   MILLISECONDS_PER_SECOND,
   abbreviatedZone,
+  currentAbbreviations,
   fixedZone,
   namedZone,
   offsetForZone,
+  replaceAbbreviations,
   systemZone,
   zoneAbbreviation,
 } from "./zone";
@@ -20,6 +21,7 @@ export interface TimeZoneHost extends FoundationHost {
   dateSeconds(pointer: number): number;
   createDate(unixSeconds: number): number;
   property(value: unknown): number;
+  unbox(pointer: number): unknown;
   /** The BCP 47 tag of an NSLocale, or of the current locale for nil. */
   localeTag(locale: number): string;
 }
@@ -103,8 +105,16 @@ function installLookups(
   host.method(ZONE_CLASS, true, "knownTimeZoneNames", () =>
     host.property([GMT_NAME, ...Intl.supportedValuesOf("timeZone")]),
   );
+  host.method(ZONE_CLASS, true, "setAbbreviationDictionary:", (_self, args) => {
+    const table = args(0) ? host.unbox(args(0)) : undefined;
+    if (!table || typeof table !== "object") return;
+    const entries = Object.entries(table).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    );
+    replaceAbbreviations(Object.fromEntries(entries));
+  });
   host.method(ZONE_CLASS, true, "abbreviationDictionary", () =>
-    host.property({ ...ABBREVIATIONS }),
+    host.property({ ...currentAbbreviations() }),
   );
 }
 

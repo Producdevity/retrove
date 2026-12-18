@@ -12,6 +12,7 @@ import { UrlResourceKeys } from "../foundation/files/url-values";
 import { FoundationErrorSymbol } from "../foundation/errors";
 import { ExceptionSymbols } from "../foundation/exceptions";
 import { PreferencesSymbol } from "../foundation/core-foundation/preferences-functions";
+import { formatterSymbols } from "../foundation/core-foundation/formatter-keys";
 import { LocaleKey, LocaleSymbols } from "../foundation/locale-components";
 import { CookieProperty } from "../foundation/networking/cookies";
 import { AuthenticationMethod, ProtectionSpaceType } from "../foundation/networking/credentials";
@@ -166,6 +167,7 @@ export function exportedStringNames(): Map<string, string> {
   add(AudioSessionSymbols);
   add(CoreVideoSymbols);
   add(LocaleSymbols);
+  add(formatterSymbols());
   add(CFNetworkStrings);
   add(SystemConfigurationStrings);
   for (const value of [...Object.values(LocaleKey), ...PreferencesSymbol])

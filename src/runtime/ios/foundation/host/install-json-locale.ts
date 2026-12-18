@@ -3,6 +3,7 @@ import { JSON_INDENT, JSON_PRETTY_PRINTED } from "./constants";
 import { installJsonReading, jsonError } from "./install-json-reading";
 import type { FoundationContext } from "./types";
 
+const SYSTEM_LOCALE = "en_US_POSIX";
 const INVALID_OBJECT = "Invalid top-level type in JSON write";
 
 export function installNullAndJson(ctx: FoundationContext): void {
@@ -72,9 +73,15 @@ export function installLocales(ctx: FoundationContext): Locales {
     if (args(0)) localeIds.set(self, text(args(0)));
     return autorelease(self);
   });
-  for (const name of ["systemLocale", "autoupdatingCurrentLocale"]) {
-    method("NSLocale", true, name, h.singleton("NSLocale"));
-  }
+  method("NSLocale", true, "autoupdatingCurrentLocale", h.singleton("NSLocale"));
+  let system = 0;
+  method("NSLocale", true, "systemLocale", (cls) => {
+    if (!system) {
+      system = alloc(cls);
+      localeIds.set(system, SYSTEM_LOCALE);
+    }
+    return system;
+  });
   return {
     identifier: (pointer) => (pointer ? (localeIds.get(pointer) ?? identifier()) : identifier()),
     current: h.singleton("NSLocale"),

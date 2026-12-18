@@ -33,6 +33,12 @@ export const ABBREVIATIONS: Readonly<Record<string, string>> = {
   HKT: "Asia/Hong_Kong",
   SGT: "Asia/Singapore",
 };
+let abbreviations: Readonly<Record<string, string>> = ABBREVIATIONS;
+export const currentAbbreviations = (): Readonly<Record<string, string>> => abbreviations;
+/** +[NSTimeZone setAbbreviationDictionary:] replaces the table abbreviations resolve through. */
+export function replaceAbbreviations(table: Readonly<Record<string, string>>): void {
+  abbreviations = table;
+}
 function ianaZone(name: string): TimeZone | undefined {
   try {
     const resolved = new Intl.DateTimeFormat("en-US", { timeZone: name }).resolvedOptions()
@@ -44,7 +50,7 @@ function ianaZone(name: string): TimeZone | undefined {
 }
 /** The zone for an abbreviation such as "PST", as +[NSTimeZone timeZoneWithAbbreviation:]. */
 export function abbreviatedZone(abbreviation: string): TimeZone | undefined {
-  const name = ABBREVIATIONS[abbreviation.toUpperCase()];
+  const name = abbreviations[abbreviation.toUpperCase()] ?? abbreviations[abbreviation];
   return name ? ianaZone(name) : undefined;
 }
 export function namedZone(name: string): TimeZone | undefined {

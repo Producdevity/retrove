@@ -1,7 +1,6 @@
 import { blockServices } from "./block-services";
 import { installExceptions } from "../foundation/exceptions";
 import { installCookieStorage } from "../foundation/http-cookies";
-import { installNumberFormatter } from "../foundation/number-formatter";
 import { installGLKit } from "../glkit/install";
 import { installOfflineGameKit } from "../gamekit/offline";
 import { installAudioSession } from "../media/audio-session";
@@ -115,19 +114,6 @@ function installFoundationServices(
     cString: memory.cString,
     className: (pointer) =>
       (registry.classes.get(pointer) ?? registry.record(memory.read(pointer))).name,
-  });
-  installNumberFormatter({
-    ...standardHost(core),
-    numberValue: (pointer) => {
-      if (!pointer) return undefined;
-      const value = objects.unbox(pointer);
-      return typeof value === "number"
-        ? value
-        : typeof value === "boolean"
-          ? Number(value)
-          : undefined;
-    },
-    number: (value) => objects.number(value),
   });
   return exceptions;
 }

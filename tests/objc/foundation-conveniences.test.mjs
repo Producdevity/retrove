@@ -56,7 +56,12 @@ test('URLs, number formatters and date components parse what they are given', as
   assert.deepEqual(await v.texts(await x.send(await url('https://example.com/a/b.png'), 'pathComponents')), ['/', 'a', 'b.png']);
   assert.equal(await url('not a url'), 0);
   const formatter = await x.send(x.cls('NSNumberFormatter'), 'new'), out = x.heap.zero(4), range = x.heap.zero(8);
-  const parse = async text => x.send(formatter, 'getObjectValue:forString:range:error:', out, await v.str(text), range, 0);
+  await x.send(formatter, 'setNumberStyle:', 1);
+  const parse = async text => {
+    x.write(range, 0);
+    x.write(range + 4, text.length);
+    return x.send(formatter, 'getObjectValue:forString:range:error:', out, await v.str(text), range, 0);
+  };
   assert.equal(await parse('1,234'), 1);
   assert.deepEqual([await x.send(x.read(out), 'intValue'), x.read(range + 4)], [1234, 5]);
   assert.equal(await parse('none'), 0);

@@ -10,6 +10,9 @@ import { timerFunctions } from "./core-foundation/timer-functions";
 import { typeFunctions } from "./core-foundation/type-functions";
 import { bitVectorFunctions } from "./bit-vectors";
 import { bagFunctions } from "./core-foundation/bag-functions";
+import { calendarFunctions } from "./core-foundation/calendar-functions";
+import { numberFormatterFunctions } from "./core-foundation/number-formatter-functions";
+import { dateFormatterFunctions } from "./core-foundation/date-formatter-functions";
 import { binaryHeapFunctions } from "./core-foundation/binary-heap-functions";
 import { stringTokenizerFunctions } from "./core-foundation/string-tokenizer-functions";
 import { treeFunctions } from "./core-foundation/tree-functions";
@@ -50,6 +53,9 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
       ...bagFunctions(host, collections, symbols),
       ...binaryHeapFunctions(host, symbols),
       ...treeFunctions(host),
+      ...dateFormatterFunctions(host),
+      ...numberFormatterFunctions(host),
+      ...calendarFunctions(host),
       ...stringTokenizerFunctions(host),
       ...collectionFunctions(host, collections, symbols),
       ...allocators.functions,
