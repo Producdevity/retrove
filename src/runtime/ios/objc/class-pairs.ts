@@ -1,5 +1,6 @@
 import type { GuestAccess } from "./guest-access";
 import type { GuestArguments } from "./host";
+import { classBuilderImports } from "./class-builders";
 import { ClassField, type ClassRegistry } from "./class-registry";
 
 const READ_ONLY_PROTOCOLS = 24;
@@ -10,12 +11,15 @@ type Imports = Record<string, (args: GuestArguments) => number | void>;
 
 /** Classes the guest creates at run time. */
 export function classPairImports(
-  memory: Pick<GuestAccess, "read" | "write" | "zero" | "cString">,
-  registry: Pick<ClassRegistry, "classes" | "names" | "hostClass" | "record">,
+  memory: GuestAccess,
+  registry: ClassRegistry,
+  created: Set<number>,
+  copyString: (value: string) => number,
 ): Imports {
   const { read, write } = memory;
   const pending = new Map<number, string>();
   return {
+    ...classBuilderImports({ memory, registry, pending, copyString }),
     _objc_allocateClassPair: (args) => {
       const name = memory.cString(args(Argument.Name));
       if (registry.names.has(name)) return 0;
@@ -24,6 +28,7 @@ export function classPairImports(
       // The class stays invisible to lookups until it is registered.
       registry.names.delete(name);
       pending.set(pointer, name);
+      created.add(pointer);
       return pointer;
     },
     _objc_registerClassPair: (args) => {

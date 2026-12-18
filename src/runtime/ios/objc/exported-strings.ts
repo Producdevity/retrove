@@ -1,6 +1,7 @@
 import { AUTHENTICATION_CHANGED } from "../gamekit/offline";
 import { ColorSymbols } from "../../graphics/core-graphics/colors/bindings";
 import { CFNetworkStrings } from "../cfnetwork/bindings";
+import { KeyValueSymbols } from "./key-value-delivery";
 import { BundleKey } from "../foundation/bundle";
 import { CLOUD_STORE_CHANGED } from "../foundation/cloud-store";
 import { FoundationErrorSymbol } from "../foundation/errors";
@@ -127,6 +128,7 @@ export function exportedStringNames(): Map<string, string> {
   add({ ...ExceptionSymbols, ...AdSymbols, ...LocationSymbols, ...UniformTypeSymbols });
   add({ ...AccountSymbols, ...EventSymbols });
   add(SecuritySymbols);
+  add(KeyValueSymbols);
   add(LocaleSymbols);
   add(CFNetworkStrings);
   for (const [name, value] of Object.entries(BundleKey)) names.set(`_kCFBundle${name}Key`, value);

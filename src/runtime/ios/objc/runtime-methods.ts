@@ -1,5 +1,6 @@
 import type { GuestArguments } from "./host";
 import type { MethodValue } from "./implementations";
+import { methodReflectionImports } from "./method-reflection";
 
 /** objc_class, class_ro_t, ivar_list_t and ivar_t field offsets on 32-bit ARM. */
 const Class = { Isa: 0, Superclass: 4, Data: 16 } as const;
@@ -17,6 +18,7 @@ const Arg = { Target: 0, Name: 1, Value: 2, Count: 1, Second: 1 } as const;
 export interface RuntimeMethodsHost {
   read(pointer: number): number;
   write(pointer: number, value: number): void;
+  writeBytes(pointer: number, bytes: Uint8Array): void;
   allocate(bytes: number): number;
   cString(pointer: number): string;
   permanentString(value: string): number;
@@ -27,12 +29,15 @@ export interface RuntimeMethodsHost {
   classList(): readonly number[];
   address(value: MethodValue, name: string): number;
   typeEncoding(value: MethodValue): string | undefined;
+  /** A fresh C string the guest may free(). */
+  copyString(value: string): number;
+  setRegister(register: number, value: number): void;
 }
-interface MethodHandle {
+export interface MethodHandle {
   owner: number;
   name: string;
 }
-type Imports = Record<string, (args: GuestArguments) => number | void>;
+type Imports = Record<string, (args: GuestArguments) => unknown>;
 
 function superclasses(host: RuntimeMethodsHost, start: number): number[] {
   const chain: number[] = [];
@@ -61,10 +66,15 @@ export function guestArray(
 /** Method, Ivar and class-list reflection, including the swizzling calls SDKs rely on. */
 export function runtimeMethodImports(host: RuntimeMethodsHost): Imports {
   const handles = new MethodHandles(host);
-  return { ...methodImports(host, handles), ...classImports(host, handles), ...ivarImports(host) };
+  return {
+    ...methodImports(host, handles),
+    ...methodReflectionImports(host, handles),
+    ...classImports(host, handles),
+    ...ivarImports(host),
+  };
 }
 
-class MethodHandles {
+export class MethodHandles {
   readonly #handles = new Map<number, MethodHandle>();
   readonly #byKey = new Map<string, number>();
   constructor(private readonly host: RuntimeMethodsHost) {}
@@ -98,6 +108,14 @@ class MethodHandles {
       method = this.value(pointer);
     return entry && method !== undefined ? this.host.address(method, entry.name) : 0;
   }
+  /** The method's type encoding, or one built from its selector when the host has none. */
+  types(pointer: number): string {
+    const entry = this.#handles.get(pointer),
+      method = this.value(pointer);
+    const known = method === undefined ? undefined : this.host.typeEncoding(method);
+    if (known || !entry) return known ?? GENERIC_TYPES;
+    return GENERIC_TYPES + "@".repeat(entry.name.split(":").length - 1);
+  }
   setImp(pointer: number, imp: number): number {
     const entry = this.#handles.get(pointer),
       old = this.imp(pointer);
@@ -114,11 +132,7 @@ function methodImports(host: RuntimeMethodsHost, handles: MethodHandles): Import
     },
     _method_getImplementation: (a) => handles.imp(a(Arg.Target)),
     _method_getTypeEncoding: (a) => {
-      if (!handles.entry(a(Arg.Target))) return 0;
-      const method = handles.value(a(Arg.Target));
-      return host.permanentString(
-        (method === undefined ? undefined : host.typeEncoding(method)) ?? GENERIC_TYPES,
-      );
+      return handles.entry(a(Arg.Target)) ? host.permanentString(handles.types(a(Arg.Target))) : 0;
     },
     _method_setImplementation: (a) => handles.setImp(a(Arg.Target), a(Arg.Second)),
     _method_exchangeImplementations: (a) => {

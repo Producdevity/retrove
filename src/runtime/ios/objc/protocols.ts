@@ -60,8 +60,14 @@ export function protocolImports(host: ProtocolHost) {
   return {
     register,
     conforms,
-
+    adopts,
+    has: (key: string) => protocols.has(key),
+    list: () => [...protocols.values()],
     funcs: {
+      _protocol_conformsToProtocol: (args: GuestArguments) =>
+        Number(Boolean(args(0) && args(1) && adopts(args(0), args(1)))),
+      _protocol_isEqual: (args: GuestArguments) =>
+        Number(Boolean(args(0) && args(1)) && adopts(args(0), args(1)) && adopts(args(1), args(0))),
       _class_conformsToProtocol: (args: GuestArguments) => Number(conforms(args(0), args(1))),
       _NSStringFromProtocol: (args: GuestArguments) => (args(0) ? host.string(name(args(0))) : 0),
       _NSProtocolFromString: (args: GuestArguments) => protocols.get(host.text(args(0))) ?? 0,

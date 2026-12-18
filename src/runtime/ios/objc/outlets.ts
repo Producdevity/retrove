@@ -31,13 +31,12 @@ export async function connectOutlet(
     throw new Error("Nib outlet does not exist: " + key);
 }
 type InstanceHost = Pick<OutletHost, "read" | "write" | "cString" | "retain" | "release">;
-/** Stores an object in the instance variable named `key` or `_key`; false when there is none. */
-export async function storeInstanceObject(
-  host: InstanceHost,
+/** The offset of the object instance variable named `key` or `_key`, if the class has one. */
+export function instanceObjectOffset(
+  host: Pick<InstanceHost, "read" | "cString">,
   self: number,
   key: string,
-  value: number,
-): Promise<boolean> {
+): number | undefined {
   for (let cls = host.read(self); cls; cls = host.read(cls + ClassField.Parent)) {
     const info = host.read(cls + ClassField.ReadOnly),
       list = host.read(info + ReadOnlyField.Ivars);
@@ -57,11 +56,22 @@ export async function storeInstanceObject(
         offset + WORD_BYTES > host.read(info + ReadOnlyField.InstanceBytes)
       )
         throw new Error("Instance variable does not hold an object: " + name);
-      const previous = host.read(self + offset);
-      host.write(self + offset, value && host.retain(value));
-      if (previous) await host.release(previous);
-      return true;
+      return offset;
     }
   }
-  return false;
+  return undefined;
+}
+/** Stores an object in the instance variable named `key` or `_key`; false when there is none. */
+export async function storeInstanceObject(
+  host: InstanceHost,
+  self: number,
+  key: string,
+  value: number,
+): Promise<boolean> {
+  const offset = instanceObjectOffset(host, self, key);
+  if (offset === undefined) return false;
+  const previous = host.read(self + offset);
+  host.write(self + offset, value && host.retain(value));
+  if (previous) await host.release(previous);
+  return true;
 }

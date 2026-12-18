@@ -6,6 +6,7 @@ import type { HostResult } from "./host";
 import type { CoreGraphics } from "../../graphics/core-graphics/coregraphics";
 import type { ObjcGuest, ObjcMethod } from "./runtime-types";
 import { returnsStructure } from "./runtime-types";
+import { weakReferences, type WeakReferences } from "./weak-references";
 
 const POOL_TOKEN_BYTES = 4;
 const DEALLOC = "dealloc";
@@ -25,6 +26,9 @@ interface AutoreleasePool {
 export interface ObjectOwnership {
   readonly owned: Map<number, OwnedObject>;
   coreGraphics: CoreGraphics | undefined;
+  readonly weak: WeakReferences;
+  /** Runs when an object's memory is released, after its dealloc. */
+  readonly onDestroy: (listener: (self: number) => void) => void;
   /** The guest thread making the current call. */
   readonly threadId: () => number;
   readonly alloc: (classPointer: number, extraBytes?: number) => number;
@@ -53,6 +57,8 @@ export function objectOwnership(
 ): ObjectOwnership {
   const { cpu, heap, callGuest, threads } = guest;
   const owned = new Map<number, OwnedObject>();
+  const destroyListeners: ((self: number) => void)[] = [];
+  const weak = weakReferences(memory, (self) => owned.get(self)?.count === 0);
   const threadId = () => threads?.funcs._pthread_self() ?? MAIN_THREAD;
   const pools = autoreleasePools(memory, heap, threadId, owned, (self) =>
     ownership.releaseFromHost(self),
@@ -60,6 +66,8 @@ export function objectOwnership(
   const ownership: ObjectOwnership = {
     owned,
     coreGraphics: undefined,
+    weak,
+    onDestroy: (listener) => void destroyListeners.push(listener),
     threadId,
     alloc(classPointer, extraBytes = 0) {
       const info = registry.classes.get(classPointer);
@@ -80,6 +88,8 @@ export function objectOwnership(
     destroy(self) {
       const object = owned.get(self);
       if (!object) return;
+      weak.clear(self);
+      for (const listener of destroyListeners) listener(self);
       for (const pointer of object.buffers) heap.free(pointer);
       owned.delete(self);
       heap.free(self);
@@ -89,6 +99,7 @@ export function objectOwnership(
       if (quartz?.owns?.(self)) return quartz.release(self);
       const object = owned.get(self);
       if (!object || --object.count > 0) return;
+      weak.clear(self);
       const dealloc = registry.lookup(memory.read(self), DEALLOC);
       if (typeof dealloc === "number") {
         cpu.setReg(Register.Self, self);
@@ -104,6 +115,7 @@ export function objectOwnership(
         const implementation = registry.lookup(memory.read(self), DEALLOC);
         if (typeof implementation === "number") {
           object.count = 0;
+          weak.clear(self);
           await callGuest(implementation, [self, registry.selector(DEALLOC)]);
           return;
         }

@@ -30,7 +30,11 @@ export interface ClassRegistry {
   readonly classes: Map<number, ClassRecord>;
   readonly names: Map<string, number>;
   readonly referencedSelectors: Set<string>;
+  /** Classes the app executable defines, as opposed to host or run-time created classes. */
+  readonly appClasses: Set<number>;
   readonly selector: (name: string) => number;
+  /** Whether a pointer is a selector this runtime handed out. */
+  readonly isSelector: (pointer: number) => boolean;
   readonly hostClass: (
     name: string,
     parentName: string | null,
@@ -60,6 +64,7 @@ interface ClassTables {
   readonly names: Map<string, number>;
   readonly methodTypes: Map<number, string>;
   readonly referencedSelectors: Set<string>;
+  readonly appClasses: Set<number>;
 }
 /** Builds objc_class, its metaclass and both class_ro_t records for a host class. */
 function defineHostClass(
@@ -136,7 +141,7 @@ function isSubclass(read: GuestAccess["read"], start: number, ancestor: number):
 }
 /** Registers the image's classes and their method lists, uniquing selectors in place. */
 function imageClasses(
-  { classes, names, methodTypes }: ClassTables,
+  { classes, names, methodTypes, appClasses }: ClassTables,
   memory: GuestAccess,
   selector: (name: string) => number,
 ): Pick<ClassRegistry, "loadMethods" | "register"> {
@@ -179,6 +184,7 @@ function imageClasses(
     classes.set(pointer, info);
     loadMethods(read(data + ReadOnlyField.BaseMethods), info.methods);
     if (!isMeta) {
+      appClasses.add(pointer);
       names.set(name, pointer);
       register(read(pointer + ClassField.Isa), true, pointer);
     }
@@ -220,14 +226,17 @@ export function classRegistry(memory: GuestAccess, heap: ObjcHeap): ClassRegistr
     names: new Map(),
     methodTypes: new Map(),
     referencedSelectors: new Set(),
+    appClasses: new Set(),
   };
   const { classes, names, methodTypes } = tables;
   const selectors = new Map<string, number>();
+  const selectorPointers = new Set<number>();
   const selector = (name: string): number => {
     const existing = selectors.get(name);
     if (existing !== undefined) return existing;
     const created = heap.string(name);
     selectors.set(name, created);
+    selectorPointers.add(created);
     return created;
   };
   const record = (pointer: number): ClassRecord => {
@@ -256,7 +265,9 @@ export function classRegistry(memory: GuestAccess, heap: ObjcHeap): ClassRegistr
     classes,
     names,
     referencedSelectors: tables.referencedSelectors,
+    appClasses: tables.appClasses,
     selector,
+    isSelector: (pointer) => selectorPointers.has(pointer),
     hostClass: (name, parentName, size = MINIMUM_INSTANCE_SIZE, supported = true) =>
       defineHostClass(tables, memory, heap, name, parentName, size, supported),
     method,

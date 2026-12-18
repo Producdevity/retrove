@@ -1,0 +1,88 @@
+import { ExceptionName } from "../foundation/exceptions";
+import type { ObjcCore } from "./core";
+import type { HostResult } from "./host";
+import { keyValueDelivery } from "./key-value-delivery";
+import { keyValueNotifications } from "./key-value-notifications";
+import { exceptionRaiser, isLandingPad } from "./key-value-raising";
+import { ObservingOption, registrationIndex, type Registration } from "./key-value-registrations";
+import { keyValueSubclasses } from "./key-value-subclasses";
+
+export { ObservingOption };
+export interface KeyValueObserving {
+  readonly will: (object: number, key: string) => Promise<HostResult>;
+  readonly did: (object: number, key: string) => Promise<HostResult>;
+  readonly add: (
+    target: number,
+    observer: number,
+    keyPath: string,
+    options: number,
+    context: number,
+  ) => Promise<HostResult>;
+  readonly remove: (
+    target: number,
+    observer: number,
+    keyPath: string,
+    context: number | undefined,
+  ) => Promise<HostResult>;
+}
+/** Registrations, key path chains and change delivery behind NSObject's observing methods. */
+export function keyValueObserving(core: ObjcCore): KeyValueObserving {
+  const { messenger, ownership, strings } = core;
+  const raise = exceptionRaiser(core);
+  const index = registrationIndex();
+  const delivery = keyValueDelivery(core);
+  const subclasses = keyValueSubclasses(core);
+  /** Rebuilds the links from position `from` on and makes their objects notify. */
+  const link = async (registration: Registration, from: number): Promise<HostResult> => {
+    index.unindex(registration);
+    const { chain, path } = registration;
+    chain.length = from;
+    let object = registration.target;
+    const previous = chain[from - 1];
+    if (previous) {
+      const value = await messenger.send(previous.object, "valueForKey:", [
+        strings.string(previous.key),
+      ]);
+      if (isLandingPad(value)) return value;
+      object = typeof value === "number" ? value : 0;
+    }
+    for (let position = from; object && position < path.length; position++) {
+      const key = path[position] ?? "";
+      chain.push({ object, key });
+      await subclasses.observe(object, key);
+      if (position + 1 === path.length) break;
+      const next = await messenger.send(object, "valueForKey:", [strings.string(key)]);
+      if (isLandingPad(next)) return next;
+      object = typeof next === "number" ? next : 0;
+    }
+    index.index(registration);
+  };
+  const notify = keyValueNotifications(core, index, delivery, link);
+  ownership.onDestroy((object) => {
+    for (const registration of index.drop(object))
+      for (const { old } of registration.pending) if (old) void ownership.releaseFromHost(old);
+  });
+  return {
+    ...notify,
+    add: async (target, observer, keyPath, options, context) => {
+      const registration = index.create(target, observer, keyPath, options, context);
+      const linked = await link(registration, 0);
+      if (isLandingPad(linked)) return linked;
+      index.add(registration);
+      if (!(options & ObservingOption.Initial)) return;
+      const initial =
+        options & ObservingOption.New ? await delivery.valueAt(target, keyPath) : undefined;
+      if (typeof initial === "object") return initial;
+      return delivery.deliver(registration, { newValue: initial });
+    },
+    remove: async (target, observer, keyPath, context) => {
+      const registration = index.take(target, observer, keyPath, context);
+      if (!registration)
+        return raise(
+          ExceptionName.Range,
+          `Cannot remove an observer <${await delivery.describe(observer)}> for the key path "${keyPath}" from <${await delivery.describe(target)}> because it is not registered as an observer.`,
+        );
+      for (const { old } of registration.pending) if (old) await ownership.releaseFromHost(old);
+    },
+  };
+}
