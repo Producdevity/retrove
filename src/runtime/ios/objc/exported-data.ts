@@ -5,6 +5,7 @@ import { IOSPlatform } from "../platform";
 import { AddressBookProperties } from "../services/address-book";
 import { LocationAccuracy, LocationFilters, LocationLimits } from "../services/core-location";
 import { DOWNLOAD_TIME_REMAINING_UNKNOWN } from "../storekit/constants";
+import { CORE_MEDIA_CONSTANTS } from "../media/core-media-time";
 import { PasteboardTypeLists } from "../uikit/pasteboard";
 import { UIKIT_TIME_INTERVALS } from "../uikit/exported-symbols";
 import type { ObjcCore } from "./core";
@@ -55,6 +56,7 @@ export function dataSymbolNames(): string[] {
     ...LONG_CONSTANTS.keys(),
     ...TEXT_DATA.keys(),
     ...ARRAY_DATA.keys(),
+    ...CORE_MEDIA_CONSTANTS.keys(),
     ...exportedStringNames().keys(),
     ...BLOCK_KINDS.map((kind) => `__NSConcrete${kind}Block`),
     CONSTANT_STRING_CLASS,
@@ -150,6 +152,9 @@ function scalarData(core: ObjcCore, sources: DataSources) {
     const integer = INTEGER_CONSTANTS.get(name);
     if (integer !== undefined)
       return integers(name, WORD_BYTES, (slot) => memory.write(slot, integer));
+    const bytes = CORE_MEDIA_CONSTANTS.get(name);
+    if (bytes !== undefined)
+      return integers(name, bytes.length, (slot) => memory.writeBytes(slot, bytes));
     const strings = ARRAY_DATA.get(name);
     if (strings !== undefined)
       return integers(name, WORD_BYTES, (slot) =>

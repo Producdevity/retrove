@@ -17,14 +17,14 @@ const Result = { Value: 1, Seconds: 1, Timescale: 3 } as const;
 /** CMTime passed by value takes r0..r3: value in two words, then timescale and flags. */
 const ByValue = { Value: 0, Timescale: 2, Flags: 3 } as const;
 
-interface Parts {
+export interface Parts {
   readonly value: bigint;
   readonly timescale: number;
   readonly flags: number;
 }
-const INVALID: Parts = { value: 0n, timescale: 0, flags: 0 };
+export const INVALID_TIME: Parts = { value: 0n, timescale: 0, flags: 0 };
 
-function bytesOf({ value, timescale, flags }: Parts): Uint8Array {
+export function timeBytes({ value, timescale, flags }: Parts): Uint8Array {
   const bytes = new Uint8Array(CMTime.Bytes);
   const view = new DataView(bytes.buffer);
   view.setBigInt64(CMTime.Value, value, true);
@@ -42,7 +42,7 @@ const infinity = (negative: boolean): Parts => ({
 
 /** The time for `seconds` at `timescale`, which shrinks when the value would not fit 64 bits. */
 export function timeFromSeconds(seconds: number, timescale: number): Parts {
-  if (Number.isNaN(seconds) || timescale <= 0) return INVALID;
+  if (Number.isNaN(seconds) || timescale <= 0) return INVALID_TIME;
   if (!Number.isFinite(seconds)) return infinity(seconds < 0);
   let scale = timescale;
   let flags: number = CMTimeFlags.Valid;
@@ -68,7 +68,7 @@ export function coreMediaTimeFunctions(
   writeBytes: (address: number, bytes: Uint8Array) => void,
 ): Record<string, (a: Argument) => number | bigint> {
   const store = (a: Argument, parts: Parts): number => {
-    writeBytes(a(0), bytesOf(parts));
+    writeBytes(a(0), timeBytes(parts));
     return a(0);
   };
   return {
@@ -78,7 +78,7 @@ export function coreMediaTimeFunctions(
         a,
         timescale > 0
           ? { value: i64(a, Result.Value), timescale, flags: CMTimeFlags.Valid }
-          : INVALID,
+          : INVALID_TIME,
       );
     },
     _CMTimeMakeWithSeconds: (a) =>
@@ -93,3 +93,28 @@ export function coreMediaTimeFunctions(
       ),
   };
 }
+
+const ZERO_TIME: Parts = { value: 0n, timescale: 1, flags: CMTimeFlags.Valid };
+const INDEFINITE_TIME: Parts = {
+  value: 0n,
+  timescale: 0,
+  flags: CMTimeFlags.Valid | CMTimeFlags.Indefinite,
+};
+const timeRangeBytes = (start: Parts, duration: Parts): Uint8Array => {
+  const bytes = new Uint8Array(CMTime.Bytes + CMTime.Bytes);
+  bytes.set(timeBytes(start));
+  bytes.set(timeBytes(duration), CMTime.Bytes);
+  return bytes;
+};
+
+/** The CMTime and CMTimeRange constants CoreMedia exports, as the bytes of each symbol. */
+export const CORE_MEDIA_CONSTANTS: ReadonlyMap<string, Uint8Array> = new Map([
+  ["_kCMTimeZero", timeBytes(ZERO_TIME)],
+  ["_kCMTimeInvalid", timeBytes(INVALID_TIME)],
+  ["_kCMTimeIndefinite", timeBytes(INDEFINITE_TIME)],
+  ["_kCMTimePositiveInfinity", timeBytes(infinity(false))],
+  ["_kCMTimeNegativeInfinity", timeBytes(infinity(true))],
+  ["_kCMTimeRangeZero", timeRangeBytes(ZERO_TIME, ZERO_TIME)],
+  ["_kCMTimeRangeInvalid", timeRangeBytes(INVALID_TIME, INVALID_TIME)],
+]);
+export const TIME_BYTES = CMTime.Bytes;

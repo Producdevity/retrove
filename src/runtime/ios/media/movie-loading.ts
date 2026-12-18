@@ -1,6 +1,11 @@
 import { MovieNotification } from "./movie-playback";
 export const MovieLoadState = { Unknown: 0, Playable: 1, PlaythroughOK: 2, Stalled: 4 } as const;
-const MediaReadyState = { CurrentData: 2, FutureData: 3, EnoughData: 4 } as const;
+export const MediaReadyState = {
+  Metadata: 1,
+  CurrentData: 2,
+  FutureData: 3,
+  EnoughData: 4,
+} as const;
 export class MovieLoading {
   state: number = MovieLoadState.Unknown;
   private preloaded = false;

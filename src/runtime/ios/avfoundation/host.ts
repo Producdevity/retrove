@@ -1,0 +1,60 @@
+import type { StructureRegistrar } from "../objc/registrars";
+import type { ResumeRequests } from "../media/resume-requests";
+import { pointerResult } from "../objc/runtime-types";
+import type { ServiceHost } from "../services/host";
+import type { AssetLocation, SourceHost } from "./asset-source";
+
+/** What the AVFoundation classes need from the runtime and the page. */
+export interface AvPlatform extends ServiceHost, SourceHost {
+  readonly structure: StructureRegistrar;
+  readonly resume: ResumeRequests;
+  /** The NSString constant for `text`, which lives as long as the guest. */
+  constant(text: string): number;
+  /** Where the media a file or network URL names comes from. */
+  locate(url: number): Promise<AssetLocation>;
+  /** Runs a block on a dispatch queue, or on the main queue for zero. */
+  enqueue(queue: number, block: number, args: readonly number[]): Promise<void>;
+  /** Sends a message whose result is a structure of `words` words. */
+  sendStructure(
+    self: number,
+    selector: string,
+    args: number[],
+    words: number,
+  ): Promise<readonly number[]>;
+  note(message: string, details?: unknown): void;
+}
+
+export interface AvHost extends AvPlatform {
+  /** Sends will/didChangeValueForKey: around `change`, so observers see the old and new values. */
+  changeValue(object: number, key: string, change: () => void): Promise<void>;
+  /** Posts `notification` with one entry in its userInfo dictionary. */
+  postWithObject(notification: string, object: number, key: string, value: number): Promise<void>;
+}
+
+export function avHost(platform: AvPlatform): AvHost {
+  return {
+    ...platform,
+    async changeValue(object, key, change) {
+      const name = platform.string(key);
+      await platform.send(object, "willChangeValueForKey:", [name], true);
+      change();
+      await platform.send(object, "didChangeValueForKey:", [name], true);
+    },
+    async postWithObject(notification, object, key, value) {
+      const info = pointerResult(
+        await platform.send(platform.classNamed("NSDictionary"), "dictionaryWithObject:forKey:", [
+          value,
+          platform.string(key),
+        ]),
+      );
+      const center = pointerResult(
+        await platform.send(platform.classNamed("NSNotificationCenter"), "defaultCenter"),
+      );
+      await platform.send(center, "postNotificationName:object:userInfo:", [
+        platform.string(notification),
+        object,
+        info,
+      ]);
+    },
+  };
+}

@@ -88,7 +88,7 @@ export default defineConfig({
     },
     overrides: [
       {
-        files: ["**/*.test.ts"],
+        files: ["**/*.test.ts", "**/test-host.ts", "**/fake-video.ts", "**/mp4-fixture.ts"],
         rules: { "no-magic-numbers": "off", "max-lines-per-function": "off" },
       },
     ],

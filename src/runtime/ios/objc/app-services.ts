@@ -5,6 +5,8 @@ import { installNumberFormatter } from "../foundation/number-formatter";
 import { installGLKit } from "../glkit/install";
 import { installOfflineGameKit } from "../gamekit/offline";
 import { installAudioSession } from "../media/audio-session";
+import { ResumeRequests } from "../media/resume-requests";
+import { installAvFoundationServices } from "./av-foundation";
 import { installMediaPlayerServices } from "../media/player-services";
 import { moviePlayers } from "../media/movie";
 import { installMovieViewControllers } from "../media/movie-view-controller";
@@ -41,6 +43,7 @@ const DIAGNOSTIC_LEVELS: readonly string[] = ["debug", "info", "warn", "error"];
 function isDiagnosticLevel(level: string): level is DiagnosticLevel {
   return DIAGNOSTIC_LEVELS.includes(level);
 }
+const MOVIE_PLAYERS = "MPMoviePlayerController";
 type DiagnosticLevel = Parameters<Diagnostic>[0];
 export type Exceptions = ReturnType<typeof installExceptions>;
 export interface AppServices {
@@ -132,7 +135,11 @@ function installFoundationServices(
   return exceptions;
 }
 /** MPMoviePlayerController, its view controller and AVAudioSession. */
-function installMovies(core: ObjcCore, service: ServiceHost): AppServices["audioSession"] {
+function installMovies(
+  core: ObjcCore,
+  service: ServiceHost,
+  resume: ResumeRequests,
+): AppServices["audioSession"] {
   const { registry, ownership, strings, messenger, late, ipa, options } = core;
   late.bindings.movies = moviePlayers({
     hostClass: registry.hostClass,
@@ -147,7 +154,7 @@ function installMovies(core: ObjcCore, service: ServiceHost): AppServices["audio
     send: messenger.send,
     ipa,
     mediaHost: options.mediaHost,
-    needsMovieResume: options.needsMovieResume,
+    needsMovieResume: (needed) => resume.set(MOVIE_PLAYERS, needed),
     diagnostic: (level, area, message, details) => {
       if (isDiagnosticLevel(level)) options.diagnostic(level, area, message, details);
     },
@@ -217,7 +224,9 @@ export function installAppServices(
     later: (task) => runLoop.scheduler.later(task),
     error: (code, domain) => frameworks.files.error(code, domain),
   });
-  const audioSession = installMovies(core, service);
+  const resume = new ResumeRequests(core.options.needsMovieResume);
+  const audioSession = installMovies(core, service, resume);
+  installAvFoundationServices(core, service, resume);
   installGLKit(core, service);
   return { exceptions, movies: core.late.movies(), audioSession };
 }
