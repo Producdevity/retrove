@@ -1,5 +1,5 @@
 import type { Rectangle } from "../host";
-import type { CellState } from "./cells";
+import { effectiveAccessory, type CellState } from "./cell-state";
 import type { TableHost } from "./host";
 import { AccessoryType, CellStyle, TableMetric } from "./model";
 
@@ -40,22 +40,28 @@ function layoutContent(host: TableHost, state: CellState, width: number, height:
 
 /** Lays out the views a cell owns; custom subviews keep their frames. */
 export function layoutCell(host: TableHost, state: CellState, bounds: Rectangle): void {
-  const [, , width, height] = bounds;
-  for (const view of [state.backgroundView, state.selectedBackgroundView])
+  const [, , width, height] = bounds,
+    accessory = effectiveAccessory(state);
+  for (const view of [
+    state.backgroundView,
+    state.selectedBackgroundView,
+    state.multipleSelectionBackgroundView,
+  ])
     if (view) host.setFrame(view, [0, 0, width, height]);
   let right = width;
-  if (state.accessoryView) {
-    const [, , accessoryWidth, accessoryHeight] = host.view(state.accessoryView).frame;
+  if (accessory.view) {
+    const [, , accessoryWidth, accessoryHeight] = host.view(accessory.view).frame;
     right = width - accessoryWidth - TableMetric.CellPadding;
-    host.setFrame(state.accessoryView, [
+    host.setFrame(accessory.view, [
       right,
       (height - accessoryHeight) * TableMetric.Half,
       accessoryWidth,
       accessoryHeight,
     ]);
-  } else if (state.accessory !== AccessoryType.None)
+  } else if (accessory.type !== AccessoryType.None)
     right = width - TableMetric.AccessoryWidth - TableMetric.CellPadding;
-  const contentHeight = height - (state.separator ? Layout.Separator : 0);
-  if (state.content) host.setFrame(state.content, [0, 0, right, contentHeight]);
-  layoutContent(host, state, right, contentHeight);
+  const contentHeight = height - (state.separator ? Layout.Separator : 0),
+    indent = Math.min(state.indentationLevel * state.indentationWidth, right);
+  if (state.content) host.setFrame(state.content, [indent, 0, right - indent, contentHeight]);
+  layoutContent(host, state, right - indent, contentHeight);
 }

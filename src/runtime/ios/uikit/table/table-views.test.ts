@@ -95,6 +95,8 @@ function fixture() {
     isControl: () => false,
     create: () => 0,
     selector: () => 0,
+    items: () => [],
+    post: async () => {},
   };
   const paths: IndexPaths = {
     create: (values) => {
@@ -141,12 +143,12 @@ test("a tap selects the row under the finger and a second row replaces it", asyn
   await selection.began(TABLE, 1);
   expect(x.tables.get(TABLE).pressed).toEqual([0, 1]);
   await selection.ended(TABLE, 1);
-  expect(x.tables.get(TABLE).selected).toEqual([0, 1]);
+  expect(x.tables.get(TABLE).selected).toEqual([[0, 1]]);
   expect(x.calls.filter((name) => name.startsWith("set"))).toEqual([
     "setHighlighted:animated:",
     "setHighlighted:animated:",
     "setSelected:animated:",
   ]);
   await selection.select(TABLE, [0, 2]);
-  expect(x.tables.get(TABLE).selected).toEqual([0, 2]);
+  expect(x.tables.get(TABLE).selected).toEqual([[0, 2]]);
 });

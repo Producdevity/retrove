@@ -14,6 +14,11 @@ import { installAdBanners } from "../services/iad";
 import { installCoreTelephony } from "../services/core-telephony";
 import { installGeocoding } from "../services/geocoder";
 import { installLocationRegions } from "../services/location-regions";
+import { installActivity } from "../services/activity";
+import { installActivityView } from "../services/activity-view";
+import { installDocumentInteraction } from "../services/document-interaction";
+import { installPrinting } from "../services/printing";
+import { installReferenceLibrary } from "../services/reference-library";
 import { installSocial } from "../services/social";
 import { installLocationManager } from "../services/core-location";
 import { installMotionManager } from "../services/core-motion";
@@ -26,6 +31,7 @@ import { installStoreKit } from "../storekit/install";
 import type { Diagnostic } from "../package/ipa";
 import { installBackgroundTasks } from "../uikit/application/background-tasks";
 import { installPasteboardImages } from "../uikit/pasteboard-images";
+import { installPasteboardObjects } from "../uikit/pasteboard-objects";
 import type { Application } from "./application";
 import { installApplicationServices } from "./application";
 import type { ObjcCore } from "./core";
@@ -88,6 +94,11 @@ function installNetworkServices(
     installCoreTelephony,
     installGeocoding,
     installSocial,
+    installPrinting,
+    installDocumentInteraction,
+    installReferenceLibrary,
+    installActivity,
+    installActivityView,
   ])
     install(service);
   installPasteboardImages({
@@ -95,6 +106,14 @@ function installNetworkServices(
     classNamed: (name) => registry.names.get(name) ?? 0,
     encode: (image, type) => late.input().images.encode(image, type),
     property: (value) => frameworks.foundation.property(value),
+  });
+  installPasteboardObjects({
+    ...service,
+    encode: (image, type) => late.input().images.encode(image, type),
+    property: (value) => frameworks.foundation.property(value),
+    items: input.items,
+    channels: (color) => late.input().colors.rgba(color),
+    color: (channels) => late.input().colors.create(channels),
   });
   const structures = { ...service, structure: registry.method };
   installLocationValues(structures);

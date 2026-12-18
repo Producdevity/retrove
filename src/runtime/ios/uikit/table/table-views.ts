@@ -3,9 +3,12 @@ import type { IndexPaths } from "../../foundation/index-paths";
 import type { Rectangle } from "../host";
 import type { ScrollViews } from "../scroll/state";
 import type { Cells } from "./cells";
+import { HeaderFooters } from "./header-footer";
 import { integerResult, pointerResult, type TableHost } from "./host";
+import { ReusePools } from "./reuse";
 import { querySection } from "./sections";
 import {
+  EditingStyle,
   SectionView,
   SeparatorStyle,
   TableMetric,
@@ -16,73 +19,30 @@ import {
   sectionViewIndex,
   type RowPosition,
   type SectionInput,
-  type TableLayout,
 } from "./model";
+import { createTableState, hasPath, type Path, type TableState } from "./state";
 
 const SEPARATOR_GRAY = 0.88;
 const DEFAULT_SEPARATOR = [SEPARATOR_GRAY, SEPARATOR_GRAY, SEPARATOR_GRAY, 1] as const;
-export type Path = readonly [section: number, row: number];
-export interface SectionTitles {
-  readonly header: string | undefined;
-  readonly footer: string | undefined;
-}
-export interface TableState {
-  style: number;
-  dataSource: number;
-  rowHeight: number;
-  separatorStyle: number;
-  separatorColor: number;
-  allowsSelection: boolean;
-  editing: boolean;
-  headerView: number;
-  footerView: number;
-  layout: TableLayout;
-  titles: SectionTitles[];
-  sectionViews: number[];
-  visible: Map<string, number>;
-  reuse: Map<string, number[]>;
-  selected: Path | undefined;
-  pressed: Path | undefined;
-  loaded: boolean;
-  tiling: boolean;
-  retile: boolean;
-  updates: number;
-}
 
 /** UITableView state, data source queries and cell tiling. */
 export class TableViews {
   readonly states = new Map<number, TableState>();
+  readonly headers: HeaderFooters;
+  readonly pools: ReusePools;
   constructor(
     readonly host: TableHost,
     readonly cells: Cells,
     readonly paths: IndexPaths,
     readonly scrolls: ScrollViews,
-  ) {}
+  ) {
+    this.headers = new HeaderFooters(host);
+    this.pools = new ReusePools(this);
+  }
   get(self: number): TableState {
     let state = this.states.get(self);
     if (!state) {
-      state = {
-        style: TableStyle.Plain,
-        dataSource: 0,
-        rowHeight: TableMetric.RowHeight,
-        separatorStyle: SeparatorStyle.SingleLine,
-        separatorColor: 0,
-        allowsSelection: true,
-        editing: false,
-        headerView: 0,
-        footerView: 0,
-        layout: { sections: [], height: 0 },
-        titles: [],
-        sectionViews: [],
-        visible: new Map(),
-        reuse: new Map(),
-        selected: undefined,
-        pressed: undefined,
-        loaded: false,
-        tiling: false,
-        retile: false,
-        updates: 0,
-      };
+      state = createTableState();
       this.states.set(self, state);
       this.scrolls.get(self);
     }
@@ -110,14 +70,12 @@ export class TableViews {
   async reload(self: number): Promise<void> {
     const state = this.get(self);
     state.loaded = true;
-    state.selected = state.pressed = undefined;
-    for (const cell of state.visible.values()) await this.enqueue(state, cell);
+    state.selected = [];
+    state.pressed = undefined;
+    for (const cell of state.visible.values()) await this.pools.enqueue(state, "cell", cell);
     state.visible.clear();
-    for (const view of state.sectionViews.splice(0)) {
-      if (!view) continue;
-      if (this.host.parent(view) === self) await this.host.send(view, "removeFromSuperview");
-      await this.host.release(view);
-    }
+    for (const view of state.sectionViews.splice(0))
+      if (view) await this.pools.enqueue(state, "header", view);
     const count = this.host.responds(state.dataSource, "numberOfSectionsInTableView:")
       ? integerResult(
           await this.host.send(state.dataSource, "numberOfSectionsInTableView:", [self]),
@@ -166,23 +124,9 @@ export class TableViews {
     const footer = this.viewHeight(state.footerView);
     await place(state.footerView, state.layout.height - footer, footer);
   }
-  private async enqueue(state: TableState, cell: number): Promise<void> {
-    if (this.host.parent(cell)) await this.host.send(cell, "removeFromSuperview");
-    const identifier = this.cells.states.get(cell)?.reuse;
-    if (!identifier) {
-      await this.host.release(cell);
-      return;
-    }
-    const pool = state.reuse.get(identifier) ?? [];
-    pool.push(cell);
-    state.reuse.set(identifier, pool);
-  }
-  /** Takes a pooled cell for the data source; ownership moves to the autorelease pool. */
-  async dequeue(self: number, identifier: string): Promise<number> {
-    const cell = this.get(self).reuse.get(identifier)?.pop();
-    if (!cell) return 0;
-    await this.host.send(cell, "prepareForReuse", [], true);
-    return this.host.autorelease(cell);
+  /** Takes a pooled or registered cell for the data source; ownership moves to the autorelease pool. */
+  dequeue(self: number, identifier: string, required = false): Promise<number> {
+    return this.pools.dequeue(self, "cell", identifier, required);
   }
   /** Creates cells for rows that came into view and pools the ones that left. */
   async tile(self: number): Promise<void> {
@@ -203,13 +147,19 @@ export class TableViews {
     }
   }
   private async tileOnce(self: number, state: TableState): Promise<void> {
-    const [, y, , height] = this.host.view(self).bounds,
+    const bounds = this.host.view(self).bounds,
+      [, y, , height] = bounds,
       wanted = rowsBetween(state.layout, y, y + height),
       keys = new Set(wanted.map((row) => rowKey(row.section, row.row)));
+    if (
+      state.backgroundView &&
+      this.host.view(state.backgroundView).frame.some((value, index) => value !== bounds[index])
+    )
+      this.host.setFrame(state.backgroundView, [...bounds]);
     for (const [key, cell] of [...state.visible]) {
       if (keys.has(key)) continue;
       state.visible.delete(key);
-      await this.enqueue(state, cell);
+      await this.pools.enqueue(state, "cell", cell);
     }
     for (const row of wanted) {
       const key = rowKey(row.section, row.row);
@@ -217,7 +167,7 @@ export class TableViews {
       if (!cell) {
         cell = await this.create(self, row);
         if (state.retile) {
-          await this.enqueue(state, cell);
+          await this.pools.enqueue(state, "cell", cell);
           return;
         }
         state.visible.set(key, cell);
@@ -245,10 +195,50 @@ export class TableViews {
         state.visible.delete(key);
         await this.host.release(cell);
       }
-    const selected = state.selected?.[0] === row.section && state.selected[1] === row.row;
-    if (selected !== this.cells.get(cell).selected)
+    const cellState = this.cells.get(cell);
+    cellState.multiple = this.multiple(state);
+    if (state.editing !== cellState.editing)
+      await this.host.send(cell, "setEditing:animated:", [Number(state.editing), 0]);
+    const level = await this.ask(
+      this.delegate(self),
+      "tableView:indentationLevelForRowAtIndexPath:",
+      [self],
+      [row.section, row.row],
+    );
+    if (typeof level === "number") await this.host.send(cell, "setIndentationLevel:", [level]);
+    const selected = hasPath(state.selected, [row.section, row.row]);
+    if (selected !== cellState.selected)
       await this.host.send(cell, "setSelected:", [Number(selected)]);
     return cell;
+  }
+  /** Whether a tap adds to the selection instead of replacing it. */
+  multiple(state: TableState): boolean {
+    return state.editing
+      ? state.allowsMultipleSelectionDuringEditing
+      : state.allowsMultipleSelection;
+  }
+  /** Brings the visible cells in line with the table's editing and selection mode. */
+  async syncCells(self: number): Promise<void> {
+    const state = this.get(self);
+    for (const cell of state.visible.values()) {
+      this.cells.get(cell).multiple = this.multiple(state);
+      if (state.editing !== this.cells.get(cell).editing)
+        await this.host.send(cell, "setEditing:animated:", [Number(state.editing), 0]);
+      else await this.cells.refresh(cell);
+    }
+  }
+  /** The editing style the delegate gives a cell's row; delete when it does not say. */
+  async editingStyle(cell: number): Promise<number> {
+    const self = this.host.parent(cell),
+      path = this.pathOf(self, cell);
+    if (!this.states.has(self) || !path) return EditingStyle.None;
+    const style = await this.ask(
+      this.delegate(self),
+      "tableView:editingStyleForRowAtIndexPath:",
+      [self],
+      path,
+    );
+    return typeof style === "number" ? integerResult(style) : EditingStyle.Delete;
   }
   private async place(self: number, state: TableState, cell: number, row: RowPosition) {
     const width = this.host.view(self).bounds[GeometryField.Width] ?? 0,
@@ -264,7 +254,9 @@ export class TableViews {
           : ((state.separatorColor ? this.host.rgba(state.separatorColor) : undefined) ??
             DEFAULT_SEPARATOR);
     if (frame.some((value, index) => value !== current[index])) this.host.setFrame(cell, frame);
-    if (cellState.separator?.join() !== separator?.join()) {
+    const insetChanged = cellState.tableSeparatorInset !== state.separatorInset;
+    cellState.tableSeparatorInset = state.separatorInset;
+    if (insetChanged || cellState.separator?.join() !== separator?.join()) {
       cellState.separator = separator;
       const view = this.host.view(cell);
       view.needsDisplay = view.needsLayout = true;
@@ -283,13 +275,22 @@ export class TableViews {
     const state = this.states.get(self);
     this.states.delete(self);
     if (!state) return;
-    for (const cell of [...state.visible.values(), ...[...state.reuse.values()].flat()])
-      await this.host.release(cell);
+    for (const view of [
+      ...state.visible.values(),
+      ...[...state.reuse.values()].flat(),
+      ...[...state.headerReuse.values()].flat(),
+    ])
+      await this.host.release(view);
     for (const owned of [
       ...state.sectionViews,
+      ...[...state.registry.values()].map((registration) => registration.value),
       state.headerView,
       state.footerView,
+      state.backgroundView,
       state.separatorColor,
+      state.sectionIndexColor,
+      state.sectionIndexBackgroundColor,
+      state.sectionIndexTrackingBackgroundColor,
     ])
       if (owned) await this.host.release(owned);
   }

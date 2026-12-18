@@ -30,6 +30,7 @@ import { createControlHost, createUiHost } from "./ui-host";
 import { createLayout, createViewDeallocation, installViewMethods } from "./views";
 import { installScreenModes } from "../screen/modes";
 import { installViewExtras } from "../view-extras";
+import { installInteractionExtras } from "../interaction";
 import { installApplicationExtras } from "../application/extras";
 import { installBarExtras } from "../bar-extras";
 import { installControllerExtras } from "../controller";
@@ -83,6 +84,7 @@ function createUiContext(ctx: TouchContext): UiContext {
 
 export interface TouchUIKit {
   readonly images: UIImages;
+  readonly colors: ReturnType<UiContext["services"]["uiColors"]["get"]>;
   readonly screenScale: number;
   readonly webViews: ReturnType<UiContext["services"]["webViews"]["get"]>;
   readonly drawableGeometry: TouchContext["geo"]["drawableGeometry"];
@@ -107,6 +109,17 @@ export interface TouchUIKit {
   readonly array: (items: number[], mutable?: boolean) => number;
 }
 
+function closeServices({ services }: UiContext): void {
+  services.imageViews.get().close();
+  services.textViews.get().close();
+  services.pickerViews.get().close();
+  services.scrollers.get().close();
+  services.textFields.get().close();
+  services.webViews.get().close();
+  services.alerts.get().close();
+  services.actionSheets.get().close();
+}
+
 export function touchUIKit(params: TouchParams): TouchUIKit {
   const base = createBase(params);
   for (const [name, parent] of BASE_CLASSES) base.hostClass(name, parent);
@@ -127,6 +140,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
   installViewMethods(ctx, layout);
   installScreenModes(ctx);
   installViewExtras(ctx);
+  installInteractionExtras(ctx);
   installUiColors(ctx, uiHost);
   installApplicationMethods(ctx);
   installControllerViews(ctx);
@@ -145,6 +159,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
   const scene = (className: (pointer: number) => string) => describeScene(ctx, className);
   return {
     images: services.imageViews.get(),
+    colors: services.uiColors.get(),
     screenScale: ctx.phoneScreen.scale,
     webViews: services.webViews.get(),
     drawableGeometry: ctx.geo.drawableGeometry,
@@ -161,14 +176,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
       withAnimation(state, seconds, delay, options, changes),
     close: () => {
       disconnect();
-      services.imageViews.get().close();
-      services.textViews.get().close();
-      services.pickerViews.get().close();
-      services.scrollers.get().close();
-      services.textFields.get().close();
-      services.webViews.get().close();
-      services.alerts.get().close();
-      services.actionSheets.get().close();
+      closeServices(ctx);
     },
     pumpAlerts: async () => {
       await services.alerts.get().pump();

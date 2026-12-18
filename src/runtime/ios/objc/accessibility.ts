@@ -1,10 +1,13 @@
 import type { ObjcCore } from "./core";
 import { Argument } from "./host";
+import { splitTraits } from "./accessibility-traits";
 import { setterName } from "./instance-values";
 import type { Association } from "./root-object";
 
 const ROOT = "NSObject";
 const RETAIN = 1;
+const TRAITS = "accessibilityTraits";
+const TRAITS_HIGH = "accessibilityTraitsHigh";
 const OBJECTS = [
   "accessibilityLabel",
   "accessibilityHint",
@@ -32,13 +35,18 @@ export function installAccessibility({ registry, root, ownership }: ObjcCore): v
       if (old) await ownership.releaseFromHost(old);
     });
   }
-  for (const [getter, setter] of [
-    ["isAccessibilityElement", "setIsAccessibilityElement:"],
-    ["accessibilityTraits", "setAccessibilityTraits:"],
-  ] as const) {
-    method(ROOT, false, getter, (self) => stored(self, getter));
-    method(ROOT, false, setter, (self, args) => {
-      values(self).set(selector(getter), { value: args(Argument.First), policy: 0 });
+  method(ROOT, false, "isAccessibilityElement", (self) => stored(self, "isAccessibilityElement"));
+  method(ROOT, false, "setIsAccessibilityElement:", (self, args) => {
+    values(self).set(selector("isAccessibilityElement"), {
+      value: args(Argument.First),
+      policy: 0,
     });
-  }
+  });
+  method(ROOT, false, "accessibilityTraits", (self) =>
+    splitTraits(stored(self, TRAITS), stored(self, TRAITS_HIGH)),
+  );
+  method(ROOT, false, "setAccessibilityTraits:", (self, args) => {
+    values(self).set(selector(TRAITS), { value: args(Argument.First), policy: 0 });
+    values(self).set(selector(TRAITS_HIGH), { value: args(Argument.Second), policy: 0 });
+  });
 }

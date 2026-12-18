@@ -32,6 +32,7 @@ import { MotionSymbols } from "../services/core-motion";
 import { TelephonySymbols } from "../services/core-telephony";
 import { SocialSymbols } from "../services/social";
 import { EventSymbols } from "../services/event-kit";
+import { ActivitySymbols } from "../services/activity-view";
 import { AdSymbols } from "../services/iad";
 import { UniformTypeSymbols } from "../services/uniform-types";
 import { AnimationSymbols } from "../uikit/animation/animation-state";
@@ -153,6 +154,7 @@ export function exportedStringNames(): Map<string, string> {
   add({
     ...ExceptionSymbols,
     ...AdSymbols,
+    ...ActivitySymbols,
     ...LocationSymbols,
     ...MotionSymbols,
     ...UniformTypeSymbols,

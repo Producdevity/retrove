@@ -1,4 +1,5 @@
 import type { FoundationHost, HostResult } from "../objc/host";
+import type { InstanceValues } from "../objc/instance-values";
 
 /** What the offline service classes need from the runtime. */
 export interface ServiceHost extends FoundationHost {
@@ -92,4 +93,18 @@ export function delegateAccessors(
     if (args(0)) delegates.set(self, args(0));
     else delegates.delete(self);
   });
+}
+
+/** Stores a copy of an object for a `copy` property, so later changes to the original do not reach it. */
+export async function holdCopy(
+  host: ServiceHost,
+  values: InstanceValues,
+  self: number,
+  name: string,
+  value: number,
+): Promise<void> {
+  if (!value) return values.hold(self, name, 0);
+  const copy = Number(await host.send(value, "copy"));
+  await values.hold(self, name, copy);
+  await host.release(copy);
 }

@@ -13,6 +13,10 @@ export const AccessoryType = {
   DetailDisclosureButton: 2,
   Checkmark: 3,
 } as const;
+/** UITableViewCellEditingStyle values. */
+export const EditingStyle = { None: 0, Delete: 1, Insert: 2 } as const;
+/** UITableViewCellStateMask bits. */
+export const CellStateMask = { Default: 0, ShowingEditControl: 1 } as const;
 /** UITableViewScrollPosition values. */
 export const ScrollPosition = { None: 0, Top: 1, Middle: 2, Bottom: 3 } as const;
 
@@ -25,7 +29,9 @@ export const TableMetric = {
   GroupedGap: 10,
   GroupedInset: 10,
   CellPadding: 10,
+  IndentationWidth: 10,
   AccessoryWidth: 20,
+  SeparatorLeftInset: 15,
   Half: 0.5,
 } as const;
 
@@ -118,13 +124,20 @@ export function scrollOffset(
       return current;
   }
 }
+/** UITableViewAutomaticDimension. */
+export const AUTOMATIC_DIMENSION = -1;
 /** Default header and footer heights before the delegate overrides them. */
 export function defaultTitleHeight(
   style: number,
   footer: boolean,
   title: string | undefined,
+  configured?: number,
 ): number {
-  if (style === TableStyle.Plain) return title ? TableMetric.PlainTitleHeight : 0;
+  if (style === TableStyle.Plain) {
+    if (!title) return 0;
+    return configured ?? TableMetric.PlainTitleHeight;
+  }
+  if (configured !== undefined) return configured;
   if (!title) return TableMetric.GroupedGap;
   return footer ? TableMetric.GroupedFooterTitleHeight : TableMetric.GroupedTitleHeight;
 }
