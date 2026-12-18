@@ -291,6 +291,9 @@ export function installFoundationFrameworks(
     send: messenger.send,
     property: objects.property,
     retain: ownership.retain,
+    release: async (pointer) => {
+      await ownership.release(pointer);
+    },
     write: memory.write,
     read: async () => {
       const bytes = await files.contents(strings.string(KEYCHAIN_FILE));

@@ -1,12 +1,15 @@
 import { WORD_BYTES } from "../abi/scalars";
 import type { CoreFoundation } from "../foundation/corefoundation";
+import { GameKitIntervals } from "../gamekit/constants";
 import { IOSPlatform } from "../platform";
 import { AddressBookProperties } from "../services/address-book";
 import { LocationAccuracy } from "../services/core-location";
+import { DOWNLOAD_TIME_REMAINING_UNKNOWN } from "../storekit/constants";
 import { UIKIT_TIME_INTERVALS } from "../uikit/exported-symbols";
 import type { ObjcCore } from "./core";
 import { exportedStringNames } from "./exported-strings";
 import type { FoundationObjects } from "./late-bindings";
+import { SQLITE_VERSION } from "../../sqlite/engine";
 import { MINIMUM_INSTANCE_SIZE } from "./class-registry";
 import { BLOCK_KINDS } from "./root-object";
 
@@ -20,14 +23,21 @@ const BOOLEANS = new Map([
 const DOUBLE_CONSTANTS = new Map<string, number>([
   ...Object.entries(LocationAccuracy),
   ...Object.entries(UIKIT_TIME_INTERVALS),
+  ...Object.entries(GameKitIntervals),
+  ["_SKDownloadTimeRemainingUnknown", DOWNLOAD_TIME_REMAINING_UNKNOWN],
   ["_kCFCoreFoundationVersionNumber", IOSPlatform.CoreFoundationVersion],
   ["_NSFoundationVersionNumber", IOSPlatform.FoundationVersion],
 ]);
 // UIBackgroundTaskInvalid is an exported integer; apps compare task identifiers against it.
 const INTEGER_CONSTANTS = new Map<string, number>([
   ["_UIBackgroundTaskInvalid", 0],
+  ["_kSecRandomDefault", 0],
+  ["_sqlite3_data_directory", 0],
+  ["_sqlite3_temp_directory", 0],
   ...Object.entries(AddressBookProperties),
 ]);
+/** Data symbols that are character arrays: the symbol's address holds the bytes. */
+const TEXT_DATA = new Map<string, string>([["_sqlite3_version", SQLITE_VERSION]]);
 const CONSTANT_STRING_CLASS = "___CFConstantStringClassReference";
 const EMPTY_CLASS_DATA = ["__objc_empty_cache", "__objc_empty_vtable"];
 /** The data symbols resolved by name alone; classes and geometry constants have their own tables. */
@@ -36,6 +46,7 @@ export function dataSymbolNames(): string[] {
     ...BOOLEANS.keys(),
     ...DOUBLE_CONSTANTS.keys(),
     ...INTEGER_CONSTANTS.keys(),
+    ...TEXT_DATA.keys(),
     ...exportedStringNames().keys(),
     ...BLOCK_KINDS.map((kind) => `__NSConcrete${kind}Block`),
     CONSTANT_STRING_CLASS,
@@ -124,6 +135,11 @@ function scalarData(core: ObjcCore, sources: DataSources) {
     const integer = INTEGER_CONSTANTS.get(name);
     if (integer !== undefined)
       return integers(name, WORD_BYTES, (slot) => memory.write(slot, integer));
+    const characters = TEXT_DATA.get(name);
+    if (characters !== undefined)
+      return integers(name, characters.length + 1, (slot) =>
+        memory.writeBytes(slot, new TextEncoder().encode(characters)),
+      );
     return sources.networkData(name);
   };
 }

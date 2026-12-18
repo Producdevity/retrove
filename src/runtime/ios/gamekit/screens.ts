@@ -17,7 +17,7 @@ export function installGameCenterScreens(host: ServiceHost): void {
       host,
       name,
       {
-        objects: ["category", "leaderboardIdentifier"],
+        objects: ["category", "leaderboardIdentifier", "leaderboardCategory"],
         words: { [delegate]: 0, timeScope: 0, leaderboardTimeScope: 0, viewState: 0 },
       },
       (self) => host.deallocAs(PARENT, self),

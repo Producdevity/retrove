@@ -58,6 +58,10 @@ function installScore(host: ServiceHost): void {
   for (const getter of ["formattedValue", "rank", "playerID", "date"])
     host.method(SCORE, false, getter, () => 0);
   host.method(SCORE, false, "init", (self) => self);
+  host.method(SCORE, false, "initWithLeaderboardIdentifier:forPlayer:", async (self, args) => {
+    await values.hold(self, "category", args(Argument.First));
+    return self;
+  });
   for (const initializer of ["initWithCategory:", "initWithLeaderboardIdentifier:"])
     host.method(SCORE, false, initializer, async (self, args) => {
       await values.hold(self, "category", args(Argument.First));

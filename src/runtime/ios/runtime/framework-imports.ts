@@ -187,7 +187,7 @@ export function collectFunctions(
     commonCrypto(cpu, heap),
     compressionImports(cpu, heap, options.signal),
     pushParserImports(cpu, heap, runner.nested),
-    guestSqlite(cpu, heap, sys, runner.nested, options.diagnostic),
+    guestSqlite(cpu, heap, sys, runner.nested, runner.nestedSync, options.diagnostic),
     remoteGraphics
       ? remoteGraphics.imports(cpu, state)
       : glesImports(cpu, heap, options.graphics, options.diagnostic, {

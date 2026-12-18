@@ -37,9 +37,29 @@ class SecureRandom {
     return word % upper;
   }
 }
+/** SecRandomCopyBytes reports failure with -1 and success with 0. */
+const SEC_RANDOM_FAILURE = -1;
+const SecRandom = { Generator: 0, Count: 1, Bytes: 2 } as const;
 export function secureRandomImports(host: RandomHost, entropy: EntropySource = browserEntropy) {
   const random = new SecureRandom(entropy);
+  const fill = (destination: number, length: number): void => {
+    const buffer = new Uint8Array(Math.min(length, WEB_CRYPTO_QUOTA_BYTES));
+    for (let offset = 0; offset < length; offset += buffer.length) {
+      const bytes = buffer.subarray(0, Math.min(buffer.length, length - offset));
+      entropy(bytes);
+      host.write(destination + offset, bytes);
+    }
+  };
   return {
+    // Only kSecRandomDefault, which is NULL, names a generator.
+    _SecRandomCopyBytes: (args: GuestArguments): number => {
+      const destination = args(SecRandom.Bytes) >>> 0,
+        length = args(SecRandom.Count) >>> 0;
+      if (args(SecRandom.Generator) || destination + length > UINT32_SPAN)
+        return SEC_RANDOM_FAILURE;
+      fill(destination, length);
+      return 0;
+    },
     _arc4random: () => random.next(),
     _arc4random_uniform: (args: GuestArguments) => random.uniform(args(0) >>> 0),
     _arc4random_buf: (args: GuestArguments): void => {
@@ -47,12 +67,7 @@ export function secureRandomImports(host: RandomHost, entropy: EntropySource = b
         length = args(1) >>> 0;
       if (destination + length > UINT32_SPAN)
         throw new RangeError("Random output exceeds guest address space.");
-      const buffer = new Uint8Array(Math.min(length, WEB_CRYPTO_QUOTA_BYTES));
-      for (let offset = 0; offset < length; offset += buffer.length) {
-        const bytes = buffer.subarray(0, Math.min(buffer.length, length - offset));
-        entropy(bytes);
-        host.write(destination + offset, bytes);
-      }
+      fill(destination, length);
     },
   };
 }

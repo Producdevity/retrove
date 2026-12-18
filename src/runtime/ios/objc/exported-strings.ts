@@ -1,4 +1,5 @@
 import { TextureLoaderSymbol } from "../glkit/constants";
+import { GameKitSymbols } from "../gamekit/constants";
 import { AUTHENTICATION_CHANGED } from "../gamekit/offline";
 import { ColorSymbols } from "../../graphics/core-graphics/colors/bindings";
 import { CFNetworkStrings } from "../cfnetwork/bindings";
@@ -17,7 +18,9 @@ import { XML_ERROR_DOMAIN } from "../foundation/xml/types";
 import { AudioSessionSymbols } from "../media/audio-session-symbols";
 import { MovieNotification, MovieUserInfo } from "../media/movie-playback";
 import { MusicPlayerSymbols } from "../media/music-player";
+import { MediaPlayerSymbols } from "../media/player-symbols";
 import { SecuritySymbols } from "../security/constants";
+import { StoreKitSymbols } from "../storekit/constants";
 import { AccountSymbols } from "../services/accounts";
 import { LocationSymbols } from "../services/core-location";
 import { MotionSymbols } from "../services/core-motion";
@@ -144,6 +147,9 @@ export function exportedStringNames(): Map<string, string> {
   });
   add({ ...AccountSymbols, ...EventSymbols });
   add(SecuritySymbols);
+  add(MediaPlayerSymbols);
+  add(StoreKitSymbols);
+  add(GameKitSymbols);
   add(KeyValueSymbols);
   add(AudioSessionSymbols);
   add(LocaleSymbols);

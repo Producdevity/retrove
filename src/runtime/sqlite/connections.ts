@@ -17,6 +17,8 @@ export interface SqliteHost {
   readFile(path: string): Promise<Uint8Array | undefined>;
   writeFile(path: string, bytes: Uint8Array): Promise<void>;
   callGuest(implementation: number, args: readonly number[]): Promise<number>;
+  /** Runs guest code to completion while SQLite, which cannot wait, is mid-call. */
+  callGuestSync(implementation: number, args: readonly number[]): number;
   engine(): Promise<SqliteEngine>;
   warn(message: string, details: Record<string, unknown>): void;
 }
@@ -62,6 +64,11 @@ export class SqliteObjects {
   }
   connection(handle: number): Connection | undefined {
     return this.connections.get(handle);
+  }
+  /** The connection owning a SQLite database pointer. */
+  byDatabase(db: number): Connection | undefined {
+    for (const connection of this.connections.values()) if (connection.db === db) return connection;
+    return undefined;
   }
   statement(handle: number): Statement | undefined {
     return this.statements.get(handle);

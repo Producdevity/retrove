@@ -7,6 +7,7 @@ import { protocolRegistrationImports } from "./protocol-registration";
 import { propertyAttributeImports } from "./property-attributes";
 import { propertyListImports } from "./property-lists";
 import { protocolMethodImports } from "./protocol-methods";
+import { unavailableSecurityImports } from "../security/unavailable";
 import { reflectionImports } from "./reflection";
 import { runtimeMethodImports } from "./runtime-methods";
 import type { GuestFunctions } from "./runtime-functions";
@@ -74,5 +75,6 @@ export function introspectionFunctions(
       selector: registry.selector,
     }),
     ...frameworks.security,
+    ...unavailableSecurityImports({ write: memory.write }),
   };
 }

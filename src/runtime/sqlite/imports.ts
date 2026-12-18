@@ -1,12 +1,24 @@
 import type { GuestArguments } from "../ios/objc/host";
-import { OpenFlag, SqliteCode } from "./engine";
+import { OpenFlag, SQLITE_VERSION, SqliteCode } from "./engine";
 import { SqliteObjects, type Connection, type SqliteHost } from "./connections";
 import { statementImports, type SqliteImports } from "./statements";
+import { backupImports } from "./backup";
+import { blobImports } from "./blob";
+import { connectionExtras } from "./connection-extras";
+import { auxdataImports } from "./auxdata";
+import { functionImports } from "./functions";
+import { GuestCopies } from "./guest-copies";
+import { hookImports } from "./hooks";
+import { printfImports } from "./printf";
+import { processExtras } from "./process-extras";
+import { statementExtras } from "./statement-extras";
+import { tableImports } from "./table";
+import { Trampolines } from "./trampoline";
+import { AggregateContexts, valueImports } from "./values";
 
 export type { SqliteHost } from "./connections";
 const INT64_BITS = 64;
 const Arg = { First: 0, Second: 1, Third: 2, Fourth: 3, Fifth: 4 } as const;
-const VERSION = "3.54.1";
 const VERSION_NUMBER = 3_054_001;
 const THREADSAFE = 1;
 const WORD = 4;
@@ -14,22 +26,52 @@ const ENCODER = new TextEncoder();
 
 /** libsqlite3.dylib for guest apps, backed by SQLite compiled to WebAssembly. */
 export function sqliteImports(host: SqliteHost): SqliteImports {
-  let objects: SqliteObjects | undefined;
+  const state: State = { objects: undefined };
   const ready = (): SqliteObjects => {
-    if (!objects) throw new Error("SQLite was used before a database was opened.");
-    return objects;
+    if (!state.objects) throw new Error("SQLite was used before a database was opened.");
+    return state.objects;
   };
+  const core = coreImports(host, state, ready);
+  const copies = new GuestCopies(host);
+  const aggregates = new AggregateContexts(ready);
+  let trampolines: Trampolines | undefined;
+  const services = {
+    ready,
+    aggregates,
+    trampolines: () => (trampolines ??= new Trampolines(ready().engine)),
+  };
+  return {
+    ...core,
+    ...statementExtras(ready, core),
+    ...connectionExtras(ready, copies),
+    ...processExtras(ready, copies),
+    ...valueImports(ready, copies, aggregates),
+    ...functionImports(services),
+    ...hookImports(services),
+    ...auxdataImports(services),
+    ...printfImports(host),
+    ...blobImports(ready),
+    ...backupImports(ready),
+    ...tableImports(ready),
+  };
+}
+
+interface State {
+  objects: SqliteObjects | undefined;
+}
+
+function coreImports(host: SqliteHost, state: State, ready: () => SqliteObjects): SqliteImports {
   const open = async (path: number, output: number, flags: number) => {
-    objects ??= new SqliteObjects(host, await host.engine());
-    const { code, handle } = await objects.open(path, flags);
+    state.objects ??= new SqliteObjects(host, await host.engine());
+    const { code, handle } = await state.objects.open(path, flags);
     if (output) host.write(output, handle);
     return code;
   };
   const withConnection =
     (use: (connection: Connection, objects: SqliteObjects) => number | bigint) =>
     (a: GuestArguments) => {
-      const connection = objects?.connection(a(Arg.First));
-      return connection && objects ? use(connection, objects) : SqliteCode.Misuse;
+      const connection = state.objects?.connection(a(Arg.First));
+      return connection && state.objects ? use(connection, state.objects) : SqliteCode.Misuse;
     };
   let version = 0;
   return {
@@ -59,14 +101,16 @@ export function sqliteImports(host: SqliteHost): SqliteImports {
   };
 
   async function close(a: GuestArguments, deferred: boolean) {
-    const connection = objects?.connection(a(Arg.First));
+    const connection = state.objects?.connection(a(Arg.First));
     if (!a(Arg.First)) return SqliteCode.Ok;
-    return connection && objects ? objects.close(connection, deferred) : SqliteCode.Misuse;
+    return connection && state.objects
+      ? state.objects.close(connection, deferred)
+      : SqliteCode.Misuse;
   }
 }
 
 function stringOnce(host: SqliteHost): number {
-  const bytes = ENCODER.encode(VERSION);
+  const bytes = ENCODER.encode(SQLITE_VERSION);
   const pointer = host.allocate(bytes.length + 1);
   host.writeBytes(pointer, bytes);
   host.writeBytes(pointer + bytes.length, new Uint8Array(1));

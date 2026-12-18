@@ -1,6 +1,6 @@
 import { Argument } from "../objc/host";
 import type { ServiceHost } from "../services/host";
-import { STORE_ERROR_DOMAIN, StoreError } from "../services/store-kit";
+import { STORE_ERROR_DOMAIN, StoreError } from "./constants";
 
 const QUEUE_CLASS = "SKPaymentQueue";
 const TRANSACTION_CLASS = "SKPaymentTransaction";
@@ -46,11 +46,15 @@ export function installPaymentQueue(host: ServiceHost): void {
     const transaction = args(Argument.First);
     if (pending.delete(transaction)) await host.release(transaction);
   });
-  host.method(QUEUE_CLASS, false, "restoreCompletedTransactions", () =>
+  const restore = () =>
     notify("paymentQueue:restoreCompletedTransactionsFailedWithError:", () =>
       host.error(StoreError.Unknown, STORE_ERROR_DOMAIN),
-    ),
-  );
+    );
+  host.method(QUEUE_CLASS, false, "restoreCompletedTransactions", restore);
+  host.method(QUEUE_CLASS, false, "restoreCompletedTransactionsWithApplicationUsername:", restore);
+  // Downloads belong to purchased transactions, and none succeeds, so there is nothing to control.
+  for (const name of ["startDownloads:", "pauseDownloads:", "resumeDownloads:", "cancelDownloads:"])
+    host.method(QUEUE_CLASS, false, name, () => undefined);
 }
 
 /** SKPaymentTransaction; returns a factory for failed transactions the caller owns. */
@@ -65,6 +69,7 @@ function installTransactions(host: ServiceHost): (payment: number) => number {
     "transactionDate",
     "transactionReceipt",
     "originalTransaction",
+    "downloads",
   ])
     host.method(TRANSACTION_CLASS, false, absent, () => 0);
   host.method(TRANSACTION_CLASS, false, "dealloc", async (self) => {

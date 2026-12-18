@@ -12,6 +12,7 @@ export const MusicPlayerSymbols = {
 const CLASS = "MPMusicPlayerController";
 const PlaybackState = { Stopped: 0 } as const;
 const MusicMode = { Default: 0 } as const;
+const NOT_FOUND = 0x7fffffff;
 
 /**
  * MPMusicPlayerController without a media library: the browser has no iPod library, so the
@@ -39,6 +40,15 @@ export function installMusicPlayer(
   for (const getter of ["shuffleMode", "repeatMode"])
     host.method(CLASS, false, getter, () => MusicMode.Default);
   host.method(CLASS, false, "currentPlaybackTime", () => doubleBits(0));
+  host.method(CLASS, false, "indexOfNowPlayingItem", () => NOT_FOUND);
+  host.method(CLASS, false, "isPreparedToPlay", () => 0);
+  host.method(CLASS, false, "prepareToPlay", () => undefined);
+  let rate = 1;
+  host.method(CLASS, false, "currentPlaybackRate", () => floatBits(rate));
+  host.method(CLASS, false, "setCurrentPlaybackRate:", (_, args) => {
+    const value = floatFromBits(args(0));
+    if (Number.isFinite(value)) rate = value;
+  });
   for (const selector of [
     "play",
     "pause",

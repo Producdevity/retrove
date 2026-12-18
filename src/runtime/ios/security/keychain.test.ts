@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vite-plus/test";
-import { Keychain, type KeychainAttributes } from "./keychain";
+import { Keychain, persistentReference, type KeychainAttributes } from "./keychain";
 import { SecurityKey as Key, SecurityValue, SecurityStatus } from "./constants";
 function fixture(initial: unknown = []) {
   let saved: unknown = structuredClone(initial);
@@ -103,4 +103,18 @@ test("internet passwords are keyed by server, domain and port, with numeric attr
   await expect(x.store.add({ ...login, [Key.Port]: "443" })).rejects.toMatchObject({
     status: SecurityStatus.Decode,
   });
+});
+test("a persistent reference selects its item and survives other updates", async () => {
+  const x = fixture();
+  await x.store.add(item);
+  await x.store.add({ ...item, [Key.Account]: "other" });
+  const reference = persistentReference(item);
+  expect(persistentReference({ ...item, [Key.Data]: Uint8Array.of(9) })).toEqual(reference);
+  expect(persistentReference({ ...item, [Key.Account]: "other" })).not.toEqual(reference);
+  expect(await x.store.query({}, reference)).toEqual([item]);
+  await x.store.update({}, { [Key.Data]: Uint8Array.of(8) }, reference);
+  expect((await x.store.query({}, reference))[0]?.[Key.Data]).toEqual(Uint8Array.of(8));
+  await x.store.delete({}, reference);
+  expect(await x.store.query({}, reference)).toEqual([]);
+  expect(await x.store.query({})).toHaveLength(1);
 });
