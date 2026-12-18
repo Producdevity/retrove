@@ -190,7 +190,11 @@ export function linkGuest(context: ImportContext, layers: Layers) {
   layers.system.sys.symbols.resolve = (name) => {
     const { address, host } = lookup.find(name);
     if (address !== null && address !== undefined) return address;
-    return host ? gates.hostGate({ name, library: "Retrove" }, host) : undefined;
+    if (!host) return undefined;
+    const gate = gates.hostGate({ name, library: "Retrove" }, host);
+    // Without this the GL owner still answers, but through a main-thread round trip.
+    if (name.startsWith("_gl")) state.parts.remoteGraphics?.publishGates(gates.stubs);
+    return gate;
   };
   const load = loadImage(context, lookup, memory);
   state.parts.remoteGraphics?.publishGates(gates.stubs);
