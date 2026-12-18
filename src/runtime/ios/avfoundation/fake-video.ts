@@ -4,6 +4,14 @@ const READY_ENOUGH = 4;
 /** Lets the double stand where the page would hand over a real element. */
 const asElement = (_value: object): _value is HTMLElement => true;
 
+export interface FakeMedia {
+  readonly width: number;
+  readonly height: number;
+  readonly seconds: number;
+  /** Keeps the media from loading until `release` is called. */
+  readonly held?: boolean;
+}
+
 /** A media element that loads on the next turn and plays only as far as the test advances it. */
 export class FakeVideo extends EventTarget implements VideoSurface {
   #source = "";
@@ -22,10 +30,11 @@ export class FakeVideo extends EventTarget implements VideoSurface {
   readonly hidden = false;
   disposed = false;
   buffered = { length: 0, start: () => 0, end: () => 0 };
-  readonly mediaSize: { width: number; height: number; seconds: number };
+  readonly mediaSize: FakeMedia;
   #time = 0;
+  #pending = false;
 
-  constructor(size = { width: 640, height: 360, seconds: 10 }) {
+  constructor(size: FakeMedia = { width: 640, height: 360, seconds: 10 }) {
     super();
     this.mediaSize = size;
   }
@@ -35,7 +44,8 @@ export class FakeVideo extends EventTarget implements VideoSurface {
   }
   set src(value: string) {
     this.#source = value;
-    if (value) this.#load();
+    if (value) this.#pending = true;
+    if (value && !this.mediaSize.held) this.release();
   }
 
   get currentTime(): number {
@@ -47,7 +57,10 @@ export class FakeVideo extends EventTarget implements VideoSurface {
     setImmediate(() => this.dispatchEvent(new Event("seeked")));
   }
 
-  #load(): void {
+  /** Lets a held load finish. */
+  release(): void {
+    if (!this.#pending) return;
+    this.#pending = false;
     queueMicrotask(() => {
       this.duration = this.mediaSize.seconds;
       this.videoWidth = this.mediaSize.width;
@@ -57,6 +70,10 @@ export class FakeVideo extends EventTarget implements VideoSurface {
       for (const name of ["loadedmetadata", "loadeddata", "canplay"])
         this.dispatchEvent(new Event(name));
     });
+  }
+
+  canPlayType(type: string): string {
+    return type.startsWith("video/") || type === "audio/mpeg" ? "maybe" : "";
   }
 
   fail(code: number): void {

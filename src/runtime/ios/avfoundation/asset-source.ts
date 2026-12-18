@@ -3,7 +3,7 @@ import type { VideoArchive } from "../media/video-source";
 import { AvError, KeyStatus, MediaType } from "./constants";
 import { MediaFailure } from "./element";
 import type { VideoNode } from "./element";
-import { probeTracks } from "./track-probe";
+import { IDENTITY_TRANSFORM, probeTracks, UNDETERMINED_LANGUAGE } from "./track-probe";
 import type { TrackInfo } from "./track-probe";
 
 export interface AssetInfo {
@@ -135,6 +135,9 @@ function elementTracks(size: { width: number; height: number }, duration: number
       timescale: 0,
       duration: Number.isFinite(duration) ? duration : 0,
       frameRate: 0,
+      transform: IDENTITY_TRANSFORM,
+      dataBytes: 0,
+      language: UNDETERMINED_LANGUAGE,
     },
   ];
 }

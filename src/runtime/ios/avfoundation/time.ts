@@ -17,6 +17,9 @@ const INT64_BITS = 64;
 /** Words a CMTime takes in an argument list. */
 export const TIME_WORDS = TIME_BYTES / WORD_BYTES;
 
+/** Bytes of a CMTimeRange: two CMTimes. */
+export const TIME_RANGE_BYTES = TIME_BYTES + TIME_BYTES;
+
 export type Time = Parts;
 export { INVALID_TIME };
 
@@ -69,4 +72,16 @@ export function writeTimeRange(
 export function writeSize(host: Writer, destination: number, width: number, height: number): void {
   host.write(destination, floatBits(width));
   host.write(destination + WORD_BYTES, floatBits(height));
+}
+
+/** Writes a CGAffineTransform: a, b, c, d, tx and ty as floats. */
+export function writeTransform(
+  host: Writer,
+  destination: number,
+  transform: { a: number; b: number; c: number; d: number; tx: number; ty: number },
+): void {
+  const { a, b, c, d, tx, ty } = transform;
+  [a, b, c, d, tx, ty].forEach((entry, index) =>
+    host.write(destination + index * WORD_BYTES, floatBits(entry)),
+  );
 }

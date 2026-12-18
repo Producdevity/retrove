@@ -10,9 +10,12 @@ import {
   PlayerNotification,
 } from "./constants";
 import type { AvHost } from "./host";
+import { installItemExtras, releaseItemExtras, storeLoadedKeys } from "./item-extras";
 import { ItemMedia } from "./item-media";
+import { installItemTracks } from "./item-tracks";
 import type { ItemChange } from "./item-media";
 import {
+  INVALID_TIME,
   readTime,
   secondsTime,
   timeSeconds,
@@ -50,6 +53,12 @@ function createItem(host: AvHost, registry: AvRegistry, self: number, asset: num
     likelyToKeepUp: false,
     bufferEmpty: true,
     bufferFull: false,
+    forwardEnd: INVALID_TIME,
+    reverseEnd: INVALID_TIME,
+    props: new Map(),
+    seekWaitsForComposition: false,
+    outputs: [],
+    tracks: [],
   };
   registry.items.set(self, state);
   media.subscribe((change) => deliver(host, registry, self, change));
@@ -134,28 +143,26 @@ function installFactories(host: AvHost, registry: AvRegistry): void {
     void host.release(asset);
     return item;
   };
-  for (const [selector, asset] of [
-    ["playerItemWithURL:", false],
-    ["playerItemWithAsset:", true],
-    ["playerItemWithAsset:automaticallyLoadedAssetKeys:", true],
+  const make = (self: number, args: GuestArguments, asset: boolean, keys: boolean): number => {
+    const argument = args(Argument.First);
+    const item = asset ? createItem(host, registry, self, argument) : fromURL(self, argument);
+    if (keys) storeLoadedKeys(host, registry, item, args(Argument.Second));
+    return item;
+  };
+  for (const [selector, asset, keys] of [
+    ["playerItemWithURL:", false, false],
+    ["playerItemWithAsset:", true, false],
+    ["playerItemWithAsset:automaticallyLoadedAssetKeys:", true, true],
   ] as const)
-    host.method(AvClass.Item, true, selector, (klass, args) => {
-      const self = host.alloc(klass);
-      const argument = args(Argument.First);
-      return host.autorelease(
-        asset ? createItem(host, registry, self, argument) : fromURL(self, argument),
-      );
-    });
-  for (const [selector, asset] of [
-    ["initWithURL:", false],
-    ["initWithAsset:", true],
-    ["initWithAsset:automaticallyLoadedAssetKeys:", true],
-  ] as const)
-    host.method(AvClass.Item, false, selector, (self, args) =>
-      asset
-        ? createItem(host, registry, self, args(Argument.First))
-        : fromURL(self, args(Argument.First)),
+    host.method(AvClass.Item, true, selector, (klass, args) =>
+      host.autorelease(make(host.alloc(klass), args, asset, keys)),
     );
+  for (const [selector, asset, keys] of [
+    ["initWithURL:", false, false],
+    ["initWithAsset:", true, false],
+    ["initWithAsset:automaticallyLoadedAssetKeys:", true, true],
+  ] as const)
+    host.method(AvClass.Item, false, selector, (self, args) => make(self, args, asset, keys));
 }
 
 function installState(host: AvHost, registry: AvRegistry): void {
@@ -203,6 +210,8 @@ export function installItems(host: AvHost, registry: AvRegistry): void {
   installFactories(host, registry);
   installState(host, registry);
   installSeeking(host, registry);
+  installItemExtras(host, registry, (self, asset) => createItem(host, registry, self, asset));
+  installItemTracks(host, registry);
   host.structure(
     AvClass.Item,
     false,
@@ -236,6 +245,7 @@ export function installItems(host: AvHost, registry: AvRegistry): void {
       state.media.close();
       await host.release(state.asset);
       await host.release(state.error);
+      await releaseItemExtras(host, state);
     }
     host.destroy(self);
   });

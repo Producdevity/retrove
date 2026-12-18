@@ -3,6 +3,7 @@ import type { HostMethod, HostResult, StructureMethod } from "../objc/host";
 import { ResumeRequests } from "../media/resume-requests";
 import type { AssetLocation } from "./asset-source";
 import { FakeVideo } from "./fake-video";
+import type { FakeMedia } from "./fake-video";
 import { installAvFoundation } from "./install";
 import { movieFile } from "./mp4-fixture";
 import { secondsTime, timeWords } from "./time";
@@ -23,7 +24,7 @@ export interface Posted {
 export type Implementation = HostMethod | StructureMethod;
 
 /** The runtime pieces AVFoundation uses, recording what it does so tests can look. */
-export function setup(media = { width: 640, height: 360, seconds: 10 }) {
+export function setup(media: FakeMedia = { width: 640, height: 360, seconds: 10 }) {
   const methods = new Map<string, Implementation>();
   const parents = new Map<string, string>();
   const classes = new Map<string, number>();

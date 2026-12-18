@@ -5,6 +5,7 @@ import { structureMethod } from "../uikit/host";
 import { createAsset } from "./asset";
 import { AvClass, PlayerStatus } from "./constants";
 import type { AvHost } from "./host";
+import { installPlayerExtras } from "./player-extras";
 import { installObservers } from "./player-observers";
 import { PlayerControl } from "./player-control";
 import { readTime, secondsTime, timeSeconds, writeTime, TIME_WORDS } from "./time";
@@ -132,6 +133,7 @@ export function installPlayers(host: AvHost, registry: AvRegistry): void {
   installFactories(host, registry);
   installTransport(host, registry);
   installObservers(host, registry);
+  installPlayerExtras(host, registry);
   for (const [selector, handler] of SEEK_VARIANTS)
     host.method(AvClass.Player, false, selector, (self, args) => {
       void seekPlayer(host, registry, self, args, handler === undefined ? 0 : args(handler));

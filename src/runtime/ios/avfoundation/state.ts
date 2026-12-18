@@ -1,4 +1,5 @@
 import type { AssetSource } from "./asset-source";
+import type { Time } from "./time";
 import type { TrackInfo } from "./track-probe";
 import type { ItemMedia } from "./item-media";
 import type { PlayerControl } from "./player-control";
@@ -12,6 +13,16 @@ export interface AssetState {
 export interface TrackState {
   readonly asset: number;
   readonly info: TrackInfo;
+  /** AVAssetTrackSegment objects, created when first asked for. */
+  readonly segments: number[];
+}
+export interface SegmentState {
+  readonly start: number;
+  readonly duration: number;
+}
+export interface ItemTrackState {
+  readonly assetTrack: number;
+  enabled: boolean;
 }
 export interface ItemState {
   readonly asset: number;
@@ -22,6 +33,15 @@ export interface ItemState {
   likelyToKeepUp: boolean;
   bufferEmpty: boolean;
   bufferFull: boolean;
+  forwardEnd: Time;
+  reverseEnd: Time;
+  /** Retained objects the app stored on the item, by property name. */
+  readonly props: Map<string, number>;
+  seekWaitsForComposition: boolean;
+  /** Retained AVPlayerItemOutput objects. */
+  outputs: number[];
+  /** AVPlayerItemTrack objects, created once the asset's tracks are known. */
+  tracks: number[];
 }
 export interface LayerState {
   player: number;
@@ -34,6 +54,8 @@ export interface LayerState {
 export class AvRegistry {
   readonly assets = new Map<number, AssetState>();
   readonly tracks = new Map<number, TrackState>();
+  readonly segments = new Map<number, SegmentState>();
+  readonly itemTracks = new Map<number, ItemTrackState>();
   readonly items = new Map<number, ItemState>();
   readonly players = new Map<number, PlayerControl>();
   readonly layers = new Map<number, LayerState>();

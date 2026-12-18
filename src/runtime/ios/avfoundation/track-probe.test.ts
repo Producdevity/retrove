@@ -13,8 +13,22 @@ test("a movie box lists each track with its handler, size, duration and frame ra
     timescale: 600,
     duration: 10,
     frameRate: 30,
+    dataBytes: 300000,
+    language: "eng",
+    transform: { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 },
   });
-  expect(audio).toMatchObject({ id: 2, mediaType: "soun", width: 0, timescale: 44100 });
+  expect(audio).toMatchObject({
+    id: 2,
+    mediaType: "soun",
+    width: 0,
+    timescale: 44100,
+    dataBytes: 0,
+  });
+});
+
+test("a rotated video track reports its display matrix", async () => {
+  const [video] = await probeTracks(new Blob([movieFile(true)]));
+  expect(video?.transform).toEqual({ a: 0, b: 1, c: -1, d: 0, tx: 0, ty: 0 });
 });
 
 test("a file without a movie box has no tracks", async () => {

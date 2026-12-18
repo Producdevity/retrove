@@ -26,6 +26,11 @@ type Listener = (change: ItemChange) => void;
 const MediaCode = { Decode: 3, NotSupported: 4 } as const;
 const MIN_RATE = 0.0625;
 const MAX_RATE = 16;
+const MILLISECONDS = 1000;
+/** How close to its end time playback has to be to stop there. */
+const END_TOLERANCE = 0.002;
+/** Events after which the distance to the end time is worked out again. */
+const LIMIT_EVENTS = ["playing", "pause", "seeked", "timeupdate", "ratechange"] as const;
 const REFRESH_EVENTS = [
   "loadedmetadata",
   "loadeddata",
@@ -62,6 +67,9 @@ export class ItemMedia {
   #wantsPlay = false;
   #start = 0;
   #seek: ((finished: boolean) => void) | undefined;
+  #limit = Number.POSITIVE_INFINITY;
+  #limited = false;
+  #limitTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly options: MediaOptions) {
     const { video, diagnostic } = options;
@@ -82,6 +90,7 @@ export class ItemMedia {
     surface.addEventListener("error", this.#errored);
     surface.addEventListener("ended", () => this.#emit("ended"));
     surface.addEventListener("seeked", this.#seeked);
+    for (const name of LIMIT_EVENTS) surface.addEventListener(name, this.#checkLimit);
     surface.addEventListener("playing", () => this.#emit("playing"));
     surface.addEventListener("pause", () => this.#emit("paused"));
     surface.addEventListener("waiting", () => this.#emit("stalled"));
@@ -99,7 +108,7 @@ export class ItemMedia {
     return this.options.video.node;
   }
   get atEnd(): boolean {
-    return this.surface.ended;
+    return this.surface.ended || this.#limited;
   }
   get seconds(): number {
     return this.surface.currentTime;
@@ -140,9 +149,17 @@ export class ItemMedia {
     return new Promise((resolve) => {
       this.#seek = resolve;
       const target = this.#clamp(seconds);
+      if (target < this.#limit) this.#limited = false;
       if (this.#opened) this.surface.currentTime = target;
       else this.#start = target;
     });
+  }
+
+  /** Stops forward playback at `seconds`; NaN or infinity removes the limit. */
+  setEndLimit(seconds: number): void {
+    this.#limit = Number.isNaN(seconds) ? Number.POSITIVE_INFINITY : seconds;
+    this.#limited = false;
+    this.#checkLimit();
   }
 
   cancelSeeks(): void {
@@ -155,6 +172,7 @@ export class ItemMedia {
     if (this.#closed) return;
     this.#closed = true;
     this.cancelSeeks();
+    clearTimeout(this.#limitTimer);
     this.#playback.close();
     this.#listeners.clear();
     this.options.resume(false);
@@ -181,6 +199,21 @@ export class ItemMedia {
   #emit(change: ItemChange): void {
     for (const listener of [...this.#listeners]) listener(change);
   }
+
+  readonly #checkLimit = (): void => {
+    clearTimeout(this.#limitTimer);
+    const { surface } = this;
+    if (this.#closed || !Number.isFinite(this.#limit) || surface.paused || this.#limited) return;
+    const remaining = this.#limit - surface.currentTime;
+    if (remaining > END_TOLERANCE) {
+      const wait = (remaining / Math.max(surface.playbackRate, MIN_RATE)) * MILLISECONDS;
+      this.#limitTimer = setTimeout(this.#checkLimit, wait);
+      return;
+    }
+    this.#limited = true;
+    this.#playback.pause();
+    this.#emit("ended");
+  };
 
   readonly #open = (href: string): void => {
     if (this.#closed) return;
