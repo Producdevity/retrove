@@ -80,6 +80,7 @@ export function systemLayer(context: ImportContext) {
     read: (p, n) => cpu.read(p, n),
     readWord: (p) => read32(cpu, p),
     writeWord: (p, v) => write32(cpu, p, v),
+    write: (p, bytes) => cpu.write(p, bytes),
     text: (p) => readString(cpu, p),
     string: (s) => heap.string(s),
     allocate: (n) => heap.zero(n),

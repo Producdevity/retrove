@@ -124,3 +124,18 @@ export function setVector(source: Source, name: number, value: Vector3): void {
   }
   source.reschedule();
 }
+export function isVectorProperty(name: number): boolean {
+  return name === AL.Position || name === AL.Direction || name === AL.Velocity;
+}
+export function sourceVector(source: Source, name: number): Vector3 {
+  switch (name) {
+    case AL.Position:
+      return source.position;
+    case AL.Direction:
+      return source.direction;
+    case AL.Velocity:
+      return source.velocity;
+    default:
+      throw new OpenALError(ALError.InvalidEnum);
+  }
+}

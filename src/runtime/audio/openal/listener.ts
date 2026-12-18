@@ -100,3 +100,49 @@ export function listenerImports(runtime: OpenALRuntime): Record<string, ALFuncti
     _alGetListenerfv: (args) => write(args(Arg.Value), get(runtime, args(Arg.Parameter))),
   };
 }
+
+/** The integer listener calls: OpenAL 1.1 defines integer forms only for vectors. */
+export function listenerIntegerImports(runtime: OpenALRuntime): Record<string, ALFunction> {
+  const integers = (pointer: number, length: number): number[] => {
+    if (!pointer) throw new OpenALError(ALError.InvalidValue);
+    const bytes = runtime.host.read(pointer, length * WORD_BYTES),
+      view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return Array.from({ length }, (_, index) => view.getInt32(index * WORD_BYTES, true));
+  };
+  const setIntegers = (name: number, values: readonly number[]): void => {
+    if (name === AL.Gain) throw new OpenALError(ALError.InvalidEnum);
+    set(runtime, name, values);
+  };
+  const getIntegers = (name: number): number[] => {
+    if (name === AL.Gain) throw new OpenALError(ALError.InvalidEnum);
+    return get(runtime, name).map((value) => Math.trunc(value));
+  };
+  const write = (pointer: number, values: readonly number[]) =>
+    values.forEach((value, index) => runtime.host.writeWord(pointer + index * WORD_BYTES, value));
+  return {
+    _alListeneri: () => {
+      throw new OpenALError(ALError.InvalidEnum);
+    },
+    _alListener3i: (args) =>
+      setIntegers(
+        args(Arg.Parameter),
+        [Arg.Value, Arg.Y, Arg.Z].map((index) => args(index) | 0),
+      ),
+    _alListeneriv: (args) =>
+      setIntegers(args(Arg.Parameter), integers(args(Arg.Value), count(args(Arg.Parameter)))),
+    _alGetListeneri: (args) => {
+      if (!args(Arg.Value)) throw new OpenALError(ALError.InvalidValue);
+      throw new OpenALError(ALError.InvalidEnum);
+    },
+    _alGetListener3i: (args) => {
+      const values = getIntegers(args(Arg.Parameter)).slice(0, VECTOR_FLOATS);
+      if (!args(Arg.Value) || !args(Arg.Y) || !args(Arg.Z))
+        throw new OpenALError(ALError.InvalidValue);
+      values.forEach((value, index) => write(args(Arg.Value + index), [value]));
+    },
+    _alGetListeneriv: (args) => {
+      if (!args(Arg.Value)) throw new OpenALError(ALError.InvalidValue);
+      write(args(Arg.Value), getIntegers(args(Arg.Parameter)));
+    },
+  };
+}

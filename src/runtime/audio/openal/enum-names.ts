@@ -1,4 +1,4 @@
-import { AL, ALError, PCMFormat } from "./constants";
+import { AL, ALC, ALCError, ALError, DistanceModel, PCMFormat } from "./constants";
 
 /** The OpenAL 1.1 enumerant names alGetEnumValue resolves. */
 export const AL_ENUM_VALUES: ReadonlyMap<string, number> = new Map<string, number>([
@@ -50,8 +50,45 @@ export const AL_ENUM_VALUES: ReadonlyMap<string, number> = new Map<string, numbe
   ["AL_BITS", AL.Bits],
   ["AL_CHANNELS", AL.Channels],
   ["AL_SIZE", AL.Size],
+  ["AL_DOPPLER_FACTOR", AL.DopplerFactor],
+  ["AL_DOPPLER_VELOCITY", AL.DopplerVelocity],
+  ["AL_SPEED_OF_SOUND", AL.SpeedOfSound],
+  ["AL_DISTANCE_MODEL", AL.DistanceModel],
+  ["AL_INVERSE_DISTANCE", DistanceModel.Inverse],
+  ["AL_INVERSE_DISTANCE_CLAMPED", DistanceModel.InverseClamped],
+  ["AL_LINEAR_DISTANCE", DistanceModel.Linear],
+  ["AL_LINEAR_DISTANCE_CLAMPED", DistanceModel.LinearClamped],
+  ["AL_EXPONENT_DISTANCE", DistanceModel.Exponent],
+  ["AL_EXPONENT_DISTANCE_CLAMPED", DistanceModel.ExponentClamped],
   ["AL_VENDOR", AL.Vendor],
   ["AL_VERSION", AL.Version],
   ["AL_RENDERER", AL.Renderer],
   ["AL_EXTENSIONS", AL.Extensions],
+]);
+
+/** The ALC enumerant names alcGetEnumValue resolves. */
+export const ALC_ENUM_VALUES: ReadonlyMap<string, number> = new Map<string, number>([
+  ["ALC_FALSE", 0],
+  ["ALC_TRUE", 1],
+  ["ALC_NO_ERROR", 0],
+  ["ALC_INVALID_DEVICE", ALCError.InvalidDevice],
+  ["ALC_INVALID_CONTEXT", ALCError.InvalidContext],
+  ["ALC_INVALID_ENUM", ALCError.InvalidEnum],
+  ["ALC_INVALID_VALUE", ALCError.InvalidValue],
+  ["ALC_OUT_OF_MEMORY", ALCError.OutOfMemory],
+  ["ALC_MAJOR_VERSION", ALC.MajorVersion],
+  ["ALC_MINOR_VERSION", ALC.MinorVersion],
+  ["ALC_ATTRIBUTES_SIZE", ALC.AttributesSize],
+  ["ALC_ALL_ATTRIBUTES", ALC.AllAttributes],
+  ["ALC_DEFAULT_DEVICE_SPECIFIER", ALC.DefaultDevice],
+  ["ALC_DEVICE_SPECIFIER", ALC.Device],
+  ["ALC_EXTENSIONS", ALC.Extensions],
+  ["ALC_FREQUENCY", ALC.Frequency],
+  ["ALC_REFRESH", ALC.Refresh],
+  ["ALC_SYNC", ALC.Sync],
+  ["ALC_MONO_SOURCES", ALC.MonoSources],
+  ["ALC_STEREO_SOURCES", ALC.StereoSources],
+  ["ALC_CAPTURE_DEVICE_SPECIFIER", ALC.CaptureDeviceSpecifier],
+  ["ALC_CAPTURE_DEFAULT_DEVICE_SPECIFIER", ALC.CaptureDefaultDeviceSpecifier],
+  ["ALC_CAPTURE_SAMPLES", ALC.CaptureSamples],
 ]);

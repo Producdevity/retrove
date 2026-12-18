@@ -5,11 +5,13 @@ import type { AudioOutput } from "./output";
 import type { PCM } from "./pcm";
 import type { Source } from "./source";
 import type { ListenerState } from "./listener";
-export type ALFunction = (args: GuestArguments) => number | void;
+import type { GlobalState } from "./global-state";
+export type ALFunction = (args: GuestArguments) => number | bigint | void;
 export interface OpenALHost {
   read(pointer: number, length: number): Uint8Array;
   readWord(pointer: number): number;
   writeWord(pointer: number, value: number): void;
+  write(pointer: number, bytes: Uint8Array): void;
   text(pointer: number): string;
   string(value: string): number;
   allocate(bytes: number): number;
@@ -28,6 +30,7 @@ export interface Context {
   suspended: boolean;
   error: number;
   readonly listener: ListenerState;
+  readonly globals: GlobalState;
 }
 export const EMPTY_PCM: PCM = { channels: [], frames: 0, rate: 0, sampleBytes: 0, duration: 0 };
 export class OpenALRuntime {

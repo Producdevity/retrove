@@ -1,8 +1,22 @@
 import { AL, ALError, MAX_BUFFER_BYTES, OpenALError } from "./constants";
-import { decodePCM, pcmBits, pcmBytes } from "./pcm";
+import { decodePCM, pcmBits, pcmBytes, type PCM } from "./pcm";
 import { EMPTY_PCM, type ALFunction, type OpenALRuntime } from "./runtime";
 import { WORD_BYTES } from "../../ios/abi/scalars";
 const Upload = { Buffer: 0, Format: 1, Data: 2, Size: 3, Rate: 4 } as const;
+export function bufferInteger(pcm: PCM, name: number): number {
+  switch (name) {
+    case AL.Frequency:
+      return pcm.rate;
+    case AL.Bits:
+      return pcmBits(pcm);
+    case AL.Channels:
+      return pcm.channels.length;
+    case AL.Size:
+      return pcmBytes(pcm);
+    default:
+      throw new OpenALError(ALError.InvalidEnum);
+  }
+}
 export function bufferImports(runtime: OpenALRuntime): Record<string, ALFunction> {
   const host = runtime.host;
   const upload: ALFunction = (args) => {
@@ -42,26 +56,7 @@ export function bufferImports(runtime: OpenALRuntime): Record<string, ALFunction
       if (args(Upload.Size) && !args(Upload.Data)) throw new OpenALError(ALError.InvalidValue);
       return upload(args);
     },
-    _alGetBufferi: (args) => {
-      const pcm = runtime.buffer(args(0));
-      let value: number;
-      switch (args(1)) {
-        case AL.Frequency:
-          value = pcm.rate;
-          break;
-        case AL.Bits:
-          value = pcmBits(pcm);
-          break;
-        case AL.Channels:
-          value = pcm.channels.length;
-          break;
-        case AL.Size:
-          value = pcmBytes(pcm);
-          break;
-        default:
-          throw new OpenALError(ALError.InvalidEnum);
-      }
-      host.writeWord(args(Upload.Data), value);
-    },
+    _alGetBufferi: (args) =>
+      host.writeWord(args(Upload.Data), bufferInteger(runtime.buffer(args(0)), args(1))),
   };
 }

@@ -1,5 +1,8 @@
+import { defaultGlobals } from "./global-state";
 import { defaultListener } from "./listener";
 import { ALC, ALCError, MAX_SOURCES } from "./constants";
+import { captureImports } from "./capture";
+import { ALC_ENUM_VALUES } from "./enum-names";
 import type { ALFunction, OpenALRuntime } from "./runtime";
 import { WORD_BYTES } from "../../ios/abi/scalars";
 const QueryArgument = { Size: 2, Output: 3 } as const;
@@ -39,6 +42,7 @@ export function deviceImports(runtime: OpenALRuntime): Record<string, ALFunction
         suspended: false,
         error: 0,
         listener: defaultListener(),
+        globals: defaultGlobals(),
       });
       return pointer;
     },
@@ -64,6 +68,14 @@ export function deviceImports(runtime: OpenALRuntime): Record<string, ALFunction
       return error;
     },
     _alcIsExtensionPresent: () => 0,
+    _alcGetEnumValue: (args) => {
+      if (!args(1)) {
+        runtime.deviceError ||= ALCError.InvalidValue;
+        return 0;
+      }
+      return ALC_ENUM_VALUES.get(host.text(args(1))) ?? 0;
+    },
+    ...captureImports(runtime),
     ...queryImports(runtime),
   };
 }

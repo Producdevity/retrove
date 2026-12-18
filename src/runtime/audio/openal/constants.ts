@@ -48,6 +48,10 @@ export const AL = {
   Bits: 0x2002,
   Channels: 0x2003,
   Size: 0x2004,
+  DopplerFactor: 0xc000,
+  DopplerVelocity: 0xc001,
+  SpeedOfSound: 0xc003,
+  DistanceModel: 0xd000,
   Vendor: 0xb001,
   Version: 0xb002,
   Renderer: 0xb003,
@@ -66,7 +70,20 @@ export const ALC = {
   Extensions: 0x1006,
   MonoSources: 0x1010,
   StereoSources: 0x1011,
+  CaptureDeviceSpecifier: 0x310,
+  CaptureDefaultDeviceSpecifier: 0x311,
+  CaptureSamples: 0x312,
 } as const;
+export const DistanceModel = {
+  None: 0,
+  Inverse: 0xd001,
+  InverseClamped: 0xd002,
+  Linear: 0xd003,
+  LinearClamped: 0xd004,
+  Exponent: 0xd005,
+  ExponentClamped: 0xd006,
+} as const;
+export const DEFAULT_SPEED_OF_SOUND = 343.3;
 export const PCMFormat = {
   Mono8: 0x1100,
   Mono16: 0x1101,

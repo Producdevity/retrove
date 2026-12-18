@@ -1,10 +1,28 @@
 import { AL, ALError, OpenALError } from "./constants";
 import { bufferImports } from "./buffers";
+import { bufferPropertyImports } from "./buffer-properties";
+import { globalImports } from "./global-state";
+import { sourceVectorImports } from "./source-vectors";
 import { AL_ENUM_VALUES } from "./enum-names";
 import { deviceImports } from "./devices";
 import { sourceImports } from "./sources";
-import { listenerImports } from "./listener";
+import { listenerImports, listenerIntegerImports } from "./listener";
 import { OpenALRuntime, type ALFunction, type OpenALHost } from "./runtime";
+function snapshot(runtime: OpenALRuntime, calls: ReadonlyMap<string, number>) {
+  return {
+    calls: Object.fromEntries(calls),
+    devices: runtime.devices.size,
+    contexts: runtime.contexts.size,
+    buffers: [...runtime.devices.values()].reduce(
+      (count, device) => count + device.buffers.size,
+      0,
+    ),
+    sources: [...runtime.contexts.values()].reduce(
+      (count, context) => count + context.sources.size,
+      0,
+    ),
+  };
+}
 export function openAL(host: OpenALHost) {
   const runtime = new OpenALRuntime(host);
   const funcs: Record<string, ALFunction> = {};
@@ -20,8 +38,12 @@ export function openAL(host: OpenALHost) {
     };
   for (const [name, fn] of Object.entries({
     ...bufferImports(runtime),
+    ...bufferPropertyImports(runtime),
     ...sourceImports(runtime),
+    ...sourceVectorImports(runtime),
     ...listenerImports(runtime),
+    ...listenerIntegerImports(runtime),
+    ...globalImports(runtime),
   }))
     funcs[name] = runtime.bind(fn);
   funcs._alGetError = () => {
@@ -70,18 +92,6 @@ export function openAL(host: OpenALHost) {
   return {
     funcs,
     close: () => runtime.close(),
-    snapshot: () => ({
-      calls: Object.fromEntries(calls),
-      devices: runtime.devices.size,
-      contexts: runtime.contexts.size,
-      buffers: [...runtime.devices.values()].reduce(
-        (count, device) => count + device.buffers.size,
-        0,
-      ),
-      sources: [...runtime.contexts.values()].reduce(
-        (count, context) => count + context.sources.size,
-        0,
-      ),
-    }),
+    snapshot: () => snapshot(runtime, calls),
   };
 }
