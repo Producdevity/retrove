@@ -7,9 +7,10 @@ interface CGFont {
   readonly family: string;
   readonly characters: Map<number, number>;
 }
-type TextCanvas = Pick<
+export type TextCanvas = Pick<
   CanvasRenderingContext2D,
   | "font"
+  | "fillStyle"
   | "measureText"
   | "fillText"
   | "strokeText"
@@ -21,7 +22,7 @@ type TextCanvas = Pick<
   | "textBaseline"
   | "textAlign"
 >;
-interface TextState {
+export interface TextState {
   font: number;
   size: number;
   mode: number;
@@ -39,7 +40,7 @@ interface TextHost extends TableMemory {
   loadFont(family: string, bytes: Uint8Array): Promise<void>;
   paint(context: number, draw: (canvas: TextCanvas) => void): boolean;
 }
-const TextMode = { Fill: 0, Stroke: 1, FillStroke: 2, Invisible: 3 } as const;
+export const TextMode = { Fill: 0, Stroke: 1, FillStroke: 2, Invisible: 3 } as const;
 const Glyphs = { Context: 0, X: 1, Y: 2, Address: 3, Count: 4 } as const;
 const GLYPH_BYTES = 2;
 const TEXT_MATRIX_FLOATS = 6;
@@ -162,6 +163,7 @@ export function textImports(host: TextHost) {
   };
   return {
     imports,
+    state,
     tables: [fonts],
     forget: (context: number) => states.delete(context),
   };

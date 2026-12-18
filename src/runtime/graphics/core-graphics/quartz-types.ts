@@ -1,6 +1,7 @@
 import { floatFromBits } from "../../ios/abi/scalars";
 import type { GuestArguments } from "../../ios/objc/host";
 import type { BitmapContext, RasterContext } from "./bitmap-context";
+import type { CoreTextHost } from "../core-text/host";
 import type { ImageIoHost } from "./image-io/host";
 import type { ImageMetadata } from "./image-metadata";
 import type { Segment } from "./paths";
@@ -24,6 +25,7 @@ export interface CoreGraphicsObjc {
   stringText(pointer: number): string;
   /** Dictionaries, data and strings for ImageIO; absent when the host has none. */
   readonly imageIo?: ImageIoHost;
+  readonly coreText?: CoreTextHost;
 }
 /** Reference-counted tables the object table consults before its own entries. */
 export interface HandleTable {

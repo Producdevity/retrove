@@ -59,6 +59,7 @@ function quartzHost(objc: ObjcRuntime): CoreGraphicsObjc {
     releaseObject: objc.releaseObject,
     stringText: objc.stringText,
     imageIo: objc.imageIo,
+    coreText: objc.coreText,
   };
 }
 
