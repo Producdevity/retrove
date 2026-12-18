@@ -8,6 +8,7 @@ import { ResourceLimits, rlimitImports } from "./rlimits";
 import { sysctlImports } from "./sysctl";
 import { unameImports } from "./uname";
 
+const DOMAIN_NAME = "";
 const Sc = {
   ArgMax: 1,
   ChildMax: 2,
@@ -60,6 +61,12 @@ export function darwinSystem(
     ...rlimitImports(cpu, limits, failure),
     _getdtablesize: () => limits.openFiles(),
     ...environmentImports(cpu, new Environment(heap), failure),
+    _getdomainname: (a) => {
+      const bytes = encoder.encode(DOMAIN_NAME + "\0");
+      if (!a(0)) return failure(Errno.BadAddress);
+      cpu.write(a(0), bytes.subarray(0, a(1)));
+      return a(1) < bytes.length ? failure(Errno.NameTooLong) : 0;
+    },
     _gethostname: (a) => {
       const bytes = encoder.encode(IOSPlatform.NodeName + "\0");
       if (!a(0)) return failure(Errno.BadAddress);

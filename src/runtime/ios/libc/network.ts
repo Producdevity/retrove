@@ -19,26 +19,18 @@ import {
 import { resolverImports } from "./network-resolver";
 import { interfaceImports } from "./network-interfaces";
 import { selectSockets } from "./network-select";
+import { recvFrom, sendTo } from "./network-datagrams";
+import { getOption, IPPROTO_TCP, Option, setOption } from "./socket-options";
 
 export type { DescriptorTable } from "./loopback-network";
 
 const AF_INET = 2;
-const IPPROTO_TCP = 6;
 const IPPROTO_UDP = 17;
-const SOL_SOCKET = 0xffff;
-const SO_REUSEADDR = 4;
-const SO_KEEPALIVE = 8;
-const SO_BROADCAST = 0x20;
-const SO_NOSIGPIPE = 0x1022;
-const TCP_NODELAY = 1;
-const SOCKET_OPTIONS = [SO_REUSEADDR, SO_KEEPALIVE, SO_BROADCAST, SO_NOSIGPIPE];
-const OPTION_BYTES = 4;
 const UNSPECIFIED: SocketAddress = { ip: 0, port: 0 };
 const Socket = { Domain: 0, Type: 1, Protocol: 2 } as const;
 const Fd = { Socket: 0, Address: 1, Length: 2 } as const;
 const Listen = { Socket: 0, Backlog: 1 } as const;
 const Transfer = { Socket: 0, Buffer: 1, Length: 2, Flags: 3 } as const;
-const Option = { Socket: 0, Level: 1, Name: 2, Value: 3, Length: 4 } as const;
 
 function connectSocket(
   network: LoopbackNetwork,
@@ -80,25 +72,6 @@ function acceptSocket(
     }
     return accepted.fd;
   });
-}
-
-function setOption(
-  cpu: GuestMemory,
-  network: LoopbackNetwork,
-  socket: LoopbackSocket,
-  a: (index: number) => number,
-): number {
-  if (!a(Option.Value) || a(Option.Length) < OPTION_BYTES) return network.fail(Errno.Invalid);
-  const level = a(Option.Level),
-    name = a(Option.Name);
-  const supported =
-    (level === SOL_SOCKET && SOCKET_OPTIONS.includes(name)) ||
-    (level === IPPROTO_TCP && name === TCP_NODELAY && socket.type === SOCK_STREAM);
-  if (!supported) return network.fail(Errno.NoProtocolOption);
-  // Loopback has no packet coalescing, keepalive probes or outbound signals.
-  socket.options ??= new Map();
-  socket.options.set(level + ":" + name, read32(cpu, a(Option.Value)));
-  return 0;
 }
 
 export function networkImports(
@@ -151,6 +124,11 @@ export function networkImports(
       network.check(a(Transfer.Socket), (socket) =>
         network.send(socket, a(Transfer.Buffer), a(Transfer.Length), a(Transfer.Flags)),
       ),
+    _recvfrom: (a) =>
+      network.check(a(Transfer.Socket), (socket) => recvFrom(cpu, network, socket, a)),
+    _sendto: (a) => network.check(a(Transfer.Socket), (socket) => sendTo(cpu, network, socket, a)),
+    _getsockopt: (a) =>
+      network.check(a(Option.Socket), (socket) => getOption(cpu, network, socket, a)),
     _setsockopt: (a) =>
       network.check(a(Option.Socket), (socket) => setOption(cpu, network, socket, a)),
     _select: (a) => selectSockets(cpu, network, a),

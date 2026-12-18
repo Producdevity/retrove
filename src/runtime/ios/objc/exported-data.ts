@@ -3,8 +3,9 @@ import type { CoreFoundation } from "../foundation/corefoundation";
 import { GameKitIntervals } from "../gamekit/constants";
 import { IOSPlatform } from "../platform";
 import { AddressBookProperties } from "../services/address-book";
-import { LocationAccuracy } from "../services/core-location";
+import { LocationAccuracy, LocationFilters } from "../services/core-location";
 import { DOWNLOAD_TIME_REMAINING_UNKNOWN } from "../storekit/constants";
+import { PasteboardTypeLists } from "../uikit/pasteboard";
 import { UIKIT_TIME_INTERVALS } from "../uikit/exported-symbols";
 import type { ObjcCore } from "./core";
 import { LONG_CONSTANTS } from "../foundation/service-symbols";
@@ -23,6 +24,7 @@ const BOOLEANS = new Map([
 ]);
 const DOUBLE_CONSTANTS = new Map<string, number>([
   ...Object.entries(LocationAccuracy),
+  ...Object.entries(LocationFilters),
   ...Object.entries(UIKIT_TIME_INTERVALS),
   ...Object.entries(GameKitIntervals),
   ["_SKDownloadTimeRemainingUnknown", DOWNLOAD_TIME_REMAINING_UNKNOWN],
@@ -37,6 +39,8 @@ const INTEGER_CONSTANTS = new Map<string, number>([
   ["_sqlite3_temp_directory", 0],
   ...Object.entries(AddressBookProperties),
 ]);
+/** Data symbols that hold an NSArray of NSString constants. */
+const ARRAY_DATA = new Map<string, readonly string[]>(Object.entries(PasteboardTypeLists));
 /** Data symbols that are character arrays: the symbol's address holds the bytes. */
 const TEXT_DATA = new Map<string, string>([["_sqlite3_version", SQLITE_VERSION]]);
 const CONSTANT_STRING_CLASS = "___CFConstantStringClassReference";
@@ -49,6 +53,7 @@ export function dataSymbolNames(): string[] {
     ...INTEGER_CONSTANTS.keys(),
     ...LONG_CONSTANTS.keys(),
     ...TEXT_DATA.keys(),
+    ...ARRAY_DATA.keys(),
     ...exportedStringNames().keys(),
     ...BLOCK_KINDS.map((kind) => `__NSConcrete${kind}Block`),
     CONSTANT_STRING_CLASS,
@@ -61,6 +66,8 @@ export interface DataSources {
   readonly networkData: (name: string) => number | undefined;
   readonly blockClasses: ReadonlyMap<string, number>;
   readonly geometryConstants: ReadonlyMap<string, number>;
+  /** An immutable NSArray holding `items`, owned by the caller. */
+  readonly array: (items: number[]) => number;
   /** objc_empty_cache and objc_empty_vtable. */
   readonly emptyCache: number;
 }
@@ -142,6 +149,14 @@ function scalarData(core: ObjcCore, sources: DataSources) {
     const integer = INTEGER_CONSTANTS.get(name);
     if (integer !== undefined)
       return integers(name, WORD_BYTES, (slot) => memory.write(slot, integer));
+    const strings = ARRAY_DATA.get(name);
+    if (strings !== undefined)
+      return integers(name, WORD_BYTES, (slot) =>
+        memory.write(
+          slot,
+          ownership.retain(sources.array(strings.map((text) => constantString(core, text)))),
+        ),
+      );
     const characters = TEXT_DATA.get(name);
     if (characters !== undefined)
       return integers(name, characters.length + 1, (slot) =>

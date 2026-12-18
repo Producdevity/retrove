@@ -1,12 +1,9 @@
 import { Argument } from "../../objc/host";
-import { ErrorField } from "../errors";
-import {
-  ErrorDomain,
-  JSON_INDENT,
-  JSON_PRETTY_PRINTED,
-  JSON_READ_CORRUPT_ERROR,
-} from "./constants";
+import { JSON_INDENT, JSON_PRETTY_PRINTED } from "./constants";
+import { installJsonReading, jsonError } from "./install-json-reading";
 import type { FoundationContext } from "./types";
+
+const INVALID_OBJECT = "Invalid top-level type in JSON write";
 
 export function installNullAndJson(ctx: FoundationContext): void {
   const { method, hostClass, h, string, isKind } = ctx;
@@ -32,12 +29,7 @@ export function installNullAndJson(ctx: FoundationContext): void {
     const options = args(1);
     const out = args(Argument.Third);
     if (!validJSON(source)) {
-      if (out) {
-        const error = ctx.alloc(h.classPointer("NSError"));
-        ctx.write(error + ErrorField.Code, JSON_READ_CORRUPT_ERROR);
-        ctx.write(error + ErrorField.Domain, ctx.retain(string(ErrorDomain.Cocoa)));
-        ctx.write(out, ctx.autorelease(error));
-      }
+      if (out) ctx.write(out, jsonError(ctx, INVALID_OBJECT));
       return 0;
     }
     const indent = options & JSON_PRETTY_PRINTED ? JSON_INDENT : 0;
@@ -50,6 +42,7 @@ export function installNullAndJson(ctx: FoundationContext): void {
       ctx.heap.free(pointer);
     }
   });
+  installJsonReading(ctx);
 }
 
 export interface Locales {

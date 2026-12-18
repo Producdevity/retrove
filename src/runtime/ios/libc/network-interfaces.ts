@@ -3,7 +3,16 @@ import type { GuestArguments } from "../objc/host";
 import { WORD_BYTES } from "../abi/scalars";
 import { Errno } from "./bsd-errno";
 import type { GuestImport } from "./guest-imports";
-import { AF_INET, LOCAL_ADDRESS, SOCKADDR_BYTES, ipv4, sockaddrBytes } from "./network-addresses";
+import {
+  AF_INET,
+  AF_INET6,
+  LOCAL_ADDRESS,
+  SOCKADDR_BYTES,
+  ipv4,
+  sockaddrBytes,
+  storeSocketAddress,
+} from "./network-addresses";
+import { parseIpv4, parseIpv6 } from "./ip-text";
 import type { LoopbackNetwork, LoopbackSocket } from "./loopback-network";
 
 const Request = {
@@ -23,6 +32,7 @@ const BYTE_MASK = 0xff;
 const IPV4_OCTETS = 4;
 const Ioctl = { Descriptor: 0, Request: 1, Argument: 2 } as const;
 const Name = { Socket: 0, Address: 1, Length: 2 } as const;
+const Convert = { Family: 0, Source: 1, Destination: 2 } as const;
 const Print = { Family: 0, Source: 1, Output: 2, Size: 3 } as const;
 const encoder = new TextEncoder();
 
@@ -39,13 +49,11 @@ function writeSocketAddress(
 ): number {
   if (!address) return network.fail(Errno.NotConnected);
   if (!a(Name.Address) || !a(Name.Length)) return network.fail(Errno.BadAddress);
-  const bytes = sockaddrBytes(address.ip, address.port);
-  cpu.write(a(Name.Address), bytes.subarray(0, read32(cpu, a(Name.Length))));
-  write32(cpu, a(Name.Length), bytes.length);
+  storeSocketAddress(cpu, a(Name.Address), a(Name.Length), address);
   return 0;
 }
 
-function peerAddress(socket: LoopbackSocket): { ip: number; port: number } | undefined {
+export function peerAddress(socket: LoopbackSocket): { ip: number; port: number } | undefined {
   if (socket.peer) return { ip: socket.peer.ip || LOCAL_ADDRESS, port: socket.peer.port };
   if (socket.peer === undefined && socket.remote !== undefined)
     return { ip: LOCAL_ADDRESS, port: socket.remote };
@@ -104,7 +112,7 @@ function control(
   return network.fail(Errno.InappropriateIoctl);
 }
 
-/** Socket names, interface requests and the inet_aton and inet_ntop conversions. */
+/** Socket names, interface requests and the inet_aton, inet_pton and inet_ntop conversions. */
 export function interfaceImports(
   cpu: GuestMemory,
   network: LoopbackNetwork,
@@ -126,6 +134,16 @@ export function interfaceImports(
       const address = ipv4(network.text(a(0)));
       if (address === null) return 0;
       if (a(1)) write32(cpu, a(1), address);
+      return 1;
+    },
+    _inet_pton: (a) => {
+      const family = a(Convert.Family);
+      const parse = family === AF_INET ? parseIpv4 : family === AF_INET6 ? parseIpv6 : undefined;
+      if (!parse) return network.fail(Errno.AddressFamilyUnsupported);
+      if (!a(Convert.Source) || !a(Convert.Destination)) return network.fail(Errno.BadAddress);
+      const bytes = parse(network.text(a(Convert.Source)));
+      if (!bytes) return 0;
+      cpu.write(a(Convert.Destination), Uint8Array.from(bytes));
       return 1;
     },
     _inet_ntop: (a) => {

@@ -181,6 +181,31 @@ test('account requests and shown tweet composers call their block with a refusal
   assert.ok(released.includes(copy));
 });
 
+test('address book authorization is denied: creation fails and access requests are refused later', async t => {
+  const x = await services(t), block = x.heap.zero(20), copy = x.heap.zero(20), released = [], out = x.heap.zero(4);
+  x.write(copy + 12, Guest.Block);
+  x.objc.setDispatch({copy: async value => value && copy, release: async value => { released.push(value); }, pollMain: async () => {}});
+  assert.equal(await x.f('_ABAddressBookGetAuthorizationStatus'), 2);
+  assert.equal(await x.f('_ABAddressBookCreateWithOptions', 0, out), 0);
+  assert.equal(await x.send(x.read(out),'code'), 1);
+  assert.equal(await x.text(await x.send(x.read(out),'domain')), 'ABAddressBookErrorDomain');
+  assert.equal(await x.f('_ABAddressBookCreateWithOptions', 0, 0), 0);
+  let code, domain;
+  x.state.onCall = async ([, , error]) => { code = await x.send(error,'code'); domain = await x.text(await x.send(error,'domain')); };
+  await x.f('_ABAddressBookRequestAccessWithCompletion', 0, block);
+  assert.equal(x.calls.length, 0);
+  await x.turn();
+  const [[pc, [target, granted]]] = x.calls;
+  assert.deepEqual([pc, target, granted], [Guest.Block, copy, 0]);
+  assert.deepEqual([code, domain], [1, 'ABAddressBookErrorDomain']);
+  assert.ok(released.includes(copy));
+  x.state.onCall = undefined;
+  x.calls.length = 0;
+  await x.f('_ABAddressBookRequestAccessWithCompletion', 0, 0);
+  await x.turn();
+  assert.equal(x.calls.length, 0);
+});
+
 test('AVAudioSession answers microphone permission with NO on a later run loop turn', async t => {
   const x = await services(t, [], (cpu, heap) => ({audio: audioImports(cpu, heap, async () => 0, () => ({sampleRate: 44100}))})), block = x.heap.zero(20), copy = x.heap.zero(20);
   x.write(copy + 12, Guest.Block);

@@ -5,11 +5,13 @@ import { imageDrawingFunctions } from "../uikit/image/drawing-functions";
 import { rectDrawingFunctions } from "../uikit/image/rect-functions";
 import { cfNetwork } from "../cfnetwork/cfnetwork";
 import { addressBookFunctions } from "../services/address-book";
+import { coreMediaTimeFunctions } from "../media/core-media-time";
 import { photoAlbumFunctions } from "../services/photo-album";
 import { accessibilityFunctions } from "../uikit/accessibility-functions";
 import type { Exceptions } from "./app-services";
 import { arcFunctions } from "./arc-functions";
 import { blockImplementationFunctions } from "./block-implementations";
+import { blockServices } from "./block-services";
 import { introspectionFunctions } from "./introspection-functions";
 import { runtimeHandlerFunctions } from "./runtime-handlers";
 import { objectRuntimeFunctions } from "./object-runtime";
@@ -247,12 +249,15 @@ export function runtimeFunctions(parts: FunctionParts): GuestFunctions {
     ...rectDrawingFunctions({ coreGraphics: () => ownership.coreGraphics }),
     ...addressBookFunctions({
       ...standardHost(core),
+      ...blockServices(core),
+      later: (task) => core.late.scheduler().later(task),
       send: async (pointer, selector, args) =>
         pointerResult(await messenger.send(pointer, selector, args)),
       array: (values) => ownership.retain(frameworks.input.array([...values])),
       error: (code, domain) => frameworks.files.error(code, domain),
       isKind: (pointer, name) => isKind(core, pointer, name),
     }),
+    ...coreMediaTimeFunctions(memory.writeBytes),
     ...accessibilityFunctions(),
     ...photoAlbumFunctions({
       later: (task) => core.late.scheduler().later(task),

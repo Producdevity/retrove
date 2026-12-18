@@ -39,6 +39,7 @@ export class LoopbackSocket {
   peer: LoopbackSocket | null | undefined;
   options: Map<string, number> | undefined;
   readonly rx: Uint8Array[] = [];
+  readonly sources: number[] = [];
   readonly pending: LoopbackSocket[] = [];
   constructor(
     readonly type: number,
@@ -140,7 +141,13 @@ export class LoopbackNetwork {
     return { wait: () => (socket.closed ? this.fail(Errno.BadDescriptor) : poll()) };
   }
 
-  recv(socket: LoopbackSocket, pointer: number, length: number, flags: number): SocketResult {
+  recv(
+    socket: LoopbackSocket,
+    pointer: number,
+    length: number,
+    flags: number,
+    onSource?: (port: number) => void,
+  ): SocketResult {
     if (!length) return 0;
     if (!socket.peer && !socket.eof && socket.type === SOCK_STREAM)
       return this.fail(Errno.NotConnected);
@@ -149,9 +156,11 @@ export class LoopbackNetwork {
       if (!first) return socket.eof ? 0 : undefined;
       const count = Math.min(length, first.length);
       if (count) this.cpu.write(pointer, first.subarray(0, count));
+      if (socket.type === SOCK_DGRAM) onSource?.(socket.sources[0] ?? 0);
       if (!(flags & MSG_PEEK)) {
         if (count === first.length || socket.type === SOCK_DGRAM) {
           socket.rx.shift();
+          if (socket.type === SOCK_DGRAM) socket.sources.shift();
           socket.pendingBytes -= first.length;
         } else {
           socket.rx[0] = first.subarray(count);
@@ -162,9 +171,15 @@ export class LoopbackNetwork {
     });
   }
 
-  send(socket: LoopbackSocket, pointer: number, length: number, flags: number): SocketResult {
+  send(
+    socket: LoopbackSocket,
+    pointer: number,
+    length: number,
+    flags: number,
+    target = socket.remote,
+  ): SocketResult {
     const destination =
-      socket.type === SOCK_DGRAM ? this.bound.get(portKey(SOCK_DGRAM, socket.remote)) : socket.peer;
+      socket.type === SOCK_DGRAM ? this.bound.get(portKey(SOCK_DGRAM, target)) : socket.peer;
     if (!destination || destination.closed)
       return this.fail(
         socket.type === SOCK_DGRAM
@@ -181,6 +196,7 @@ export class LoopbackNetwork {
       const count = Math.min(room, length);
       if (count || socket.type === SOCK_DGRAM) {
         destination.rx.push(this.cpu.read(pointer, count).slice());
+        if (socket.type === SOCK_DGRAM) destination.sources.push(socket.port);
         destination.pendingBytes += count;
       }
       return count;

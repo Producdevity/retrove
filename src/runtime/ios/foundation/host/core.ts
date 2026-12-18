@@ -14,9 +14,14 @@ export function createCore(base: FoundationBase): CoreHelpers {
     if (value === undefined) throw new Error(`Unknown Foundation class ${name}.`);
     return value;
   };
-  const singleton = (name: string) => {
+  const singletons = new Map<string, () => number>();
+  const singleton = (name: string): (() => number) => {
+    const existing = singletons.get(name);
+    if (existing) return existing;
     let value = 0;
-    return () => (value ||= alloc(classPointer(name)));
+    const created = () => (value ||= alloc(classPointer(name)));
+    singletons.set(name, created);
+    return created;
   };
   const keyOf = (key: number): string | number => {
     if (isKind(key, "NSString")) return text(key);
