@@ -12,6 +12,10 @@ const GENERAL = "com.apple.UIKit.pboard.general";
 const TEXT_TYPE = "public.utf8-plain-text";
 const TYPE_SUFFIX = ".types";
 const URL_TYPE = "public.url";
+/** Array-valued data symbols: the type lists UIPasteboard exports. */
+export const PasteboardTypeLists: Readonly<Record<string, readonly string[]>> = {
+  _UIPasteboardTypeListString: [TEXT_TYPE, "public.text"],
+};
 interface Board {
   readonly name: string;
   readonly key: string;

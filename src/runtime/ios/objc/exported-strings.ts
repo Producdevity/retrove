@@ -15,6 +15,7 @@ import { LocaleKey, LocaleSymbols } from "../foundation/locale-components";
 import { CookieProperty } from "../foundation/networking/cookies";
 import { AuthenticationMethod, ProtectionSpaceType } from "../foundation/networking/credentials";
 import { XML_ERROR_DOMAIN } from "../foundation/xml/types";
+import { CoreVideoSymbols } from "../media/core-video-symbols";
 import { AudioSessionSymbols } from "../media/audio-session-symbols";
 import { MovieNotification, MovieUserInfo } from "../media/movie-playback";
 import { MusicPlayerSymbols } from "../media/music-player";
@@ -158,6 +159,7 @@ export function exportedStringNames(): Map<string, string> {
   for (const [name, value] of Object.entries(CoreTextSymbols)) names.set(symbol(name), value);
   add(KeyValueSymbols);
   add(AudioSessionSymbols);
+  add(CoreVideoSymbols);
   add(LocaleSymbols);
   add(CFNetworkStrings);
   for (const value of [...Object.values(LocaleKey), ...PreferencesSymbol])

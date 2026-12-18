@@ -202,6 +202,7 @@ export function objcImports(
   const resolveData = dataResolver(core, {
     cf: frameworks.cf,
     foundation: frameworks.foundation,
+    array: (items) => frameworks.input.array(items),
     networkData: runLoop.networkData,
     blockClasses: core.root.blockClasses,
     geometryConstants: new Map([

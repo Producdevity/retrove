@@ -16,6 +16,12 @@ export const LocationAccuracy: Readonly<Record<string, number>> = {
   _kCLLocationAccuracyThreeKilometers: 3000,
 };
 
+/** CLLocationDistance and CLLocationDegrees constants that switch a filter off. */
+export const LocationFilters: Readonly<Record<string, number>> = {
+  _kCLDistanceFilterNone: -1,
+  _kCLHeadingFilterNone: -1,
+};
+
 export function installLocationManager(host: ServiceHost): void {
   host.hostClass(CLASS, "NSObject");
   const delegates = new Map<number, number>();
