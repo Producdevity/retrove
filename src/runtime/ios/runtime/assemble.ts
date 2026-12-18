@@ -94,7 +94,7 @@ export async function assemble(
   const { cpu, image, prepared } = executable,
     { parts } = report.state;
   report.milestone("Map segments and bind imports");
-  const heap = new Heap(cpu);
+  const heap = new Heap(cpu, image.segments);
   parts.heap = heap;
   const gates = new HostGates(report.state.importMetrics);
   const threads = threadImports(cpu, heap, RETURN, {

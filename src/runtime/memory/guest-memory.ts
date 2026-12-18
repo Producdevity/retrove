@@ -30,6 +30,11 @@ interface FreeBlock {
   address: number;
   size: number;
 }
+/** Guest addresses the heap must never hand out, such as executable segments linked inside its range. */
+export interface ReservedRange {
+  readonly address: number;
+  readonly size: number;
+}
 
 export function read32(cpu: GuestMemory, address: number): number {
   if (cpu.read32) return cpu.read32(address);
@@ -106,9 +111,17 @@ export class Heap {
   readonly #free: FreeBlock[] = [];
   readonly #small = new Map<number, number[]>();
   readonly #cpu: MappableMemory;
+  readonly #reserved: readonly { readonly start: number; readonly end: number }[];
 
-  constructor(cpu: MappableMemory) {
+  constructor(cpu: MappableMemory, reserved: readonly ReservedRange[] = []) {
     this.#cpu = cpu;
+    this.#reserved = reserved
+      .map(({ address, size }) => ({
+        start: Math.floor(address / PAGE) * PAGE,
+        end: Math.ceil((address + size) / PAGE) * PAGE,
+      }))
+      .filter(({ end }) => end > HEAP_BASE)
+      .sort((a, b) => a.start - b.start);
   }
 
   get next(): number {
@@ -125,7 +138,7 @@ export class Heap {
       return reused;
     }
     // Small sizes recycle through their own stacks; a fragmented free list is not worth scanning for them.
-    const fresh = () => this.#grow(Math.ceil(this.#next / alignment) * alignment, size);
+    const fresh = () => this.#grow(size, alignment);
     const address =
       small && this.#free.length > SMALL_SCAN_LIMIT
         ? fresh() || this.#firstFit(size, alignment)
@@ -178,7 +191,14 @@ export class Heap {
     return address;
   }
 
-  #grow(address: number, size: number): number {
+  #grow(size: number, alignment: number): number {
+    const aligned = () => Math.ceil(this.#next / alignment) * alignment;
+    let address = aligned();
+    for (const hole of this.#reserved) {
+      if (address >= hole.end || address + size <= hole.start) continue;
+      this.#skip(hole);
+      address = aligned();
+    }
     if (address + size > HEAP_LIMIT) return 0;
     const end = Math.ceil((address + size) / PAGE) * PAGE;
     if (end > this.#mapped) this.#cpu.map(this.#mapped, end - this.#mapped, READ_WRITE);
@@ -186,6 +206,14 @@ export class Heap {
     this.#mapped = end;
     this.#next = address + size;
     return address;
+  }
+
+  #skip(hole: { readonly start: number; readonly end: number }): void {
+    if (hole.start > this.#mapped)
+      this.#cpu.map(this.#mapped, hole.start - this.#mapped, READ_WRITE);
+    if (hole.start > this.#next) this.#addFree(this.#next, hole.start - this.#next);
+    this.#next = Math.max(this.#next, hole.end);
+    this.#mapped = Math.max(this.#mapped, hole.end);
   }
 
   #addFree(address: number, size: number): void {

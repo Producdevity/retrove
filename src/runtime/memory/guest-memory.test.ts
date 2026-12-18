@@ -44,6 +44,25 @@ test("the heap maps pages on growth and reuses coalesced free blocks", () => {
   expect(() => heap.free(third + 4)).toThrow("Invalid guest free");
 });
 
+test("the heap allocates around executable segments linked inside its range", () => {
+  const cpu = memory(),
+    hole = 0x10002000,
+    heap = new Heap(cpu, [
+      { address: 0, size: 0x4000 },
+      { address: hole + 0x10, size: 0x1ff0 },
+    ]);
+  const first = heap.alloc(0x1800),
+    second = heap.alloc(0x1000),
+    third = heap.alloc(0x400);
+  expect(first).toBe(0x10000000);
+  expect(second).toBe(0x10004000);
+  expect(third).toBe(0x10001800);
+  expect(cpu.maps).toEqual([
+    [0x10000000, 0x2000, 3],
+    [0x10004000, 0x1000, 3],
+  ]);
+});
+
 test("the heap hands freed small blocks back to allocations of the same size", () => {
   const heap = new Heap(memory());
   const first = heap.alloc(24),

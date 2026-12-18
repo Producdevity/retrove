@@ -78,8 +78,8 @@ export function loadMachO(
   for (const s of image.segments) {
     if (isPageZero(s)) continue;
     requireFormat(
-      s.address + s.size <= GuestLayout.HeapBase,
-      `segment ${s.name} ends above the guest heap at 0x${GuestLayout.HeapBase.toString(HEX)}`,
+      s.address + s.size <= GuestLayout.HeapLimit,
+      `segment ${s.name} ends above the guest heap limit at 0x${GuestLayout.HeapLimit.toString(HEX)}`,
     );
     memory.map(s.address, s.size, s.protection);
     if (s.fileSize) {
