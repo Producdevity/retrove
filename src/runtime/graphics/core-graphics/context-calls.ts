@@ -31,6 +31,7 @@ export function contextCallImports(objects: QuartzObjects): Imports {
       object.canvas.save();
       object.saves++;
       object.clipStack.push(object.clip);
+      object.phaseStack.push(object.phase);
     },
     _CGContextRestoreGState: (a) => {
       const object = objects.context(a(Argument.Context));
@@ -38,6 +39,7 @@ export function contextCallImports(objects: QuartzObjects): Imports {
       object.canvas.restore();
       object.saves--;
       object.clip = object.clipStack.pop() ?? null;
+      object.phase = object.phaseStack.pop() ?? object.phase;
     },
     _CGContextScaleCTM: (a) => {
       const [x = 0, y = 0] = floatWords(a, Argument.First, Count.Scale);

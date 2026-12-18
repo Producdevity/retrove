@@ -3,8 +3,8 @@ import type { GuestArguments } from "../../ios/objc/host";
 import { componentColor } from "./context-drawing";
 import { QuartzTable, type TableMemory } from "./quartz-table";
 
-type Stop = readonly [offset: number, color: string];
-type GradientCanvas = Pick<
+export type Stop = readonly [offset: number, color: string];
+export type GradientCanvas = Pick<
   CanvasRenderingContext2D,
   | "createLinearGradient"
   | "createRadialGradient"
@@ -24,7 +24,7 @@ interface GradientHost extends TableMemory {
   /** Runs a drawing operation on a context, keeping bitmap memory in sync. */
   paint(pointer: number, draw: (canvas: GradientCanvas) => void): void;
 }
-const Option = { BeforeStart: 1, AfterEnd: 2 } as const;
+export const Option = { BeforeStart: 1, AfterEnd: 2 } as const;
 const Linear = {
   Context: 0,
   Gradient: 1,
@@ -90,7 +90,7 @@ export function linearBand(
 }
 
 /** The canvas corners in user space, in drawing order. */
-function userCorners(canvas: GradientCanvas): [number, number][] {
+export function userCorners(canvas: GradientCanvas): [number, number][] {
   const inverse = canvas.getTransform().inverse(),
     { width, height } = canvas.canvas;
   return [
@@ -104,27 +104,32 @@ function userCorners(canvas: GradientCanvas): [number, number][] {
   });
 }
 /** A length from `origin` that reaches past every canvas corner. */
-function reach(origin: readonly [number, number], corners: readonly [number, number][]): number {
+export function reach(
+  origin: readonly [number, number],
+  corners: readonly [number, number][],
+): number {
   return Math.max(...corners.map(([x, y]) => Math.hypot(x - origin[0], y - origin[1]))) + 1;
 }
 const CIRCLE_SEGMENTS = 64;
 const FULL_TURN = Math.PI + Math.PI;
-function circle(x: number, y: number, radius: number): [number, number][] {
+export function circle(x: number, y: number, radius: number): [number, number][] {
   return Array.from({ length: CIRCLE_SEGMENTS }, (_, index) => {
     const angle = (index / CIRCLE_SEGMENTS) * FULL_TURN;
     return [x + Math.cos(angle) * radius, y + Math.sin(angle) * radius];
   });
 }
 
-/** Fills the polygon with the style, restoring the canvas state. */
-const fillPolygon = (
+/** Fills the polygons with the style, restoring the canvas state; a reversed ring is a hole. */
+export const fillRings = (
   canvas: GradientCanvas,
   style: CanvasGradient,
-  polygon: [number, number][],
+  rings: readonly (readonly [number, number][])[],
 ) => {
   const path = new Path2D();
-  polygon.forEach(([x, y], index) => (index ? path.lineTo(x, y) : path.moveTo(x, y)));
-  path.closePath();
+  for (const ring of rings) {
+    ring.forEach(([x, y], index) => (index ? path.lineTo(x, y) : path.moveTo(x, y)));
+    path.closePath();
+  }
   canvas.save();
   try {
     canvas.fillStyle = style;
@@ -133,7 +138,9 @@ const fillPolygon = (
     canvas.restore();
   }
 };
-const styled = (style: CanvasGradient, stops: readonly Stop[]) => {
+const fillPolygon = (canvas: GradientCanvas, style: CanvasGradient, polygon: [number, number][]) =>
+  fillRings(canvas, style, [polygon]);
+export const styled = (style: CanvasGradient, stops: readonly Stop[]) => {
   for (const [offset, color] of stops) style.addColorStop(offset, color);
   return style;
 };

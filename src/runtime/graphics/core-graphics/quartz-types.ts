@@ -1,5 +1,6 @@
 import { floatFromBits } from "../../ios/abi/scalars";
 import type { GuestArguments } from "../../ios/objc/host";
+import type { AffineTransform } from "./affine";
 import type { BitmapContext, RasterContext } from "./bitmap-context";
 import type { CoreTextHost } from "../core-text/host";
 import type { ImageIoHost } from "./image-io/host";
@@ -34,6 +35,13 @@ export interface HandleTable {
   release(pointer: number): Promise<void> | void;
   refs(pointer: number): number | undefined;
 }
+/** Somewhere CGImageDestination and other writers can send their bytes. */
+export interface DataConsumerSink {
+  has(pointer: number): boolean;
+  retain(pointer: number): number;
+  release(pointer: number): Promise<void> | void;
+  write(pointer: number, bytes: Uint8Array): Promise<boolean>;
+}
 /** A guest function to call with `info` once the object it belongs to is gone. */
 export interface ReleaseCallback {
   readonly callback: number;
@@ -63,10 +71,19 @@ export interface ContextObject {
   layers: TransparencyLayer[];
   /** Called with the bitmap's data when a CGBitmapContextCreateWithData context goes away. */
   release?: ReleaseCallback;
+  /** The canvas transform when the context was created: the base space patterns are placed in. */
+  readonly base: AffineTransform;
+  /** CGContextSetPatternPhase, a translation in base space. */
+  phase: readonly [number, number];
+  phaseStack: (readonly [number, number])[];
+  /** The color spaces last set for filling and stroking; 0 until the guest sets one. */
+  fillSpace: number;
+  strokeSpace: number;
 }
 type ContextOptions = Partial<Pick<ContextObject, "bitmap" | "imageScale" | "release">>;
 /** A fresh drawing context object for `canvas`. */
 export function contextObject(canvas: RasterContext, options: ContextOptions = {}): NewObject {
+  const { a, b, c, d, e, f } = canvas.getTransform();
   return {
     kind: "context",
     canvas,
@@ -78,13 +95,23 @@ export function contextObject(canvas: RasterContext, options: ContextOptions = {
     clipStack: [],
     interpolation: 0,
     layers: [],
+    base: [a, b, c, d, e, f],
+    phase: [0, 0],
+    phaseStack: [],
+    fillSpace: 0,
+    strokeSpace: 0,
     ...options,
   };
 }
+/** A color space that is not plain gray or RGB. */
+export type SpaceModel = "cmyk" | "pattern";
 export interface SpaceObject {
   readonly kind: "space";
   refs: number;
   components: number;
+  readonly model?: SpaceModel;
+  /** The retained color space an uncolored pattern space paints through. */
+  readonly base?: number;
 }
 /** Guest memory a CGDataProviderCreateWithData provider reads, and what to call when it goes. */
 export interface ProviderMemory {
@@ -101,6 +128,8 @@ export interface ProviderObject {
   memory?: ProviderMemory;
   /** Bytes the provider owns, such as the pixels of a decoded image. */
   bytes?: Uint8Array;
+  /** Called with `info` when a provider made from callbacks goes away. */
+  release?: ReleaseCallback;
 }
 /** Where a provider-backed image's pixels come from until they are decoded. */
 export interface ImageSource {

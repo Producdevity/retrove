@@ -11,6 +11,9 @@ export function imageIoPlatform(
   return {
     host,
     ...services,
+    get consumers() {
+      return objects.consumers;
+    },
     memory: {
       allocate: (size) => objects.heap.zero(size),
       free: (pointer) => objects.heap.free(pointer),

@@ -23,6 +23,9 @@ export function destinationImports(
   const { host } = platform;
   const destinations = new QuartzTable<DestinationState>(platform.memory, (destination) => {
     if (destination.target.kind === "data") host.release(destination.target.pointer);
+    else if (destination.target.kind === "consumer")
+      return platform.consumers?.release(destination.target.pointer);
+    return undefined;
   });
   const readProperties = (pointer: number) => {
     const entries = host.entries(pointer);
@@ -40,6 +43,7 @@ export function destinationImports(
     const type = destinationType(typePointer ? host.value(typePointer) : undefined);
     if (!type || count < 1) return 0;
     if (target.kind === "data") host.retain(target.pointer);
+    else if (target.kind === "consumer") platform.consumers?.retain(target.pointer);
     return destinations.add(new DestinationState(type, target, count));
   };
   const add = (pointer: number, raster: Raster | undefined, properties: number): void => {
@@ -53,6 +57,13 @@ export function destinationImports(
     _CGImageDestinationCreateWithData: (a) =>
       host.dataBytes(a(Argument.First))
         ? open(a(Argument.Second), a(Argument.Third), { kind: "data", pointer: a(Argument.First) })
+        : 0,
+    _CGImageDestinationCreateWithDataConsumer: (a) =>
+      platform.consumers?.has(a(Argument.First))
+        ? open(a(Argument.Second), a(Argument.Third), {
+            kind: "consumer",
+            pointer: a(Argument.First),
+          })
         : 0,
     _CGImageDestinationCreateWithURL: async (a) => {
       const path = a(Argument.First) ? await platform.urlPath(a(Argument.First)) : null;
@@ -76,11 +87,10 @@ export function destinationImports(
       const bytes = destination?.finish();
       if (!destination || !bytes) return 0;
       const { target } = destination;
-      return Number(
-        target.kind === "data"
-          ? host.appendData(target.pointer, bytes)
-          : await host.writeFile(target.path, bytes),
-      );
+      if (target.kind === "data") return Number(host.appendData(target.pointer, bytes));
+      if (target.kind === "consumer")
+        return Number((await platform.consumers?.write(target.pointer, bytes)) ?? false);
+      return Number(await host.writeFile(target.path, bytes));
     },
   };
   return { imports, destinations };

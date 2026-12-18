@@ -1,8 +1,9 @@
+import { CMYK_COMPONENTS } from "./cmyk";
 import type { Imports } from "./context-calls";
 import { colorKeyedPixels, maskSamples, maskedPixels } from "./image-masks";
 import { ImageComponents, rgbaImageMetadata } from "./image-metadata";
 import { createQuartzImage, quartzPixels } from "./quartz-images";
-import type { ImageObject, QuartzObjects } from "./quartz-objects";
+import type { ImageObject, QuartzObjects, SpaceModel } from "./quartz-objects";
 
 const MaskArgument = {
   Width: 0,
@@ -22,7 +23,8 @@ const DECODE_FLOATS = 2;
 const MASKING_STRIDE = 2;
 const NAME_GRAY = /gray/i;
 const NAME_RGB = /rgb/i;
-const NAME_NO_RGB = /cmyk|lab|xyz/i;
+const NAME_CMYK = /cmyk/i;
+const NAME_NO_RGB = /lab|xyz/i;
 const SINGLE = 1;
 
 interface ExtraHost {
@@ -154,12 +156,14 @@ function providerImports(objects: QuartzObjects, host: ExtraHost): Imports {
 }
 
 function colorSpaceExtraImports(objects: QuartzObjects): Imports {
-  const create = (components: number) => objects.add({ kind: "space", components });
+  const create = (components: number, model?: SpaceModel) =>
+    objects.add({ kind: "space", components, ...(model ? { model } : {}) });
   const byCount = (count: number) =>
     count === ImageComponents.Gray || count === ImageComponents.RGB ? create(count) : 0;
   return {
     _CGColorSpaceCreateWithName: (a) => {
       const name = a(0) ? objects.objc.stringText(a(0)) : "";
+      if (NAME_CMYK.test(name)) return create(CMYK_COMPONENTS, "cmyk");
       if (NAME_NO_RGB.test(name)) return 0;
       if (NAME_GRAY.test(name)) return create(ImageComponents.Gray);
       return NAME_RGB.test(name) ? create(ImageComponents.RGB) : 0;
@@ -167,7 +171,21 @@ function colorSpaceExtraImports(objects: QuartzObjects): Imports {
     _CGColorSpaceCreateCalibratedGray: () => create(ImageComponents.Gray),
     _CGColorSpaceCreateCalibratedRGB: () => create(ImageComponents.RGB),
     _CGColorSpaceCreateICCBased: (a) => byCount(a(0)),
-    _CGColorSpaceGetBaseColorSpace: () => 0,
+    _CGColorSpaceCreatePattern: (a) => {
+      const base = a(0);
+      const baseSpace = base ? objects.space(base) : undefined;
+      if (base && !baseSpace) return 0;
+      const pointer = objects.add({
+        kind: "space",
+        components: baseSpace?.components ?? 0,
+        model: "pattern",
+        ...(base ? { base } : {}),
+      });
+      if (pointer && base) objects.retain(base);
+      return pointer;
+    },
+    _CGColorSpaceCreateDeviceCMYK: () => create(CMYK_COMPONENTS, "cmyk"),
+    _CGColorSpaceGetBaseColorSpace: (a) => objects.space(a(0))?.base ?? 0,
     _CGColorSpaceGetColorTableCount: () => 0,
   };
 }

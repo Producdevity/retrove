@@ -1,13 +1,13 @@
 import type { Segment } from "./paths";
 
-type Point = readonly [number, number];
+export type Point = readonly [number, number];
 type Polygon = Point[];
 /** Lines that stand in for each curved segment. */
 const STEPS = 24;
 const CUBIC = 3;
 const HALF = 2;
 
-function cubic(from: Point, first: Point, second: Point, to: Point): Point[] {
+export function cubic(from: Point, first: Point, second: Point, to: Point): Point[] {
   return Array.from({ length: STEPS }, (_, index): Point => {
     const t = (index + 1) / STEPS,
       u = 1 - t;
@@ -20,7 +20,7 @@ function cubic(from: Point, first: Point, second: Point, to: Point): Point[] {
   });
 }
 /** A quadratic curve raised to the cubic with the same shape. */
-function quadratic(from: Point, control: Point, to: Point): Point[] {
+export function quadratic(from: Point, control: Point, to: Point): Point[] {
   const toward = (end: Point): Point => [
     end[0] + (HALF / CUBIC) * (control[0] - end[0]),
     end[1] + (HALF / CUBIC) * (control[1] - end[1]),
@@ -28,7 +28,7 @@ function quadratic(from: Point, control: Point, to: Point): Point[] {
   return cubic(from, toward(from), toward(to), to);
 }
 /** The arc of `radius` tangent to the lines from-corner and corner-to. */
-function tangentArc(from: Point, corner: Point, to: Point, radius: number): Point[] {
+export function tangentArc(from: Point, corner: Point, to: Point, radius: number): Point[] {
   const ray = (end: Point): Point => {
     const x = end[0] - corner[0],
       y = end[1] - corner[1],

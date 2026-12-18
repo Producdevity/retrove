@@ -94,7 +94,7 @@ test('UIColor copies CGColor channels, CF retain/release routes Quartz ownership
 
 test('CGContext color setters target the selected context without mutating the color or another context',async t=>{
  const x=await setup(t),color=await x.f('_CGColorCreateGenericRGB',...[1,0,.5,.25].map(floatBits));
- const canvas=()=>({save(){},restore(){},fillStyle:'black',strokeStyle:'black'}),outer=canvas(),inner=canvas();
+ const canvas=()=>({save(){},restore(){},getTransform:()=>({a:1,b:0,c:0,d:1,e:0,f:0}),fillStyle:'black',strokeStyle:'black'}),outer=canvas(),inner=canvas();
  await x.cg.withContext(outer,async()=>{
   const parent=x.f('_UIGraphicsGetCurrentContext');
   await x.cg.withContext(inner,async()=>{

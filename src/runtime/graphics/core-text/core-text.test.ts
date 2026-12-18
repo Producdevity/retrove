@@ -77,6 +77,8 @@ function platform(attributed: HostAttributed, box: readonly [number, number, num
     x: 5,
     y: 7,
     matrix: [1, 0, 0, 1] as [number, number, number, number],
+    spacing: 0,
+    selected: undefined,
   };
   const record =
     (name: string) =>

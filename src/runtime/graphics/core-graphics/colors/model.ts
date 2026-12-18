@@ -1,4 +1,6 @@
 import { ColorComponents } from "../color-space";
+import { CMYK_COMPONENTS, cmykToRgba } from "../cmyk";
+import type { SpaceModel } from "../quartz-types";
 import { floatBits, WORD_BYTES } from "../../../ios/abi/scalars";
 export type RGBA = [number, number, number, number];
 export const ColorComponent = { Red: 0, Green: 1, Blue: 2, Alpha: 3 } as const;
@@ -14,6 +16,8 @@ interface Color {
   readonly space: number;
   readonly components: readonly number[];
   readonly buffer: number;
+  /** The retained CGPattern of a pattern color. */
+  readonly pattern?: number;
   refs: number;
 }
 export interface ColorMemory {
@@ -22,10 +26,18 @@ export interface ColorMemory {
   read(pointer: number, size: number): Uint8Array;
   write(pointer: number, bytes: Uint8Array): void;
   spaceComponents(pointer: number): number | undefined;
+  spaceModel(pointer: number): SpaceModel | undefined;
   createSpace(components: number): number;
   retainSpace(pointer: number): number;
   releaseSpace(pointer: number): Promise<void>;
+  retainObject(pointer: number): number;
+  releaseObject(pointer: number): Promise<void>;
 }
+const supportedComponents = (count: number | undefined, model: SpaceModel | undefined): boolean =>
+  model === "cmyk"
+    ? count === CMYK_COMPONENTS
+    : model === undefined &&
+      (count === ColorComponents.Monochrome || count === ColorComponents.RGB);
 export class Colors {
   readonly values = new Map<number, Color>();
   private readonly constants = new Map<string, Promise<number>>();
@@ -36,13 +48,11 @@ export class Colors {
   has(pointer: number): boolean {
     return this.values.has(pointer);
   }
-  create(space: number, components: readonly number[]): number {
+  create(space: number, components: readonly number[], pattern?: number): number {
     const count = this.memory.spaceComponents(space);
-    if (
-      (count !== ColorComponents.Monochrome && count !== ColorComponents.RGB) ||
-      components.length !== count + 1
-    )
-      return 0;
+    const model = this.memory.spaceModel(space);
+    const valid = pattern === undefined ? supportedComponents(count, model) : model === "pattern";
+    if (count === undefined || !valid || components.length !== count + 1) return 0;
     const pointer = this.memory.allocate(WORD_BYTES);
     if (!pointer) return 0;
     const bytes = new Uint8Array(components.length * WORD_BYTES),
@@ -55,20 +65,35 @@ export class Colors {
     }
     this.memory.write(buffer, bytes);
     this.memory.retainSpace(space);
+    if (pattern !== undefined) this.memory.retainObject(pattern);
     const stored = components.map((_, index) => view.getFloat32(index * WORD_BYTES, true));
-    this.values.set(pointer, { space, components: stored, buffer, refs: 1 });
+    this.values.set(pointer, {
+      space,
+      components: stored,
+      buffer,
+      refs: 1,
+      ...(pattern === undefined ? {} : { pattern }),
+    });
     return pointer;
   }
-  fromMemory(space: number, pointer: number): number {
-    if (!pointer) return 0;
-    const count = this.memory.spaceComponents(space);
-    if (count !== ColorComponents.Monochrome && count !== ColorComponents.RGB) return 0;
+  private readComponents(pointer: number, count: number): number[] {
     const bytes = this.memory.read(pointer, (count + 1) * WORD_BYTES),
       view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    return this.create(
-      space,
-      Array.from({ length: count + 1 }, (_, index) => view.getFloat32(index * WORD_BYTES, true)),
+    return Array.from({ length: count + 1 }, (_, index) =>
+      view.getFloat32(index * WORD_BYTES, true),
     );
+  }
+  fromMemory(space: number, pointer: number): number {
+    const count = this.memory.spaceComponents(space);
+    if (!pointer || count === undefined) return 0;
+    if (!supportedComponents(count, this.memory.spaceModel(space))) return 0;
+    return this.create(space, this.readComponents(pointer, count));
+  }
+  /** A color that paints with a pattern; `pointer` holds the base components and alpha. */
+  fromPattern(space: number, pattern: number, pointer: number): number {
+    const count = this.memory.spaceComponents(space);
+    if (!pointer || count === undefined || this.memory.spaceModel(space) !== "pattern") return 0;
+    return this.create(space, this.readComponents(pointer, count), pattern);
   }
   async generic(components: readonly number[]): Promise<number> {
     const space = this.memory.createSpace(components.length - 1);
@@ -91,6 +116,7 @@ export class Colors {
     this.memory.free(value.buffer);
     this.memory.free(pointer);
     await this.memory.releaseSpace(value.space);
+    if (value.pattern !== undefined) await this.memory.releaseObject(value.pattern);
   }
   copyWithAlpha(pointer: number, alpha: number): number {
     const value = this.get(pointer);
@@ -104,7 +130,8 @@ export class Colors {
   }
   rgba(pointer: number): RGBA | undefined {
     const value = this.get(pointer);
-    if (!value) return undefined;
+    if (!value || value.pattern !== undefined) return undefined;
+    if (this.memory.spaceModel(value.space) === "cmyk") return cmykToRgba(value.components);
     const red = value.components[0] ?? 0,
       alpha = this.alpha(pointer);
     return value.components.length === ColorComponents.Monochrome + 1

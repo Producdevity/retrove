@@ -1,5 +1,6 @@
 import type { Raster } from "../../../formats/image/types";
 import type { TableMemory } from "../quartz-table";
+import type { DataConsumerSink } from "../quartz-types";
 
 /** The Objective-C services ImageIO reads and builds dictionaries, data and strings through. */
 export interface ImageIoHost {
@@ -34,4 +35,6 @@ export interface ImageIoPlatform {
   /** The path of a file NSURL, null for other URLs. */
   urlPath(url: number): Promise<string | null>;
   readonly decode: (bytes: Uint8Array) => Promise<Raster | undefined>;
+  /** CGDataConsumers, when the runtime provides them. */
+  readonly consumers?: DataConsumerSink | undefined;
 }
