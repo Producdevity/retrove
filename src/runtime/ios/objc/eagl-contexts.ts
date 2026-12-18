@@ -6,7 +6,7 @@ import type { Drawable } from "../../graphics/drawable";
 import { pointerResult } from "./runtime-types";
 
 const CONTEXT = "EAGLContext";
-const COLOR_FORMAT_KEY = "EAGLDrawablePropertyColorFormat";
+export const COLOR_FORMAT_KEY = "EAGLDrawablePropertyColorFormat";
 const DEFAULT_COLOR_FORMAT = "RGBA8";
 const BOOL_MASK = 0xff;
 export interface EAGLContexts {

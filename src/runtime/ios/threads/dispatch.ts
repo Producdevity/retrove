@@ -1,7 +1,8 @@
 import { write32 } from "../../memory/guest-memory";
 import type { GuestImport } from "../libc/guest-imports";
 import { BlockRuntime, type BlockObjects, type NestedCall } from "./block-runtime";
-import type { DispatchCpu } from "./dispatch-context";
+import { queueAt, type DispatchCpu } from "./dispatch-context";
+import { copiedBlock, jobWork } from "./dispatch-jobs";
 import { groupImports } from "./dispatch-group-imports";
 import { InlineCalls, type HostGate } from "./dispatch-inline";
 import { DispatchLifetime } from "./dispatch-lifetime";
@@ -71,6 +72,21 @@ function createDispatch(
     },
     hasPendingMain: (): boolean =>
       scheduler.hasPendingMain() || submissions.delayed.isDue() || source.sources.isDue(),
+    /** Runs `block(...args)` on the queue, or the main queue for handle 0. */
+    enqueue: async (
+      handle: number,
+      block: number,
+      args: readonly number[],
+      done?: () => Promise<void>,
+    ): Promise<void> => {
+      const queue = handle ? queueAt(context, handle) : scheduler.main;
+      const job = await copiedBlock(context, block);
+      const dispose = async () => {
+        await job.dispose?.();
+        await done?.();
+      };
+      scheduler.post(queue, jobWork(context, { ...job, dispose }, { extra: args }));
+    },
     copy: (block: number): Promise<number> => blocks.copy(block),
     release: (block: number, byref?: boolean): Promise<void> => blocks.release(block, byref),
   };
