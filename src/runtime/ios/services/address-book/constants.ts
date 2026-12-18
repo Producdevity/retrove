@@ -1,6 +1,13 @@
 export const ERROR_DOMAIN = "ABAddressBookErrorDomain";
 /** ABAddressBook error codes. */
 export const AddressBookError = { NotPermittedByStore: 0, NotPermittedByUser: 1 } as const;
+/** ABAuthorizationStatus. */
+export const AuthorizationStatus = {
+  NotDetermined: 0,
+  Restricted: 1,
+  Denied: 2,
+  Authorized: 3,
+} as const;
 /** kABMultiValueMask: set on the property type of a multi-value property. */
 export const MULTI_VALUE_MASK = 0x100;
 /** ABPropertyType of a single value. */

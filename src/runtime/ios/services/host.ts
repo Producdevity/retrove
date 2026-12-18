@@ -30,7 +30,7 @@ export interface ServiceHost extends FoundationHost {
 
 /** Calls a completion block on the next run loop turn. */
 export async function replyLater(
-  host: ServiceHost,
+  host: Pick<ServiceHost, "later" | "copyBlock" | "callBlock" | "releaseBlock">,
   block: number,
   args: () => number[],
 ): Promise<void> {

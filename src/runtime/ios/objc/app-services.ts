@@ -1,5 +1,5 @@
+import { blockServices } from "./block-services";
 import { installExceptions } from "../foundation/exceptions";
-import { BLOCK_INVOKE_OFFSET } from "../foundation/host/constants";
 import { installCookieStorage } from "../foundation/http-cookies";
 import { installNumberFormatter } from "../foundation/number-formatter";
 import { installGLKit } from "../glkit/install";
@@ -176,7 +176,7 @@ function serviceHost(
   application: Application,
   runLoop: RunLoopServices,
 ): ServiceHost {
-  const { memory, registry, ownership, strings, messenger, guest, late } = core;
+  const { registry, ownership, strings, messenger } = core;
   return {
     ...standardHost(core),
     later: (task) => runLoop.scheduler.later(task),
@@ -192,10 +192,7 @@ function serviceHost(
     },
     error: (code, domain) => frameworks.files.error(code, domain),
     array: (values) => ownership.autorelease(frameworks.input.array([...values])),
-    callBlock: (block, args) =>
-      guest.callGuest(memory.read(block + BLOCK_INVOKE_OFFSET), [block, ...args]),
-    copyBlock: (block) => late.dispatch().copy(block),
-    releaseBlock: (block) => late.dispatch().release(block),
+    ...blockServices(core),
     deallocAs: async (className, self) => {
       const dealloc = registry.lookup(registry.names.get(className) ?? 0, "dealloc");
       if (!dealloc || typeof dealloc === "number")

@@ -10,6 +10,7 @@ import { accessibilityFunctions } from "../uikit/accessibility-functions";
 import type { Exceptions } from "./app-services";
 import { arcFunctions } from "./arc-functions";
 import { blockImplementationFunctions } from "./block-implementations";
+import { blockServices } from "./block-services";
 import { introspectionFunctions } from "./introspection-functions";
 import { runtimeHandlerFunctions } from "./runtime-handlers";
 import { objectRuntimeFunctions } from "./object-runtime";
@@ -247,6 +248,8 @@ export function runtimeFunctions(parts: FunctionParts): GuestFunctions {
     ...rectDrawingFunctions({ coreGraphics: () => ownership.coreGraphics }),
     ...addressBookFunctions({
       ...standardHost(core),
+      ...blockServices(core),
+      later: (task) => core.late.scheduler().later(task),
       send: async (pointer, selector, args) =>
         pointerResult(await messenger.send(pointer, selector, args)),
       array: (values) => ownership.retain(frameworks.input.array([...values])),
