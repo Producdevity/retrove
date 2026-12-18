@@ -17,6 +17,7 @@ import {
 } from "./emit-integer";
 import { emitExclusive, emitSync } from "./emit-exclusive";
 import { emitParallel, emitSelect, emitSumAbsolute } from "./emit-parallel";
+import { emitSaturate, emitSaturate16, emitSaturatingArithmetic } from "./emit-saturate";
 import { emitMemory, emitMultiple, emitPair, emitTable } from "./emit-memory";
 import { emitUnsupported } from "./emit-state";
 import { emitVector } from "./emit-vector";
@@ -91,6 +92,12 @@ function emitBody(e: Emitter, pc: number, i: Instruction, current: number): void
       return emitSelect(e, pc, i);
     case "usad8":
       return emitSumAbsolute(e, pc, i);
+    case "saturate":
+      return emitSaturate(e, pc, i);
+    case "saturate16":
+      return emitSaturate16(e, pc, i);
+    case "qarith":
+      return emitSaturatingArithmetic(e, pc, i);
     case "movw":
       c.i32(i.value).set(e.register(i.rd));
       return;

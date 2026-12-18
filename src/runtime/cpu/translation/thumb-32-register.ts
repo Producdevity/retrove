@@ -11,6 +11,7 @@ import {
 } from "./instruction";
 import { decodeThumbMultiply } from "./thumb-32-multiply";
 import { decodeThumbParallel } from "./thumb-parallel";
+import { decodeThumbSaturatingArithmetic } from "./thumb-saturate";
 import { decodeThumbCoprocessor } from "./thumb-coprocessor";
 import { data, transfer } from "./thumb-shared";
 
@@ -149,6 +150,8 @@ function dataRegister(h1: number, h2: number, cond: number): Instruction {
   }
   const parallel = decodeThumbParallel(h1, h2, cond);
   if (parallel) return parallel;
+  const saturating = decodeThumbSaturatingArithmetic(h1, h2, cond);
+  if (saturating) return saturating;
   if ((op1 & Data.Group) === Data.Misc && (op2 & Data.Group) === Data.Misc) {
     const form = MiscForms[((op1 & Data.Low) << Data.OpShift) | (op2 & Data.Low)];
     if (form === "clz") return { cond, kind: "clz", rd, rm };

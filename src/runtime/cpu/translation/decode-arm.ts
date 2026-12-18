@@ -1,6 +1,7 @@
 import { field, flag, registerList, ror, signBit } from "./bits";
 import { decodeMedia } from "./decode-arm-media";
 import { decodeArmExclusive } from "./decode-exclusive";
+import { decodeArmSaturatingArithmetic } from "./decode-saturate";
 import { ArmBit, ArmField } from "./decode-fields";
 import { decodeUnconditional } from "./decode-neon";
 import { decodeVfpData, decodeVfpTransfer } from "./decode-vfp";
@@ -123,7 +124,7 @@ function decodeRegisterGroup(w: number, cond: number): Instruction {
       return { cond, kind: "bx", link: true, rm };
     if ((w & Encoding.ClzMask) === Encoding.Clz)
       return { cond, kind: "clz", rd: field(w, ArmField.Rd), rm };
-    return unsupported(cond);
+    return decodeArmSaturatingArithmetic(w, cond) ?? unsupported(cond);
   }
   const rn = field(w, ArmField.Rn),
     rd = field(w, ArmField.Rd);
