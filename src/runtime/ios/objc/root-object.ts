@@ -1,27 +1,24 @@
 import { installObjectAllocation } from "./allocation";
-import type { ClassRegistry } from "./class-registry";
-import { ClassField } from "./class-registry";
+import { ClassField, type ClassRegistry } from "./class-registry";
 import type { GuestAccess } from "./guest-access";
 import type { HostResult } from "./host";
+import { classVersions, type ClassVersions } from "./class-versions";
 import { installImplementationLookup } from "./implementations";
 import type { Messenger } from "./messaging";
+import { objectLifecycle, type Association } from "./object-lifecycle";
 import type { ObjectOwnership } from "./object-ownership";
+import { installRootMethods } from "./root-methods";
 import { installRootProxy } from "./root-proxy";
 import type { HostGate, MethodValue, ObjcGuest } from "./runtime-types";
 import { pointerResult } from "./runtime-types";
 
+export type { Association };
+
 const ROOT = "NSObject";
 const UNOWNED_RETAIN_COUNT = 0xffffffff;
 const HASH_ALIGNMENT_BITS = 2;
-const CXX_CONSTRUCT = ".cxx_construct";
-const CXX_DESTRUCT = ".cxx_destruct";
 const STRING_INSTANCE_BYTES = 16;
 export const BLOCK_KINDS = ["Stack", "Global", "Malloc"] as const;
-/** An objc_setAssociatedObject value; a nonzero policy means the owner holds a reference. */
-export interface Association {
-  readonly value: number;
-  readonly policy: number;
-}
 export interface RootObject {
   /** Associated objects per owner, keyed by the association key pointer. */
   readonly associations: Map<number, Map<number, Association>>;
@@ -30,6 +27,11 @@ export interface RootObject {
   /** The block runtime's isa symbols mapped to their host classes. */
   readonly blockClasses: Map<string, number>;
   readonly implementationAddress: (value: MethodValue, name: string) => number;
+  readonly versions: ClassVersions;
+  /** Releases and forgets every object associated with `owner`. */
+  readonly removeAssociations: (owner: number) => Promise<void>;
+  readonly construct: (self: number) => Promise<boolean>;
+  readonly destruct: (self: number) => Promise<void>;
 }
 interface RootHost {
   readonly guest: ObjcGuest;
@@ -41,45 +43,12 @@ interface RootHost {
 }
 /** NSObject, NSProxy and NSAutoreleasePool, the classes every host bridge builds on. */
 export function installRootObject(host: RootHost): RootObject {
-  const { guest, memory, registry, ownership, messenger } = host;
+  const { memory, registry, ownership, messenger } = host;
   const { read } = memory;
-  const { method, selector } = registry;
-  const associations = new Map<number, Map<number, Association>>();
+  const { method } = registry;
   const blockClasses = registerBaseClasses(registry);
-  async function allocateObject(cls: number, extraBytes = 0): Promise<number> {
-    const pointer = ownership.alloc(cls, extraBytes);
-    const lineage: number[] = [];
-    for (let current = cls; current; current = read(current + ClassField.Superclass))
-      lineage.push(current);
-    for (const current of lineage.reverse()) {
-      const implementation = registry.record(current).methods.get(CXX_CONSTRUCT);
-      if (
-        typeof implementation === "number" &&
-        !(await guest.callGuest(implementation, [pointer, selector(CXX_CONSTRUCT)]))
-      ) {
-        ownership.destroy(pointer);
-        return 0;
-      }
-    }
-    return pointer;
-  }
-  function dispose(self: number): void | Promise<void> {
-    const linked = associations.get(self);
-    associations.delete(self);
-    const destructors: number[] = [];
-    for (let current = read(self); current; current = read(current + ClassField.Superclass)) {
-      const implementation = registry.record(current).methods.get(CXX_DESTRUCT);
-      if (typeof implementation === "number") destructors.push(implementation);
-    }
-    if (!linked?.size && !destructors.length) return ownership.destroy(self);
-    return (async () => {
-      for (const object of linked?.values() ?? [])
-        if (object.policy) await ownership.releaseFromHost(object.value);
-      for (const implementation of destructors)
-        await guest.callGuest(implementation, [self, selector(CXX_DESTRUCT)]);
-      ownership.destroy(self);
-    })();
-  }
+  const lifecycle = objectLifecycle(host);
+  const { associations, allocateObject, dispose } = lifecycle;
   installObjectAllocation({
     method,
     allocate: allocateObject,
@@ -112,7 +81,13 @@ export function installRootObject(host: RootHost): RootObject {
     },
   });
   installAutoreleasePool(registry, ownership);
+  const versions = classVersions(registry);
+  installRootMethods({ memory, registry, messenger, versions });
   return {
+    versions,
+    removeAssociations: lifecycle.removeAssociations,
+    construct: lifecycle.construct,
+    destruct: lifecycle.destruct,
     associations,
     blockClasses,
     allocateObject,
@@ -134,9 +109,9 @@ function registerBaseClasses({ hostClass }: ClassRegistry): Map<string, number> 
     BLOCK_KINDS.map((kind) => [`__NSConcrete${kind}Block`, hostClass(`NS${kind}Block`, "NSBlock")]),
   );
 }
-function installObjectMethods({ memory, registry, ownership }: RootHost): void {
+function installObjectMethods({ memory, registry, ownership, messenger }: RootHost): void {
   const { read } = memory;
-  const { method, lookup, subclass } = registry;
+  const { method, subclass } = registry;
   method(ROOT, true, "class", (self) => self);
   method(ROOT, false, "class", (self) => read(self));
   for (const meta of [false, true]) {
@@ -144,8 +119,10 @@ function installObjectMethods({ memory, registry, ownership }: RootHost): void {
     method(ROOT, meta, "superclass", (self) =>
       read((meta ? self : read(self)) + ClassField.Superclass),
     );
-    method(ROOT, meta, "respondsToSelector:", (self, args) =>
-      Number(!!lookup(read(self), memory.cString(args(0)))),
+    method(ROOT, meta, "respondsToSelector:", async (self, args) =>
+      Number(
+        await messenger.resolution.responds(read(self), memory.cString(args(0)), messenger.send),
+      ),
     );
     method(ROOT, meta, "isKindOfClass:", (self, args) => Number(subclass(read(self), args(0))));
     method(ROOT, meta, "isMemberOfClass:", (self, args) => Number(read(self) === args(0)));

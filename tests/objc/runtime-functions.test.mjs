@@ -1,0 +1,124 @@
+import {test} from 'vite-plus/test';
+import assert from 'node:assert/strict';
+import {fixture} from './fixture.mjs';
+const gated=()=>{const gates=new Map();return {gates,options:{hostGate:(binding,fn)=>{const at=0x9000+gates.size*4;gates.set(at,fn);return at;}}};};
+const string=(x,address)=>x.cpu.read(address,64).reduce((text,byte,i,all)=>all.slice(0,i).includes(0)?text:text+(byte?String.fromCharCode(byte):''),'');
+test('object_setClass swaps the isa and returns the previous class',async t=>{
+ const x=await fixture(t),object=await x.send(x.cls('NSObject'),'new'),other=x.cls('NSString');
+ assert.equal(x.f('_object_setClass',object,other),x.cls('NSObject'));assert.equal(x.read(object),other);
+ assert.equal(x.f('_object_setClass',0,other),0);
+});
+test('object_copy duplicates instance bytes and extra bytes into a new owned object',async t=>{
+ const x=await fixture(t),cls=x.instance('Pair',[]);x.write(x.read(cls+16)+8,12);x.install({'__objc_classlist':[cls]});
+ const object=await x.send(cls,'new');x.write(object+4,0xabcd);x.write(object+8,0x1234);
+ const copy=x.f('_object_copy',object,0);
+ assert.notEqual(copy,object);assert.equal(x.read(copy),cls);assert.equal(x.read(copy+4),0xabcd);assert.equal(x.read(copy+8),0x1234);
+ assert.equal(await x.send(copy,'retainCount'),1);assert.equal(x.f('_NSCopyObject',0,0,0),0);
+});
+test('objc_removeAssociatedObjects releases every associated object of the owner',async t=>{
+ const x=await fixture(t),owner=await x.send(x.cls('NSObject'),'new'),value=await x.send(x.cls('NSObject'),'new');
+ await x.f('_objc_setAssociatedObject',owner,x.heap.string('k'),value,1);await x.send(value,'release');
+ assert.equal(x.heap.live.has(value),true);
+ await x.f('_objc_removeAssociatedObjects',owner);assert.equal(x.heap.live.has(value),false);
+ assert.equal(x.f('_objc_getAssociatedObject',owner,x.heap.string('k')),0);
+});
+test('objc_destructInstance clears weak references without freeing and constructInstance zeroes storage',async t=>{
+ const x=await fixture(t),slot=x.heap.zero(4),object=await x.send(x.cls('NSObject'),'new');
+ x.f('_objc_storeWeak',slot,object);await x.f('_objc_destructInstance',object);
+ assert.equal(x.read(slot),0);assert.equal(x.heap.live.has(object),true);
+ const sized=x.instance('Sized',[]);x.write(x.read(sized+16)+8,16);x.install({'__objc_classlist':[sized]});
+ const bytes=x.heap.zero(16);x.write(bytes+8,0xffff);
+ assert.equal(await x.f('_objc_constructInstance',sized,bytes),bytes);assert.equal(x.read(bytes),sized);assert.equal(x.read(bytes+8),0);
+});
+test('class_addIvar extends an unregistered class and refuses registered ones',async t=>{
+ const x=await fixture(t),name=x.heap.string('Grown'),cls=x.f('_objc_allocateClassPair',x.cls('NSObject'),name,0);
+ const base=x.read(x.read(cls+16)+8);
+ assert.equal(x.f('_class_addIvar',cls,x.heap.string('_flag'),1,0,x.heap.string('c')),1);
+ assert.equal(x.f('_class_addIvar',cls,x.heap.string('_wide'),8,3,x.heap.string('q')),1);
+ assert.equal(x.f('_class_addIvar',cls,x.heap.string('_flag'),1,0,x.heap.string('c')),0);
+ const flag=x.f('_class_getInstanceVariable',cls,x.heap.string('_flag')),wide=x.f('_class_getInstanceVariable',cls,x.heap.string('_wide'));
+ assert.equal(x.f('_ivar_getOffset',flag),base);assert.equal(x.f('_ivar_getOffset',wide),(base+1+7)&~7);
+ assert.equal(string(x,x.f('_ivar_getTypeEncoding',wide)),'q');
+ assert.equal(x.read(x.read(cls+16)+8),(base+1+7&~7)+8);
+ x.f('_objc_registerClassPair',cls);assert.equal(x.f('_class_addIvar',cls,x.heap.string('_late'),4,2,0),0);
+ const object=await x.send(cls,'new');x.f('_object_setIvar',object,wide,0x55);assert.equal(x.f('_object_getIvar',object,wide),0x55);
+});
+test('class_addProperty and replaceProperty maintain the property list and attributes round trip',async t=>{
+ const x=await fixture(t),cls=x.f('_objc_allocateClassPair',x.cls('NSObject'),x.heap.string('Propertied'),0);
+ const pair=(name,value)=>[x.heap.string(name),x.heap.string(value)];
+ const attrs=(...items)=>{const a=x.heap.zero(items.length*8);items.forEach(([n,v],i)=>{x.write(a+i*8,n);x.write(a+i*8+4,v);});return a;};
+ const list=attrs(pair('T','@"NSString"'),pair('&',''),pair('N',''),pair('V','_title'));
+ assert.equal(x.f('_class_addProperty',cls,x.heap.string('title'),list,4),1);
+ assert.equal(x.f('_class_addProperty',cls,x.heap.string('title'),list,4),0);
+ const property=x.f('_class_getProperty',cls,x.heap.string('title'));assert.ok(property);
+ assert.equal(string(x,x.f('_property_getAttributes',property)),'T@"NSString",&,N,V_title');
+ const count=x.heap.zero(4),copied=x.f('_property_copyAttributeList',property,count);
+ assert.equal(x.read(count),4);assert.equal(string(x,x.read(copied)),'T');assert.equal(string(x,x.read(copied+4)),'@"NSString"');assert.equal(string(x,x.read(copied+24)),'V');
+ assert.equal(string(x,x.f('_property_copyAttributeValue',property,x.heap.string('V'))),'_title');
+ assert.equal(string(x,x.f('_property_copyAttributeValue',property,x.heap.string('N'))),'');
+ assert.equal(x.f('_property_copyAttributeValue',property,x.heap.string('R')),0);
+ x.f('_class_replaceProperty',cls,x.heap.string('title'),attrs(pair('T','i')),1);
+ assert.equal(string(x,x.f('_property_getAttributes',x.f('_class_getProperty',cls,x.heap.string('title')))),'Ti');
+});
+test('run-time protocols can be built, registered, queried and listed',async t=>{
+ const x=await fixture(t),name=x.heap.string('Made'),protocol=x.f('_objc_allocateProtocol',name);
+ x.f('_protocol_addMethodDescription',protocol,x.sel('go:'),x.heap.string('v@:@'),1,1);
+ x.f('_protocol_addMethodDescription',protocol,x.sel('maybe'),x.heap.string('v@:'),0,1);
+ const parent=x.f('_objc_allocateProtocol',x.heap.string('Parent'));x.f('_objc_registerProtocol',parent);x.f('_protocol_addProtocol',protocol,parent);
+ x.f('_objc_registerProtocol',protocol);
+ assert.equal(x.f('_objc_allocateProtocol',name),0);assert.equal(x.f('_objc_getProtocol',name),protocol);
+ assert.equal(x.f('_protocol_conformsToProtocol',protocol,parent),1);assert.equal(x.f('_protocol_conformsToProtocol',parent,protocol),0);
+ assert.equal(x.f('_protocol_isEqual',protocol,protocol),1);assert.equal(x.f('_protocol_isEqual',protocol,parent),0);
+ const count=x.heap.zero(4),required=x.f('_protocol_copyMethodDescriptionList',protocol,1,1,count);
+ assert.equal(x.read(count),1);assert.equal(x.read(required),x.sel('go:'));assert.equal(string(x,x.read(required+4)),'v@:@');
+ assert.equal(x.f('_protocol_copyMethodDescriptionList',protocol,1,0,count),0);assert.equal(x.read(count),0);
+ const all=x.f('_objc_copyProtocolList',count);assert.ok(x.read(count)>=2);
+ const names=Array.from({length:x.read(count)},(_,i)=>x.read(all+i*4));assert.ok(names.includes(protocol)&&names.includes(parent));
+ const cls=x.f('_objc_allocateClassPair',x.cls('NSObject'),x.heap.string('Adopter'),0);x.f('_class_addProtocol',cls,protocol);
+ const adopted=x.f('_class_copyProtocolList',cls,count);assert.equal(x.read(count),1);assert.equal(x.read(adopted),protocol);
+ const late=x.f('_objc_allocateProtocol',x.heap.string('Frozen'));x.f('_objc_registerProtocol',late);
+ x.f('_protocol_addMethodDescription',late,x.sel('nope'),x.heap.string('v@:'),1,1);
+ assert.equal(x.f('_protocol_copyMethodDescriptionList',late,1,1,count),0);
+});
+test('image names map app classes to the executable and runtime-made classes to nothing',async t=>{
+ const x=await fixture(t),app=x.instance('FromApp',[]);x.install({'__objc_classlist':[app]});
+ const made=x.f('_objc_allocateClassPair',x.cls('NSObject'),x.heap.string('Made'),0);
+ assert.ok(string(x,x.f('_class_getImageName',app)).startsWith('/'));
+ assert.equal(x.f('_class_getImageName',made),0);
+ assert.equal(string(x,x.f('_class_getImageName',x.cls('NSObject'))),'/usr/lib/libobjc.A.dylib');
+ assert.ok(string(x,x.f('_class_getImageName',x.cls('NSString'))).endsWith('Foundation'));
+ const count=x.heap.zero(4),images=x.f('_objc_copyImageNames',count);assert.ok(x.read(count)>=2);assert.ok(x.read(images));
+ const image=string(x,x.f('_class_getImageName',app)),names=x.f('_objc_copyClassNamesForImage',x.heap.string(image),count);
+ assert.equal(x.read(count),1);assert.equal(string(x,x.read(names)),'FromApp');
+});
+test('sel_isMapped, class_lookupMethod and respondsToMethod report registered state',async t=>{
+ const gate=gated(),x=await fixture(t,()=>{},new Map(),gate.options),selector=x.sel('description');
+ assert.equal(x.f('_sel_isMapped',selector),1);assert.equal(x.f('_sel_isMapped',x.heap.string('description')),0);
+ assert.ok(x.f('_class_lookupMethod',x.cls('NSObject'),selector));assert.equal(x.f('_class_respondsToMethod',x.cls('NSObject'),selector),1);
+ assert.equal(x.f('_class_respondsToMethod',x.cls('NSObject'),x.sel('noSuchThing')),0);assert.equal(x.f('_class_getClassVariable',x.cls('NSObject'),x.heap.string('v')),0);
+});
+test('method_invoke goes through the method and method signatures come from the encoding',async t=>{
+ const x=await fixture(t),cls=x.instance('Typed',[['calc:with:',0x7001]]);const list=x.read(x.read(cls+16)+20);x.write(list+12,x.heap.string('q20@0:4i8d12'));x.install({'__objc_classlist':[cls]});
+ const method=x.f('_class_getInstanceMethod',cls,x.sel('calc:with:'));
+ assert.equal(x.f('_method_getNumberOfArguments',method),4);assert.equal(string(x,x.f('_method_copyReturnType',method)),'q');
+ assert.equal(string(x,x.f('_method_copyArgumentType',method,3)),'d');assert.equal(x.f('_method_copyArgumentType',method,4),0);
+ const buffer=x.heap.zero(8);x.f('_method_getReturnType',method,buffer,8);assert.equal(string(x,buffer),'q');x.f('_method_getArgumentType',method,9,buffer,8);assert.equal(string(x,buffer),'');
+ assert.equal(x.read(x.f('_method_getDescription',method)),x.sel('calc:with:'));
+});
+test('imp_implementationWithBlock builds an IMP that calls the block with self and forwarded arguments',async t=>{
+ const gate=gated(),calls=[];
+ const x=await fixture(t,async(pc,args,wide)=>{calls.push([pc,[...args],wide]);return wide?0x1122334455667788n:7;},new Map(),gate.options);
+ const released=[];x.objc.setDispatch({copy:async block=>block,release:async block=>{released.push(block);}});
+ const make=(signature,invoke)=>{const block=x.heap.zero(32),descriptor=x.heap.zero(16);x.write(block+4,0x50000000);x.write(block+12,invoke);x.write(block+16,descriptor);x.write(descriptor+8,x.heap.string(signature));return block;};
+ const block=make('i16@?0@4i8',0x7101),imp=x.f('_imp_implementationWithBlock',block);
+ await Promise.resolve(imp);assert.ok(gate.gates.has(await imp));
+ const address=await imp,run=gate.gates.get(address);
+ assert.equal(await run(i=>[0x100,x.sel('go:'),42,43,44][i]??0),7);
+ assert.deepEqual(calls[0].slice(0,1),[0x7101]);assert.deepEqual(calls[0][1].slice(0,4),[x.f('_imp_getBlock',address),0x100,42,43]);assert.equal(calls[0][2],false);
+ assert.equal(x.f('_imp_getBlock',address)!==0,true);
+ assert.equal(await x.f('_imp_removeBlock',address),1);assert.deepEqual(released,[block]);assert.equal(x.f('_imp_getBlock',address),0);assert.equal(await x.f('_imp_removeBlock',address),0);
+ assert.throws(()=>run(i=>0),/block was removed/);
+ const wide=await x.f('_imp_implementationWithBlock',make('q8@?0',0x7111));assert.equal(wide,address);
+ assert.equal(await gate.gates.get(wide)(i=>0),0x1122334455667788n);assert.equal(calls.at(-1)[2],true);
+ await assert.rejects(()=>x.f('_imp_implementationWithBlock',make('{Big=iiii}8@?0',0x7121)),/structure/);
+});

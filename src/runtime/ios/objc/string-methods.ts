@@ -11,7 +11,6 @@ import { installStringReplacement } from "../foundation/text/replacement-host";
 import type { ClassRegistry } from "./class-registry";
 import type { GuestAccess } from "./guest-access";
 import type { ObjectOwnership } from "./object-ownership";
-import { installUnobservedPropertyChanges } from "./properties";
 import type { ObjcHeap } from "./runtime-types";
 import type { StringObjects } from "./string-objects";
 
@@ -30,11 +29,6 @@ export function installStringMethods(host: StringMethodHost): void {
   const { memory, registry, ownership, strings } = host;
   const { method } = registry;
   const { text, makeString } = strings;
-  installUnobservedPropertyChanges({
-    method,
-    text,
-    changed: (self) => host.foundation().operationsChanged(self),
-  });
   method(STRING, false, "initWithData:encoding:", (self, args) => {
     const data = args(0),
       value = data

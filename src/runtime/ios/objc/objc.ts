@@ -1,3 +1,4 @@
+import { installKeyValueObserving } from "./key-value-methods";
 import type { GuestCPU } from "../../cpu/cpu";
 import { geometry } from "../../graphics/core-graphics/geometry";
 import { eaglDrawable } from "../../graphics/drawable";
@@ -145,6 +146,7 @@ function installRuntime(
   const application = installApplication(core);
   const frameworks = installFoundationFrameworks(core, application, displays);
   installArchives(core, frameworks);
+  installKeyValueObserving(core);
   const runLoop = installRunLoopServices(
     core,
     frameworks,

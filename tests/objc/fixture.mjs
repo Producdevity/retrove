@@ -20,9 +20,9 @@ export async function fixture(t, call = () => {}, files = new Map(), options = {
       write(p, isa); write(p + 4, parent); write(p + 16, data);
       write(data + 8, p === ptr ? 4 : 20); write(data + 16, heap.string(name)); write(data + 20, list);
       write(list, 12); write(list + 4, methods.length);
-      methods.forEach(([selector, imp], i) => {
+      methods.forEach(([selector, imp, types], i) => {
         const at = list + 8 + i * 12;
-        write(at, heap.string(selector)); write(at + 8, imp);
+        write(at, heap.string(selector)); if (types) write(at + 4, heap.string(types)); write(at + 8, imp);
       });
     }
     return ptr;

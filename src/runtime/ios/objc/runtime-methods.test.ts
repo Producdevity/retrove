@@ -9,6 +9,7 @@ function setup() {
   const strings = new Map<number, string>();
   let next = 0x10000;
   const selectors = new Map<string, number>();
+  const registers = new Map<number, number>();
   const text = (value: string) => {
     const pointer = (next += 0x40);
     strings.set(pointer, value);
@@ -28,6 +29,7 @@ function setup() {
       new Map<string, MethodValue>([
         ["draw", 0x1000],
         ["update", 0x2000],
+        ["typed:with:", 0x5000],
       ]),
     ],
     [CHILD, new Map<string, MethodValue>()],
@@ -36,6 +38,7 @@ function setup() {
   const imports = runtimeMethodImports({
     read: (pointer) => memory.get(pointer) ?? 0,
     write: (pointer, value) => void memory.set(pointer, value),
+    writeBytes: (pointer, bytes) => bytes.forEach((byte, i) => memory.set(pointer + i, byte)),
     allocate: (bytes) => (next += Math.max(bytes, 0x40)),
     cString: (pointer) => strings.get(pointer) ?? "",
     permanentString: text,
@@ -43,11 +46,13 @@ function setup() {
     methods: (pointer) => methods.get(pointer),
     classList: () => [BASE, CHILD],
     address: (value) => (typeof value === "number" ? value : 0),
-    typeEncoding: () => undefined,
+    typeEncoding: (value) => (value === 0x5000 ? "q@:i{Pair=ii}" : undefined),
+    copyString: text,
+    setRegister: (register, value) => void registers.set(register, value),
   });
   const call = (name: keyof typeof imports, ...values: number[]) =>
-    imports[name]?.((index) => values[index] ?? 0);
-  return { call, selector, methods, memory };
+    Number(imports[name]?.((index) => values[index] ?? 0));
+  return { call, imports, selector, methods, memory, registers, strings };
 }
 
 describe("runtime methods", () => {
@@ -72,5 +77,30 @@ describe("runtime methods", () => {
     expect(call("_objc_getClassList", 0x500, 1)).toBe(2);
     expect(memory.get(0x500)).toBe(BASE);
     expect(memory.has(0x504)).toBe(false);
+  });
+  it("describes a method's signature from its type encoding", () => {
+    const { call, selector, strings, memory } = setup();
+    const typed = call("_class_getInstanceMethod", BASE, selector("typed:with:")) ?? 0;
+    expect(call("_method_getNumberOfArguments", typed)).toBe(4);
+    expect(strings.get(call("_method_copyReturnType", typed) ?? 0)).toBe("q");
+    expect(strings.get(call("_method_copyArgumentType", typed, 2) ?? 0)).toBe("i");
+    expect(strings.get(call("_method_copyArgumentType", typed, 3) ?? 0)).toBe("{Pair=ii}");
+    expect(call("_method_copyArgumentType", typed, 4)).toBe(0);
+    call("_method_getArgumentType", typed, 1, 0x600, 4);
+    expect(memory.get(0x600)).toBe(":".charCodeAt(0));
+    expect(call("_method_getNumberOfArguments", 0)).toBe(0);
+  });
+  it("builds a signature from the selector when the host method has no encoding", () => {
+    const { call, selector } = setup();
+    const update = call("_class_getInstanceMethod", BASE, selector("draw")) ?? 0;
+    expect(call("_method_getNumberOfArguments", update)).toBe(2);
+  });
+  it("invokes a method with its selector in the second register", () => {
+    const { call, imports, selector, registers } = setup();
+    const draw = call("_class_getInstanceMethod", BASE, selector("draw"));
+    expect(imports._method_invoke?.((index) => [0x700, draw][index] ?? 0)).toEqual({
+      jump: 0x1000,
+    });
+    expect(registers.get(1)).toBe(selector("draw"));
   });
 });

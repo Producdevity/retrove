@@ -5,6 +5,7 @@ import { MISSING_DESTINATION } from "./guest-access";
 import type { GuestArguments, HostResult } from "./host";
 import type { ClassRecord, ObjcGuest } from "./runtime-types";
 import { returnsStructure } from "./runtime-types";
+import { FORWARD_INVOCATION, methodResolution, type MethodResolution } from "./method-resolution";
 
 const HEX = 16;
 const NAME_LIMIT = { Class: 96, Selector: 128 } as const;
@@ -13,8 +14,6 @@ const SuperField = { Receiver: 0, Class: 4 } as const;
 const STRUCTURE_RETURN_REGISTER = 1;
 const RESULT_HIGH_REGISTER = 1;
 const MESSAGE_ARGUMENTS = 2;
-const FORWARDING_TARGET = "forwardingTargetForSelector:";
-const FORWARD_INVOCATION = "forwardInvocation:";
 /** objc_msgSend, objc_msgSendSuper and objc_msgSendSuper2 lookups. */
 export const DispatchMode = { Normal: "normal", Super: "super", Super2: "super2" } as const;
 export type DispatchMode = (typeof DispatchMode)[keyof typeof DispatchMode];
@@ -41,6 +40,7 @@ export interface Messenger {
     args?: number[],
     optional?: boolean,
   ) => Promise<HostResult>;
+  readonly resolution: MethodResolution;
   /** Installed once NSInvocation exists. */
   forwardInvocation: ForwardInvocation | undefined;
   readonly forgetThread: (thread: number) => void;
@@ -103,6 +103,7 @@ function sender(
   registry: ClassRegistry,
   initialize: (cls: number) => Promise<void>,
   forward: ForwardInvocation,
+  resolution: MethodResolution,
 ): Messenger["send"] {
   const { lookup, selector } = registry;
   async function send(
@@ -114,8 +115,9 @@ function sender(
     if (!self) return 0;
     const cls = read(self);
     await initialize(registry.record(cls).owner);
-    const implementation = lookup(cls, name);
+    let implementation = lookup(cls, name);
     const argument = (index: number) => args[index] ?? 0;
+    if (!implementation) implementation = await resolution.resolve(cls, name, send);
     if (typeof implementation === "number")
       return callGuest(implementation, [self, selector(name), ...args]);
     if (implementation) {
@@ -124,11 +126,10 @@ function sender(
       return implementation(self, argument);
     }
     if (optional) return 0;
-    const target = lookup(cls, FORWARDING_TARGET)
-      ? await send(self, FORWARDING_TARGET, [selector(name)])
-      : 0;
-    if (typeof target === "number" && target && target !== self) return send(target, name, args);
-    if (lookup(cls, FORWARD_INVOCATION)) return forward(self, selector(name), argument);
+    const target = await resolution.forwardingTarget(cls, self, selector(name), send);
+    if (target) return send(target, name, args);
+    if (resolution.overridden(cls, FORWARD_INVOCATION))
+      return forward(self, selector(name), argument);
     throw new Error(`Unimplemented Objective-C method [${registry.record(cls).name} ${name}]`);
   }
   return send;
@@ -138,13 +139,14 @@ interface DispatchSteps {
   readonly remember: (cls: ClassRecord | undefined, method: string) => void;
   readonly send: Messenger["send"];
   readonly forward: ForwardInvocation;
+  readonly resolution: MethodResolution;
 }
 /** objc_msgSend from guest code: guest IMPs become tail jumps, host methods run in place. */
 function dispatcher(
   cpu: ObjcGuest["cpu"],
   memory: GuestAccess,
   { classes, lookup }: ClassRegistry,
-  { initialize, remember, send, forward }: DispatchSteps,
+  { initialize, remember, send, forward, resolution }: DispatchSteps,
 ): Messenger["dispatch"] {
   const { read } = memory;
   async function dispatch(
@@ -172,15 +174,17 @@ function dispatcher(
     remember(first, name);
     if (!first) throw new Error(`Unknown Objective-C receiver class at 0x${start.toString(HEX)}`);
     await initialize(first.owner);
-    const implementation = lookup(start, name);
+    let implementation = lookup(start, name);
     if (typeof implementation === "number") return { jump: implementation };
     if (!implementation) {
-      const target = lookup(start, FORWARDING_TARGET)
-        ? await send(self, FORWARDING_TARGET, [arg(r + 1)])
-        : 0;
-      if (typeof target === "number" && target && target !== self)
+      implementation = await resolution.resolve(start, name, send);
+      if (typeof implementation === "number") return { jump: implementation };
+    }
+    if (!implementation) {
+      const target = await resolution.forwardingTarget(start, self, arg(r + 1), send);
+      if (target)
         return dispatch((index) => (index === r ? target : arg(index)), DispatchMode.Normal, stret);
-      if (lookup(start, FORWARD_INVOCATION))
+      if (resolution.overridden(start, FORWARD_INVOCATION))
         return forward(
           self,
           arg(r + 1),
@@ -215,17 +219,20 @@ export function messenger(
       throw new ReferenceError("Cannot access 'forwardInvocation' before initialization");
     return api.forwardInvocation(self, name, args, output);
   };
-  const send = sender(guest, memory, registry, initialize, forward);
+  const resolution = methodResolution(registry, memory);
+  const send = sender(guest, memory, registry, initialize, forward, resolution);
   const dispatch = dispatcher(guest.cpu, memory, registry, {
     initialize,
     remember: history.remember,
     send,
     forward,
+    resolution,
   });
   const api: Messenger = {
     initialize,
     dispatch,
     send,
+    resolution,
     forwardInvocation: undefined,
     forgetThread: history.forget,
     lastSelector: history.lastSelector,

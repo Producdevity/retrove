@@ -5,7 +5,11 @@ import { cfNetwork } from "../cfnetwork/cfnetwork";
 import { addressBookFunctions } from "../services/address-book";
 import { photoAlbumFunctions } from "../services/photo-album";
 import type { Exceptions } from "./app-services";
-import { classPairImports } from "./class-pairs";
+import { arcFunctions } from "./arc-functions";
+import { blockImplementationFunctions } from "./block-implementations";
+import { introspectionFunctions } from "./introspection-functions";
+import { runtimeHandlerFunctions } from "./runtime-handlers";
+import { objectRuntimeFunctions } from "./object-runtime";
 import { ClassField } from "./class-registry";
 import type { ObjcCore } from "./core";
 import { DispatchMode } from "./messaging";
@@ -15,10 +19,6 @@ import { foundationFunctions } from "./foundation-functions";
 import { Argument, type GuestArguments, type HostResult } from "./host";
 import type { InvocationRuntime } from "./invocation-calls";
 import { propertyAccessors, structCopyImports } from "./properties";
-import { propertyListImports } from "./property-lists";
-import { protocolMethodImports } from "./protocol-methods";
-import { reflectionImports } from "./reflection";
-import { runtimeMethodImports } from "./runtime-methods";
 import { pointerResult } from "./runtime-types";
 import type { Association } from "./root-object";
 
@@ -55,6 +55,11 @@ export function exceptionThrowing(core: ObjcCore, exceptions: () => Exceptions):
         uncaughtHandler = a(Argument.First);
       },
       _NSGetUncaughtExceptionHandler: () => uncaughtHandler,
+      _objc_setUncaughtExceptionHandler: (a: GuestArguments) => {
+        const previous = uncaughtHandler;
+        uncaughtHandler = a(Argument.First);
+        return previous;
+      },
       _objc_exception_throw: (a: GuestArguments) => throwException(a(Argument.First)),
     },
   };
@@ -85,9 +90,6 @@ function objectFunctions({ root, ownership, messenger }: ObjcCore): GuestFunctio
     },
     _objc_getAssociatedObject: (a: GuestArguments) =>
       root.associations.get(a(0))?.get(a(1))?.value ?? 0,
-    _objc_enumerationMutation: () => {
-      throw new Error("Collection mutated during guest fast enumeration");
-    },
     _objc_sync_enter: (a: GuestArguments) => {
       const object = a(0),
         owner = ownership.threadId();
@@ -124,6 +126,7 @@ function messagingFunctions(
     _objc_msgSendSuper2: (a: GuestArguments) => dispatch(a, DispatchMode.Super2),
     _objc_msgSendSuper: (a: GuestArguments) => dispatch(a, DispatchMode.Super),
     _objc_msgSend_stret: (a: GuestArguments) => dispatch(a, DispatchMode.Normal, true),
+    _objc_msgSendSuper_stret: (a: GuestArguments) => dispatch(a, DispatchMode.Super, true),
     _objc_msgSendSuper2_stret: (a: GuestArguments) => dispatch(a, DispatchMode.Super2, true),
     _sel_registerName: (a: GuestArguments) => registry.selector(memory.cString(a(0))),
     _sel_getUid: (a: GuestArguments) => registry.selector(memory.cString(a(0))),
@@ -147,50 +150,6 @@ function messagingFunctions(
     _object_dispose: (a: GuestArguments) => {
       if (a(0)) return root.dispose(a(0));
     },
-  };
-}
-/** The class_*, method_*, protocol_* and Security entry points. */
-function introspectionFunctions(
-  core: ObjcCore,
-  frameworks: FoundationFrameworks,
-  invocation: InvocationRuntime,
-): GuestFunctions {
-  const { memory, registry, root } = core;
-  return {
-    ...reflectionImports({ read: memory.read, cString: invocation.permanentString }),
-    ...runtimeMethodImports({
-      read: memory.read,
-      write: memory.write,
-      allocate: memory.zero,
-      cString: memory.cString,
-      permanentString: invocation.permanentString,
-      selector: registry.selector,
-      methods: (pointer) => {
-        const info = registry.classes.get(pointer);
-        return info?.supported ? info.methods : undefined;
-      },
-      classList: () =>
-        [...registry.classes.values()]
-          .filter((info) => !info.isMeta && info.supported)
-          .map((info) => info.pointer),
-      address: (value, name) => root.implementationAddress(value, name),
-      typeEncoding: (value) => registry.typeEncoding(value),
-    }),
-    ...classPairImports(memory, registry),
-    ...propertyListImports({
-      read: memory.read,
-      write: memory.write,
-      allocate: memory.zero,
-      cString: memory.cString,
-    }),
-    ...invocation.protocols.funcs,
-    ...protocolMethodImports({
-      read: memory.read,
-      write: memory.write,
-      cString: memory.cString,
-      selector: registry.selector,
-    }),
-    ...frameworks.security,
   };
 }
 /** Reference counting, autorelease pools and the NSString class and selector bridges. */
@@ -281,5 +240,9 @@ export function runtimeFunctions(parts: FunctionParts): GuestFunctions {
     ...messagingFunctions(core, parts.applicationMain),
     ...introspectionFunctions(core, frameworks, parts.invocation),
     ...ownershipFunctions(core),
+    ...arcFunctions(core),
+    ...objectRuntimeFunctions(core),
+    ...blockImplementationFunctions(core),
+    ...runtimeHandlerFunctions(core),
   };
 }
