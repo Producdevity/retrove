@@ -94,13 +94,14 @@ export class SelectorQueue {
           `performSelector:withObject:afterDelay:${modes}`,
           (self, a) => this.delay(self, a),
         );
-      host.method(
-        "NSObject",
-        isMeta,
-        "performSelectorOnMainThread:withObject:waitUntilDone:",
-        (self, a) =>
-          this.deliver(self, a(MainThread.Selector), a(MainThread.Object), a(MainThread.Wait)),
-      );
+      for (const modes of ["", "modes:"])
+        host.method(
+          "NSObject",
+          isMeta,
+          `performSelectorOnMainThread:withObject:waitUntilDone:${modes}`,
+          (self, a) =>
+            this.deliver(self, a(MainThread.Selector), a(MainThread.Object), a(MainThread.Wait)),
+        );
       for (const modes of ["", "modes:"])
         host.method(
           "NSObject",
