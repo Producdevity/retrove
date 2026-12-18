@@ -61,3 +61,16 @@ test("arc4random_buf respects the Web Crypto request limit and guest output boun
   const overflow = [0xfffffff0, 32];
   expect(() => api._arc4random_buf((i) => overflow[i] ?? 0)).toThrow(/address space/);
 });
+test("SecRandomCopyBytes fills the buffer with the default generator and refuses another", () => {
+  const written: number[][] = [];
+  const api = secureRandomImports(
+    { write: (pointer, bytes) => written.push([pointer, ...bytes]) },
+    scripted([7, 8, 9, 10]),
+  );
+  expect(api._SecRandomCopyBytes((index) => [0, 3, 0x1000][index] ?? 0)).toBe(0);
+  expect(written).toEqual([[0x1000, 7, 8, 9]]);
+  expect(api._SecRandomCopyBytes((index) => [0, 0, 0x1000][index] ?? 0)).toBe(0);
+  expect(api._SecRandomCopyBytes((index) => [1, 3, 0x1000][index] ?? 0)).toBe(-1);
+  expect(api._SecRandomCopyBytes((index) => [0, 16, 0xfffffff8][index] ?? 0)).toBe(-1);
+  expect(written).toHaveLength(1);
+});

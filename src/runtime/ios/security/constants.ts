@@ -1,3 +1,4 @@
+import { KeyAndCertificateSymbols, PolicyAndTrustSymbols, ProtocolSymbols } from "./symbols";
 export const SecurityStatus = {
   Success: 0,
   Unimplemented: -4,
@@ -29,11 +30,19 @@ export const SecurityKey = {
   ReturnData: "r_Data",
   ReturnAttributes: "r_Attributes",
   MatchLimit: "m_Limit",
+  ReturnPersistentRef: "r_PersistentRef",
+  ReturnRef: "r_Ref",
+  ValuePersistentRef: "v_PersistentRef",
+  ValueRef: "v_Ref",
+  Invisible: "invi",
+  Negative: "nega",
+  Synchronizable: "sync",
 } as const;
 export const SecurityValue = {
   GenericPassword: "genp",
   InternetPassword: "inet",
   AuthenticationDefault: "dflt",
+  SynchronizableAny: "syna",
   One: "m_LimitOne",
   All: "m_LimitAll",
 } as const;
@@ -71,6 +80,17 @@ export const SecuritySymbols = {
   _kSecAttrAccessibleWhenUnlockedThisDeviceOnly: "aku",
   _kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly: "cku",
   _kSecAttrAccessibleAlwaysThisDeviceOnly: "dku",
+  _kSecReturnPersistentRef: SecurityKey.ReturnPersistentRef,
+  _kSecReturnRef: SecurityKey.ReturnRef,
+  _kSecValuePersistentRef: SecurityKey.ValuePersistentRef,
+  _kSecValueRef: SecurityKey.ValueRef,
+  _kSecAttrIsInvisible: SecurityKey.Invisible,
+  _kSecAttrIsNegative: SecurityKey.Negative,
+  _kSecAttrSynchronizable: SecurityKey.Synchronizable,
+  _kSecAttrSynchronizableAny: SecurityValue.SynchronizableAny,
+  ...KeyAndCertificateSymbols,
+  ...ProtocolSymbols,
+  ...PolicyAndTrustSymbols,
 } as const;
 export const PasswordClasses = new Set<string>([
   SecurityValue.GenericPassword,
@@ -79,6 +99,9 @@ export const PasswordClasses = new Set<string>([
 /** Attributes whose values are NSData; Type, Creator and Port are NSNumber; the rest NSString. */
 export const BinaryKeys = new Set<string>([SecurityKey.Data, SecurityKey.Generic]);
 export const NumericKeys = new Set<string>([
+  SecurityKey.Invisible,
+  SecurityKey.Negative,
+  SecurityKey.Synchronizable,
   SecurityKey.Type,
   SecurityKey.Creator,
   SecurityKey.Port,
@@ -104,6 +127,9 @@ export const PrimaryKeys: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 export const AttributeKeys = new Set<string>([
+  SecurityKey.Invisible,
+  SecurityKey.Negative,
+  SecurityKey.Synchronizable,
   SecurityKey.Class,
   SecurityKey.Account,
   SecurityKey.Service,

@@ -58,6 +58,17 @@ function duplicate(left: KeychainAttributes, right: KeychainAttributes): boolean
   const keys = typeof itemClass === "string" ? PrimaryKeys[itemClass] : undefined;
   return (keys ?? []).every((key) => (left[key] ?? "") === (right[key] ?? ""));
 }
+function selects(item: KeychainAttributes, query: KeychainAttributes, reference?: Uint8Array) {
+  return matches(item, query) && (!reference || same(persistentReference(item), reference));
+}
+const REFERENCE_PREFIX = "retrove-keychain:";
+/** An item's persistent reference: opaque bytes naming the attributes that identify it. */
+export function persistentReference(item: KeychainAttributes): Uint8Array {
+  const itemClass = item[SecurityKey.Class];
+  const keys = typeof itemClass === "string" ? (PrimaryKeys[itemClass] ?? []) : [];
+  const identity = keys.map((key) => item[key] ?? "").map(String);
+  return new TextEncoder().encode(REFERENCE_PREFIX + JSON.stringify(identity));
+}
 export class Keychain {
   private pending: Promise<void> = Promise.resolve();
   constructor(private readonly storage: KeychainStorage) {}
@@ -80,9 +91,9 @@ export class Keychain {
     );
     return result;
   }
-  query(query: KeychainAttributes): Promise<KeychainAttributes[]> {
+  query(query: KeychainAttributes, reference?: Uint8Array): Promise<KeychainAttributes[]> {
     return this.transaction((items) =>
-      Promise.resolve(items.filter((item) => matches(item, query))),
+      Promise.resolve(items.filter((item) => selects(item, query, reference))),
     );
   }
   async add(value: KeychainAttributes): Promise<void> {
@@ -94,11 +105,15 @@ export class Keychain {
       if (!(await this.storage.write([...items, item]))) throw new KeychainError(SecurityStatus.IO);
     });
   }
-  async update(query: KeychainAttributes, changes: KeychainAttributes): Promise<void> {
+  async update(
+    query: KeychainAttributes,
+    changes: KeychainAttributes,
+    reference?: Uint8Array,
+  ): Promise<void> {
     return this.transaction(async (items) => {
       let changed = false;
       const result = items.map((item) => {
-        if (!matches(item, query)) return item;
+        if (!selects(item, query, reference)) return item;
         changed = true;
         return attributes({ ...item, ...changes });
       });
@@ -112,9 +127,9 @@ export class Keychain {
       if (!(await this.storage.write(result))) throw new KeychainError(SecurityStatus.IO);
     });
   }
-  async delete(query: KeychainAttributes): Promise<void> {
+  async delete(query: KeychainAttributes, reference?: Uint8Array): Promise<void> {
     return this.transaction(async (items) => {
-      const remaining = items.filter((item) => !matches(item, query));
+      const remaining = items.filter((item) => !selects(item, query, reference));
       if (remaining.length === items.length) throw new KeychainError(SecurityStatus.NotFound);
       if (!(await this.storage.write(remaining))) throw new KeychainError(SecurityStatus.IO);
     });

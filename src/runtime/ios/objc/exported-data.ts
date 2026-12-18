@@ -30,6 +30,7 @@ const DOUBLE_CONSTANTS = new Map<string, number>([
 // UIBackgroundTaskInvalid is an exported integer; apps compare task identifiers against it.
 const INTEGER_CONSTANTS = new Map<string, number>([
   ["_UIBackgroundTaskInvalid", 0],
+  ["_kSecRandomDefault", 0],
   ...Object.entries(AddressBookProperties),
 ]);
 const CONSTANT_STRING_CLASS = "___CFConstantStringClassReference";

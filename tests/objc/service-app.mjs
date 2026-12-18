@@ -4,7 +4,7 @@ import {guestValues} from './guest-values.mjs';
 export const Guest = {Launch:0x6ff0, Block:0x7011, Ended:0x7000};
 
 /** Runs an app whose delegate answers each selector in `selectors` and records every callback. */
-export async function serviceApp(t, selectors = []) {
+export async function serviceApp(t, selectors = [], options = {}) {
   const calls = [], hooks = new Map(), stop = new AbortController(), state = {observer:0, root:0};
   const x = await fixture(t, async (pc, args) => {
     if (pc === Guest.Launch) {
@@ -18,7 +18,7 @@ export async function serviceApp(t, selectors = []) {
     await hooks.get(pc)?.(args);
     calls.push([pc, args]);
     return 0;
-  }, new Map(), {}, {graphics: () => ({canvas:Object.assign(new EventTarget(),{style:{}})}), signal:stop.signal});
+  }, new Map(), options, {graphics: () => ({canvas:Object.assign(new EventTarget(),{style:{}})}), signal:stop.signal});
   const values = guestValues(x);
   const delegate = x.instance('Observer', [['application:didFinishLaunchingWithOptions:',Guest.Launch], ...selectors.map((name, index) => [name, Guest.Ended + 0x10 * (index + 1)])]);
   x.install({'__objc_classlist':[delegate]});
