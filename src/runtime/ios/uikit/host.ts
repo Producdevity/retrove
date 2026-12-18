@@ -8,6 +8,9 @@ export interface ViewState {
   interactive: boolean;
   needsDisplay: boolean;
   needsLayout: boolean;
+  parent?: number | undefined;
+  /** Constraints, not the autoresizing mask, size the view. */
+  constraintBased?: boolean | undefined;
 }
 export type { StructureMethod } from "../objc/host";
 export interface UIKitHost extends FoundationHost {

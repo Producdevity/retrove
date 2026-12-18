@@ -1,5 +1,10 @@
 import { installIndexPaths } from "../../foundation/index-paths";
 import { installScrollViews } from "../scroll/bindings";
+import { installCollectionViews } from "../collection";
+import { installDatePickers } from "../date-picker";
+import { installPageViewControllers } from "../page";
+import { installRefreshControls } from "../refresh";
+import { installSearchBars } from "../search-bar";
 import { installTables } from "../table/bindings";
 import { installTextFields } from "../text-field/bindings";
 import { WebViews } from "../web-view";
@@ -84,6 +89,11 @@ function installTableWidgets(
       scrollers.views,
     ),
   );
+  installCollectionViews(ctx, host, indexPaths, scrollers.views);
+  installRefreshControls(ctx, scrollers.views);
+  installSearchBars(ctx);
+  installPageViewControllers(ctx);
+  installDatePickers(ctx);
 }
 
 export function installFieldWidgets(

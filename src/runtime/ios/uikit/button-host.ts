@@ -1,3 +1,4 @@
+import { relayoutConstrained } from "./touch/view-data";
 import { Argument } from "../objc/host";
 import { floatFromBits, floatBits, GeometryField, WORD_BYTES } from "../abi/scalars";
 import { CONTROL_CLASS, type Controls } from "./control-host";
@@ -155,6 +156,7 @@ function installTitleForwards(host: ButtonHost, buttons: Buttons): void {
     host.method(BUTTON_CLASS, false, setter, async (self, args) => {
       await host.send((await buttons.get(self)).label, setter, [args(Argument.First)]);
       host.view(self).needsLayout = true;
+      relayoutConstrained((pointer) => host.view(pointer), self);
     });
   }
 }

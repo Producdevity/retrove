@@ -94,6 +94,7 @@ export class ScrollInteraction {
       state = this.views.get(self),
       offset = this.views.offset(self);
     state.dragging = false;
+    if (!cancelled) await this.views.onRelease?.(self, offset);
     const [minimum, maximum] = this.views.range(self),
       bounds = this.views.host.view(self).bounds;
     let target = this.views.clamp(self, offset);

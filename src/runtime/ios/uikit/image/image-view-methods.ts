@@ -1,3 +1,4 @@
+import { relayoutConstrained } from "../touch/view-data";
 import { ImageViewAnimations } from "./animation";
 import { UIKitClass } from "../host";
 import { UIImageClass, type ImagesHost } from "./image-types";
@@ -26,6 +27,7 @@ export function installImageViewMethods(host: ImagesHost, store: ImageStore): Im
     const old = view[key];
     view[key] = host.retain(pointer);
     view.needsDisplay = true;
+    relayoutConstrained((pointer) => host.data(pointer), self);
     if (old) await host.releaseFromHost(old);
   }
   method(VIEW, false, "image", (self) => host.data(self).image ?? 0);

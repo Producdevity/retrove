@@ -17,17 +17,23 @@ const NEEDS_DISPLAY_SELECTORS = ["setNeedsDisplay", "setNeedsDisplayInRect:"];
 const ADJUSTMENT_CENTER = 2;
 
 export function createLayout(ctx: UiContext): (view: number) => Promise<void> {
-  const { kit, send } = ctx;
+  const { kit, send, services } = ctx;
+  let depth = 0;
   const layout = async (view: number): Promise<void> => {
     const data = kit.data(view);
-    if (data.needsLayout) {
-      data.needsLayout = false;
-      if (data.controller) await send(data.controller, "viewWillLayoutSubviews", [], true);
-      await send(view, "layoutSubviews");
-      if (data.controller) await send(data.controller, "viewDidLayoutSubviews", [], true);
-    }
-    for (const child of [...data.children]) {
-      if (kit.data(child).parent === view) await layout(child);
+    depth++;
+    try {
+      if (data.needsLayout) {
+        data.needsLayout = false;
+        if (data.controller) await send(data.controller, "viewWillLayoutSubviews", [], true);
+        await send(view, "layoutSubviews");
+        if (data.controller) await send(data.controller, "viewDidLayoutSubviews", [], true);
+      }
+      for (const child of [...data.children]) {
+        if (kit.data(child).parent === view) await layout(child);
+      }
+    } finally {
+      if (--depth === 0) services.autoLayout.get().endPass();
     }
   };
   return layout;
@@ -85,7 +91,7 @@ export function installFrameMethods(ctx: UiContext, layout: (view: number) => Pr
     ];
     kit.resizeSubviews(view, before);
   });
-  method(VIEW_CLASS, false, "layoutSubviews", () => undefined);
+  method(VIEW_CLASS, false, "layoutSubviews", (self) => ctx.services.autoLayout.get().layout(self));
   method(VIEW_CLASS, false, "setNeedsLayout", (self) => {
     data(self).needsLayout = true;
   });
@@ -219,6 +225,7 @@ export function createViewDeallocation(
       state.views.delete(self);
     }
     services.imageViews.get().removeView(self);
+    await services.autoLayout.get().removeView(self);
     await services.gestures.get().removeView(self);
     services.webViews.get().remove(self);
     await deallocObject(self);

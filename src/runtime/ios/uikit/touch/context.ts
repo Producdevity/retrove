@@ -1,3 +1,5 @@
+import type { Storyboards } from "../storyboard/storyboards";
+import type { NibLoader } from "../nib/instantiate";
 import type { CoreGraphics } from "../../../graphics/core-graphics/coregraphics";
 import type { Diagnostic, IpaArchive } from "../../package/ipa";
 import type { GuestArguments, HostResult } from "../../objc/host";
@@ -33,6 +35,7 @@ import type { Geometry } from "./geometry";
 import type { Collections } from "./collections";
 import type { UiHelpers } from "./helpers";
 import { InputMetrics } from "../../../diagnostics/input-metrics";
+import type { AutoLayout } from "../autolayout/engine";
 import type { PointerSample } from "./pointer-queue";
 import { PointerQueue } from "./pointer-queue";
 import type { PointLike, ViewAnimation, ViewData } from "./view-data";
@@ -69,7 +72,7 @@ export interface TouchParams {
   getCoreGraphics: () => CoreGraphics | undefined;
   getOrientation: () => number;
   diagnostic?: Diagnostic | undefined;
-  loadNib: (name: string, owner: number, bundle: number) => Promise<number>;
+  nibs: () => Pick<NibLoader, "named" | "file" | "load" | "path" | "storyboard">;
   readFile: (path: string) => Promise<Uint8Array | undefined>;
   currentThread?: (() => number) | undefined;
   /** Sends a message whose result is a structure and returns that structure's words. */
@@ -196,6 +199,8 @@ export interface Services {
   controllerNibs: Late<ReturnType<typeof installControllerNibs>>;
   controllerTree: Late<ControllerTree>;
   appearance: Late<ViewAppearance>;
+  autoLayout: Late<AutoLayout>;
+  storyboards: Late<Storyboards>;
 }
 export function createServices(): Services {
   return {
@@ -223,6 +228,8 @@ export function createServices(): Services {
     controllerNibs: new Late("UIKit controller nibs"),
     controllerTree: new Late("UIKit controller tree"),
     appearance: new Late("UIKit view appearance"),
+    autoLayout: new Late("UIKit Auto Layout"),
+    storyboards: new Late("UIKit storyboards"),
   };
 }
 export interface TouchBase extends TouchParams {

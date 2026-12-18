@@ -54,6 +54,7 @@ export interface ViewData extends ViewState {
   tag?: number;
   contentMode?: number;
   autoresizingMask?: number;
+  /** translatesAutoresizingMaskIntoConstraints is NO: constraints, not the mask, size the view. */
   clearsContextBeforeDrawing?: number;
   autoresizesSubviews?: number;
   contentsScale?: number;
@@ -61,6 +62,11 @@ export interface ViewData extends ViewState {
   cornerRadius?: number;
   masksToBounds?: number;
   wantsFullScreenLayout?: number;
+}
+/** A constraint-sized view's content changed, so the hierarchy above it lays out again. */
+export function relayoutConstrained(data: (pointer: number) => ViewState, pointer: number): void {
+  if (!data(pointer).constraintBased) return;
+  for (let at: number | undefined = pointer; at; at = data(at).parent) data(at).needsLayout = true;
 }
 export const IDENTITY_TRANSFORM: Matrix = [1, 0, 0, 1, 0, 0];
 const CENTER = 0.5;

@@ -65,6 +65,8 @@ export interface ScrollHost extends UIKitHost {
 }
 export class ScrollViews {
   readonly states = new Map<number, ScrollState>();
+  /** Called when a drag ends, before the content settles; may change the inset. */
+  onRelease?: (self: number, offset: Point) => Promise<void>;
   constructor(readonly host: ScrollHost) {}
   get(self: number): ScrollState {
     let value = this.states.get(self);

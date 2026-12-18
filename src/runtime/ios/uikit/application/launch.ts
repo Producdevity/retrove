@@ -16,6 +16,7 @@ interface LaunchHost {
   pushPool(): number;
   popPool(pointer: number): Promise<void>;
   loadMainNib?(application: number): Promise<void>;
+  loadMainStoryboard?(application: number): Promise<void>;
   /** Announces that the delegate finished launching. */
   launched(): Promise<void>;
   connectInput(): void;
@@ -47,6 +48,7 @@ export async function launchApplication(
       await host.send(application, "setDelegate:", [await instantiate(host, delegate)]);
     }
     await host.loadMainNib?.(application);
+    await host.loadMainStoryboard?.(application);
     const responder = objectResult(await host.send(application, "delegate"));
     if (responder) {
       host.phase(LaunchPhase.Delegate);

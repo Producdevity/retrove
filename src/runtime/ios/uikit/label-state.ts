@@ -1,3 +1,4 @@
+import { relayoutConstrained } from "./touch/view-data";
 import { defaultFont, type Fonts } from "./fonts";
 import { LineBreak, TextAlignment } from "./text-layout";
 import { objectResult, type UIKitHost } from "./host";
@@ -57,6 +58,7 @@ export class Labels {
   }
   changed(self: number): void {
     this.host.view(self).needsDisplay = true;
+    relayoutConstrained((pointer) => this.host.view(pointer), self);
   }
   async replace(self: number, field: OwnedLabelField, value: number): Promise<void> {
     const state = this.get(self);

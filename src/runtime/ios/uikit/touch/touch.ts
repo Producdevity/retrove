@@ -1,3 +1,4 @@
+import { launchMainStoryboard } from "../storyboard/launch";
 import { callImplementation } from "../../objc/registrars";
 import { TALL_SCREEN } from "../screen";
 import { installCollections, createCollections } from "./collections";
@@ -101,6 +102,7 @@ export interface TouchUIKit {
   readonly pump: () => Promise<void>;
   readonly cancelTouches: () => Promise<void>;
   readonly hasWindow: () => boolean;
+  readonly launchStoryboard: (application: number) => Promise<void>;
   readonly items: (pointer: number) => number[];
   readonly array: (items: number[], mutable?: boolean) => number;
 }
@@ -176,6 +178,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
     pump,
     cancelTouches,
     hasWindow: () => !!state.window,
+    launchStoryboard: (application) => launchMainStoryboard(ctx, application),
     items: collections.items,
     array: (items, mutable) =>
       collections.collection(mutable ? "NSMutableArray" : "NSArray", items),

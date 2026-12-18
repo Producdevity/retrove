@@ -62,6 +62,12 @@ export const UIKIT_SELF_NAMED = [
   "UIAccessibilitySpeechAttributeLanguage",
   "UIAccessibilitySpeechAttributePitch",
   "UIAccessibilitySpeechAttributePunctuation",
+  "UICollectionElementKindSectionHeader",
+  "UICollectionElementKindSectionFooter",
+  "UINibExternalObjects",
+  "UINibProxiedObjectsKey",
+  "UIPageViewControllerOptionInterPageSpacingKey",
+  "UIPageViewControllerOptionSpineLocationKey",
 ] as const;
 
 /** UIKit constants whose text is not their name. */
