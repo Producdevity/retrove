@@ -1,5 +1,7 @@
 import { MOVIE_OFFSCREEN_EVENT, MOVIE_ONSCREEN_EVENT, MoviePlayback } from "./movie-playback";
+import { mutedUntilTap } from "./autoplay-gate";
 import { autoplay, playElement, showFullscreen } from "./movie-presentation";
+import { bundlePath, readVideoBlob } from "./video-source";
 import { FINISH_ENDED, FINISH_ERROR, FINISH_USER_EXITED, objectFit } from "./movie-state";
 import type { MovieContext, PlayerState } from "./movie-state";
 
@@ -29,20 +31,14 @@ function attachPlayback(
     if (player.video === video && !player.reported) player.reason = reason;
   };
   player.playback = new MoviePlayback(video, document, {
-    // Safari plays sound only after a tap: start muted and unmute on the next tap anywhere.
-    needsResume: (needed) => {
-      if (needed && !video.muted) {
-        video.muted = true;
-        diagnostic("info", "movie", "Playing muted until the next tap");
-        const unmute = () => {
-          if (player.video === video) video.muted = false;
-        };
-        document.addEventListener("pointerdown", unmute, { once: true, capture: true });
-        player.playback?.play();
-        return;
-      }
-      context.setResume(player, needed);
-    },
+    needsResume: mutedUntilTap({
+      video,
+      document,
+      alive: () => player.video === video,
+      replay: () => player.playback?.play(),
+      report: (needed) => context.setResume(player, needed),
+      muted: () => diagnostic("info", "movie", "Playing muted until the next tap"),
+    }),
     failed: (error) => {
       diagnostic("warn", "movie", "Movie playback failed", { path, message: String(error) });
       finish(FINISH_ERROR);
@@ -84,11 +80,7 @@ async function openAsset(
 ): Promise<void> {
   const { ipa, diagnostic } = context.host;
   try {
-    const mime = /\.mov$/i.test(path) ? "video/quicktime" : "video/mp4";
-    const asset = ipa.assetBlob
-      ? await ipa.assetBlob(path)
-      : await new Response(await ipa.stream(path)).blob();
-    const blob = asset.slice(0, asset.size, mime);
+    const blob = await readVideoBlob(ipa, path);
     if (player.video !== video) return;
     player.blobURL = URL.createObjectURL(blob);
     video.src = player.blobURL;
@@ -106,7 +98,7 @@ export async function loadMovie(context: MovieContext, self: number): Promise<vo
   const { host } = context,
     player = context.state(self);
   if (!player.url || player.video || player.reason !== undefined || player.reported) return;
-  const path = host.text(await host.send(player.url, "path")).replace(/^\/+/, "");
+  const path = bundlePath(host.text(await host.send(player.url, "path")));
   const entry = host.ipa.entries?.get(path),
     { mediaHost } = host;
   if (!entry || !mediaHost) {

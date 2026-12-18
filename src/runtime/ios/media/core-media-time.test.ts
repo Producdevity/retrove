@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import { doubleBits } from "../abi/scalars";
-import { CMTimeFlags, coreMediaTimeFunctions } from "./core-media-time";
+import { CMTimeFlags, CORE_MEDIA_CONSTANTS, coreMediaTimeFunctions } from "./core-media-time";
 
 const RESULT = 0x100;
 const WORD_BITS = 32n;
@@ -81,4 +81,28 @@ test("CMTimeGetSeconds reads the time passed in registers", () => {
   expect(seconds(0, 0, 1, CMTimeFlags.Valid | CMTimeFlags.NegativeInfinity)).toBe(-Infinity);
   expect(seconds(0, 0, 1, CMTimeFlags.Valid | CMTimeFlags.Indefinite)).toBeNaN();
   expect(seconds(...words(-3n), 2, CMTimeFlags.Valid)).toBe(-1.5);
+});
+
+test("the exported CMTime constants hold their documented bytes", () => {
+  const read = (name: string) => {
+    const bytes = CORE_MEDIA_CONSTANTS.get(name);
+    if (!bytes) throw new Error(name);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return {
+      size: bytes.length,
+      flags: view.getUint32(12, true),
+      timescale: view.getInt32(8, true),
+    };
+  };
+  expect(read("_kCMTimeZero")).toEqual({ size: 24, flags: CMTimeFlags.Valid, timescale: 1 });
+  expect(read("_kCMTimeInvalid")).toMatchObject({ size: 24, flags: 0 });
+  expect(read("_kCMTimeIndefinite").flags).toBe(CMTimeFlags.Valid | CMTimeFlags.Indefinite);
+  expect(read("_kCMTimePositiveInfinity").flags).toBe(
+    CMTimeFlags.Valid | CMTimeFlags.PositiveInfinity,
+  );
+  expect(read("_kCMTimeNegativeInfinity").flags).toBe(
+    CMTimeFlags.Valid | CMTimeFlags.NegativeInfinity,
+  );
+  expect(read("_kCMTimeRangeZero").size).toBe(48);
+  expect(read("_kCMTimeRangeInvalid").size).toBe(48);
 });

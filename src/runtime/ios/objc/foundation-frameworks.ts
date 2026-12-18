@@ -46,7 +46,8 @@ function installInput(core: ObjcCore, application: Application): TouchUIKit {
   return touchUIKit({
     glPresented: options.glPresented,
     screen: application.profile.screen,
-    movieVideo: (view: number) => late.movies().videoForView(view),
+    movieVideo: (view: number) =>
+      late.movies().videoForView(view) ?? late.bindings.layerVideos?.(view),
     currentThread: ownership.threadId,
     sendStructure: structureSender(core),
     callBlock: (block, args) =>

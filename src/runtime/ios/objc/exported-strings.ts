@@ -17,6 +17,7 @@ import { AuthenticationMethod, ProtectionSpaceType } from "../foundation/network
 import { XML_ERROR_DOMAIN } from "../foundation/xml/types";
 import { CoreVideoSymbols } from "../media/core-video-symbols";
 import { AudioSessionSymbols } from "../media/audio-session-symbols";
+import { AvFoundationSymbols } from "../avfoundation/constants";
 import { MovieNotification, MovieUserInfo } from "../media/movie-playback";
 import { MusicPlayerSymbols } from "../media/music-player";
 import { MediaPlayerSymbols } from "../media/player-symbols";
@@ -160,6 +161,7 @@ export function exportedStringNames(): Map<string, string> {
   for (const [name, value] of Object.entries(CoreTextSymbols)) names.set(symbol(name), value);
   add(KeyValueSymbols);
   add(AudioSessionSymbols);
+  add(AvFoundationSymbols);
   add(CoreVideoSymbols);
   add(LocaleSymbols);
   add(CFNetworkStrings);

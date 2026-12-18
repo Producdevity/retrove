@@ -3,6 +3,7 @@ import type { GuestArguments, HostResult } from "../objc/host";
 export type MovieMethod = (self: number, args: GuestArguments) => HostResult | Promise<HostResult>;
 import { MovieLoading } from "./movie-loading";
 import type { MoviePlayback } from "./movie-playback";
+import type { VideoArchive } from "./video-source";
 
 export const MovieControl = { Hidden: 2, StyleFullscreen: 2 } as const;
 export const FULLSCREEN_LAYER = 10000;
@@ -20,11 +21,7 @@ export type MovieDiagnostic = (
   message: string,
   details?: unknown,
 ) => void;
-export interface MovieArchive {
-  readonly entries?: ReadonlyMap<string, unknown>;
-  assetBlob?(path: string): Promise<Blob>;
-  stream(path: string): Promise<ReadableStream<Uint8Array>>;
-}
+export type MovieArchive = VideoArchive;
 export interface MovieHost {
   hostClass(name: string, parent: string): unknown;
   method(

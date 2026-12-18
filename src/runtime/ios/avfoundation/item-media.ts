@@ -1,0 +1,244 @@
+import { mutedUntilTap } from "../media/autoplay-gate";
+import { MediaReadyState } from "../media/movie-loading";
+import { MoviePlayback } from "../media/movie-playback";
+import { AvError, ItemStatus } from "./constants";
+import { MediaFailure } from "./element";
+import type { VideoNode } from "./element";
+
+export type ItemChange =
+  | "status"
+  | "duration"
+  | "presentationSize"
+  | "loadedTimeRanges"
+  | "playbackLikelyToKeepUp"
+  | "playbackBufferEmpty"
+  | "playbackBufferFull"
+  | "playing"
+  | "paused"
+  | "seeked"
+  | "ended"
+  | "failedToEnd"
+  | "stalled";
+type Flag = "likelyToKeepUp" | "bufferEmpty" | "bufferFull";
+
+type Listener = (change: ItemChange) => void;
+/** MediaError codes. */
+const MediaCode = { Decode: 3, NotSupported: 4 } as const;
+const MIN_RATE = 0.0625;
+const MAX_RATE = 16;
+const REFRESH_EVENTS = [
+  "loadedmetadata",
+  "loadeddata",
+  "canplay",
+  "canplaythrough",
+  "playing",
+  "waiting",
+  "stalled",
+  "progress",
+  "durationchange",
+  "resize",
+] as const;
+
+export interface MediaOptions {
+  readonly video: VideoNode;
+  /** The browser address of the media, once it is known. */
+  readonly source: Promise<string>;
+  /** Whether a blocked play request waits for a tap. */
+  readonly resume: (needed: boolean) => void;
+  readonly diagnostic: (message: string, details?: unknown) => void;
+}
+
+/** One AVPlayerItem's media: the element, its readiness, buffering and seeking. */
+export class ItemMedia {
+  status: number = ItemStatus.Unknown;
+  failure: MediaFailure | undefined;
+  likelyToKeepUp = false;
+  bufferEmpty = true;
+  bufferFull = false;
+  readonly #listeners = new Set<Listener>();
+  readonly #playback: MoviePlayback;
+  #opened = false;
+  #closed = false;
+  #wantsPlay = false;
+  #start = 0;
+  #seek: ((finished: boolean) => void) | undefined;
+
+  constructor(private readonly options: MediaOptions) {
+    const { video, diagnostic } = options;
+    const { surface } = video;
+    this.#playback = new MoviePlayback(surface, video.document, {
+      needsResume: mutedUntilTap({
+        video: surface,
+        document: video.document,
+        alive: () => !this.#closed,
+        replay: () => this.#playback.play(),
+        report: options.resume,
+        muted: () => diagnostic("Playing muted until the next tap"),
+      }),
+      failed: (error) => this.fail(new MediaFailure(AvError.DecodeFailed, String(error))),
+    });
+    for (const name of REFRESH_EVENTS) surface.addEventListener(name, this.#refresh);
+    surface.addEventListener("loadeddata", this.#ready);
+    surface.addEventListener("error", this.#errored);
+    surface.addEventListener("ended", () => this.#emit("ended"));
+    surface.addEventListener("seeked", this.#seeked);
+    surface.addEventListener("playing", () => this.#emit("playing"));
+    surface.addEventListener("pause", () => this.#emit("paused"));
+    surface.addEventListener("waiting", () => this.#emit("stalled"));
+    options.source.then(this.#open, (error: unknown) =>
+      this.fail(
+        error instanceof MediaFailure ? error : new MediaFailure(AvError.Unknown, String(error)),
+      ),
+    );
+  }
+
+  get surface() {
+    return this.options.video.surface;
+  }
+  get node(): HTMLElement | undefined {
+    return this.options.video.node;
+  }
+  get atEnd(): boolean {
+    return this.surface.ended;
+  }
+  get seconds(): number {
+    return this.surface.currentTime;
+  }
+  get duration(): number {
+    return this.surface.duration;
+  }
+
+  subscribe(listener: Listener): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  /** Ranges of the media the browser holds, in seconds. */
+  loadedRanges(): { start: number; duration: number }[] {
+    const { buffered } = this.surface;
+    return Array.from({ length: buffered.length }, (_, index) => ({
+      start: buffered.start(index),
+      duration: buffered.end(index) - buffered.start(index),
+    }));
+  }
+
+  play(rate: number): void {
+    this.surface.playbackRate = Math.min(MAX_RATE, Math.max(MIN_RATE, rate));
+    this.#wantsPlay = true;
+    if (this.#opened) this.#playback.play();
+  }
+
+  pause(): void {
+    this.#wantsPlay = false;
+    if (this.#opened) this.#playback.pause();
+  }
+
+  /** Resolves true when the seek completed and false when another seek or a failure ended it. */
+  seek(seconds: number): Promise<boolean> {
+    this.cancelSeeks();
+    if (this.status === ItemStatus.Failed || Number.isNaN(seconds)) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      this.#seek = resolve;
+      const target = this.#clamp(seconds);
+      if (this.#opened) this.surface.currentTime = target;
+      else this.#start = target;
+    });
+  }
+
+  cancelSeeks(): void {
+    const pending = this.#seek;
+    this.#seek = undefined;
+    pending?.(false);
+  }
+
+  close(): void {
+    if (this.#closed) return;
+    this.#closed = true;
+    this.cancelSeeks();
+    this.#playback.close();
+    this.#listeners.clear();
+    this.options.resume(false);
+    this.options.video.dispose();
+  }
+
+  fail(failure: MediaFailure): void {
+    if (this.#closed || this.status === ItemStatus.Failed) return;
+    const playing = this.status === ItemStatus.ReadyToPlay;
+    this.failure = failure;
+    this.status = ItemStatus.Failed;
+    this.cancelSeeks();
+    this.options.diagnostic("Media failed", { code: failure.code, message: failure.message });
+    this.#emit("status");
+    if (playing) this.#emit("failedToEnd");
+  }
+
+  #clamp(seconds: number): number {
+    const { duration } = this.surface;
+    const limit = Number.isFinite(duration) ? duration : Number.MAX_SAFE_INTEGER;
+    return Math.min(limit, Math.max(0, Number.isFinite(seconds) ? seconds : limit));
+  }
+
+  #emit(change: ItemChange): void {
+    for (const listener of [...this.#listeners]) listener(change);
+  }
+
+  readonly #open = (href: string): void => {
+    if (this.#closed) return;
+    this.#opened = true;
+    this.surface.src = href;
+    if (this.#start > 0) this.surface.currentTime = this.#start;
+    if (this.#wantsPlay) this.#playback.play();
+  };
+
+  readonly #ready = (): void => {
+    if (this.status !== ItemStatus.Unknown) return;
+    this.status = ItemStatus.ReadyToPlay;
+    this.#emit("status");
+  };
+
+  readonly #errored = (): void => {
+    const code = this.surface.error?.code;
+    if (code === MediaCode.NotSupported)
+      this.fail(new MediaFailure(AvError.FileFormatNotRecognized, "Media format is not supported"));
+    else
+      this.fail(
+        new MediaFailure(
+          code === MediaCode.Decode ? AvError.DecodeFailed : AvError.Unknown,
+          "Media failed to decode",
+        ),
+      );
+  };
+
+  readonly #seeked = (): void => {
+    const pending = this.#seek;
+    this.#seek = undefined;
+    pending?.(true);
+    this.#emit("seeked");
+  };
+
+  readonly #refresh = (event: Event): void => {
+    const { readyState, duration, buffered } = this.surface;
+    this.#flag(
+      "likelyToKeepUp",
+      readyState >= MediaReadyState.FutureData,
+      "playbackLikelyToKeepUp",
+    );
+    this.#flag("bufferEmpty", readyState < MediaReadyState.CurrentData, "playbackBufferEmpty");
+    this.#flag(
+      "bufferFull",
+      readyState >= MediaReadyState.EnoughData &&
+        buffered.length > 0 &&
+        buffered.end(buffered.length - 1) >= duration,
+      "playbackBufferFull",
+    );
+    if (event.type === "progress") this.#emit("loadedTimeRanges");
+    if (event.type === "durationchange" || event.type === "loadedmetadata") this.#emit("duration");
+    if (event.type === "resize" || event.type === "loadedmetadata") this.#emit("presentationSize");
+  };
+
+  #flag(field: Flag, value: boolean, change: ItemChange): void {
+    if (this[field] === value) return;
+    this[field] = value;
+    this.#emit(change);
+  }
+}

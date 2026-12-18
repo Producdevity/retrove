@@ -24,6 +24,8 @@ export interface LateBindings {
   coreFoundation?: CoreFoundation;
   dispatch?: DispatchService;
   movies?: MoviePlayers;
+  /** The video element an AVPlayerLayer shows, for the compositor to place. */
+  layerVideos?: (layer: number) => HTMLElement | undefined;
   graphics?: GlInvoke;
 }
 export interface LateServices {
