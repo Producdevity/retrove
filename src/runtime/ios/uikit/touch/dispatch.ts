@@ -19,6 +19,32 @@ type Layout = (view: number) => Promise<void>;
 
 function createDelivery(ctx: UiContext) {
   const { state, geo, collections, alloc, names, className, send, releaseFromHost } = ctx;
+  const { lookup, read } = ctx;
+  const overridden = (object: number): boolean =>
+    !!object && typeof lookup(read(object), "sendEvent:") === "number";
+  /** Goes through UIApplication and UIWindow sendEvent: when the app subclasses them. */
+  const route = async (
+    window: number,
+    target: number,
+    selector: string,
+    changed: number,
+    event: number,
+  ): Promise<void> => {
+    const application = Number(
+      await send(classPointer(names, "UIApplication"), "sharedApplication", [], true),
+    );
+    const entry = [application, window].find(overridden);
+    if (!entry) {
+      await send(target, selector, [changed, event]);
+      return;
+    }
+    state.deliveries.set(event, { window, target, selector, changed });
+    try {
+      await send(entry, "sendEvent:", [event]);
+    } finally {
+      state.deliveries.delete(event);
+    }
+  };
   return async (
     touch: TouchRecord,
     sample: PointerSample,
@@ -48,7 +74,7 @@ function createDelivery(ctx: UiContext) {
         sample.point,
         geo.convertPoint(sample.point, state.window, target),
       );
-      await send(target, selector, [changed, event]);
+      await route(touch.window, target, selector, changed, event);
     } finally {
       await releaseFromHost(changed);
       await releaseFromHost(all);

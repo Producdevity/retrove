@@ -1,3 +1,5 @@
+import { floatBits } from "../../abi/scalars";
+import { Argument } from "../../objc/host";
 import { installPlatformVersions } from "../../platform";
 import { installDeviceIdentity } from "../../uikit/device-identity";
 import { DeviceOrientation, OrientationName } from "./constants";
@@ -5,6 +7,9 @@ import { vendorIdentifierKey } from "./identity";
 import type { FoundationContext } from "./types";
 
 const DEVICE = "UIDevice";
+const BOOL_MASK = 0xff;
+const UNKNOWN_BATTERY_LEVEL = -1;
+const BatteryState = { Unknown: 0 } as const;
 
 export function installDevice(ctx: FoundationContext): void {
   const { method, h, string } = ctx;
@@ -23,6 +28,16 @@ export function installDevice(ctx: FoundationContext): void {
   method(DEVICE, true, "currentDevice", h.singleton(DEVICE));
   installPlatformVersions({ method, string });
   method(DEVICE, false, "model", () => string("iPhone"));
+  method(DEVICE, false, "localizedModel", () => string("iPhone"));
+  // A page has no battery reading it can rely on, so the level stays unknown even when monitored.
+  let batteryMonitoring = false;
+  method(DEVICE, false, "setBatteryMonitoringEnabled:", (_, args) => {
+    batteryMonitoring = (args(Argument.First) & BOOL_MASK) !== 0;
+  });
+  method(DEVICE, false, "isBatteryMonitoringEnabled", () => Number(batteryMonitoring));
+  method(DEVICE, false, "batteryLevel", () => floatBits(UNKNOWN_BATTERY_LEVEL));
+  method(DEVICE, false, "batteryState", () => BatteryState.Unknown);
+  method(DEVICE, false, "playInputClick", () => undefined);
   method(DEVICE, false, "userInterfaceIdiom", () => 0);
   method(DEVICE, false, "isMultitaskingSupported", () => 1);
   // Without a proximity sensor the setting stays off, as on an iPod touch.

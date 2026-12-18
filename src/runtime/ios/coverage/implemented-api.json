@@ -923,7 +923,7 @@
     },
     "UIGestureRecognizer": {
       "parent": "NSObject",
-      "instance": "addTarget:action: cancelsTouchesInView dealloc delaysTouchesBegan delaysTouchesEnded delegate initWithTarget:action: isEnabled locationInView: numberOfTouches removeTarget:action: setCancelsTouchesInView: setDelaysTouchesBegan: setDelaysTouchesEnded: setDelegate: setEnabled: state view",
+      "instance": "addTarget:action: canBePreventedByGestureRecognizer: canPreventGestureRecognizer: cancelsTouchesInView dealloc delaysTouchesBegan delaysTouchesEnded delegate ignoreTouch:forEvent: initWithCoder: initWithTarget:action: isEnabled locationInView: locationOfTouch:inView: numberOfTouches removeTarget:action: requireGestureRecognizerToFail: reset setCancelsTouchesInView: setDelaysTouchesBegan: setDelaysTouchesEnded: setDelegate: setEnabled: shouldBeRequiredToFailByGestureRecognizer: shouldRequireFailureOfGestureRecognizer: state touchesBegan:withEvent: touchesCancelled:withEvent: touchesEnded:withEvent: touchesMoved:withEvent: view",
       "class": ""
     },
     "UIImage": {
@@ -956,6 +956,11 @@
       "instance": "alertAction alertBody alertLaunchImage applicationIconBadgeNumber copy copyWithZone: dealloc fireDate hasAction repeatCalendar repeatInterval setAlertAction: setAlertBody: setAlertLaunchImage: setApplicationIconBadgeNumber: setFireDate: setHasAction: setRepeatCalendar: setRepeatInterval: setSoundName: setTimeZone: setUserInfo: soundName timeZone userInfo",
       "class": ""
     },
+    "UILongPressGestureRecognizer": {
+      "parent": "UIGestureRecognizer",
+      "instance": "allowableMovement init initWithTarget:action: minimumPressDuration numberOfTapsRequired numberOfTouchesRequired setAllowableMovement: setMinimumPressDuration: setNumberOfTapsRequired: setNumberOfTouchesRequired:",
+      "class": ""
+    },
     "UINavigationBar": {
       "parent": "UIView",
       "instance": "backItem barStyle dealloc delegate isTranslucent items layoutSubviews popNavigationItemAnimated: pushNavigationItem:animated: setBarStyle: setDelegate: setItems: setItems:animated: setTintColor: setTranslucent: sizeThatFits: sizeToFit tintColor topItem touchesBegan:withEvent: touchesCancelled:withEvent: touchesEnded:withEvent: touchesMoved:withEvent:",
@@ -976,6 +981,11 @@
       "instance": "currentPage dealloc defersCurrentPageDisplay hidesForSinglePage numberOfPages setCurrentPage: setDefersCurrentPageDisplay: setHidesForSinglePage: setNumberOfPages: sizeForNumberOfPages: touchesEnded:withEvent: updateCurrentPageDisplay",
       "class": ""
     },
+    "UIPanGestureRecognizer": {
+      "parent": "UIGestureRecognizer",
+      "instance": "init initWithTarget:action: maximumNumberOfTouches minimumNumberOfTouches setMaximumNumberOfTouches: setMinimumNumberOfTouches: setTranslation:inView: translationInView: velocityInView:",
+      "class": ""
+    },
     "UIPasteboard": {
       "parent": "NSObject",
       "instance": "URL addItems: changeCount containsPasteboardTypes: dataForPasteboardType: dealloc image isPersistent items name numberOfItems pasteboardTypes setData:forPasteboardType: setImage: setItems: setPersistent: setString: setURL: setValue:forPasteboardType: string valueForPasteboardType:",
@@ -984,6 +994,11 @@
     "UIPickerView": {
       "parent": "UIView",
       "instance": "dataSource dealloc delegate init initWithFrame: layoutSubviews numberOfComponents numberOfRowsInComponent: reloadAllComponents reloadComponent: rowSizeForComponent: selectRow:inComponent:animated: selectedRowInComponent: setDataSource: setDelegate: setShowsSelectionIndicator: showsSelectionIndicator sizeThatFits: touchesBegan:withEvent: touchesCancelled:withEvent: touchesEnded:withEvent: touchesMoved:withEvent: viewForRow:forComponent:",
+      "class": ""
+    },
+    "UIPinchGestureRecognizer": {
+      "parent": "UIGestureRecognizer",
+      "instance": "init initWithTarget:action: scale setScale: velocity",
       "class": ""
     },
     "UIPopoverController": {
@@ -1006,6 +1021,11 @@
       "instance": "becomeFirstResponder canBecomeFirstResponder canResignFirstResponder isFirstResponder nextResponder resignFirstResponder touchesBegan:withEvent: touchesCancelled:withEvent: touchesEnded:withEvent: touchesMoved:withEvent:",
       "class": ""
     },
+    "UIRotationGestureRecognizer": {
+      "parent": "UIGestureRecognizer",
+      "instance": "init initWithTarget:action: rotation setRotation: velocity",
+      "class": ""
+    },
     "UIRuntimeEventConnection": {
       "parent": "NSObject",
       "instance": "dealloc",
@@ -1018,8 +1038,18 @@
     },
     "UIScreen": {
       "parent": "NSObject",
-      "instance": "applicationFrame bounds displayLinkWithTarget:selector: scale",
+      "instance": "applicationFrame availableModes bounds brightness currentMode displayLinkWithTarget:selector: mirroredScreen overscanCompensation preferredMode scale setBrightness: setCurrentMode: setOverscanCompensation: setWantsSoftwareDimming: wantsSoftwareDimming",
       "class": "mainScreen screens"
+    },
+    "UIScreenEdgePanGestureRecognizer": {
+      "parent": "UIPanGestureRecognizer",
+      "instance": "edges initWithTarget:action: setEdges:",
+      "class": ""
+    },
+    "UIScreenMode": {
+      "parent": "NSObject",
+      "instance": "pixelAspectRatio size",
+      "class": ""
     },
     "UIScrollView": {
       "parent": "UIView",
@@ -1104,7 +1134,7 @@
     "UIView": {
       "parent": "UIResponder",
       "instance": "addGestureRecognizer: addSubview: alpha autoresizesSubviews autoresizingMask backgroundColor bounds bringSubviewToFront: center clearsContextBeforeDrawing clipsToBounds contentMode contentScaleFactor convertPoint:fromView: convertPoint:toView: convertRect:fromView: convertRect:toView: dealloc drawRect: exchangeSubviewAtIndex:withSubviewAtIndex: frame gestureRecognizers hitTest:withEvent: initWithCoder: initWithFrame: insertSubview:aboveSubview: insertSubview:atIndex: insertSubview:belowSubview: isExclusiveTouch isHidden isMultipleTouchEnabled isOpaque isUserInteractionEnabled layer layoutIfNeeded layoutSubviews nextResponder pointInside:withEvent: removeFromSuperview removeGestureRecognizer: sendSubviewToBack: setAlpha: setAutoresizesSubviews: setAutoresizingMask: setBackgroundColor: setBounds: setCenter: setClearsContextBeforeDrawing: setClipsToBounds: setContentMode: setContentScaleFactor: setExclusiveTouch: setFrame: setHidden: setMultipleTouchEnabled: setNeedsDisplay setNeedsDisplayInRect: setNeedsLayout setOpaque: setTag: setTintColor: setTransform: setUserInteractionEnabled: sizeThatFits: sizeToFit subviews superview tag tintColor transform viewWithTag: window",
-      "class": "animateWithDuration:animations: animateWithDuration:animations:completion: animateWithDuration:delay:options:animations:completion: areAnimationsEnabled beginAnimations:context: commitAnimations layerClass setAnimationBeginsFromCurrentState: setAnimationCurve: setAnimationDelay: setAnimationDelegate: setAnimationDidStopSelector: setAnimationDuration: setAnimationTransition:forView:cache: setAnimationWillStartSelector: setAnimationsEnabled:"
+      "class": "addKeyframeWithRelativeStartTime:relativeDuration:animations: animateKeyframesWithDuration:delay:options:animations:completion: animateWithDuration:animations: animateWithDuration:animations:completion: animateWithDuration:delay:options:animations:completion: animateWithDuration:delay:usingSpringWithDamping:initialSpringVelocity:options:animations:completion: areAnimationsEnabled beginAnimations:context: commitAnimations layerClass performWithoutAnimation: setAnimationBeginsFromCurrentState: setAnimationCurve: setAnimationDelay: setAnimationDelegate: setAnimationDidStopSelector: setAnimationDuration: setAnimationTransition:forView:cache: setAnimationWillStartSelector: setAnimationsEnabled: transitionFromView:toView:duration:options:completion: transitionWithView:duration:options:animations:completion:"
     },
     "UIViewController": {
       "parent": "UIResponder",

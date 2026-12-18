@@ -36,3 +36,18 @@ export function initialOrientation(info: Readonly<Record<string, unknown>>): num
   const first: unknown = Array.isArray(supported) ? supported[0] : undefined;
   return orientation(info["UIInterfaceOrientation"]) ?? orientation(first) ?? PORTRAIT;
 }
+/** UIInterfaceOrientationMask: one bit per UIInterfaceOrientation value. */
+const MASK_ALL_BUT_UPSIDE_DOWN =
+  (1 << Orientation.UIInterfaceOrientationPortrait) |
+  (1 << Orientation.UIInterfaceOrientationLandscapeLeft) |
+  (1 << Orientation.UIInterfaceOrientationLandscapeRight);
+/** The orientations an app declares in Info.plist; an iPhone app without any allows all but upside down. */
+export function supportedOrientationMask(info: Readonly<Record<string, unknown>>): number {
+  const declared = info["UISupportedInterfaceOrientations"];
+  if (!Array.isArray(declared)) return MASK_ALL_BUT_UPSIDE_DOWN;
+  const mask = declared.reduce<number>((total, name) => {
+    const value = orientation(name);
+    return value === undefined ? total : total | (1 << value);
+  }, 0);
+  return mask || MASK_ALL_BUT_UPSIDE_DOWN;
+}

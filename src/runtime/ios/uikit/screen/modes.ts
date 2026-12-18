@@ -1,7 +1,6 @@
 import { floatBits, floatFromBits, WORD_BYTES } from "../../abi/scalars";
 import { Argument } from "../../objc/host";
 import { postNotification } from "../notifications";
-import { touchStoredValues } from "../stored-values";
 import { classPointer, type UiContext } from "../touch/context";
 import { structureMethod } from "../host";
 
@@ -40,7 +39,7 @@ export function installScreenModes(ctx: UiContext): void {
   // A phone has no other mode to switch to, so the only valid choices leave it unchanged.
   method(SCREEN_CLASS, false, "setCurrentMode:", () => undefined);
   method(SCREEN_CLASS, false, "mirroredScreen", () => 0);
-  const values = touchStoredValues(ctx);
+  const values = ctx.stored;
   values.install(SCREEN_CLASS, [
     { kind: "word", name: "wantsSoftwareDimming", setters: ["setWantsSoftwareDimming:"] },
     { kind: "word", name: "overscanCompensation", fallback: OVERSCAN_SCALE },

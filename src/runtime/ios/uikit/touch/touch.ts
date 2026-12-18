@@ -28,6 +28,11 @@ import { installUiColors } from "./ui-colors";
 import { createControlHost, createUiHost } from "./ui-host";
 import { createLayout, createViewDeallocation, installViewMethods } from "./views";
 import { installScreenModes } from "../screen/modes";
+import { installViewExtras } from "../view-extras";
+import { installApplicationExtras } from "../application/extras";
+import { installEvents } from "../events";
+import { installWindowKeys } from "../window-keys";
+import { touchStoredValues } from "../stored-values";
 import { installControlWidgets, installPrimaryWidgets } from "./widgets";
 import { withAnimation } from "./animation-scope";
 
@@ -63,12 +68,14 @@ function createContext(base: TouchBase): TouchContext {
 function createUiContext(ctx: TouchContext): UiContext {
   const helpers = createHelpers(ctx);
   const dealloc = ctx.lookup(classPointer(ctx.names, "NSObject"), "dealloc");
+  const stored = touchStoredValues(ctx);
   const deallocObject = async (self: number): Promise<void> => {
     if (ctx.state.firstResponder === self) ctx.state.firstResponder = 0;
+    await stored.dispose(self);
     await callImplementation(dealloc, self, NO_ARGUMENTS);
   };
   const deallocateView = createViewDeallocation(ctx, deallocObject);
-  return { ...ctx, helpers, deallocObject, deallocateView };
+  return { ...ctx, helpers, stored, deallocObject, deallocateView };
 }
 
 export interface TouchUIKit {
@@ -115,6 +122,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
   const layout = createLayout(ctx);
   installViewMethods(ctx, layout);
   installScreenModes(ctx);
+  installViewExtras(ctx);
   installUiColors(ctx, uiHost);
   installApplicationMethods(ctx);
   installControllerViews(ctx);
@@ -122,6 +130,9 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
   installResponders(ctx);
   installFirstResponder(ctx);
   installConversions(ctx);
+  installEvents(ctx);
+  installWindowKeys(ctx);
+  installApplicationExtras(ctx);
   installCollections(ctx, collections);
   const { connect, disconnect } = createPointerEvents(ctx);
   const { pump, cancelTouches } = createDispatcher(ctx, installHitTesting(ctx), layout);
