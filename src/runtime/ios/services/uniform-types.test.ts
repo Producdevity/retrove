@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   conformsTo,
   declarationOf,
+  exportsType,
   descriptionOf,
   identifierForTag,
   identifiersForTag,
@@ -61,5 +62,16 @@ describe("uniform types", () => {
     expect(UniformTypeSymbols._kUTTypeTagSpecificationKey).toBe("UTTypeTagSpecification");
     expect(UniformTypeSymbols._kUTExportedTypeDeclarationsKey).toBe("UTExportedTypeDeclarations");
     expect(UniformTypeSymbols._kUTTypeUTF8PlainText).toBe("public.utf8-plain-text");
+  });
+});
+
+describe("exported types", () => {
+  it("are those the Info.plist declares, compared without regard to case", () => {
+    const info = {
+      UTExportedTypeDeclarations: [{ UTTypeIdentifier: "com.test.save" }, "other", 3],
+    };
+    expect(exportsType(info, "COM.test.Save")).toBe(true);
+    expect(exportsType(info, "public.jpeg")).toBe(false);
+    expect(exportsType({}, "com.test.save")).toBe(false);
   });
 });

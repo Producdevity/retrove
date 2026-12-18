@@ -3,7 +3,7 @@ import type { CoreFoundation } from "../foundation/corefoundation";
 import { GameKitIntervals } from "../gamekit/constants";
 import { IOSPlatform } from "../platform";
 import { AddressBookProperties } from "../services/address-book";
-import { LocationAccuracy, LocationFilters } from "../services/core-location";
+import { LocationAccuracy, LocationFilters, LocationLimits } from "../services/core-location";
 import { DOWNLOAD_TIME_REMAINING_UNKNOWN } from "../storekit/constants";
 import { PasteboardTypeLists } from "../uikit/pasteboard";
 import { UIKIT_TIME_INTERVALS } from "../uikit/exported-symbols";
@@ -25,6 +25,7 @@ const BOOLEANS = new Map([
 const DOUBLE_CONSTANTS = new Map<string, number>([
   ...Object.entries(LocationAccuracy),
   ...Object.entries(LocationFilters),
+  ...Object.entries(LocationLimits),
   ...Object.entries(UIKIT_TIME_INTERVALS),
   ...Object.entries(GameKitIntervals),
   ["_SKDownloadTimeRemainingUnknown", DOWNLOAD_TIME_REMAINING_UNKNOWN],

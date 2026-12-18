@@ -4,13 +4,14 @@ import {fixture} from './fixture.mjs';
 import {guestValues} from './guest-values.mjs';
 import {audioImports} from '../../src/runtime/audio/units/audio.ts';
 import {doubleBits} from '../../src/runtime/ios/abi/scalars.ts';
+import {readString} from '../../src/runtime/memory/guest-memory.ts';
 
 const Guest = {Launch:0x6ff0, Ended:0x7000, Block:0x7011};
 const words = value => { const bits = doubleBits(value); return [Number(bits & 0xffffffffn), Number(bits >> 32n)]; };
 const double = bits => new DataView(new BigUint64Array([bits]).buffer).getFloat64(0, true);
 
 /** Runs an app whose delegate records every callback, with helpers for blocks and instances. */
-async function services(t, selectors = [], options = {}) {
+async function services(t, selectors = [], options = {}, info = {}) {
   const calls = [], stop = new AbortController();
   const state = {observer: 0, window: 0};
   const x = await fixture(t, async (pc, args) => {
@@ -25,7 +26,7 @@ async function services(t, selectors = [], options = {}) {
     calls.push([pc, args]);
     await state.onCall?.(args);
     return 0;
-  }, new Map(), options, {graphics: () => ({canvas:Object.assign(new EventTarget(),{style:{}})}), signal:stop.signal});
+  }, new Map(), options, {graphics: () => ({canvas:Object.assign(new EventTarget(),{style:{}})}), signal:stop.signal, info});
   const values = guestValues(x);
   const delegate = x.instance('Observer', [['application:didFinishLaunchingWithOptions:',Guest.Launch], ...selectors.map(name => [name, Guest.Ended])]);
   x.install({'__objc_classlist':[delegate]});
@@ -216,4 +217,176 @@ test('AVAudioSession answers microphone permission with NO on a later run loop t
   await x.turn();
   const [[pc, [target, granted]]] = x.calls;
   assert.deepEqual([pc, target, granted], [Guest.Block, copy, 0]);
+});
+
+/** Installs a dispatch service whose block copy is `copy` and that records what the host enqueues. */
+function fakeDispatch(x, copy = 0) {
+  const queued = [], retained = [], released = [];
+  if (copy) x.write(copy + 12, Guest.Block);
+  x.objc.setDispatch({
+    copy: async value => value && (copy || value), release: async () => {}, pollMain: async () => {},
+    enqueueFunction: (queue, fn, args) => queued.push([queue, fn, args]),
+    retainQueue: queue => retained.push(queue),
+    releaseQueue: async queue => { released.push(queue); },
+  });
+  return {queued, retained, released};
+}
+
+test('reachability calls back on its dispatch queue once and stops when the queue is cleared', async t => {
+  const x = await services(t), {queued, retained, released} = fakeDispatch(x), queue = 0x5150, callback = 0x7777, info = 0x1234;
+  const reachability = name => x.f('_SCNetworkReachabilityCreateWithName', 0, x.heap.string(name));
+  const local = await reachability('localhost'), context = x.heap.zero(16);
+  x.write(context + 4, info);
+  assert.equal(await x.f('_SCNetworkReachabilitySetCallback', local, callback, context), 1);
+  assert.equal(await x.f('_SCNetworkReachabilitySetDispatchQueue', local, queue), 1);
+  assert.deepEqual(queued, [[queue, callback, [local, 0x30002, info]]]);
+  assert.equal(await x.f('_SCNetworkReachabilitySetDispatchQueue', local, 0x99), 0);
+  assert.equal(await x.f('_SCNetworkReachabilityScheduleWithRunLoop', local, 1, 2), 0);
+  assert.equal(await x.f('_SCNetworkReachabilitySetDispatchQueue', local, 0), 1);
+  assert.deepEqual([retained, released], [[queue], [queue]]);
+  assert.equal(await x.f('_SCNetworkReachabilitySetDispatchQueue', local, 0), 0);
+  assert.equal(await x.f('_SCNetworkReachabilityScheduleWithRunLoop', local, 1, 2), 1);
+  assert.equal(await x.f('_SCNetworkReachabilitySetDispatchQueue', local, queue), 0);
+  queued.length = 0;
+  const remote = await reachability('example.com');
+  await x.f('_SCNetworkReachabilitySetCallback', remote, callback, 0);
+  await x.f('_SCNetworkReachabilitySetDispatchQueue', remote, queue);
+  assert.deepEqual(queued, [[queue, callback, [remote, 0, 0]]]);
+  assert.equal(await x.f('_SCNetworkReachabilityGetTypeID'), 0x5343);
+});
+
+test('reachability address pairs use the remote address and a failing call sets the SC error', async t => {
+  const x = await services(t), address = octets => { const sockaddr = x.heap.zero(16); x.cpu.write(sockaddr, Uint8Array.of(16, 2, 0, 0, ...octets)); return sockaddr; };
+  assert.equal(await x.f('_SCError'), 0);
+  const pair = await x.f('_SCNetworkReachabilityCreateWithAddressPair', 0, address([10, 0, 0, 1]), address([127, 0, 0, 1])), flags = x.heap.zero(4);
+  assert.equal(await x.f('_SCNetworkReachabilityGetFlags', pair, flags), 1);
+  assert.equal(x.read(flags), 0x30002);
+  assert.equal(await x.f('_SCNetworkReachabilityCreateWithAddressPair', 0, 0, 0), 0);
+  assert.equal(await x.f('_SCError'), 1002);
+  assert.equal(readString(x.cpu, await x.f('_SCErrorString', 1002)), 'Invalid argument');
+  assert.equal(readString(x.cpu, await x.f('_SCErrorString', 4001)), 'Network reachability cannot be determined');
+  const error = await x.f('_SCCopyLastError');
+  assert.equal(await x.send(error, 'code'), 1002);
+  assert.equal(await x.text(await x.send(error, 'domain')), 'com.apple.SystemConfiguration');
+  for (const name of ['_CNCopySupportedInterfaces', '_CNMarkPortalOnline', '_CNMarkPortalOffline']) assert.equal(await x.f(name, 0), 0, name);
+  assert.equal(await x.f('_CNCopyCurrentNetworkInfo', 0), 0);
+  assert.equal(await x.f('_CNSetSupportedSSIDs', 0), 0);
+});
+
+test('coordinates are made through the result pointer and validated by range', async t => {
+  const x = await services(t), out = x.heap.zero(16);
+  await x.f('_CLLocationCoordinate2DMake', out, ...words(-33.87), ...words(151.21));
+  assert.deepEqual([...new Float64Array(x.cpu.read(out, 16).slice().buffer)], [-33.87, 151.21]);
+  const valid = (latitude, longitude) => x.f('_CLLocationCoordinate2DIsValid', ...words(latitude), ...words(longitude));
+  assert.deepEqual(await Promise.all([valid(90, -180), valid(-90, 180), valid(0, 0)]), [1, 1, 1]);
+  assert.deepEqual(await Promise.all([valid(90.5, 0), valid(0, -180.5), valid(NaN, 0)]), [0, 0, 0]);
+});
+
+test('circular regions keep their values and contain coordinates within the radius', async t => {
+  const x = await services(t), identifier = await x.str('home');
+  const region = await x.make('CLCircularRegion', 'initWithCenter:radius:identifier:', ...words(52.37), ...words(4.9), ...words(1000), identifier);
+  const contains = (latitude, longitude) => x.send(region, 'containsCoordinate:', ...words(latitude), ...words(longitude));
+  assert.deepEqual([await contains(52.375, 4.9), await contains(52.5, 4.9)], [1, 0]);
+  assert.equal(await x.text(await x.send(region, 'identifier')), 'home');
+  assert.equal(double(await x.send(region, 'radius')), 1000);
+  assert.deepEqual([await x.send(region, 'notifyOnEntry'), await x.send(region, 'notifyOnExit')], [1, 1]);
+  await x.send(region, 'setNotifyOnEntry:', 0);
+  assert.equal(await x.send(region, 'notifyOnEntry'), 0);
+  const out = x.heap.zero(16);
+  await x.f('_objc_msgSend_stret', out, region, x.sel('center'));
+  assert.deepEqual([...new Float64Array(x.cpu.read(out, 16).slice().buffer)], [52.37, 4.9]);
+  const beacon = await x.make('CLBeaconRegion', 'initWithProximityUUID:major:minor:identifier:', await x.str('uuid'), 7, 9, identifier);
+  assert.deepEqual([await x.send(await x.send(beacon, 'major'), 'intValue'), await x.send(await x.send(beacon, 'minor'), 'intValue')], [7, 9]);
+  assert.equal(await x.send(beacon, 'containsCoordinate:', ...words(52.37), ...words(4.9)), 0);
+  assert.equal(await x.send(x.cls('CLLocationManager'), 'isRangingAvailable'), 0);
+});
+
+test('geocoding completes later with a network error, or a cancellation, and no placemarks', async t => {
+  const x = await services(t), block = x.heap.zero(20), copy = x.heap.zero(20);
+  fakeDispatch(x, copy);
+  const geocoder = await x.make('CLGeocoder'), errors = [];
+  x.state.onCall = async ([, placemarks, error]) => { errors.push([placemarks, await x.send(error, 'code'), await x.text(await x.send(error, 'domain'))]); };
+  assert.equal(await x.send(geocoder, 'isGeocoding'), 0);
+  await x.send(geocoder, 'geocodeAddressString:completionHandler:', await x.str('Amsterdam'), block);
+  assert.equal(await x.send(geocoder, 'isGeocoding'), 1);
+  assert.equal(x.calls.length, 0);
+  await x.turn();
+  assert.deepEqual(errors, [[0, 2, 'kCLErrorDomain']]);
+  assert.equal(await x.send(geocoder, 'isGeocoding'), 0);
+  const location = await x.make('CLLocation', 'initWithLatitude:longitude:', ...words(1), ...words(2));
+  await x.send(geocoder, 'reverseGeocodeLocation:completionHandler:', location, block);
+  await x.send(geocoder, 'cancelGeocode');
+  await x.turn();
+  assert.deepEqual(errors[1], [0, 10, 'kCLErrorDomain']);
+  assert.equal(await x.send(geocoder, 'isGeocoding'), 0);
+  const placemark = await x.make('CLPlacemark');
+  assert.equal(await x.send(placemark, 'locality'), 0);
+});
+
+test('a device with no SIM has no carrier, radio technology or call, and keeps its handlers', async t => {
+  const x = await services(t), copy = x.heap.zero(20), block = x.heap.zero(20);
+  fakeDispatch(x, copy);
+  const info = await x.make('CTTelephonyNetworkInfo');
+  assert.deepEqual([await x.send(info, 'subscriberCellularProvider'), await x.send(info, 'currentRadioAccessTechnology')], [0, 0]);
+  await x.send(info, 'setSubscriberCellularProviderDidUpdateNotifier:', block);
+  assert.equal(await x.send(info, 'subscriberCellularProviderDidUpdateNotifier'), copy);
+  const center = await x.make('CTCallCenter');
+  await x.send(center, 'setCallEventHandler:', block);
+  assert.deepEqual([await x.send(center, 'currentCalls'), await x.send(center, 'callEventHandler')], [0, copy]);
+  const carrier = await x.make('CTCarrier');
+  assert.deepEqual([await x.send(carrier, 'carrierName'), await x.send(carrier, 'allowsVOIP')], [0, 0]);
+  const subscriber = await x.send(x.cls('CTSubscriberInfo'), 'subscriber');
+  assert.notEqual(subscriber, 0);
+  assert.equal(await x.send(subscriber, 'carrierToken'), 0);
+  await x.turn();
+  assert.equal(x.calls.length, 0);
+});
+
+test('social and Twitter requests fail for want of an account; composers are never available', async t => {
+  const x = await services(t), copy = x.heap.zero(20), block = x.heap.zero(20);
+  fakeDispatch(x, copy);
+  const url = await x.send(x.cls('NSURL'), 'URLWithString:', await x.str('https://example.com/post'));
+  const service = await x.str('com.apple.social.twitter');
+  const social = await x.send(x.cls('SLRequest'), 'requestForServiceType:requestMethod:URL:parameters:', service, 1, url, 0);
+  const twitter = await x.make('TWRequest', 'initWithURL:parameters:requestMethod:', url, 0, 1);
+  const failures = [];
+  x.state.onCall = async ([, data, response, error]) => { failures.push([data, response, await x.send(error, 'code'), await x.text(await x.send(error, 'domain'))]); };
+  for (const request of [social, twitter]) {
+    assert.deepEqual([await x.send(request, 'URL'), await x.send(request, 'requestMethod'), await x.send(request, 'account')], [url, 1, 0]);
+    await x.send(request, 'performRequestWithHandler:', block);
+  }
+  assert.equal(x.calls.length, 0);
+  await x.turn();
+  assert.deepEqual(failures, [[0, 0, 6, 'com.apple.accounts'], [0, 0, 6, 'com.apple.accounts']]);
+  assert.equal(await x.send(social, 'preparedURLRequest'), 0);
+  assert.equal(await x.send(twitter, 'signedURLRequest'), 0);
+  const composer = x.cls('SLComposeViewController');
+  assert.equal(await x.send(composer, 'isAvailableForServiceType:', service), 0);
+  const made = await x.send(composer, 'composeViewControllerForServiceType:', service);
+  assert.equal(await x.text(await x.send(made, 'serviceType')), 'com.apple.social.twitter');
+  assert.equal(await x.send(composer, 'composeViewControllerForServiceType:', await x.str('com.example.unknown')), 0);
+});
+
+test('the iAd client reports that no install was attributed to an ad', async t => {
+  const x = await services(t), copy = x.heap.zero(20), block = x.heap.zero(20);
+  fakeDispatch(x, copy);
+  const client = await x.send(x.cls('ADClient'), 'sharedClient');
+  assert.notEqual(client, 0);
+  assert.equal(await x.send(x.cls('ADClient'), 'sharedClient'), client);
+  await x.send(client, 'determineAppInstallationAttributionWithCompletionHandler:', block);
+  assert.equal(x.calls.length, 0);
+  await x.turn();
+  assert.deepEqual(x.calls, [[Guest.Block, [copy, 0]]]);
+  await x.send(client, 'addClientToSegments:replaceExisting:', 0, 1);
+});
+
+test('only a type the app exports has the app bundle as its declaring bundle', async t => {
+  const x = await services(t, [], {}, {UTExportedTypeDeclarations: [{UTTypeIdentifier: 'com.test.save'}, 'ignored']});
+  const declaring = async identifier => x.f('_UTTypeCopyDeclaringBundleURL', await x.str(identifier));
+  assert.equal(await declaring('public.jpeg'), 0);
+  assert.equal(await declaring('com.test.other'), 0);
+  const url = await declaring('COM.TEST.SAVE');
+  const main = await x.send(await x.send(x.cls('NSBundle'), 'mainBundle'), 'bundleURL');
+  assert.notEqual(url, 0);
+  assert.equal(await x.text(await x.send(url, 'path')), await x.text(await x.send(main, 'path')));
 });

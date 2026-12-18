@@ -1,6 +1,7 @@
 import {
   conformsTo,
   declarationOf,
+  exportsType,
   descriptionOf,
   identifierForTag,
   identifiersForTag,
@@ -10,6 +11,7 @@ import {
 import type { ObjcCore } from "./core";
 import type { FoundationFrameworks } from "./foundation-frameworks";
 import { Argument, type GuestArguments } from "./host";
+import { pointerResult } from "./runtime-types";
 import type { GuestFunctions } from "./runtime-functions";
 
 /** The UTType functions of MobileCoreServices; the Create and Copy results are owned by the caller. */
@@ -17,7 +19,7 @@ export function uniformTypeFunctions(
   core: ObjcCore,
   frameworks: FoundationFrameworks,
 ): GuestFunctions {
-  const { ownership, strings } = core;
+  const { ownership, strings, messenger, registry } = core;
   const { foundation: objects, input } = frameworks;
   const text = (a: GuestArguments, index: number): string | undefined =>
     a(index) ? strings.text(a(index)) : undefined;
@@ -59,6 +61,14 @@ export function uniformTypeFunctions(
       const identifier = text(a, Argument.First);
       const declaration = identifier === undefined ? undefined : declarationOf(identifier);
       return declaration ? ownership.retain(objects.property(declaration)) : 0;
+    },
+    _UTTypeCopyDeclaringBundleURL: async (a: GuestArguments) => {
+      const identifier = text(a, Argument.First);
+      if (identifier === undefined || !exportsType(core.ipa.info, identifier)) return 0;
+      const bundle = pointerResult(
+        await messenger.send(registry.names.get("NSBundle") ?? 0, "mainBundle"),
+      );
+      return ownership.retain(pointerResult(await messenger.send(bundle, "bundleURL")));
     },
   };
 }

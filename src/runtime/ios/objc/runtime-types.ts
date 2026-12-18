@@ -63,6 +63,11 @@ export interface DispatchService {
     args: readonly number[],
     done?: () => Promise<void>,
   ) => Promise<void>;
+  /** Runs the guest function `fn(...args)` on a dispatch queue. */
+  readonly enqueueFunction: (queue: number, fn: number, args: readonly number[]) => void;
+  /** Keeps a queue alive while a host object delivers to it. */
+  readonly retainQueue: (queue: number) => void;
+  readonly releaseQueue: (queue: number) => Promise<void>;
 }
 export type LifecycleListener = (phase: string, details?: Record<string, unknown>) => void;
 export interface ObjcOptions {
