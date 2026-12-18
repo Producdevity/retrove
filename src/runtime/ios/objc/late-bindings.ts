@@ -6,6 +6,7 @@ import type { RunLoopSources } from "../foundation/run-loop-sources";
 import type { RunLoop } from "../foundation/runloop";
 import type { moviePlayers } from "../media/movie";
 import type { NibLoader } from "../uikit/nib/instantiate";
+import type { GlInvoke } from "../../graphics/host-calls";
 import type { DispatchService } from "./runtime-types";
 import { initialized } from "./runtime-types";
 
@@ -23,6 +24,7 @@ export interface LateBindings {
   coreFoundation?: CoreFoundation;
   dispatch?: DispatchService;
   movies?: MoviePlayers;
+  graphics?: GlInvoke;
 }
 export interface LateServices {
   readonly bindings: LateBindings;
@@ -33,6 +35,7 @@ export interface LateServices {
   readonly scheduler: () => FoundationRunLoop;
   readonly dispatch: () => DispatchService;
   readonly movies: () => MoviePlayers;
+  readonly graphics: () => GlInvoke;
 }
 export function lateServices(): LateServices {
   const bindings: LateBindings = {};
@@ -45,5 +48,17 @@ export function lateServices(): LateServices {
     scheduler: () => initialized(bindings.scheduler, "scheduler"),
     dispatch: () => initialized(bindings.dispatch, "dispatchService"),
     movies: () => initialized(bindings.movies, "movies"),
+    graphics: () => initialized(bindings.graphics, "graphicsCalls"),
+  };
+}
+/** The calls that attach the services the host page supplies after startup. */
+export function attachments(bindings: LateBindings) {
+  return {
+    setDispatch: (dispatch: DispatchService) => {
+      bindings.dispatch = dispatch;
+    },
+    attachGraphicsCalls: (invoke: GlInvoke) => {
+      bindings.graphics = invoke;
+    },
   };
 }

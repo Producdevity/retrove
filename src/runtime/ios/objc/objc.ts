@@ -1,3 +1,4 @@
+import { glkitIdentityData } from "../glkit/math/data";
 import { exceptionRaiser } from "../foundation/exceptions";
 import { installKeyValueObserving } from "./key-value-methods";
 import type { GuestCPU } from "../../cpu/cpu";
@@ -203,7 +204,11 @@ export function objcImports(
     foundation: frameworks.foundation,
     networkData: runLoop.networkData,
     blockClasses: core.root.blockClasses,
-    geometryConstants: new Map([...cg.constants, ...uikitFloatData(cpu, heap)]),
+    geometryConstants: new Map([
+      ...cg.constants,
+      ...uikitFloatData(cpu, heap),
+      ...glkitIdentityData(cpu, heap),
+    ]),
     emptyCache: assembled.emptyCache,
   });
   const funcs = runtimeFunctions({

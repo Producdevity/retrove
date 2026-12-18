@@ -78,7 +78,9 @@ export function nodeContent(
   return {
     image: imageKey ? store.images.get(imageKey) : undefined,
     layerContent: contents ? cg?.pixels(contents) : undefined,
-    custom: typeof host.lookup(host.read(view), "drawRect:") === "number",
+    custom:
+      typeof host.lookup(host.read(view), "drawRect:") === "number" &&
+      !(state.layer && host.glLayer?.(state.layer)),
     hostDrawing: Boolean(host.hasHostDrawing?.(view)),
     background,
     pattern,

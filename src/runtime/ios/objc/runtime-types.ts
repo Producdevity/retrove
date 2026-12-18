@@ -55,6 +55,13 @@ export interface DispatchService {
   readonly copy: (block: number) => Promise<number>;
   readonly release: (block: number) => Promise<void>;
   readonly hasPendingMain?: () => boolean;
+  /** Runs a block with arguments on a dispatch queue, or the main queue for 0, then `done`. */
+  readonly enqueue: (
+    queue: number,
+    block: number,
+    args: readonly number[],
+    done?: () => Promise<void>,
+  ) => Promise<void>;
 }
 export type LifecycleListener = (phase: string, details?: Record<string, unknown>) => void;
 export interface ObjcOptions {

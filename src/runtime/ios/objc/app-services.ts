@@ -2,6 +2,7 @@ import { installExceptions } from "../foundation/exceptions";
 import { BLOCK_INVOKE_OFFSET } from "../foundation/host/constants";
 import { installCookieStorage } from "../foundation/http-cookies";
 import { installNumberFormatter } from "../foundation/number-formatter";
+import { installGLKit } from "../glkit/install";
 import { installOfflineGameKit } from "../gamekit/offline";
 import { installAudioSession } from "../media/audio-session";
 import { moviePlayers } from "../media/movie";
@@ -218,5 +219,6 @@ export function installAppServices(
     error: (code, domain) => frameworks.files.error(code, domain),
   });
   const audioSession = installMovies(core, service);
+  installGLKit(core, service);
   return { exceptions, movies: core.late.movies(), audioSession };
 }

@@ -1,3 +1,4 @@
+import { glkitMathFunctions } from "../glkit/math/functions";
 import type { geometry } from "../../graphics/core-graphics/geometry";
 import { geometryStringFunctions } from "../foundation/archives/geometry-coding";
 import { imageDrawingFunctions } from "../uikit/image/drawing-functions";
@@ -14,6 +15,7 @@ import { runtimeHandlerFunctions } from "./runtime-handlers";
 import { objectRuntimeFunctions } from "./object-runtime";
 import { ClassField } from "./class-registry";
 import type { ObjcCore } from "./core";
+import { standardHost } from "./core";
 import { DispatchMode } from "./messaging";
 import type { FoundationFrameworks } from "./foundation-frameworks";
 import { coreFoundationFunctions } from "./core-foundation-functions";
@@ -222,6 +224,7 @@ export function runtimeFunctions(parts: FunctionParts): GuestFunctions {
     ...foundationFunctions(core, frameworks),
     ...coreFoundationFunctions(core, frameworks),
     ...geometryStringFunctions({ ...core.strings, write: memory.write }),
+    ...glkitMathFunctions({ ...standardHost(core), memory }),
     ...imageDrawingFunctions({
       coreGraphics: () => ownership.coreGraphics,
       images: () => core.late.input().images,

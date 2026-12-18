@@ -1,3 +1,4 @@
+import { TextureLoaderSymbol } from "../glkit/constants";
 import { AUTHENTICATION_CHANGED } from "../gamekit/offline";
 import { ColorSymbols } from "../../graphics/core-graphics/colors/bindings";
 import { CFNetworkStrings } from "../cfnetwork/bindings";
@@ -153,6 +154,7 @@ export function exportedStringNames(): Map<string, string> {
     ...Object.values(MovieNotification),
     ...Object.values(MovieUserInfo),
     ...Object.values(TextNotification),
+    ...Object.values(TextureLoaderSymbol),
   ])
     names.set(symbol(name), name);
   return names;

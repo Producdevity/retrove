@@ -5,7 +5,7 @@ import { isKind } from "./core";
 import type { GuestFunctions } from "./runtime-functions";
 import type { ImageLoader } from "./image-loader";
 import type { Runtime } from "./objc";
-import type { DispatchService } from "./runtime-types";
+import { attachments } from "./late-bindings";
 import { pointerResult } from "./runtime-types";
 
 const NO_THREAD = 0;
@@ -34,9 +34,7 @@ export function runtimeApi(runtime: Runtime, exports: RuntimeExports) {
       ownership.coreGraphics = cg;
     },
     currentThreadId: () => core.guest.threads?.funcs._pthread_self() ?? NO_THREAD,
-    setDispatch: (dispatch: DispatchService) => {
-      late.bindings.dispatch = dispatch;
-    },
+    ...attachments(late.bindings),
     blockClasses: core.root.blockClasses,
     retainObject: ownership.retain,
     releaseObject: ownership.releaseFromHost,

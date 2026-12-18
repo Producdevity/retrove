@@ -5,6 +5,7 @@ import { systemSounds } from "../../audio/system-sound";
 import { coreGraphics } from "../../graphics/core-graphics/coregraphics";
 import { remoteDrawable } from "../../graphics/drawable";
 import { glesImports } from "../../graphics/gles";
+import { localGlInvoke, remoteGlInvoke } from "../../graphics/host-calls";
 import type { RemoteGraphics } from "../../graphics/remote/remote-graphics";
 import { read32 } from "../../memory/guest-memory";
 import { guestSqlite } from "../../sqlite/sqlite";
@@ -207,5 +208,10 @@ export function collectFunctions(
     words.errorFlag = remoteGraphics.errorFlag;
     words.bindingShadow = remoteGraphics.bindingShadow;
   }
+  objc.attachGraphicsCalls(
+    remoteGraphics
+      ? remoteGlInvoke({ link: remoteGraphics.link, heap, memory: cpu, state })
+      : localGlInvoke(funcs),
+  );
   return { funcs, words };
 }
