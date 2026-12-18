@@ -1,7 +1,16 @@
 import type { PCM } from "./pcm";
-import type { Vector3 } from "./constants";
+import { DistanceModel, type Vector3 } from "./constants";
 import type { ListenerState } from "./listener";
 const Z_AXIS = 2;
+/** Web Audio has no unclamped variants; its models clamp like OpenAL's clamped ones. */
+const PANNER_MODELS = new Map<number, DistanceModelType>([
+  [DistanceModel.Inverse, "inverse"],
+  [DistanceModel.InverseClamped, "inverse"],
+  [DistanceModel.Linear, "linear"],
+  [DistanceModel.LinearClamped, "linear"],
+  [DistanceModel.Exponent, "exponential"],
+  [DistanceModel.ExponentClamped, "exponential"],
+]);
 export interface VoiceProperties {
   readonly gain: number;
   readonly pitch: number;
@@ -13,6 +22,7 @@ export interface VoiceProperties {
   readonly coneInner: number;
   readonly coneOuter: number;
   readonly coneGain: number;
+  readonly distanceModel: number;
 }
 export interface Voice {
   stop(): void;
@@ -87,10 +97,11 @@ export class WebAudioOutput implements AudioOutput {
     if (pcm.channels.length === 1) {
       panner = this.context.createPanner();
       panner.panningModel = "equalpower";
-      panner.distanceModel = "inverse";
+      panner.distanceModel = PANNER_MODELS.get(properties.distanceModel) ?? "inverse";
       panner.refDistance = properties.referenceDistance;
       panner.maxDistance = properties.maxDistance;
-      panner.rolloffFactor = properties.rolloff;
+      panner.rolloffFactor =
+        properties.distanceModel === DistanceModel.None ? 0 : properties.rolloff;
       panner.coneInnerAngle = properties.coneInner;
       panner.coneOuterAngle = properties.coneOuter;
       panner.coneOuterGain = properties.coneGain;

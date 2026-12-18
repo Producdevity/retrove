@@ -14,14 +14,18 @@ export function fixture() {
     gates = new Map<string, ALFunction>();
   let next = FIRST_POINTER;
   let time = 0;
-  const calls: { gain: number; stopped: boolean }[] = [];
+  const calls: { gain: number; distanceModel: number; stopped: boolean }[] = [];
   const output: AudioOutput = {
     get time() {
       return time;
     },
     rate: 8000,
     play: (_pcm, _at, _offset, _duration, properties) => {
-      const call = { gain: properties.gain, stopped: false };
+      const call = {
+        gain: properties.gain,
+        distanceModel: properties.distanceModel,
+        stopped: false,
+      };
       calls.push(call);
       return {
         stop: () => {

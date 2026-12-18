@@ -13,7 +13,8 @@ export function sourceImports(runtime: OpenALRuntime): Record<string, ALFunction
       if (runtime.context.sources.size + count > MAX_SOURCES)
         throw new OpenALError(ALError.OutOfMemory);
       for (const [index, name] of runtime.names(count).entries()) {
-        const source = new Source(runtime.device.output);
+        const globals = runtime.context.globals;
+        const source = new Source(runtime.device.output, () => globals.distanceModel);
         if (runtime.context.suspended) source.suspend();
         runtime.context.sources.set(name, source);
         host.writeWord(args(1) + index * WORD_BYTES, name);

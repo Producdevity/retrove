@@ -198,3 +198,15 @@ test("integer listener forms cover vectors only", () => {
   x.call("_alGetListeneriv", AL.Position, 0);
   expect(x.call("_alGetError")).toBe(ALError.InvalidValue);
 });
+
+test("sources play with the distance model chosen when they start", () => {
+  const x = fixture();
+  x.call("_alGenBuffers", 1, 512);
+  const buffer = x.view.getUint32(512, true),
+    name = source(x);
+  x.call("_alBufferData", buffer, PCMFormat.Mono8, 2048, 2000, 8000);
+  x.call("_alSourcei", name, AL.Buffer, buffer);
+  x.call("_alDistanceModel", DistanceModel.LinearClamped);
+  x.call("_alSourcePlay", name);
+  expect(x.calls.at(-1)?.distanceModel).toBe(DistanceModel.LinearClamped);
+});

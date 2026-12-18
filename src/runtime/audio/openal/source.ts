@@ -2,6 +2,7 @@ import {
   AL,
   ALError,
   DEFAULT_MAX_DISTANCE,
+  DistanceModel,
   FULL_CIRCLE_DEGREES,
   OpenALError,
   type Vector3,
@@ -36,7 +37,10 @@ export class Source {
   private looped: PCM | undefined;
   private offset = 0;
   private anchor = 0;
-  constructor(readonly output: AudioOutput) {}
+  constructor(
+    readonly output: AudioOutput,
+    private readonly distanceModel: () => number = () => DistanceModel.InverseClamped,
+  ) {}
   get duration(): number {
     return this.queue.reduce((sum, item) => sum + item.pcm.duration, 0);
   }
@@ -79,6 +83,7 @@ export class Source {
       coneInner: this.coneInner,
       coneOuter: this.coneOuter,
       coneGain: this.coneGain,
+      distanceModel: this.distanceModel(),
     };
   }
   stopVoices(): void {
