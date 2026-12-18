@@ -10,6 +10,8 @@ export interface ServiceHost extends FoundationHost {
     optional?: boolean,
   ): Promise<HostResult>;
   later(task: () => Promise<void>): void;
+  /** A class pointer by name, or 0 when the runtime has no such class. */
+  classNamed(name: string): number;
   /** Runs `task` each time the app has returned from the background. */
   onForeground(task: () => void): void;
   /** Posts to the default NSNotificationCenter. */

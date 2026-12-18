@@ -5,6 +5,7 @@ import { installNumberFormatter } from "../foundation/number-formatter";
 import { installGLKit } from "../glkit/install";
 import { installOfflineGameKit } from "../gamekit/offline";
 import { installAudioSession } from "../media/audio-session";
+import { installMediaPlayerServices } from "../media/player-services";
 import { moviePlayers } from "../media/movie";
 import { installMovieViewControllers } from "../media/movie-view-controller";
 import { installAccounts } from "../services/accounts";
@@ -15,9 +16,8 @@ import { installCalendarEvents } from "../services/event-kit";
 import type { ServiceHost } from "../services/host";
 import { installLocationValues } from "../services/location-values";
 import { installMessageComposers } from "../services/message-ui";
-import { installStoreRequests } from "../services/store-kit";
 import { installTweetComposer } from "../services/twitter";
-import { installPaymentQueue } from "../storekit/payment-queue";
+import { installStoreKit } from "../storekit/install";
 import type { Diagnostic } from "../package/ipa";
 import { installBackgroundTasks } from "../uikit/application/background-tasks";
 import { installPasteboardImages } from "../uikit/pasteboard-images";
@@ -72,8 +72,8 @@ function installNetworkServices(
   });
   for (const install of [
     installOfflineGameKit,
-    installStoreRequests,
-    installPaymentQueue,
+    installMediaPlayerServices,
+    installStoreKit,
     installMessageComposers,
     installTweetComposer,
     installAccounts,
@@ -180,6 +180,7 @@ function serviceHost(
   return {
     ...standardHost(core),
     later: (task) => runLoop.scheduler.later(task),
+    classNamed: (name) => registry.names.get(name) ?? 0,
     onForeground: (task) => application.lifecycle.onForeground(task),
     post: async (notification, object) => {
       const centers = registry.names.get("NSNotificationCenter") ?? 0,

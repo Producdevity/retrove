@@ -17,7 +17,9 @@ import { XML_ERROR_DOMAIN } from "../foundation/xml/types";
 import { AudioSessionSymbols } from "../media/audio-session-symbols";
 import { MovieNotification, MovieUserInfo } from "../media/movie-playback";
 import { MusicPlayerSymbols } from "../media/music-player";
+import { MediaPlayerSymbols } from "../media/player-symbols";
 import { SecuritySymbols } from "../security/constants";
+import { StoreKitSymbols } from "../storekit/constants";
 import { AccountSymbols } from "../services/accounts";
 import { LocationSymbols } from "../services/core-location";
 import { EventSymbols } from "../services/event-kit";
@@ -137,6 +139,8 @@ export function exportedStringNames(): Map<string, string> {
   add({ ...ExceptionSymbols, ...AdSymbols, ...LocationSymbols, ...UniformTypeSymbols });
   add({ ...AccountSymbols, ...EventSymbols });
   add(SecuritySymbols);
+  add(MediaPlayerSymbols);
+  add(StoreKitSymbols);
   add(KeyValueSymbols);
   add(AudioSessionSymbols);
   add(LocaleSymbols);
