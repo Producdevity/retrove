@@ -47,3 +47,39 @@ test('CFBundle finds resources, localizations and info values', async t => {
   assert.equal(await x.f('_CFBundleGetBundleWithIdentifier', await x.str('com.test.extra')), created);
   assert.equal(await x.f('_CFGetTypeID', bundle), await x.f('_CFBundleGetTypeID'));
 });
+
+test('CFBundle lists resources, localized resources, folders and package info', async t => {
+  const x = await setup(t), {bundle} = x;
+  const path = async url => x.text(await x.f('_CFURLCopyFileSystemPath', url, 0));
+  const paths = async array => {
+    const out = [];
+    for (let at = 0, n = await x.f('_CFArrayGetCount', array); at < n; at++) out.push(await path(await x.f('_CFArrayGetValueAtIndex', array, at)));
+    return out.sort();
+  };
+  const levels = await x.f('_CFBundleCopyResourceURLsOfType', bundle, await x.str('xml'), await x.str('levels'));
+  assert.deepEqual(await paths(levels), [`/${ROOT}/levels/one.xml`, `/${ROOT}/levels/two.xml`]);
+  const root = await x.f('_CFBundleCopyBundleURL', bundle);
+  const inDirectory = await x.f('_CFBundleCopyResourceURLsOfTypeInDirectory', root, await x.str('xml'), await x.str('levels'));
+  assert.equal((await paths(inDirectory)).length, 2);
+  const french = await x.f('_CFBundleCopyResourceURLForLocalization', bundle, await x.str('Intro'), await x.str('txt'), 0, await x.str('fr'));
+  assert.equal(await path(french), `/${ROOT}/fr.lproj/Intro.txt`);
+  assert.equal(await x.f('_CFBundleCopyResourceURLForLocalization', bundle, await x.str('Intro'), await x.str('txt'), 0, await x.str('de')), 0);
+  const localized = await x.f('_CFBundleCopyResourceURLsOfTypeForLocalization', bundle, await x.str('txt'), 0, await x.str('en'));
+  assert.deepEqual(await paths(localized), [`/${ROOT}/en.lproj/Intro.txt`]);
+  assert.equal(await path(await x.f('_CFBundleCopyPrivateFrameworksURL', bundle)), `/${ROOT}/Frameworks`);
+  assert.equal(await x.f('_CFBundleCopySharedSupportURL', bundle), 0);
+  const extra = await x.f('_CFURLCreateWithFileSystemPath', 0, await x.str(`/${ROOT}/Extra.bundle`), 0, 1);
+  const info = await x.f('_CFBundleCopyInfoDictionaryForURL', extra);
+  assert.equal(await x.text(await x.f('_CFDictionaryGetValue', info, await x.str('CFBundleIdentifier'))), 'com.test.extra');
+  const aux = await x.f('_CFBundleCreate', 0, extra);
+  assert.equal(await path(await x.f('_CFBundleCopyAuxiliaryExecutableURL', aux, await x.str('data.txt'))), `/${ROOT}/Extra.bundle/data.txt`);
+  const type = x.heap.zero(4), creator = x.heap.zero(4);
+  await x.f('_CFBundleGetPackageInfo', bundle, type, creator);
+  assert.equal(x.read(type), 0x4150504c);
+  assert.equal(x.read(creator), 0x3f3f3f3f);
+  assert.equal(await x.f('_CFBundleIsExecutableLoaded', bundle), 1);
+  assert.equal(await x.f('_CFBundleIsExecutableLoaded', aux), 0);
+  assert.equal(await x.f('_CFArrayGetCount', await x.f('_CFBundleGetAllBundles')) >= 2, true);
+  const preferred = await x.f('_CFBundleCopyLocalizationsForPreferences', await x.array([await x.str('en'), await x.str('fr')]), await x.array([await x.str('fr')]));
+  assert.equal(await x.text(await x.f('_CFArrayGetValueAtIndex', preferred, 0)), 'fr');
+});

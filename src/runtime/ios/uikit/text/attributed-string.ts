@@ -69,6 +69,8 @@ export function installAttributedStrings(host: UIKitHost): AttributedStrings {
   installInitializers(host, { get, readAttributes, flush, method });
   for (const name of ["copy", "copyWithZone:"])
     method(ATTRIBUTED, name, (self) => host.retain(self));
+  for (const name of ["copy", "copyWithZone:"])
+    method(MUTABLE_ATTRIBUTED, name, (self) => host.retain(make(ATTRIBUTED, get(self))));
   method(ATTRIBUTED, "mutableCopy", (self) => host.retain(make(MUTABLE_ATTRIBUTED, get(self))));
   method(ATTRIBUTED, "mutableCopyWithZone:", (self) =>
     host.retain(make(MUTABLE_ATTRIBUTED, get(self))),
@@ -139,6 +141,18 @@ function installReaders(host: UIKitHost, tools: ReaderTools): void {
     host.write(pointer, start);
     host.write(pointer + WORD_BYTES, end - start);
   };
+  const clipped = (
+    model: AttributedText,
+    args: (index: number) => number,
+    out: number,
+    start: number,
+    end: number,
+  ) => {
+    const from = args(Argument.Fourth),
+      to = from + args(Argument.Fifth);
+    checked(model, from, args(Argument.Fifth));
+    writeRange(out, Math.max(start, from), Math.min(end, to));
+  };
   const at = (self: number, index: number) => {
     const model = get(self);
     if (index >= model.length)
@@ -162,6 +176,24 @@ function installReaders(host: UIKitHost, tools: ReaderTools): void {
       found = model.effectiveFor(args(Argument.Second), host.text(args(Argument.First)));
     writeRange(args(Argument.Third), found.start, found.end);
     return found.value ?? 0;
+  });
+  method(ATTRIBUTED, "attribute:atIndex:longestEffectiveRange:inRange:", (self, args) => {
+    const model = at(self, args(Argument.Second)),
+      found = model.effectiveFor(args(Argument.Second), host.text(args(Argument.First)));
+    clipped(model, args, args(Argument.Third), found.start, found.end);
+    return found.value ?? 0;
+  });
+  method(ATTRIBUTED, "attributesAtIndex:longestEffectiveRange:inRange:", (self, args) => {
+    const model = at(self, args(Argument.First)),
+      found = model.at(args(Argument.First));
+    clipped(
+      model,
+      (index) => args(index - 1),
+      args(Argument.Second),
+      found?.start ?? 0,
+      (found?.start ?? 0) + (found?.length ?? 0),
+    );
+    return dictionary(found?.attributes ?? new Map());
   });
   method(ATTRIBUTED, "attributedSubstringFromRange:", (self, args) => {
     const model = get(self);

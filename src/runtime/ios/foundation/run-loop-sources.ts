@@ -1,72 +1,21 @@
-import { WORD_BYTES } from "../abi/scalars";
-import type { FoundationHost } from "../objc/host";
+import { WORD_BYTES, doubleFromBits } from "../abi/scalars";
 import { RunLoopMode } from "./ports";
+import { registrationKey as key } from "./run-loop-modes";
+import { RunLoopActivity } from "./run-loop-observers";
+import type { LoopState, Run, RunLoopSourceHost, Source } from "./run-loop-source-model";
 
 /** CFRunLoopRunInMode results. */
 export const RunLoopResult = { Finished: 1, Stopped: 2, TimedOut: 3, HandledSource: 4 } as const;
 /** Word offsets in CFRunLoopSourceContext version 0. */
 const Context = { Version: 0, Info: 1, Retain: 2, Release: 3, Schedule: 7, Cancel: 8, Perform: 9 };
+const SOURCE_CONTEXT_WORDS = 10;
 const SOURCE_CLASS = "__CFRunLoopSource";
 /** CFRunLoopRunInMode registers: the double occupies r1:r2 under the iOS APCS ABI. */
 const RunArgument = { Mode: 0, SecondsLow: 1, SecondsHigh: 2, ReturnAfterSource: 3 } as const;
 const MILLISECONDS_PER_SECOND = 1000;
-const DOUBLE_BYTES = 8;
-/** Modes that kCFRunLoopCommonModes covers by default. */
-const COMMON_MODES = [RunLoopMode.Default, "UITrackingRunLoopMode"];
 
-export interface RunLoopSourceHost extends FoundationHost {
-  read(address: number): number;
-  callGuest(fn: number, args: number[]): Promise<number>;
-  currentLoop(): number;
-  /** Delivers queued thread performs and connection events; true when anything ran. */
-  poll(loop: number, mode: string): Promise<boolean>;
-  /** Whether queued thread performs or connection events are waiting. */
-  pending(loop: number, mode: string): boolean;
-  /** Whether a port keeps the loop alive in this mode. */
-  hasPort(loop: number, mode: string): boolean;
-  addTimer(loop: number, timer: number, mode: number): Promise<void>;
-  removeTimer(timer: number): Promise<void>;
-}
-interface Source {
-  readonly order: number;
-  readonly info: number;
-  readonly release: number;
-  readonly schedule: number;
-  readonly cancel: number;
-  readonly perform: number;
-  /** Host-owned sources run JavaScript instead of a guest callback. */
-  readonly run?: () => Promise<void>;
-  signaled: boolean;
-  valid: boolean;
-  /** Registration key to the mode string the guest passed. */
-  readonly registrations: Map<string, number>;
-}
-interface LoopState {
-  stopped: boolean;
-  woken: boolean;
-}
-interface Run {
-  readonly loop: number;
-  readonly mode: string;
-  readonly deadline: number;
-  readonly once: boolean;
-  resuming: boolean;
-}
 type Arguments = (index: number) => number;
 type WaitResult = number | { again: true; wait(): number | undefined };
-
-function key(loop: number, mode: string): string {
-  return `${loop}:${mode}`;
-}
-function expand(mode: string): readonly string[] {
-  return mode === RunLoopMode.Common ? COMMON_MODES : [mode];
-}
-function seconds(low: number, high: number): number {
-  const view = new DataView(new ArrayBuffer(DOUBLE_BYTES));
-  view.setUint32(0, low, true);
-  view.setUint32(WORD_BYTES, high, true);
-  return view.getFloat64(0, true);
-}
 
 /** CFRunLoopSource version 0 and the CFRunLoop run, stop and wake functions. */
 export class RunLoopSources {
@@ -83,6 +32,29 @@ export class RunLoopSources {
       if (source?.release) await host.callGuest(source.release, [source.info]);
       host.destroy(self);
     });
+  }
+  order(pointer: number): number {
+    return this.sources.get(pointer)?.order ?? 0;
+  }
+  isValid(pointer: number): boolean {
+    return this.sources.get(pointer)?.valid ?? false;
+  }
+  /** The CFRunLoopSourceContext words of the source, with the retained info. */
+  context(pointer: number): readonly number[] {
+    return this.sources.get(pointer)?.context ?? [];
+  }
+  /** Registers sources that were added to the common modes in the mode just made common. */
+  async registerCommonMode(loop: number, mode: string): Promise<void> {
+    for (const source of this.sources.values()) {
+      const common = [...source.registrations].find(
+        ([entry, registered]) =>
+          entry.startsWith(`${loop}:`) && this.host.text(registered) === RunLoopMode.Common,
+      );
+      if (!source.valid || !common) continue;
+      source.registrations.set(key(loop, mode), common[1]);
+      if (source.schedule)
+        await this.host.callGuest(source.schedule, [source.info, loop, common[1]]);
+    }
   }
   modeName(mode: number): string {
     return this.host.text(mode);
@@ -102,9 +74,12 @@ export class RunLoopSources {
       throw new Error("Only version 0 CFRunLoopSource contexts are supported.");
     const retain = word(Context.Retain),
       info = retain ? await this.host.callGuest(retain, [word(Context.Info)]) : word(Context.Info),
-      pointer = this.host.alloc(this.klass);
+      pointer = this.host.alloc(this.klass),
+      words = Array.from({ length: SOURCE_CONTEXT_WORDS }, (_, index) => word(index));
+    words[Context.Info] = info;
     this.sources.set(pointer, {
       order,
+      context: words,
       info,
       release: word(Context.Release),
       schedule: word(Context.Schedule),
@@ -121,6 +96,7 @@ export class RunLoopSources {
     const pointer = this.host.alloc(this.klass);
     this.sources.set(pointer, {
       order: 0,
+      context: [],
       info: 0,
       release: 0,
       schedule: 0,
@@ -140,7 +116,7 @@ export class RunLoopSources {
   async add(loop: number, pointer: number, mode: number): Promise<void> {
     const source = this.sources.get(pointer);
     if (!source?.valid) return;
-    for (const name of expand(this.host.text(mode))) {
+    for (const name of this.host.commonModes.expand(loop, this.host.text(mode))) {
       const entry = key(loop, name);
       if (source.registrations.has(entry)) continue;
       source.registrations.set(entry, mode);
@@ -150,7 +126,7 @@ export class RunLoopSources {
   async remove(loop: number, pointer: number, mode: number): Promise<void> {
     const source = this.sources.get(pointer);
     if (!source) return;
-    for (const name of expand(this.host.text(mode))) {
+    for (const name of this.host.commonModes.expand(loop, this.host.text(mode))) {
       if (!source.registrations.delete(key(loop, name))) continue;
       if (source.cancel) await this.host.callGuest(source.cancel, [source.info, loop, mode]);
     }
@@ -199,7 +175,11 @@ export class RunLoopSources {
     );
   }
   private async service(run: Run): Promise<boolean> {
+    const { observers } = this.host;
+    await observers.notify(run.loop, run.mode, RunLoopActivity.BeforeTimers);
     let handled = await this.host.poll(run.loop, run.mode);
+    await observers.notify(run.loop, run.mode, RunLoopActivity.BeforeSources);
+    if (await observers.performBlocks(run.loop, run.mode)) handled = true;
     for (const source of this.registered(run.loop, run.mode)) {
       if (!source.signaled) continue;
       source.signaled = false;
@@ -223,7 +203,9 @@ export class RunLoopSources {
     const source = this.sources.get(pointer);
     return (
       Boolean(source?.valid) &&
-      expand(mode).every((name) => source?.registrations.has(key(loop, name)))
+      this.host.commonModes
+        .expand(loop, mode)
+        .every((name) => source?.registrations.has(key(loop, name)))
     );
   }
   /** Whether a valid source is registered; used by -[NSRunLoop runMode:beforeDate:]. */
@@ -232,6 +214,15 @@ export class RunLoopSources {
   }
   signaled(loop: number, mode: string): boolean {
     return this.registered(loop, mode).some((source) => source.signaled);
+  }
+  /** One turn for -[NSRunLoop runMode:beforeDate:]: observers around `deliver` and the signaled sources. */
+  async turn(loop: number, mode: string, deliver: () => Promise<boolean>): Promise<boolean> {
+    const { observers } = this.host;
+    await observers.notify(loop, mode, RunLoopActivity.BeforeTimers);
+    const delivered = await deliver();
+    await observers.notify(loop, mode, RunLoopActivity.BeforeSources);
+    const blocks = await observers.performBlocks(loop, mode);
+    return (await this.perform(loop, mode)) || delivered || blocks;
   }
   async perform(loop: number, mode: string): Promise<boolean> {
     let handled = false;
@@ -253,15 +244,20 @@ export class RunLoopSources {
     start: () => Omit<Run, "resuming">,
   ): Promise<WaitResult> {
     const previous = this.runs.get(thread),
-      run = previous?.resuming ? previous : { ...start(), resuming: false };
+      resuming = Boolean(previous?.resuming),
+      run = previous?.resuming ? previous : { ...start(), resuming: false },
+      { observers } = this.host;
     this.runs.set(thread, run);
     run.resuming = false;
     const state = this.loop(run.loop);
     state.woken = false;
-    const finish = (result: number): number => {
+    const finish = async (result: number): Promise<number> => {
       this.runs.delete(thread);
+      await observers.exit(run.loop, run.mode);
       return result;
     };
+    if (resuming) await observers.afterWaiting(run.loop, run.mode);
+    else await observers.entry(run.loop, run.mode);
     if (state.stopped) {
       state.stopped = false;
       return finish(RunLoopResult.Stopped);
@@ -272,12 +268,13 @@ export class RunLoopSources {
     if (Date.now() >= run.deadline) return finish(RunLoopResult.TimedOut);
     run.resuming = true;
     this.runs.set(thread, run);
+    await observers.beforeWaiting(run.loop, run.mode);
     return { again: true, wait: () => (this.ready(run) ? resume : undefined) };
   }
   runInMode(thread: number, args: Arguments): Promise<WaitResult> {
     return this.run(thread, args(RunArgument.Mode), () => {
       const duration =
-        seconds(args(RunArgument.SecondsLow), args(RunArgument.SecondsHigh)) *
+        doubleFromBits(args(RunArgument.SecondsLow), args(RunArgument.SecondsHigh)) *
         MILLISECONDS_PER_SECOND;
       return {
         loop: this.host.currentLoop(),
@@ -296,11 +293,5 @@ export class RunLoopSources {
       once: false,
     }));
     return typeof result === "number" ? 0 : result;
-  }
-  addTimer(loop: number, timer: number, mode: number): Promise<void> {
-    return this.host.addTimer(loop, timer, mode);
-  }
-  removeTimer(timer: number): Promise<void> {
-    return this.host.removeTimer(timer);
   }
 }

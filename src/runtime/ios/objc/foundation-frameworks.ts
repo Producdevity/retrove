@@ -8,7 +8,6 @@ import { foundation } from "../foundation/foundation";
 import { BLOCK_INVOKE_OFFSET } from "../foundation/host/constants";
 import type { FoundationParams } from "../foundation/host/types";
 import { fileManager, type FileObjects } from "../foundation/foundation-files";
-import type { FileSystemServices } from "../foundation/files/types";
 import { installConditionLocks } from "../foundation/condition-locks";
 import { installLocks } from "../foundation/locks";
 import { installPorts, type PortRunLoops } from "../foundation/ports";
@@ -22,9 +21,11 @@ import type { Application } from "./application";
 import type { ObjcCore } from "./core";
 import { structureSender } from "./structure-send";
 import { isKind, standardHost } from "./core";
+import { characterSetData } from "./character-set-data";
+import { systemServices } from "./system-services";
 import type { DisplayLinks } from "./display-links";
 import type { HostMethod, HostResult } from "./host";
-import { requiredGate, type ResolvedOptions } from "./runtime-types";
+import { requiredGate } from "./runtime-types";
 import type { FoundationObjects } from "./late-bindings";
 
 const INSTRUCTION_QUALIFIERS = /^[rnNoORV]+/;
@@ -77,7 +78,7 @@ function installInput(core: ObjcCore, application: Application): TouchUIKit {
 function installSynchronization(core: ObjcCore, input: TouchUIKit): PortRunLoops {
   const { registry, ownership, memory, messenger, late, guest } = core;
   const host = standardHost(core);
-  const characterSets = installScanners(host);
+  const characterSets = installScanners(host, characterSetData(core));
   installStringSearch(
     {
       text: core.strings.text,
@@ -113,10 +114,13 @@ function installSynchronization(core: ObjcCore, input: TouchUIKit): PortRunLoops
       late.scheduler().hasThreadSource(ownership.threadId(), mode) ||
       !!late.bindings.runLoopSources?.signaled(loop, mode),
     hasRunLoopSource: (loop, mode) => !!late.bindings.runLoopSources?.has(loop, mode),
-    pollSources: async (loop, mode) => {
-      const delivered = await late.scheduler().pollThread(ownership.threadId(), mode);
-      const connected = await late.foundation().pollConnections(loop, mode);
-      return (await late.bindings.runLoopSources?.perform(loop, mode)) || connected || delivered;
+    pollSources: (loop, mode) => {
+      const deliver = async () => {
+        const delivered = await late.scheduler().pollThread(ownership.threadId(), mode);
+        return (await late.foundation().pollConnections(loop, mode)) || delivered;
+      };
+      const sources = late.bindings.runLoopSources;
+      return sources ? sources.turn(loop, mode, deliver) : deliver();
     },
     send: messenger.send,
     waitMethod,
@@ -176,19 +180,6 @@ function installFoundation(
   };
   return foundation(params);
 }
-/** The libc services files reach lazily, as the original host object did. */
-function systemServices(options: ResolvedOptions): FileSystemServices {
-  const sys = (): FileSystemServices => {
-    if (!options.sys) throw new TypeError("Cannot read properties of undefined (reading 'funcs')");
-    return options.sys;
-  };
-  return {
-    get funcs() {
-      return sys().funcs;
-    },
-    setMetadata: (path, update) => sys().setMetadata(path, update),
-  };
-}
 interface ObjectIdentity {
   readonly equal: (first: number, second: number) => Promise<number>;
   readonly hash: (pointer: number) => number | Promise<HostResult>;
@@ -218,6 +209,8 @@ function installCoreFoundation(
       description: objects.description,
       number: objects.number,
       unbox: objects.unbox,
+      plist: objects.plist,
+      property: objects.property,
       get: objects.get,
       associated: (pointer, key, value) =>
         objects.associated(pointer, key, value) ?? Promise.resolve(),
@@ -236,6 +229,7 @@ function installCoreFoundation(
     quartzTypeId: (pointer) => quartz()?.typeId(pointer),
     items: input.items,
     getRunLoop: displays.getRunLoop,
+    blocks: () => core.late.dispatch(),
     equal: identity.equal,
     hash: identity.hash,
   });

@@ -106,6 +106,8 @@ function operations(host: CoreFoundationHost, contexts: Contexts) {
 export function installAllocators(host: CoreFoundationHost): {
   readonly functions: Record<string, CoreFoundationFunction>;
   readonly data: (name: string) => number | null;
+  /** Hands a block back to the allocator that produced it, as CFAllocatorDeallocate does. */
+  readonly release: (allocator: number, pointer: number) => Promise<void>;
 } {
   host.hostClass(ALLOCATOR, "NSObject", CONTEXT_SIZE + WORD_BYTES);
   host.hostClass(NULL_ALLOCATOR, ALLOCATOR);
@@ -151,5 +153,5 @@ export function installAllocators(host: CoreFoundationHost): {
     contexts.delete(self);
     host.destroy(self);
   });
-  return { functions, data: symbols };
+  return { functions, data: symbols, release };
 }

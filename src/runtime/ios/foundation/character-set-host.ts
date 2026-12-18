@@ -5,6 +5,12 @@ export const URL_USER_EXTRA = "!$&'()*+,-.;=_~";
 export const URL_HOST_EXTRA = "!$&'()*+,-.:;=[]_~";
 export const URL_PATH_EXTRA = "!$&'()*+,-./:=@_~";
 export const URL_QUERY_EXTRA = "!$&'()*+,-./:;=?@_~";
+/** NSData conversion for the bitmap representation. */
+export interface CharacterSetData {
+  /** An autoreleased NSData holding the bytes. */
+  create(bytes: Uint8Array): number;
+  bytes(pointer: number): Uint8Array;
+}
 export interface CharacterSets {
   get(pointer: number): CharacterSet;
   create(set: CharacterSet): number;
@@ -36,7 +42,11 @@ class CharacterSetObjects implements CharacterSets {
     this.host.destroy(pointer);
   }
 }
-function installFactories(host: FoundationHost, objects: CharacterSetObjects): void {
+function installFactories(
+  host: FoundationHost,
+  objects: CharacterSetObjects,
+  data: CharacterSetData,
+): void {
   for (const [selector, make] of [
     ["decimalDigitCharacterSet", () => CharacterSet.decimal()],
     ["whitespaceCharacterSet", () => CharacterSet.whitespace()],
@@ -69,6 +79,13 @@ function installFactories(host: FoundationHost, objects: CharacterSetObjects): v
     "characterSetWithCharactersInString:",
     (self, args) =>
       host.autorelease(objects.create(CharacterSet.characters(host.text(args(0))), self)),
+  );
+  host.method(
+    FoundationClass.CharacterSet,
+    true,
+    "characterSetWithBitmapRepresentation:",
+    (self, args) =>
+      host.autorelease(objects.create(CharacterSet.fromBitmap(data.bytes(args(0))), self)),
   );
   host.method(FoundationClass.CharacterSet, true, "characterSetWithRange:", (self, args) =>
     host.autorelease(objects.create(CharacterSet.range(args(0), args(1)), self)),
@@ -109,9 +126,12 @@ function installMutableMethods(host: FoundationHost, objects: CharacterSetObject
   );
   host.method(MUTABLE_CHARACTER_SET, false, "copy", (self) => objects.create(objects.get(self)));
 }
-export function installCharacterSets(host: FoundationHost): CharacterSets {
+export function installCharacterSets(host: FoundationHost, data: CharacterSetData): CharacterSets {
   const objects = new CharacterSetObjects(host);
-  installFactories(host, objects);
+  installFactories(host, objects, data);
+  host.method(FoundationClass.CharacterSet, false, "bitmapRepresentation", (self) =>
+    data.create(objects.get(self).bitmapRepresentation()),
+  );
   installMutableMethods(host, objects);
   host.method(FoundationClass.CharacterSet, false, "init", (self) => {
     objects.replace(self, CharacterSet.empty());

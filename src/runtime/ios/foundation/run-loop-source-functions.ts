@@ -1,4 +1,6 @@
+import { WORD_BYTES } from "../abi/scalars";
 import { Argument } from "../objc/host";
+import type { RunLoopObservers } from "./run-loop-observers";
 import type { RunLoopSources } from "./run-loop-sources";
 
 type Arguments = (index: number) => number;
@@ -12,8 +14,10 @@ export interface RunLoopQueries {
 
 export function runLoopSourceFunctions(
   sources: RunLoopSources,
+  observers: RunLoopObservers,
   currentThread: () => number,
   queries: RunLoopQueries,
+  write: (address: number, value: number) => void,
 ): Record<string, (args: Arguments) => unknown> {
   return {
     _CFRunLoopCopyAllModes: (a) => queries.copyModes(sources.modes(a(Argument.First))),
@@ -26,7 +30,13 @@ export function runLoopSourceFunctions(
           sources.modeName(a(Argument.Third)),
         ),
       ),
-    _CFRunLoopIsWaiting: () => 0,
+    _CFRunLoopIsWaiting: (a) => Number(observers.isWaiting(a(Argument.First))),
+    _CFRunLoopSourceGetOrder: (a) => sources.order(a(Argument.First)),
+    _CFRunLoopSourceIsValid: (a) => Number(sources.isValid(a(Argument.First))),
+    _CFRunLoopSourceGetContext: (a) => {
+      const words = sources.context(a(Argument.First));
+      words.forEach((word, index) => write(a(Argument.Second) + index * WORD_BYTES, word));
+    },
     _CFRunLoopSourceCreate: (a) => sources.create(a(Argument.Second), a(Argument.Third)),
     _CFRunLoopSourceSignal: (a) => {
       sources.signal(a(Argument.First));
@@ -37,9 +47,6 @@ export function runLoopSourceFunctions(
       sources.add(a(Argument.First), a(Argument.Second), a(Argument.Third)),
     _CFRunLoopRemoveSource: (a) =>
       sources.remove(a(Argument.First), a(Argument.Second), a(Argument.Third)),
-    _CFRunLoopAddTimer: (a) =>
-      sources.addTimer(a(Argument.First), a(Argument.Second), a(Argument.Third)),
-    _CFRunLoopRemoveTimer: (a) => sources.removeTimer(a(Argument.Second)),
     _CFRunLoopStop: (a) => {
       sources.stop(a(Argument.First));
     },

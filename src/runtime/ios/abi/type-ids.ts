@@ -29,6 +29,7 @@ export const CORE_FOUNDATION_TYPES = [
   "CFURL",
   "CFUUID",
   "CFWriteStream",
+  "CFNotificationCenter",
 ] as const;
 export type CoreFoundationType = (typeof CORE_FOUNDATION_TYPES)[number];
 

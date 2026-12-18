@@ -12,6 +12,9 @@ import type { DisplayLinks } from "./display-links";
 import type { VisibilitySource } from "../uikit/application/display-refresh";
 import type { FoundationFrameworks } from "./foundation-frameworks";
 import type { GuestArguments } from "./host";
+import { RunLoopMode } from "../foundation/ports";
+import { RunLoopActivity } from "../foundation/run-loop-observers";
+import { MAIN_THREAD } from "./object-ownership";
 import type { RunLoopServices } from "./run-loop-services";
 
 /** Display links fire up to half a millisecond before their deadline. */
@@ -70,9 +73,15 @@ async function loopTurn(parts: MainLoopParts, time: number): Promise<void> {
   const { core, application, frameworks, displays, runLoop } = parts;
   const { lifecycle } = application;
   const { input } = frameworks;
+  const { runLoopObservers: observers } = runLoop;
+  const loop = displays.getRunLoop(MAIN_THREAD);
+  if (observers.isWaiting(loop)) await observers.afterWaiting(loop, RunLoopMode.Default);
   await lifecycle.pump();
   await frameworks.foundation.pollMain();
+  await observers.notify(loop, RunLoopMode.Default, RunLoopActivity.BeforeTimers);
   await runLoop.scheduler.pump();
+  await observers.notify(loop, RunLoopMode.Default, RunLoopActivity.BeforeSources);
+  await observers.performBlocks(loop, RunLoopMode.Default);
   if (lifecycle.active) await application.notifications.pump();
   await runLoop.audioPlayers.pump();
   await input.pumpAlerts();
@@ -92,6 +101,7 @@ async function loopTurn(parts: MainLoopParts, time: number): Promise<void> {
     display.timestamp = time;
     await core.messenger.send(display.target, display.action, [pointer]);
   }
+  await observers.beforeWaiting(loop, RunLoopMode.Default);
   await core.platform.service(workerSliceMs(time, performance.now()), true);
 }
 async function launch(
@@ -133,12 +143,13 @@ async function launch(
   });
 }
 async function leave(
-  { core: { ownership }, application }: MainLoopParts,
+  { core: { ownership }, application, displays, runLoop }: MainLoopParts,
   closing: ApplicationClosing,
   token: number,
 ): Promise<void> {
   ownership.poolPush(token);
   try {
+    await runLoop.runLoopObservers.exit(displays.getRunLoop(MAIN_THREAD), RunLoopMode.Default);
     await application.lifecycle.leave();
   } finally {
     await ownership.poolPop(token, true);
@@ -161,6 +172,9 @@ export function applicationMain(parts: MainLoopParts): (args: GuestArguments) =>
       // The loop turns many times per frame; one guest token serves every turn's pool.
       loopToken = memory.zero(LOOP_TOKEN_BYTES);
       options.closing?.listen();
+      const { runLoopObservers: observers } = parts.runLoop;
+      const loop = parts.displays.getRunLoop(MAIN_THREAD);
+      await observers.entry(loop, RunLoopMode.Default);
       while (hasEventSource(parts)) {
         if (options.closing?.requested) await leave(parts, options.closing, loopToken);
         await application.lifecycle.pump();
@@ -173,6 +187,7 @@ export function applicationMain(parts: MainLoopParts): (args: GuestArguments) =>
           await ownership.poolPop(loopToken, true);
         }
       }
+      await observers.exit(loop, RunLoopMode.Default);
     } finally {
       guest.heap.free(loopToken);
       application.lifecycle.close();
