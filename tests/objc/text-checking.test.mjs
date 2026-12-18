@@ -1,0 +1,53 @@
+import {test} from 'vite-plus/test';
+import assert from 'node:assert/strict';
+import {fixture} from './fixture.mjs';
+import {guestValues} from './guest-values.mjs';
+const setup=async t=>{const x=await fixture(t);return {x,...guestValues(x)};};
+const Type={Link:32n,Phone:2048n,Regex:1024n,Spelling:2n,Date:8n};
+test('factory results keep their ranges and only answer their own getters',async t=>{
+ const {x,str,text,range}=await setup(t),cls=x.cls('NSTextCheckingResult'),url=await x.send(x.cls('NSURL'),'URLWithString:',await str('http://a.example/'));
+ const link=await x.send(cls,'linkCheckingResultWithRange:URL:',3,9,url);
+ assert.equal(BigInt(await x.send(link,'resultType')),Type.Link);assert.deepEqual(await range(link,'range'),[3,9]);
+ assert.equal(await x.send(link,'URL'),url);assert.equal(await x.send(link,'phoneNumber'),0);assert.equal(await x.send(link,'date'),0);
+ assert.equal(await x.send(link,'numberOfRanges'),1);assert.equal(await x.send(link,'regularExpression'),0);
+ const moved=await x.send(link,'resultByAdjustingRangesWithOffset:',0xfffffffe);
+ assert.deepEqual(await range(moved,'range'),[1,9]);assert.equal(await x.send(moved,'URL'),url);
+ const phone=await x.send(cls,'phoneNumberCheckingResultWithRange:phoneNumber:',0,4,await str('5551'));
+ assert.equal(BigInt(await x.send(phone,'resultType')),Type.Phone);assert.equal(await text(await x.send(phone,'phoneNumber')),'5551');
+ const spell=await x.send(cls,'spellCheckingResultWithRange:',1,2);
+ assert.equal(BigInt(await x.send(spell,'resultType')),Type.Spelling);assert.equal(await x.send(spell,'replacementString'),0);
+ const fix=await x.send(cls,'correctionCheckingResultWithRange:replacementString:alternativeStrings:',0,1,await str('b'),await x.send(x.cls('NSArray'),'array'));
+ assert.equal(await text(await x.send(fix,'replacementString')),'b');assert.ok(await x.send(fix,'alternativeStrings'));
+});
+test('regular expression results can be built from a range array',async t=>{
+ const {x,str}=await setup(t),ranges=x.heap.zero(16),regex=await x.send(x.cls('NSRegularExpression'),'regularExpressionWithPattern:options:error:',await str('a'),0,0);
+ for(const [i,v] of [1,2,0x7fffffff,0].entries())x.write(ranges+i*4,v);
+ const result=await x.send(x.cls('NSTextCheckingResult'),'regularExpressionCheckingResultWithRanges:count:regularExpression:',ranges,2,regex);
+ assert.equal(await x.send(result,'numberOfRanges'),2);assert.equal(await x.send(result,'regularExpression'),regex);
+ assert.equal(BigInt(await x.send(result,'resultType')),Type.Regex);
+});
+test('data detectors find links and phone numbers and ignore other kinds',async t=>{
+ const {x,str,text,range}=await setup(t),det=await x.send(x.cls('NSDataDetector'),'dataDetectorWithTypes:error:',Number(Type.Link|Type.Phone),0,0);
+ assert.equal(BigInt(await x.send(det,'checkingTypes')),Type.Link|Type.Phone);
+ const source=await str('Visit www.example.com/a, mail me@x.org or call (555) 123-4567 on 2020-01-02.');
+ const found=await x.send(det,'matchesInString:options:range:',source,0,0,await x.send(source,'length'));
+ assert.equal(await x.send(found,'count'),3);
+ const [web,mail,call]=[0,1,2].map(i=>x.send(found,'objectAtIndex:',i));
+ const first=await web,second=await mail,third=await call;
+ assert.equal(BigInt(await x.send(first,'resultType')),Type.Link);assert.deepEqual(await range(first,'range'),[6,17]);
+ assert.equal(await text(await x.send(await x.send(first,'URL'),'absoluteString')),'http://www.example.com/a');
+ assert.equal(await text(await x.send(await x.send(second,'URL'),'absoluteString')),'mailto:me@x.org');
+ assert.equal(BigInt(await x.send(third,'resultType')),Type.Phone);assert.equal(await text(await x.send(third,'phoneNumber')),'(555) 123-4567');
+ const only=await x.send(x.cls('NSDataDetector'),'dataDetectorWithTypes:error:',Number(Type.Date),0,0);
+ assert.equal(await x.send(await x.send(only,'matchesInString:options:range:',source,0,0,await x.send(source,'length')),'count'),0);
+ assert.equal(await x.send(det,'numberOfMatchesInString:options:range:',source,0,10,30),1);
+});
+test('regular expressions replace in place and expand templates for results',async t=>{
+ const {x,str,text}=await setup(t),regex=await x.send(x.cls('NSRegularExpression'),'regularExpressionWithPattern:options:error:',await str('(\\d)x'),0,0);
+ const target=await x.send(x.cls('NSMutableString'),'stringWithString:',await str('1x 2x'));
+ assert.equal(await x.send(regex,'replaceMatchesInString:options:range:withTemplate:',target,0,0,5,await str('<$1>')),2);
+ assert.equal(await text(target),'<1> <2>');
+ const hit=await x.send(regex,'firstMatchInString:options:range:',await str('9x'),0,0,2);
+ assert.equal(await text(await x.send(regex,'replacementStringForResult:inString:offset:template:',hit,await str('ab9x'),2,await str('[$1]'))),'[9]');
+ assert.equal(await text(await x.send(x.cls('NSRegularExpression'),'escapedTemplateForString:',await str('$1\\'))),'\\$1\\\\');
+});

@@ -1,4 +1,5 @@
 import { ExceptionName, GuestRaise } from "../exceptions";
+import type { Detection } from "./data-detector";
 /** NSRegularExpressionOptions. */
 export const RegexOption = {
   CaseInsensitive: 1,
@@ -84,6 +85,8 @@ export function compileRegex(pattern: string, options: number): RegExp | undefin
 export type Capture = readonly [location: number, length: number] | undefined;
 export interface RegexMatch {
   readonly captures: readonly Capture[];
+  /** Set for NSDataDetector matches, which have no pattern. */
+  readonly detection?: Detection | undefined;
 }
 export function matchesIn(
   regex: RegExp,
@@ -135,3 +138,9 @@ export function replaceMatches(
   }
   return result + text.slice(from);
 }
+/** Escapes "$" and "\\" so the string is a literal replacement template. */
+export const escapeTemplate = (value: string): string => value.replace(/[\\$]/gu, "\\$&");
+/** The match with every capture moved by `offset`. */
+export const shiftMatch = (match: RegexMatch, offset: number): RegexMatch => ({
+  captures: match.captures.map((range) => (range ? [range[0] + offset, range[1]] : range)),
+});
