@@ -11,6 +11,7 @@ import {
   UrlError,
 } from "./constants";
 import type { installOperationService } from "./install-requests";
+import { fileMimeType, installResponseFields } from "./response-fields";
 import type { FoundationContext } from "./types";
 
 const RESPONSE = "NSURLResponse";
@@ -52,16 +53,23 @@ export function installResponses(ctx: FoundationContext): void {
     "statusCode",
     (self) => state.responses.get(self)?.status ?? DEFAULT_HTTP_STATUS,
   );
-  method(HTTP_RESPONSE, false, "allHeaderFields", () =>
-    autorelease(h.dictionary(h.classPointer("NSDictionary"), [])),
+  method(
+    HTTP_RESPONSE,
+    false,
+    "allHeaderFields",
+    (self) =>
+      state.responses.get(self)?.headers ??
+      autorelease(h.dictionary(h.classPointer("NSDictionary"), [])),
   );
+  installResponseFields(ctx);
   method(HTTP_RESPONSE, true, "localizedStringForStatusCode:", (_, args) =>
     string(HttpStatusText[args(0)] ?? "unknown"),
   );
   method(RESPONSE, false, "dealloc", async (self) => {
     const record = state.responses.get(self);
     state.responses.delete(self);
-    if (record) await release(record.url);
+    if (record?.url) await release(record.url);
+    if (record?.headers) await release(record.headers);
     destroy(self);
   });
 }
@@ -85,6 +93,7 @@ export function createLoader(ctx: FoundationContext): (request: number) => Promi
     state.responses.set(response, {
       url: retain(url),
       length: typeof length === "number" || typeof length === "bigint" ? length : undefined,
+      mimeType: fileMimeType(target.pathname),
     });
     return { data, response: autorelease(response) };
   };

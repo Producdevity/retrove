@@ -20,3 +20,20 @@ test('shared NSURLCache can be replaced or disabled and rejects unsupported disk
  const cache=await x.send(cls,'new');await x.send(cls,'setSharedURLCache:',cache);await x.send(cache,'release');assert.equal(await x.send(cls,'sharedURLCache'),cache);
  await assert.rejects(()=>x.send(cache,'setDiskCapacity:',1),/Disk-backed/);assert.equal(await x.send(cache,'diskCapacity'),0);await x.send(cls,'setSharedURLCache:',0);
 });
+test('URL responses report their MIME type, encoding, file name and HTTP header fields',async t=>{
+ const x=await fixture(t),string=value=>x.send(x.cls('NSString'),'stringWithUTF8String:',x.heap.string(value));
+ const same=async(p,s)=>x.send(p,'isEqualToString:',await string(s));
+ const url=await x.send(x.cls('NSURL'),'URLWithString:',await string('https://example.test/files/a.json'));
+ const plain=await x.send(await x.send(x.cls('NSURLResponse'),'alloc'),'initWithURL:MIMEType:expectedContentLength:textEncodingName:',url,await string('text/plain'),12,await string('utf-8'));
+ assert.equal(await same(await x.send(plain,'MIMEType'),'text/plain'),1);
+ assert.equal(await same(await x.send(plain,'textEncodingName'),'utf-8'),1);
+ assert.equal(await same(await x.send(plain,'suggestedFilename'),'a.json'),1);
+ assert.equal(await x.send(plain,'URL'),url);
+ const headers=await x.send(x.cls('NSDictionary'),'dictionaryWithObject:forKey:',await string('application/json; charset="UTF-8"'),await string('Content-Type'));
+ const http=await x.send(await x.send(x.cls('NSHTTPURLResponse'),'alloc'),'initWithURL:statusCode:HTTPVersion:headerFields:',url,404,await string('HTTP/1.1'),headers);
+ assert.equal(await x.send(http,'statusCode'),404);
+ assert.equal(await same(await x.send(http,'MIMEType'),'application/json'),1);
+ assert.equal(await same(await x.send(http,'textEncodingName'),'UTF-8'),1);
+ assert.equal(await x.send(await x.send(http,'allHeaderFields'),'count'),1);
+ await x.send(http,'release');await x.send(plain,'release');
+});

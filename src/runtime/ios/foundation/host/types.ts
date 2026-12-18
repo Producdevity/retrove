@@ -98,6 +98,10 @@ export interface ResponseRecord {
   url: number;
   length: number | bigint | void;
   status?: number;
+  mimeType?: string | undefined;
+  encoding?: string | undefined;
+  /** A retained NSDictionary of HTTP header fields. */
+  headers?: number;
 }
 export interface FoundationState {
   dicts: Map<number, Map<string | number, [number, number]>>;

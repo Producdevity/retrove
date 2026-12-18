@@ -1043,7 +1043,7 @@
     },
     "NSHTTPURLResponse": {
       "parent": "NSURLResponse",
-      "instance": "allHeaderFields statusCode",
+      "instance": "allHeaderFields initWithURL:statusCode:HTTPVersion:headerFields: statusCode",
       "class": "localizedStringForStatusCode:"
     },
     "NSHashTable": {
@@ -1423,7 +1423,7 @@
     },
     "NSURLResponse": {
       "parent": "NSObject",
-      "instance": "URL copy copyWithZone: dealloc expectedContentLength",
+      "instance": "MIMEType URL copy copyWithZone: dealloc expectedContentLength initWithURL:MIMEType:expectedContentLength:textEncodingName: suggestedFilename textEncodingName",
       "class": ""
     },
     "NSURLSession": {
