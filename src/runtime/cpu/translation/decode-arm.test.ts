@@ -1,12 +1,19 @@
 import { describe, expect, test } from "vite-plus/test";
 import { decode } from "./decode-arm";
-import { DataOp, Register } from "./instruction";
+import { DataOp, Register, nop } from "./instruction";
 import { decodeThumbRange } from "./thumb-range";
 
 const thumb = (halves: readonly number[], start = 0x1000) =>
   decodeThumbRange(start, start + 2 * halves.length, (address) => halves[(address - start) / 2]);
 
 describe("ARM decoder", () => {
+  test("treats preload hints as no-ops and keeps neighbouring encodings", () => {
+    // pld [r1]; pldw [r2, #-8]; pld [r0, r3, lsl #2]; pli [r4, #16]; pli [r5, r6]
+    for (const word of [0xf5d1f000, 0xf512f008, 0xf790f103, 0xf4d4f010, 0xf6d5f006])
+      expect(decode(word, 0x1000)).toEqual(nop());
+    expect(decode(0xf790f113, 0x1000).kind).toBe("unsupported");
+    expect(decode(0xf57ff04f, 0x1000).kind).toBe("sync");
+  });
   test("decodes data processing, branches and loads", () => {
     expect(decode(0xe0810002, 0x1000)).toEqual({
       cond: 14,

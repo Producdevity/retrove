@@ -2,7 +2,7 @@ import { bit, field, flag } from "./bits";
 import { ArmBit, ArmField, vfpRegister } from "./decode-fields";
 import { decodeSimdData } from "./decode-neon-data";
 import { decodeArmSync } from "./decode-exclusive";
-import { Condition, unsupported, type Instruction } from "./instruction";
+import { Condition, nop, unsupported, type Instruction } from "./instruction";
 
 const Encoding = {
   MultipleMask: 0xff100000,
@@ -31,6 +31,13 @@ const PairForms: Partial<Record<number, "pair" | "spaced" | "quad">> = {
   0b1001: "spaced",
   0b0011: "quad",
 };
+/** PLD/PLDW and PLI, immediate and register forms: cache hints with no architectural effect. */
+const Preloads: readonly (readonly [mask: number, value: number])[] = [
+  [0xff30f000, 0xf510f000],
+  [0xff30f010, 0xf710f000],
+  [0xff70f000, 0xf450f000],
+  [0xff70f010, 0xf650f000],
+];
 const Pipeline = 8;
 const Branch = { Left: 8, Right: 6, HalfShift: 1 } as const;
 
@@ -44,11 +51,12 @@ export interface SimdRegisters {
 
 const masked = (w: number, mask: number): number => (w & mask) >>> 0;
 
-/** Unconditional space: barriers, BLX immediate and Advanced SIMD. */
+/** Unconditional space: barriers, preloads, BLX immediate and Advanced SIMD. */
 export function decodeUnconditional(w: number, pc = 0): Instruction {
   const cond = Condition.Unconditional;
   const barrier = decodeArmSync(w);
   if (barrier) return barrier;
+  if (Preloads.some(([mask, value]) => masked(w, mask) === value)) return nop();
   const registers: SimdRegisters = {
     d: vfpRegister(field(w, ArmField.Rd), bit(w, ArmBit.Double), true),
     n: vfpRegister(field(w, ArmField.Rn), bit(w, ArmBit.N), true),
