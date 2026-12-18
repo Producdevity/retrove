@@ -3,6 +3,7 @@ import { BLOCK_INVOKE_OFFSET } from "../foundation/host/constants";
 import { installCookieStorage } from "../foundation/http-cookies";
 import { installNumberFormatter } from "../foundation/number-formatter";
 import { installOfflineGameKit } from "../gamekit/offline";
+import { installAudioSession } from "../media/audio-session";
 import { moviePlayers } from "../media/movie";
 import { installMovieViewControllers } from "../media/movie-view-controller";
 import { installAccounts } from "../services/accounts";
@@ -23,6 +24,7 @@ import type { Application } from "./application";
 import { installApplicationServices } from "./application";
 import type { ObjcCore } from "./core";
 import { standardHost } from "./core";
+import { constantString } from "./exported-data";
 import type { FoundationFrameworks } from "./foundation-frameworks";
 import type { HostResult } from "./host";
 import type { MoviePlayers } from "./late-bindings";
@@ -35,7 +37,6 @@ function isDiagnosticLevel(level: string): level is DiagnosticLevel {
   return DIAGNOSTIC_LEVELS.includes(level);
 }
 const CALL_CENTER = "CTCallCenter";
-const AUDIO_SESSION = "AVAudioSession";
 type DiagnosticLevel = Parameters<Diagnostic>[0];
 export type Exceptions = ReturnType<typeof installExceptions>;
 export interface AppServices {
@@ -159,14 +160,14 @@ function installMovies(core: ObjcCore, service: ServiceHost): AppServices["audio
     },
     deallocController: (self) => service.deallocAs("UIViewController", self),
   });
-  registry.hostClass(AUDIO_SESSION, "NSObject");
-  let session = 0;
-  const audioSession = () => (session ||= ownership.alloc(registry.names.get(AUDIO_SESSION) ?? 0));
-  registry.method(AUDIO_SESSION, true, "sharedInstance", audioSession);
-  registry.method(AUDIO_SESSION, false, "setActive:error:", (_, args) =>
-    Number(options.audio?.setSessionActive(!!args(0)) === 0),
+  return installAudioSession(
+    service,
+    () => {
+      if (!options.audio) throw new Error("Audio output is unavailable.");
+      return options.audio.session;
+    },
+    (text) => constantString(core, text),
   );
-  return audioSession;
 }
 function serviceHost(
   core: ObjcCore,

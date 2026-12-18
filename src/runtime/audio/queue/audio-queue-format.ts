@@ -57,6 +57,23 @@ export function queueFormat(bytes: Uint8Array): QueueFormat {
   };
 }
 
+/** The AudioStreamBasicDescription a queue was created with. */
+export function formatBytes(format: QueueFormat): Uint8Array {
+  const bytes = new Uint8Array(FORMAT_BYTES),
+    view = new DataView(bytes.buffer),
+    word = (index: number, value: number) =>
+      view.setUint32(FIELDS_AT + FIELD_BYTES * index, value, true);
+  view.setFloat64(0, format.rate, true);
+  word(Field.Id, format.id);
+  word(Field.Flags, format.flags);
+  word(Field.PacketBytes, format.packetBytes);
+  word(Field.PacketFrames, format.packetFrames);
+  word(Field.FrameBytes, format.frameBytes);
+  word(Field.Channels, format.channels);
+  word(Field.Bits, format.bits);
+  return bytes;
+}
+
 export function validFormat(format: QueueFormat): boolean {
   return (
     Number.isFinite(format.rate) &&

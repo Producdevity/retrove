@@ -30,6 +30,9 @@ test('AudioFile opens a guest callback WAV, reports native ASBD and reads exact 
   write(36,8);write(40,5);
   assert.equal(await call(fs,'AudioFileReadPacketData',f,0,36,0,1,0,40,300),0);
   assert.equal(read(36),8);assert.equal(read(40),2);assert.deepEqual([...b.subarray(300,308)],[5,6,7,8,9,10,11,12]);
+  assert.equal(call(fs,'AudioFileSetProperty',f,tag('dfmt'),40,300),tag('prm?'));
+  assert.equal(call(fs,'AudioFileSetProperty',f,tag('nope'),4,300),tag('pty?'));
+  assert.equal(call(fs,'AudioFileSetProperty',999,tag('dfmt'),40,300),-50);
   assert.equal(call(fs,'AudioFileClose',f),0);
 });
 
@@ -123,4 +126,32 @@ test('AudioQueue reports whether it runs, tells its listeners of each change, an
   assert.equal(f('RemovePropertyListener',q,running,42,7),0);f('Start',q,0);await audio.pump();assert.equal(calls.length,2);
   write(24,2);assert.notEqual(f('GetProperty',q,running,28,24),0);assert.notEqual(f('GetProperty',q,tag('aqmv'),28,24),0);
   write(20,5);assert.notEqual(f('NewInput',100,0,0,0,0,0,20),0);assert.equal(read(20),0);audio.close();
+});
+
+test('AudioServices keeps per-sound properties, validates specifiers and sizes, and plays alerts like sounds',async()=>{
+  const {cpu,read,write}=memory(),data=Uint8Array.of(3,7,9);let node,started=0;
+  const ctx={destination:{},decodeAudioData:async()=>({duration:.1}),
+    createBufferSource:()=>node={connect(){},disconnect(){},start(){started++;},stop(){}}};
+  const sounds=systemSounds(cpu,{has:()=>true,read:async()=>data},()=>ctx,async()=>'/s.wav',()=>0);
+  const f=(name,...args)=>call(sounds.funcs,'AudioServices'+name,...args),isui=tag('isui'),dies=tag('ifdi');
+  assert.equal(await f('CreateSystemSoundID',55,32),0);const id=read(32);
+  assert.equal(id,1);
+  write(40,id);write(44,4);
+  assert.equal(f('GetPropertyInfo',isui,4,40,48,52),0);assert.equal(read(48),4);
+  assert.equal(f('GetProperty',isui,4,40,44,56),0);assert.equal(read(56),1);
+  assert.equal(f('GetProperty',dies,4,40,44,56),0);assert.equal(read(56),0);
+  write(60,0);assert.equal(f('SetProperty',isui,4,40,4,60),0);
+  assert.equal(f('GetProperty',isui,4,40,44,56),0);assert.equal(read(56),0);
+  write(60,7);assert.equal(f('SetProperty',dies,4,40,4,60),0);
+  assert.equal(f('GetProperty',dies,4,40,44,56),0);assert.equal(read(56),1);
+  assert.equal(f('SetProperty',isui,4,40,2,60),tag('!siz'));
+  write(44,2);assert.equal(f('GetProperty',isui,4,40,44,56),tag('!siz'));write(44,4);
+  assert.equal(f('GetProperty',isui,2,40,44,56),tag('!spc'));
+  assert.equal(f('GetProperty',tag('nope'),4,40,44,56),tag('pty?'));
+  write(40,77);assert.equal(f('GetProperty',isui,4,40,44,56),-1500);
+  write(40,1104);assert.equal(f('GetProperty',isui,4,40,44,56),0);assert.equal(read(56),1);
+  write(40,id);
+  f('PlayAlertSound',id);assert.equal(started,1);f('PlayAlertSound',4095);f('PlayAlertSound',77);assert.equal(started,1);
+  assert.equal(f('DisposeSystemSoundID',id),0);write(40,id);
+  assert.equal(f('GetProperty',isui,4,40,44,56),-1500);sounds.close();
 });

@@ -34,3 +34,26 @@ test('AVAudioPlayer corrupt input returns a real NSError and releases the failed
  assert.equal(await x.send(player,'initWithData:error:',data,error),0);assert.equal(x.heap.live.has(player),false);assert.notEqual(x.read(error),0);assert.equal(await x.send(x.read(error),'code'),0x6474613f);
  await x.f('_objc_autoreleasePoolPop',pool);x.heap.free(error);x.heap.free(p);x.objc.close();
 });
+
+test('AVAudioPlayer meters report dB full scale for the window being played and silence otherwise',async t=>{
+ const {ctx}=context(),x=await fixture(t,undefined,new Map(),{audioOutput:()=>ctx}),p=x.heap.alloc(1);x.cpu.write(p,Uint8Array.of(42));
+ const buffer=await ctx.decodeAudioData(Uint8Array.of(42).buffer),samples=buffer.getChannelData(0);
+ samples.fill(0.5);samples[3999]=-1;
+ const data=await x.send(x.cls('NSData'),'dataWithBytes:length:',p,1),player=await x.send(await x.send(x.cls('AVAudioPlayer'),'alloc'),'initWithData:error:',data,0);
+ const level=async(selector)=>floatFromBits(await x.send(player,selector,0)),silence=-160;
+ assert.equal(await x.send(player,'isMeteringEnabled'),0);
+ assert.equal(await level('averagePowerForChannel:'),silence);assert.equal(await level('peakPowerForChannel:'),silence);
+ await x.send(player,'play');ctx.currentTime=5.5;
+ await x.send(player,'updateMeters');assert.equal(await level('averagePowerForChannel:'),silence);
+ await x.send(player,'setMeteringEnabled:',1);assert.equal(await x.send(player,'isMeteringEnabled'),1);
+ assert.equal(await level('peakPowerForChannel:'),silence);
+ await x.send(player,'updateMeters');
+ assert.ok(Math.abs(await level('peakPowerForChannel:'))<1e-6);
+ assert.ok(Math.abs(await level('averagePowerForChannel:')+5.98)<0.05);
+ assert.equal(floatFromBits(await x.send(player,'averagePowerForChannel:',1)),silence);
+ await x.send(player,'setVolume:',floatBits(0.5));await x.send(player,'updateMeters');
+ assert.ok(Math.abs(await level('peakPowerForChannel:')+6.02)<0.01);
+ await x.send(player,'pause');await x.send(player,'updateMeters');assert.equal(await level('averagePowerForChannel:'),silence);
+ await x.send(player,'play');await x.send(player,'updateMeters');await x.send(player,'setMeteringEnabled:',0);
+ assert.equal(await level('peakPowerForChannel:'),silence);x.objc.close();x.heap.free(p);
+});

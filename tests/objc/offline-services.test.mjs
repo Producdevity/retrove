@@ -2,6 +2,7 @@ import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {fixture} from './fixture.mjs';
 import {guestValues} from './guest-values.mjs';
+import {audioImports} from '../../src/runtime/audio/units/audio.ts';
 import {doubleBits} from '../../src/runtime/ios/abi/scalars.ts';
 
 const Guest = {Launch:0x6ff0, Ended:0x7000, Block:0x7011};
@@ -178,4 +179,16 @@ test('account requests and shown tweet composers call their block with a refusal
   await x.turn();
   assert.deepEqual(x.calls, [[Guest.Block, [copy, 0]]]);
   assert.ok(released.includes(copy));
+});
+
+test('AVAudioSession answers microphone permission with NO on a later run loop turn', async t => {
+  const x = await services(t, [], (cpu, heap) => ({audio: audioImports(cpu, heap, async () => 0, () => ({sampleRate: 44100}))})), block = x.heap.zero(20), copy = x.heap.zero(20);
+  x.write(copy + 12, Guest.Block);
+  x.objc.setDispatch({copy: async value => value && copy, release: async () => {}, pollMain: async () => {}});
+  const session = await x.send(x.cls('AVAudioSession'),'sharedInstance');
+  await x.send(session,'requestRecordPermission:',block);
+  assert.equal(x.calls.length, 0);
+  await x.turn();
+  const [[pc, [target, granted]]] = x.calls;
+  assert.deepEqual([pc, target, granted], [Guest.Block, copy, 0]);
 });
