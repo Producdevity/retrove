@@ -33,6 +33,14 @@ const Other = {
   ToUnsigned: 12,
   ToSigned: 13,
 } as const;
+/** opc2 = 1 op 1 U: VCVT between floating point and fixed point. */
+const Fixed = {
+  Mask: 0b1010,
+  ToFixed: 0b0100,
+  Unsigned: 0b0001,
+  HalfBits: 16,
+  WordBits: 32,
+} as const;
 const Immediate = {
   Sign: 7,
   Replicate: 6,
@@ -167,6 +175,15 @@ function decodeVfpOther(
       d,
       m: singleM,
     };
+  if ((opc2 & Fixed.Mask) === Fixed.Mask) {
+    const half = !high,
+      size = half ? Fixed.HalfBits : Fixed.WordBits;
+    const fraction = size - ((field(w, ArmField.Rm) << 1) | bit(w, ArmBit.M));
+    if (fraction < 0) return unsupported(cond);
+    const toFixed = (opc2 & Fixed.ToFixed) !== 0,
+      unsigned = (opc2 & Fixed.Unsigned) !== 0;
+    return { cond, kind: "vfixed", toFixed, unsigned, half, fraction, double, d };
+  }
   if (opc2 === Other.ToUnsigned || opc2 === Other.ToSigned) {
     const signed = opc2 === Other.ToSigned;
     return { cond, kind: "vcvt", toInt: true, signed, truncate: high, double, d: singleD, m };

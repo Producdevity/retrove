@@ -1,3 +1,4 @@
+import { emitVfpFixed } from "./emit-vfp-fixed";
 import {
   emitElementArithmetic,
   emitElementShift,
@@ -85,6 +86,8 @@ export function emitVector(e: Emitter, pc: number, i: Instruction): void {
       return emitVfpCompare(e, i);
     case "vcvt":
       return emitVfpConvert(e, i);
+    case "vfixed":
+      return emitVfpFixed(e, i);
     case "vmovcore":
       return emitCoreMove(e, pc, i);
     case "vmovpair":

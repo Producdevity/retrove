@@ -66,6 +66,16 @@ type VfpInstruction =
       readonly d: number;
       readonly m: number;
     }
+  | {
+      /** VCVT between a VFP register and a fixed-point value with `fraction` fraction bits, in place. */
+      readonly kind: "vfixed";
+      readonly toFixed: boolean;
+      readonly unsigned: boolean;
+      readonly half: boolean;
+      readonly fraction: number;
+      readonly double: boolean;
+      readonly d: number;
+    }
   | { readonly kind: "vmovcore"; readonly toCore: boolean; readonly rt: number; readonly s: number }
   | {
       readonly kind: "vmovpair";

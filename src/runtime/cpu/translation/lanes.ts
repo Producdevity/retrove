@@ -39,6 +39,8 @@ function vfpLanes(i: Instruction): number[] | undefined {
     case "vcvt":
       if (!i.double) return [i.d, i.m];
       return i.toInt ? [i.d, ...d(i.m)] : [...d(i.d), i.m];
+    case "vfixed":
+      return i.double ? d(i.d) : [i.d];
     case "vcvtfd":
       return i.toDouble ? [...d(i.d), i.m] : [i.d, ...d(i.m)];
     case "vmovcore":
