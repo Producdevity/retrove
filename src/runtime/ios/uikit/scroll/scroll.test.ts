@@ -140,3 +140,22 @@ test("a tap releases its scroll lease without entering dragging or changing the 
   expect(x.calls).toEqual([]);
   expect(x.released).toEqual([SELF]);
 });
+test("the release hook sees the offset where the drag ended and its inset change holds the content", async () => {
+  const x = fixture(),
+    seen: number[][] = [];
+  x.state.size = [100, 600];
+  x.views.onRelease = async (self, offset) => {
+    seen.push([self, ...offset]);
+    x.state.inset[0] = 60;
+  };
+  await x.interaction.begin(1, SELF, [50, 40], 0);
+  await x.interaction.move(1, [50, 52], 0.02);
+  await x.interaction.move(1, [50, 300], 0.04);
+  const pulled = x.views.offset(SELF);
+  expect(pulled[1]).toBeLessThan(0);
+  await x.interaction.end(1, false, 0.5);
+  expect(seen).toEqual([[SELF, ...pulled]]);
+  x.clock(10_000);
+  await x.views.pump(10_000);
+  expect(x.views.offset(SELF)[1]).toBe(-60);
+});

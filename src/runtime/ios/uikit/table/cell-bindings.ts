@@ -158,6 +158,7 @@ export function installTableControllers(host: TableHost): void {
     await host.send(table, "setDelegate:", [self]);
     await host.send(self, "setView:", [table]);
     await host.release(table);
+    await host.send(self, "_attachRefreshControl", [], true);
   });
   method("tableView", (self) => host.send(self, "view"));
   method("setTableView:", (self, args) => host.send(self, "setView:", [args(Argument.First)]));
