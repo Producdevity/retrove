@@ -2,6 +2,7 @@ import type { CoreGraphics } from "../../graphics/core-graphics/coregraphics";
 import { HARDWARE_OUTPUT, RouteKey } from "../../audio/units/session-model";
 import type { SessionObjects } from "../../audio/units/session-model";
 import { isKind } from "./core";
+import { imageIoHost } from "./image-io-host";
 import type { GuestFunctions } from "./runtime-functions";
 import type { ImageLoader } from "./image-loader";
 import type { Runtime } from "./objc";
@@ -27,6 +28,7 @@ export function runtimeApi(runtime: Runtime, exports: RuntimeExports) {
     coverage: registry.coverage,
     hostClasses: registry.hostClasses,
     stringText: strings.text,
+    imageIo: imageIoHost(runtime),
     graphicsAPI: graphics.contexts.graphicsAPI,
     graphicsContext: graphics.contexts.currentContext,
     isKindOf: (object: number, name: string) => isKind(core, object, name),
