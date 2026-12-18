@@ -1,5 +1,5 @@
 import { WORD_BYTES } from "../abi/scalars";
-import { Argument, type FoundationHost } from "../objc/host";
+import type { FoundationHost } from "../objc/host";
 import { RunLoopMode } from "./ports";
 
 /** CFRunLoopRunInMode results. */
@@ -83,6 +83,9 @@ export class RunLoopSources {
       if (source?.release) await host.callGuest(source.release, [source.info]);
       host.destroy(self);
     });
+  }
+  modeName(mode: number): string {
+    return this.host.text(mode);
   }
   private loop(pointer: number): LoopState {
     let state = this.loops.get(pointer);
@@ -206,6 +209,23 @@ export class RunLoopSources {
     }
     return handled;
   }
+  /** The modes the run loop has: the default mode and every mode a source is registered in. */
+  modes(loop: number): string[] {
+    const names = new Set<string>([RunLoopMode.Default]);
+    const prefix = `${loop}:`;
+    for (const source of this.sources.values())
+      if (source.valid)
+        for (const entry of source.registrations.keys())
+          if (entry.startsWith(prefix)) names.add(entry.slice(prefix.length));
+    return [...names];
+  }
+  contains(loop: number, pointer: number, mode: string): boolean {
+    const source = this.sources.get(pointer);
+    return (
+      Boolean(source?.valid) &&
+      expand(mode).every((name) => source?.registrations.has(key(loop, name)))
+    );
+  }
   /** Whether a valid source is registered; used by -[NSRunLoop runMode:beforeDate:]. */
   has(loop: number, mode: string): boolean {
     return this.registered(loop, mode).length > 0;
@@ -283,33 +303,4 @@ export class RunLoopSources {
   removeTimer(timer: number): Promise<void> {
     return this.host.removeTimer(timer);
   }
-}
-
-export function runLoopSourceFunctions(
-  sources: RunLoopSources,
-  currentThread: () => number,
-): Record<string, (args: Arguments) => unknown> {
-  return {
-    _CFRunLoopSourceCreate: (a) => sources.create(a(Argument.Second), a(Argument.Third)),
-    _CFRunLoopSourceSignal: (a) => {
-      sources.signal(a(Argument.First));
-    },
-    _CFRunLoopSourceIsSignalled: (a) => sources.isSignaled(a(Argument.First)),
-    _CFRunLoopSourceInvalidate: (a) => sources.invalidate(a(Argument.First)),
-    _CFRunLoopAddSource: (a) =>
-      sources.add(a(Argument.First), a(Argument.Second), a(Argument.Third)),
-    _CFRunLoopRemoveSource: (a) =>
-      sources.remove(a(Argument.First), a(Argument.Second), a(Argument.Third)),
-    _CFRunLoopAddTimer: (a) =>
-      sources.addTimer(a(Argument.First), a(Argument.Second), a(Argument.Third)),
-    _CFRunLoopRemoveTimer: (a) => sources.removeTimer(a(Argument.Second)),
-    _CFRunLoopStop: (a) => {
-      sources.stop(a(Argument.First));
-    },
-    _CFRunLoopWakeUp: (a) => {
-      sources.wake(a(Argument.First));
-    },
-    _CFRunLoopRunInMode: (a) => sources.runInMode(currentThread(), a),
-    _CFRunLoopRun: () => sources.runDefault(currentThread()),
-  };
 }

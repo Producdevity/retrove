@@ -196,6 +196,16 @@ export class RunLoopTimers {
       const timer = this.timers.get(self);
       if (timer) timer.at = await this.fireTime(a(0));
     });
+    method(TIMER_CLASS, false, "fireDate", (self) => {
+      const timer = this.timers.get(self);
+      if (!timer) return 0;
+      const seconds = (timer.at - performance.now()) / MS_PER_SECOND;
+      return this.host.send(
+        this.host.names.get("NSDate") ?? 0,
+        "dateWithTimeIntervalSinceNow:",
+        doubleWords(seconds),
+      );
+    });
     method(RUN_LOOP_CLASS, false, "limitDateForMode:", () => this.limitDate());
     method(RUN_LOOP_CLASS, false, "getCFRunLoop", (self) => self);
   }

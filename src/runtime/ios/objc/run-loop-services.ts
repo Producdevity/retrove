@@ -5,7 +5,11 @@ import { installCFNetwork } from "../cfnetwork/bindings";
 import { bundleFunctions } from "../foundation/cf-bundle";
 import { DataField } from "../foundation/data";
 import { RunLoopMode } from "../foundation/ports";
-import { RunLoopSources, runLoopSourceFunctions } from "../foundation/run-loop-sources";
+import {
+  runLoopSourceFunctions,
+  type RunLoopQueries,
+} from "../foundation/run-loop-source-functions";
+import { RunLoopSources } from "../foundation/run-loop-sources";
 import { foundationRunLoop, type RunLoop } from "../foundation/runloop";
 import { installAudioPlayers } from "../media/audio-player";
 import { installMusicPlayer } from "../media/music-player";
@@ -74,7 +78,7 @@ function installSources(
   scheduler: RunLoop,
   pumpNestedUI: () => Promise<void>,
 ): RunLoopSources {
-  const { memory, ownership, messenger, guest, late } = core;
+  const { memory, ownership, messenger, guest, late, strings, registry } = core;
   const sources = (late.bindings.runLoopSources = new RunLoopSources({
     ...standardHost(core),
     read: memory.read,
@@ -93,7 +97,19 @@ function installSources(
     },
     removeTimer: (timer) => scheduler.unscheduleTimer(timer),
   }));
-  Object.assign(frameworks.cf.funcs, runLoopSourceFunctions(sources, ownership.threadId), {
+  const queries: RunLoopQueries = {
+    copyModes: async (names) => {
+      const list = await messenger.send(registry.names.get("NSMutableArray") ?? 0, "array");
+      if (typeof list !== "number") return 0;
+      for (const name of names) await messenger.send(list, "addObject:", [strings.string(name)]);
+      return ownership.retain(list);
+    },
+    copyCurrentMode: async (loop) => {
+      const mode = await messenger.send(loop, "currentMode");
+      return typeof mode === "number" && mode ? ownership.retain(mode) : 0;
+    },
+  };
+  Object.assign(frameworks.cf.funcs, runLoopSourceFunctions(sources, ownership.threadId, queries), {
     _CFRunLoopGetMain: () => displays.getRunLoop(MAIN_THREAD),
   });
   return sources;

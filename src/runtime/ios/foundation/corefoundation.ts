@@ -5,6 +5,7 @@ import { bundleQueries } from "./core-foundation/bundle-queries";
 import { localeFunctions } from "./core-foundation/locale-functions";
 import { preferencesFunctions } from "./core-foundation/preferences-functions";
 import { urlFunctions } from "./core-foundation/url-functions";
+import { timerFunctions } from "./core-foundation/timer-functions";
 import { typeFunctions } from "./core-foundation/type-functions";
 import { bitVectorFunctions } from "./bit-vectors";
 import { collectionFunctions } from "./core-foundation/collection-functions";
@@ -40,6 +41,7 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
       ...allocators.functions,
       ...typeFunctions(host),
       ...timeFunctions(host),
+      ...timerFunctions(host),
       ...valueFunctions(host),
       ...urlFunctions(host),
       ...bundleQueries(host),
