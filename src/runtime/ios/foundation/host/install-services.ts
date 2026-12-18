@@ -189,5 +189,13 @@ function installNumbers(ctx: FoundationContext, locales: Locales): void {
           : undefined;
     },
     number: (value) => h.number(value),
+    decimal: async (text) => {
+      const decimal = await ctx.send(
+        h.classPointer("NSDecimalNumber"),
+        "decimalNumberWithString:",
+        [ctx.string(text)],
+      );
+      return typeof decimal === "number" ? decimal : 0;
+    },
   });
 }

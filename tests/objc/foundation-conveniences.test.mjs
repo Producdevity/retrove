@@ -85,3 +85,17 @@ test('objects describe themselves', async t => {
   assert.equal(await v.text(await x.send(object, 'description')), `<NSObject: 0x${object.toString(16)}>`);
   assert.equal(await v.text(await x.send(await v.array([await v.str('a')]), 'description')), '(\n    a\n)');
 });
+test('number formatters reject values outside their range and can produce decimal numbers', async t => {
+  const x = await fixture(t), v = guestValues(x);
+  const formatter = await x.send(x.cls('NSNumberFormatter'), 'new');
+  const number = value => x.send(x.cls('NSNumber'), 'numberWithInt:', value);
+  await x.send(formatter, 'setMinimum:', await number(0));
+  await x.send(formatter, 'setMaximum:', await number(10));
+  assert.equal(await x.send(await x.send(formatter, 'numberFromString:', await v.str('7')), 'intValue'), 7);
+  assert.equal(await x.send(formatter, 'numberFromString:', await v.str('11')), 0);
+  await x.send(formatter, 'setGeneratesDecimalNumbers:', 1);
+  const decimal = await x.send(formatter, 'numberFromString:', await v.str('3'));
+  assert.equal(await x.send(decimal, 'isKindOfClass:', x.cls('NSDecimalNumber')), 1);
+  assert.equal(await x.send(formatter, 'formatterBehavior'), 1040);
+  assert.equal(await x.send(await x.send(formatter, 'nilSymbol'), 'length'), 0);
+});

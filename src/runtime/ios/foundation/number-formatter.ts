@@ -1,10 +1,15 @@
 import { Argument } from "../objc/host";
-import { installAccessors, type AccessorHost } from "./number-format/accessors";
+import { installAccessors } from "./number-format/accessors";
 import { formatNumber } from "./number-format/engine";
 import { parseNumber, type Parsed } from "./number-format/parse";
 import { newState, type NumberState } from "./number-format/state";
+import {
+  installNumberFormatterValues,
+  type FormatterValues,
+  type ValuesHost,
+} from "./number-format/values";
 
-export interface NumberFormatterHost extends AccessorHost {
+export interface NumberFormatterHost extends ValuesHost {
   read(address: number): number;
 }
 export { formatNumber, parseNumber };
@@ -29,8 +34,6 @@ export function installNumberFormatter(host: NumberFormatterHost): void {
     return self;
   });
   host.method(CLASS, false, "numberStyle", (self) => get(self).style);
-  host.method(CLASS, false, "setFormatterBehavior:", () => undefined);
-  host.method(CLASS, false, "setGeneratesDecimalNumbers:", () => undefined);
   host.method(CLASS, false, "locale", (self) => get(self).locale || host.currentLocale());
   host.method(CLASS, false, "setLocale:", async (self, args) => {
     const state = get(self),
@@ -44,7 +47,13 @@ export function installNumberFormatter(host: NumberFormatterHost): void {
     const state = get(self);
     return value === undefined ? 0 : host.string(formatNumber(state, value, identifier(state)));
   });
-  installParsing(host, get, identifier);
+  const values = installNumberFormatterValues(host, async (self) => {
+    const state = states.get(self);
+    states.delete(self);
+    if (state?.locale) await host.release(state.locale);
+    host.destroy(self);
+  });
+  installParsing(host, get, identifier, values);
   host.method(CLASS, true, "localizedStringFromNumber:numberStyle:", (_self, args) => {
     const value = host.numberValue(args(Argument.First));
     if (value === undefined) return 0;
@@ -52,18 +61,13 @@ export function installNumberFormatter(host: NumberFormatterHost): void {
     return host.string(formatNumber(state, value, host.localeIdentifier(0)));
   });
   installAccessors(host, get, identifier);
-  host.method(CLASS, false, "dealloc", async (self) => {
-    const state = states.get(self);
-    states.delete(self);
-    if (state?.locale) await host.release(state.locale);
-    host.destroy(self);
-  });
 }
 
 function installParsing(
   host: NumberFormatterHost,
   get: (self: number) => NumberState,
   identifier: (state: NumberState) => string,
+  values: FormatterValues,
 ): void {
   const parse = (self: number, source: number, range: number): Parsed | undefined => {
     if (!source) return undefined;
@@ -77,14 +81,17 @@ function installParsing(
   host.method(CLASS, false, "numberFromString:", (self, args) => {
     const source = args(Argument.First);
     const parsed = parse(self, source, 0);
-    return parsed && parsed.consumed === host.text(source).length ? host.number(parsed.value) : 0;
+    return parsed && parsed.consumed === host.text(source).length
+      ? values.produce(self, parsed.value)
+      : 0;
   });
-  host.method(CLASS, false, "getObjectValue:forString:range:error:", (self, args) => {
+  host.method(CLASS, false, "getObjectValue:forString:range:error:", async (self, args) => {
     const range = args(Argument.Third);
     const parsed = parse(self, args(Argument.Second), range);
-    if (!parsed) return 0;
+    const value = parsed && (await values.produce(self, parsed.value));
+    if (!parsed || !value) return 0;
     if (range) host.write(range + WORD, parsed.consumed);
-    if (args(Argument.First)) host.write(args(Argument.First), host.number(parsed.value));
+    if (args(Argument.First)) host.write(args(Argument.First), value);
     return 1;
   });
 }
