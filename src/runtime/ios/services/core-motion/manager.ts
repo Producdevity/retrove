@@ -6,7 +6,7 @@ import type { ServiceHost } from "../host";
 import type { SampleHost } from "./samples";
 
 export type ManagerHost = SampleHost &
-  Pick<ServiceHost, "later" | "callBlock" | "copyBlock" | "releaseBlock" | "autorelease">;
+  Pick<ServiceHost, "later" | "callBlock" | "copyBlock" | "releaseBlock" | "autorelease" | "error">;
 type Kind = "accelerometer" | "gyro" | "magnetometer" | "motion";
 export type Samples = Readonly<
   Partial<Record<Kind, (snapshot: MotionSnapshot) => number | undefined>>

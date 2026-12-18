@@ -411,10 +411,20 @@
       "instance": "magneticField",
       "class": ""
     },
+    "CMMotionActivityManager": {
+      "parent": "NSObject",
+      "instance": "queryActivityStartingFromDate:toDate:toQueue:withHandler: startActivityUpdatesToQueue:withHandler: stopActivityUpdates",
+      "class": "isActivityAvailable"
+    },
     "CMMotionManager": {
       "parent": "NSObject",
       "instance": "accelerometerData accelerometerUpdateInterval attitudeReferenceFrame dealloc deviceMotion deviceMotionUpdateInterval gyroData gyroUpdateInterval init isAccelerometerActive isAccelerometerAvailable isDeviceMotionActive isDeviceMotionAvailable isGyroActive isGyroAvailable isMagnetometerActive isMagnetometerAvailable magnetometerData magnetometerUpdateInterval setAccelerometerUpdateInterval: setDeviceMotionUpdateInterval: setGyroUpdateInterval: setMagnetometerUpdateInterval: setShowsDeviceMovementDisplay: showsDeviceMovementDisplay startAccelerometerUpdates startAccelerometerUpdatesToQueue:withHandler: startDeviceMotionUpdates startDeviceMotionUpdatesToQueue:withHandler: startDeviceMotionUpdatesUsingReferenceFrame: startDeviceMotionUpdatesUsingReferenceFrame:toQueue:withHandler: startGyroUpdates startGyroUpdatesToQueue:withHandler: startMagnetometerUpdates startMagnetometerUpdatesToQueue:withHandler: stopAccelerometerUpdates stopDeviceMotionUpdates stopGyroUpdates stopMagnetometerUpdates",
       "class": "availableAttitudeReferenceFrames"
+    },
+    "CMStepCounter": {
+      "parent": "NSObject",
+      "instance": "queryStepCountStartingFrom:to:toQueue:withHandler: startStepCountingUpdatesToQueue:updateOn:withHandler: stopStepCountingUpdates",
+      "class": "isStepCountingAvailable"
     },
     "CTCall": {
       "parent": "NSObject",

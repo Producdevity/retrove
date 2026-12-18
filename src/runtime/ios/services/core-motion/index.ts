@@ -1,6 +1,7 @@
 import { browserSensors, type SensorSource } from "../../uikit/motion/sensors";
 import { installManager, type ManagerHost } from "./manager";
 import { installSamples } from "./samples";
+import { installMotionActivity } from "./activity";
 
 export const MotionSymbols: Readonly<Record<string, string>> = { _CMErrorDomain: "CMErrorDomain" };
 
@@ -11,4 +12,5 @@ export function installMotionManager(
 ): void {
   const samples = installSamples(host);
   installManager(host, sensors, samples);
+  installMotionActivity(host);
 }

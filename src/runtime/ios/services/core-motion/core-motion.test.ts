@@ -8,6 +8,8 @@ import { installMotionManager } from ".";
 
 const G = 9.80665;
 const CALIBRATED_FIELD_BYTES = 28;
+const ERROR = 0x7000;
+const NOT_AVAILABLE = 104;
 
 class Reading extends Event {
   constructor(
@@ -62,6 +64,7 @@ function setup(presumed = false) {
       callBlock: async (block, args) => void called.push({ block, args }),
       copyBlock: async (block) => block + 1,
       releaseBlock: async () => undefined,
+      error: (code) => ERROR + code,
     },
     sensors,
   );
@@ -217,4 +220,45 @@ test("only the arbitrary reference frame is available", async () => {
   expect(await x.send("deviceMotion")).toBe(0);
   await x.send("setShowsDeviceMovementDisplay:", 1);
   expect(await x.send("showsDeviceMovementDisplay")).toBe(1);
+});
+
+test("activity and step counting report the missing coprocessor through their handlers", async () => {
+  const { methods, ask, flush, called } = setup();
+  const available = (className: string, selector: string) =>
+    methods.get(`+[${className} ${selector}]`)?.(0, () => 0);
+  expect(available("CMMotionActivityManager", "isActivityAvailable")).toBe(0);
+  expect(available("CMStepCounter", "isStepCountingAvailable")).toBe(0);
+  await ask(
+    "CMMotionActivityManager",
+    "queryActivityStartingFromDate:toDate:toQueue:withHandler:",
+    1,
+    2,
+    3,
+    4,
+    0x40,
+  );
+  await ask("CMMotionActivityManager", "startActivityUpdatesToQueue:withHandler:", 1, 4, 0x50);
+  await ask(
+    "CMStepCounter",
+    "queryStepCountStartingFrom:to:toQueue:withHandler:",
+    1,
+    2,
+    3,
+    4,
+    0x60,
+  );
+  await ask(
+    "CMStepCounter",
+    "startStepCountingUpdatesToQueue:updateOn:withHandler:",
+    1,
+    4,
+    10,
+    0x70,
+  );
+  await flush();
+  expect(called).toEqual([
+    { block: 0x41, args: [0, ERROR + NOT_AVAILABLE] },
+    { block: 0x61, args: [0, ERROR + NOT_AVAILABLE] },
+    { block: 0x71, args: [0, 0, ERROR + NOT_AVAILABLE] },
+  ]);
 });
