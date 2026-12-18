@@ -412,3 +412,71 @@ test('only a type the app exports has the app bundle as its declaring bundle', a
   assert.notEqual(url, 0);
   assert.equal(await x.text(await x.send(url, 'path')), await x.text(await x.send(main, 'path')));
 });
+
+test('event store reports denied access, has no data and refuses every change', async t => {
+  const x = await services(t), block = x.heap.zero(20), copy = x.heap.zero(20), error = x.heap.zero(4);
+  x.write(copy + 12, Guest.Block);
+  x.objc.setDispatch({copy: async value => value && copy, release: async () => {}, pollMain: async () => {}});
+  const cls = x.cls('EKEventStore'), store = await x.make('EKEventStore');
+  assert.equal(await x.send(cls,'authorizationStatusForEntityType:',0), 2);
+  const count = async (self, ...rest) => x.send(await x.send(store, self, ...rest),'count');
+  assert.equal(await count('calendarsForEntityType:',0), 0);
+  assert.equal(await count('sources'), 0);
+  const start = await x.send(x.cls('NSDate'),'date'), predicate = await x.send(store,'predicateForEventsWithStartDate:endDate:calendars:',start,start,0);
+  assert.ok(predicate);
+  assert.equal(await x.send(predicate,'evaluateWithObject:',start), 0);
+  assert.equal(await count('eventsMatchingPredicate:',predicate), 0);
+  assert.equal(await x.send(store,'eventWithIdentifier:',await x.str('1')), 0);
+  const event = await x.send(x.cls('EKEvent'),'eventWithEventStore:',store), reminder = await x.send(x.cls('EKReminder'),'reminderWithEventStore:',store);
+  const calendar = await x.send(x.cls('EKCalendar'),'calendarForEntityType:eventStore:',1,store);
+  for (const [selector, ...args] of [['saveEvent:span:commit:error:',event,0,1],['removeEvent:span:error:',event,0],['saveReminder:commit:error:',reminder,1],['removeReminder:commit:error:',reminder,1],['saveCalendar:commit:error:',calendar,1],['commit:']]) {
+    x.write(error, 0);
+    assert.equal(await x.send(store,selector,...args,error), 0, selector);
+    assert.equal(await x.send(x.read(error),'code'), 29, selector);
+    assert.equal(await x.text(await x.send(x.read(error),'domain')), 'EKErrorDomain');
+  }
+  await x.send(store,'requestAccessToEntityType:completion:',0,block);
+  assert.equal(x.calls.length, 0);
+  await x.turn();
+  assert.deepEqual(x.calls, [[Guest.Block, [copy, 0, 0]]]);
+  x.calls.length = 0;
+  await x.send(store,'fetchRemindersMatchingPredicate:completion:',await x.send(store,'predicateForRemindersInCalendars:',0),block);
+  let reminders;
+  x.state.onCall = async ([, list]) => { reminders = await x.send(list,'count'); };
+  await x.turn();
+  assert.equal(reminders, 0);
+});
+
+test('calendar items, events, reminders and calendars store their properties', async t => {
+  const x = await services(t), store = await x.make('EKEventStore');
+  const event = await x.send(x.cls('EKEvent'),'eventWithEventStore:',store), alarm = await x.send(await x.send(x.cls('NSObject'),'alloc'),'init');
+  assert.equal(await x.send(event,'hasAlarms'), 0);
+  assert.equal(await x.send(event,'alarms'), 0);
+  await x.send(event,'addAlarm:',alarm);
+  assert.equal(await x.send(event,'hasAlarms'), 1);
+  assert.equal(await x.send(await x.send(event,'alarms'),'count'), 1);
+  await x.send(event,'removeAlarm:',alarm);
+  assert.equal(await x.send(event,'hasAlarms'), 0);
+  await x.send(event,'setAlarms:',await x.array([alarm]));
+  assert.equal(await x.send(event,'hasAlarms'), 1);
+  const url = await x.send(x.cls('NSURL'),'URLWithString:',await x.str('http://a.example/'));
+  await x.send(event,'setURL:',url); await x.send(event,'setNotes:',await x.str('n')); await x.send(event,'setAllDay:',1);
+  assert.equal(await x.send(event,'URL'), url);
+  assert.deepEqual([await x.send(event,'hasNotes'), await x.send(event,'isAllDay'), await x.send(event,'eventIdentifier')], [1, 1, 0]);
+  const id = await x.text(await x.send(event,'calendarItemIdentifier'));
+  assert.equal(await x.text(await x.send(event,'calendarItemIdentifier')), id);
+  const early = await x.send(x.cls('NSDate'),'dateWithTimeIntervalSince1970:',...words(1)), late = await x.send(x.cls('NSDate'),'dateWithTimeIntervalSince1970:',...words(2));
+  const other = await x.send(x.cls('EKEvent'),'eventWithEventStore:',store);
+  await x.send(event,'setStartDate:',early); await x.send(other,'setStartDate:',late);
+  assert.equal(await x.send(event,'compareStartDateWithEvent:',other) | 0, -1);
+  const reminder = await x.send(x.cls('EKReminder'),'reminderWithEventStore:',store);
+  await x.send(reminder,'setPriority:',5); await x.send(reminder,'setCompleted:',1); await x.send(reminder,'setTitle:',await x.str('Buy'));
+  assert.deepEqual([await x.send(reminder,'priority'), await x.send(reminder,'isCompleted')], [5, 1]);
+  assert.equal(await x.text(await x.send(reminder,'title')), 'Buy');
+  const calendar = await x.send(x.cls('EKCalendar'),'calendarForEntityType:eventStore:',1,store);
+  await x.send(calendar,'setTitle:',await x.str('Work'));
+  assert.equal(await x.text(await x.send(calendar,'title')), 'Work');
+  assert.equal(await x.send(calendar,'allowedEntityTypes'), 2);
+  assert.equal(await x.send(await x.send(x.cls('EKCalendar'),'calendarWithEventStore:',store),'allowedEntityTypes'), 1);
+  for (const object of [event, other, reminder, calendar, alarm]) await x.send(object,'release');
+});

@@ -466,20 +466,35 @@
       "instance": "debugLabel setDebugLabel:",
       "class": ""
     },
+    "EKCalendar": {
+      "parent": "NSObject",
+      "instance": "CGColor allowedEntityTypes allowsContentModifications calendarIdentifier dealloc isImmutable isSubscribed setAllowedEntityTypes: setCGColor: setSource: setTitle: source supportedEventAvailabilities title type",
+      "class": "calendarForEntityType:eventStore: calendarWithEventStore:"
+    },
     "EKCalendarItem": {
       "parent": "NSObject",
-      "instance": "calendar dealloc location notes setCalendar: setLocation: setNotes: setTimeZone: setTitle: timeZone title",
+      "instance": "URL UUID addAlarm: addRecurrenceRule: alarms attendees calendar calendarItemExternalIdentifier calendarItemIdentifier creationDate dealloc hasAlarms hasAttendees hasNotes hasRecurrenceRules lastModifiedDate location notes recurrenceRules removeAlarm: removeRecurrenceRule: setAlarms: setCalendar: setLocation: setNotes: setRecurrenceRules: setTimeZone: setTitle: setURL: timeZone title",
       "class": ""
     },
     "EKEvent": {
       "parent": "EKCalendarItem",
-      "instance": "dealloc endDate isAllDay setAllDay: setEndDate: setStartDate: startDate",
+      "instance": "availability birthdayPersonID compareStartDateWithEvent: dealloc endDate eventIdentifier isAllDay isDetached organizer refresh setAllDay: setAvailability: setEndDate: setStartDate: startDate status",
       "class": "eventWithEventStore:"
     },
     "EKEventStore": {
       "parent": "NSObject",
-      "instance": "defaultCalendarForNewEvents init requestAccessToEntityType:completion: saveEvent:span:error:",
+      "instance": "calendarItemWithIdentifier: calendarItemsWithExternalIdentifier: calendarWithIdentifier: calendars calendarsForEntityType: cancelFetchRequest: commit: defaultCalendarForNewEvents defaultCalendarForNewReminders enumerateEventsMatchingPredicate:usingBlock: eventStoreIdentifier eventWithIdentifier: eventsMatchingPredicate: fetchRemindersMatchingPredicate:completion: init predicateForCompletedRemindersWithCompletionDateStarting:ending:calendars: predicateForEventsWithStartDate:endDate:calendars: predicateForIncompleteRemindersWithDueDateStarting:ending:calendars: predicateForRemindersInCalendars: refreshSourcesIfNecessary removeCalendar:commit:error: removeEvent:span:commit:error: removeEvent:span:error: removeReminder:commit:error: requestAccessToEntityType:completion: reset saveCalendar:commit:error: saveEvent:span:commit:error: saveEvent:span:error: saveReminder:commit:error: sourceWithIdentifier: sources",
       "class": "authorizationStatusForEntityType:"
+    },
+    "EKPredicate": {
+      "parent": "NSPredicate",
+      "instance": "calendars copy copyWithZone: dealloc endDate evaluateWithObject: setCalendars: setEndDate: setStartDate: startDate",
+      "class": ""
+    },
+    "EKReminder": {
+      "parent": "EKCalendarItem",
+      "instance": "completionDate dealloc dueDateComponents isCompleted priority setCompleted: setCompletionDate: setDueDateComponents: setPriority: setStartDateComponents: startDateComponents",
+      "class": "reminderWithEventStore:"
     },
     "GKAchievement": {
       "parent": "NSObject",
@@ -956,6 +971,11 @@
       "instance": "base64EncodedDataWithOptions: base64EncodedStringWithOptions: base64Encoding bytes copy copyWithZone: enumerateByteRangesUsingBlock: getBytes: getBytes:length: getBytes:range: hash initWithBase64EncodedData:options: initWithBase64EncodedString:options: initWithBase64Encoding: initWithBytes:length: initWithBytesNoCopy:length: initWithBytesNoCopy:length:deallocator: initWithBytesNoCopy:length:freeWhenDone: initWithContentsOfFile: initWithContentsOfFile:options:error: initWithContentsOfMappedFile: initWithContentsOfURL: initWithContentsOfURL:options:error: initWithData: isEqual: isEqualToData: length mutableCopy mutableCopyWithZone: rangeOfData:options:range: subdataWithRange: writeToFile:atomically: writeToFile:options:error: writeToURL:atomically: writeToURL:options:error:",
       "class": "data dataWithBytes:length: dataWithBytesNoCopy:length: dataWithBytesNoCopy:length:freeWhenDone: dataWithContentsOfFile: dataWithContentsOfFile:options:error: dataWithContentsOfMappedFile: dataWithContentsOfURL: dataWithContentsOfURL:options:error: dataWithData: supportsSecureCoding"
     },
+    "NSDataDetector": {
+      "parent": "NSRegularExpression",
+      "instance": "checkingTypes initWithTypes:error:",
+      "class": "dataDetectorWithTypes:error:"
+    },
     "NSDate": {
       "parent": "NSObject",
       "instance": "addTimeInterval: compare: copy copyWithZone: dateByAddingTimeInterval: dealloc description descriptionWithLocale: earlierDate: hash init initWithTimeInterval:sinceDate: initWithTimeIntervalSince1970: initWithTimeIntervalSinceNow: initWithTimeIntervalSinceReferenceDate: isEqual: isEqualToDate: laterDate: timeIntervalSince1970 timeIntervalSinceDate: timeIntervalSinceNow timeIntervalSinceReferenceDate",
@@ -1313,8 +1333,8 @@
     },
     "NSRegularExpression": {
       "parent": "NSObject",
-      "instance": "copy copyWithZone: dealloc enumerateMatchesInString:options:range:usingBlock: firstMatchInString:options:range: initWithPattern:options:error: matchesInString:options:range: numberOfCaptureGroups numberOfMatchesInString:options:range: options pattern rangeOfFirstMatchInString:options:range: stringByReplacingMatchesInString:options:range:withTemplate:",
-      "class": "escapedPatternForString: regularExpressionWithPattern:options:error:"
+      "instance": "copy copyWithZone: dealloc enumerateMatchesInString:options:range:usingBlock: firstMatchInString:options:range: initWithPattern:options:error: matchesInString:options:range: numberOfCaptureGroups numberOfMatchesInString:options:range: options pattern rangeOfFirstMatchInString:options:range: replaceMatchesInString:options:range:withTemplate: replacementStringForResult:inString:offset:template: stringByReplacingMatchesInString:options:range:withTemplate:",
+      "class": "escapedPatternForString: escapedTemplateForString: regularExpressionWithPattern:options:error:"
     },
     "NSRunLoop": {
       "parent": "NSObject",
@@ -1368,8 +1388,8 @@
     },
     "NSTextCheckingResult": {
       "parent": "NSObject",
-      "instance": "copy copyWithZone: dealloc numberOfRanges range rangeAtIndex: regularExpression resultType",
-      "class": ""
+      "instance": "URL addressComponents alternativeStrings components copy copyWithZone: date dealloc duration grammarDetails numberOfRanges orthography phoneNumber range rangeAtIndex: regularExpression replacementString resultByAdjustingRangesWithOffset: resultType timeZone",
+      "class": "addressCheckingResultWithRange:components: correctionCheckingResultWithRange:replacementString: correctionCheckingResultWithRange:replacementString:alternativeStrings: dashCheckingResultWithRange:replacementString: dateCheckingResultWithRange:date: dateCheckingResultWithRange:date:timeZone:duration: grammarCheckingResultWithRange:details: linkCheckingResultWithRange:URL: orthographyCheckingResultWithRange:orthography: phoneNumberCheckingResultWithRange:phoneNumber: quoteCheckingResultWithRange:replacementString: regularExpressionCheckingResultWithRanges:count:regularExpression: replacementCheckingResultWithRange:replacementString: spellCheckingResultWithRange: transitInformationCheckingResultWithRange:components:"
     },
     "NSTextContainer": {
       "parent": "NSObject",
