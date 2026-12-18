@@ -68,25 +68,6 @@ export function emitExtend(e: Emitter, pc: number, i: InstructionOf<"extend">): 
   c.set(e.register(i.rd));
 }
 
-export function emitMultiplyHalf(e: Emitter, pc: number, i: InstructionOf<"mulhalf">): void {
-  const { c } = e;
-  const pcs = [i.rd, i.rn, i.rm, i.ra];
-  if (pcs.includes(Register.PC)) return emitUnsupported(e, pc);
-  const half = (register: number, top: boolean) => {
-    reg(e, register, pc);
-    if (!top) c.i32(Word.HalfBits).op(Op.I32Shl);
-    c.i32(Word.HalfBits).op(Op.I32ShrS);
-  };
-  half(i.rn, i.nTop);
-  half(i.rm, i.mTop);
-  c.op(Op.I32Mul);
-  if (i.ra !== undefined) {
-    reg(e, i.ra, pc);
-    c.op(Op.I32Add);
-  }
-  c.set(e.register(i.rd));
-}
-
 export function emitMultiplyHigh(e: Emitter, pc: number, i: InstructionOf<"mulhigh">): void {
   const { c } = e;
   const pcs = [i.rd, i.rn, i.rm, i.ra];

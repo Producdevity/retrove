@@ -1,5 +1,6 @@
 import { ByteBits, WordBits, field, flag } from "./bits";
 import { ArmBit, ArmField } from "./decode-fields";
+import { decodeArmDualMultiply } from "./decode-multiply-dsp";
 import { decodeArmParallel } from "./decode-parallel";
 import { decodeArmSaturate } from "./decode-saturate";
 import {
@@ -47,7 +48,8 @@ const ReverseForms: Partial<Record<number, ReverseForm>> = {
 export function decodeMedia(w: number, cond: number): Instruction {
   const rd = field(w, ArmField.Rd),
     rm = field(w, ArmField.Rm);
-  const grouped = decodeArmParallel(w, cond) ?? decodeArmSaturate(w, cond);
+  const grouped =
+    decodeArmParallel(w, cond) ?? decodeArmSaturate(w, cond) ?? decodeArmDualMultiply(w, cond);
   if (grouped) return grouped;
   if ((w & Encoding.ExtendMask) === Encoding.Extend) {
     const form = ExtendForms[field(w, ArmField.MediaOp)],

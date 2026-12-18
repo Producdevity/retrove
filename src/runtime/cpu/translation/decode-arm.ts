@@ -1,6 +1,7 @@
 import { field, flag, registerList, ror, signBit } from "./bits";
 import { decodeMedia } from "./decode-arm-media";
 import { decodeArmExclusive } from "./decode-exclusive";
+import { decodeArmHalfMultiply, unsignedMultiplyAccumulate2 } from "./decode-multiply-dsp";
 import { decodeArmSaturatingArithmetic } from "./decode-saturate";
 import { ArmBit, ArmField } from "./decode-fields";
 import { decodeUnconditional } from "./decode-neon";
@@ -18,10 +19,6 @@ import {
 } from "./instruction";
 
 const Encoding = {
-  MulHalfMask: 0x0ff0f090,
-  MulHalf: 0x01600080,
-  MulHalfAccumulateMask: 0x0ff00090,
-  MulHalfAccumulate: 0x01000080,
   ExchangeMask: 0x0ffffff0,
   Exchange: 0x012fff10,
   ExchangeLink: 0x012fff30,
@@ -54,6 +51,7 @@ const Misc = {
   MultiplyPlain: 0b000,
   MultiplyAccumulate: 0b001,
   MultiplySubtract: 0b011,
+  MultiplyUnsignedAccumulate2: 0b010,
   HalfUnsigned: 1,
   HalfSignedByte: 2,
   OffsetHighShift: 4,
@@ -66,15 +64,8 @@ const HalfImmediate = { High: { shift: 8, width: 4 }, Low: { shift: 0, width: 4 
 export function decode(w: number, pc: number): Instruction {
   const cond = field(w, ArmField.Cond);
   if (cond === Condition.Unconditional) return decodeUnconditional(w, pc);
-  const rd = field(w, ArmField.Rn),
-    rn = field(w, ArmField.Rm),
-    rm = field(w, ArmField.Rs),
-    nTop = flag(w, ArmBit.NTop),
-    mTop = flag(w, ArmBit.MTop);
-  if ((w & Encoding.MulHalfMask) === Encoding.MulHalf)
-    return { cond, kind: "mulhalf", rd, rn, rm, nTop, mTop };
-  if ((w & Encoding.MulHalfAccumulateMask) === Encoding.MulHalfAccumulate)
-    return { cond, kind: "mulhalf", rd, rn, rm, ra: field(w, ArmField.Rd), nTop, mTop };
+  const halfMultiply = decodeArmHalfMultiply(w, cond);
+  if (halfMultiply) return halfMultiply;
   switch (field(w, ArmField.Group)) {
     case Group.Register:
       return decodeRegisterGroup(w, cond);
@@ -186,6 +177,8 @@ function decodeMultiply(w: number, cond: number): Instruction {
       return { cond, kind: "mul", accumulate: "add", s, rd, rn, rm, ra };
     case Misc.MultiplySubtract:
       return s ? unsupported(cond) : { cond, kind: "mul", accumulate: "sub", s, rd, rn, rm, ra };
+    case Misc.MultiplyUnsignedAccumulate2:
+      return s ? unsupported(cond) : unsignedMultiplyAccumulate2(cond, { lo: ra, hi: rd, rn, rm });
     default:
       return unsupported(cond);
   }

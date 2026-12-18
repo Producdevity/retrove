@@ -11,11 +11,18 @@ import {
   emitPack,
   emitLongMultiply,
   emitMultiply,
-  emitMultiplyHalf,
   emitMultiplyHigh,
   emitReverse,
 } from "./emit-integer";
 import { emitExclusive, emitSync } from "./emit-exclusive";
+import {
+  emitDualLongMultiply,
+  emitDualMultiply,
+  emitHalfLongMultiply,
+  emitMultiplyHalf,
+  emitMultiplyWord,
+  emitUnsignedMultiplyAccumulate2,
+} from "./emit-multiply-dsp";
 import { emitParallel, emitSelect, emitSumAbsolute } from "./emit-parallel";
 import { emitSaturate, emitSaturate16, emitSaturatingArithmetic } from "./emit-saturate";
 import { emitMemory, emitMultiple, emitPair, emitTable } from "./emit-memory";
@@ -76,8 +83,6 @@ function emitBody(e: Emitter, pc: number, i: Instruction, current: number): void
       return emitDivide(e, pc, i);
     case "extend":
       return emitExtend(e, pc, i);
-    case "mulhalf":
-      return emitMultiplyHalf(e, pc, i);
     case "mulhigh":
       return emitMultiplyHigh(e, pc, i);
     case "bitfield":
@@ -140,6 +145,18 @@ function emitControl(e: Emitter, pc: number, i: Instruction, current: number): v
       return e.input.shared ? emitSync(e, i) : emitData(e, pc, nop());
     case "mull":
       return emitLongMultiply(e, pc, i);
+    case "mulhalf":
+      return emitMultiplyHalf(e, pc, i);
+    case "mulword":
+      return emitMultiplyWord(e, pc, i);
+    case "mulhalflong":
+      return emitHalfLongMultiply(e, pc, i);
+    case "muldual":
+      return emitDualMultiply(e, pc, i);
+    case "mulduallong":
+      return emitDualLongMultiply(e, pc, i);
+    case "umaal":
+      return emitUnsignedMultiplyAccumulate2(e, pc, i);
     case "pair":
       return emitPair(e, pc, i);
     case "multiple":

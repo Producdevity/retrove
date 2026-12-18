@@ -1,5 +1,6 @@
 import { field, flag } from "./bits";
 import { Register, unsupported, type Instruction } from "./instruction";
+import { decodeThumbDspLongMultiply, decodeThumbDspMultiply } from "./thumb-multiply-dsp";
 import { decodeThumbSumAbsolute } from "./thumb-parallel";
 
 const Op2 = {
@@ -56,6 +57,8 @@ export function decodeThumbMultiply(
     }
     if (op === Op.SumAbsolute && field(h2, Field.LongOp2) === 0)
       return decodeThumbSumAbsolute(h1, h2, cond);
+    const dsp = decodeThumbDspMultiply(h1, h2, cond);
+    if (dsp) return dsp;
     if (op !== Op.Plain) return unsupported(cond);
     if (kind === Op2Value.Accumulate) {
       const accumulate = ra === Register.PC ? "none" : "add";
@@ -78,7 +81,7 @@ export function decodeThumbMultiply(
         accumulate = !!(op & Op.Accumulate);
       return { cond, kind: "mull", signed, accumulate, lo, hi, rn, rm };
     }
-    return unsupported(cond);
+    return decodeThumbDspLongMultiply(h1, h2, cond) ?? unsupported(cond);
   }
   return undefined;
 }

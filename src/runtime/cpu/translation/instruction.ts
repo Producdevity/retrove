@@ -1,3 +1,4 @@
+import type { MultiplyInstruction } from "./multiply-instruction";
 import type { VectorInstruction } from "./vector-instruction";
 
 export const Condition = { Always: 14, Unconditional: 15 } as const;
@@ -58,50 +59,6 @@ type DataInstruction = {
   readonly rd: number;
   readonly operand: Operand;
 };
-type MultiplyInstruction =
-  | {
-      readonly kind: "mul";
-      readonly accumulate: "none" | "add" | "sub";
-      readonly s: boolean;
-      readonly rd: number;
-      readonly rn: number;
-      readonly rm: number;
-      readonly ra: number;
-    }
-  | {
-      readonly kind: "div";
-      readonly signed: boolean;
-      readonly rd: number;
-      readonly rn: number;
-      readonly rm: number;
-    }
-  | {
-      readonly kind: "mulhigh";
-      readonly rd: number;
-      readonly rn: number;
-      readonly rm: number;
-      readonly ra?: number;
-      readonly subtract: boolean;
-      readonly round: boolean;
-    }
-  | {
-      readonly kind: "mull";
-      readonly signed: boolean;
-      readonly accumulate: boolean;
-      readonly lo: number;
-      readonly hi: number;
-      readonly rn: number;
-      readonly rm: number;
-    }
-  | {
-      readonly kind: "mulhalf";
-      readonly rd: number;
-      readonly rn: number;
-      readonly rm: number;
-      readonly ra?: number;
-      readonly nTop: boolean;
-      readonly mTop: boolean;
-    };
 type BitInstruction =
   | {
       readonly kind: "extend";
