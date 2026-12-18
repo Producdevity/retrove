@@ -113,6 +113,7 @@ async function launch(
       pushPool: () => ownership.poolPush(),
       popPool: ownership.poolPop,
       loadMainNib: (app) => late.nibs().main(app),
+      loadMainStoryboard: (app) => frameworks.input.launchStoryboard(app),
       connectInput: () => frameworks.input.connect(),
       launched: () => application.lifecycle.launched(),
       activate: () => application.lifecycle.start(visibility),

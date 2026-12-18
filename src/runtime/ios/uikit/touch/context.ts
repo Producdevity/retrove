@@ -1,3 +1,5 @@
+import type { Storyboards } from "../storyboard/storyboards";
+import type { NibLoader } from "../nib/instantiate";
 import type { CoreGraphics } from "../../../graphics/core-graphics/coregraphics";
 import type { Diagnostic, IpaArchive } from "../../package/ipa";
 import type { GuestArguments, HostResult } from "../../objc/host";
@@ -70,7 +72,7 @@ export interface TouchParams {
   getCoreGraphics: () => CoreGraphics | undefined;
   getOrientation: () => number;
   diagnostic?: Diagnostic | undefined;
-  loadNib: (name: string, owner: number, bundle: number) => Promise<number>;
+  nibs: () => Pick<NibLoader, "named" | "file" | "storyboard">;
   readFile: (path: string) => Promise<Uint8Array | undefined>;
   currentThread?: (() => number) | undefined;
   /** Sends a message whose result is a structure and returns that structure's words. */
@@ -198,6 +200,7 @@ export interface Services {
   controllerTree: Late<ControllerTree>;
   appearance: Late<ViewAppearance>;
   autoLayout: Late<AutoLayout>;
+  storyboards: Late<Storyboards>;
 }
 export function createServices(): Services {
   return {
@@ -226,6 +229,7 @@ export function createServices(): Services {
     controllerTree: new Late("UIKit controller tree"),
     appearance: new Late("UIKit view appearance"),
     autoLayout: new Late("UIKit Auto Layout"),
+    storyboards: new Late("UIKit storyboards"),
   };
 }
 export interface TouchBase extends TouchParams {

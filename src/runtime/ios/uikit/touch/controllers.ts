@@ -37,7 +37,11 @@ export function installControllerViews(ctx: UiContext): void {
     retain,
     send,
     release: releaseFromHost,
-    load: (name, owner, bundle) => ctx.loadNib(name, owner, bundle),
+    load: (name, owner, bundle) => ctx.nibs().named(name, owner, bundle),
+    loadFile: (path, owner) =>
+      ctx.nibs().file(path, owner, ctx.services.storyboards.get().externals(owner)),
+    directory: () => ctx.services.storyboards.get().directory(),
+    decoded: (self, coder) => ctx.services.storyboards.get().decoded(self, coder),
   });
   ctx.services.controllerNibs.set(nibs);
   method(CONTROLLER_CLASS, false, "setView:", async (self, args) => {
@@ -66,6 +70,7 @@ export function installControllerViews(ctx: UiContext): void {
       await releaseFromHost(view);
     }
     await nibs.dispose(self);
+    await ctx.services.storyboards.get().forget(self);
     return ctx.deallocObject(self);
   });
   method(CONTROLLER_CLASS, false, "view", async (self) => {

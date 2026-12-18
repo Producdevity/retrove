@@ -64,8 +64,7 @@ function installInput(core: ObjcCore, application: Application): TouchUIKit {
     selectorName: memory.cString,
     read: memory.read,
     readBytes: memory.bytes,
-    loadNib: (name: string, owner: number, bundle: number) =>
-      late.nibs().named(name, owner, bundle),
+    nibs: late.nibs,
     readFile: (path: string) => late.files().contents(strings.string(path)),
     graphics: platform.graphics,
     signal: platform.signal,

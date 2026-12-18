@@ -1,4 +1,3 @@
-import { ExceptionName, GuestRaise } from "../../foundation/exceptions";
 import { Argument } from "../../objc/host";
 import { truthy } from "../gesture/arbitration";
 import { Orientation, initialOrientation, supportedOrientationMask } from "../screen";
@@ -24,6 +23,7 @@ const EDIT_TOGGLE = "_toggleEditing:";
 
 const ROWS: readonly StoredRow[] = [
   { kind: "word", name: "automaticallyAdjustsScrollViewInsets", fallback: YES },
+  { kind: "object", name: "storyboard" },
   { kind: "word", name: "definesPresentationContext" },
   { kind: "word", name: "providesPresentationContextTransitionStyle" },
   { kind: "word", name: "modalInPopover", getter: "isModalInPopover" },
@@ -65,7 +65,6 @@ const NO_OPS = [
 /** Properties with no object behind them in a page: no storyboard, split view or search. */
 const NIL_PROPERTIES = [
   "splitViewController",
-  "storyboard",
   "searchDisplayController",
   "transitionCoordinator",
   "restorationParent",
@@ -113,12 +112,6 @@ export function installControllerProperties(ctx: UiContext): void {
   method(CONTROLLER, true, "attemptRotationToDeviceOrientation", () => undefined);
   method(CONTROLLER, false, "preferredStatusBarStyle", () => NO);
   method(CONTROLLER, false, "preferredStatusBarUpdateAnimation", () => FADE);
-  method(CONTROLLER, false, "performSegueWithIdentifier:sender:", (_, args) => {
-    throw new GuestRaise(
-      ExceptionName.InvalidArgument,
-      `Receiver has no segue with identifier '${ctx.text(args(Argument.First))}'`,
-    );
-  });
   installEditing(ctx);
 }
 
