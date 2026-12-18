@@ -267,8 +267,6 @@ export function extendedAudioFiles(
       _ExtAudioFileGetPropertyInfo: (a) => files.propertyInfo(a),
       _ExtAudioFileGetProperty: (a) => files.property(a),
       _ExtAudioFileSetProperty: (a) => files.setProperty(a),
-      // No implemented call creates a converter, so every reference is invalid.
-      _AudioConverterSetProperty: () => AudioFileStatus.Parameter,
       _ExtAudioFileRead: (a) => files.read(a),
       _ExtAudioFileSeek: (a) => files.seek(a(0), a(1), a(Property.Size)),
       _ExtAudioFileTell: (a) => files.tell(a(0), a(1)),

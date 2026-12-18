@@ -1,3 +1,4 @@
+import { audioConverters } from "../../audio/converter/imports";
 import { audioFiles } from "../../audio/files/audio-file";
 import { extendedAudioFiles } from "../../audio/files/extended-file";
 import type { AudioFileIO } from "../../audio/files/source";
@@ -134,6 +135,7 @@ export function frameworkLayer(
   const io = audioFileIO(context, sys.funcs, objc);
   const fileAudio = audioFiles(cpu, heap, nested, io),
     extendedAudio = extendedAudioFiles(cpu, io);
+  const converters = audioConverters(cpu, heap, nested);
   const close: unknown = Object.getOwnPropertyDescriptor(fileAudio, "close")?.value;
   resources.closeAudioFiles = async () => {
     await extendedAudio.close();
@@ -141,7 +143,7 @@ export function frameworkLayer(
   };
   const dispatch = dispatchImports(cpu, heap, threads, nested, objc, gates.hostGate);
   objc.setDispatch(dispatch);
-  return { objc, cg, sounds, fileAudio, extendedAudio, dispatch };
+  return { objc, cg, sounds, fileAudio, extendedAudio, converters, dispatch };
 }
 export type FrameworkLayer = ReturnType<typeof frameworkLayer>;
 
@@ -170,7 +172,7 @@ export function collectFunctions(
 ): { funcs: Map<string, HostFunction | undefined>; words: GraphicsWords } {
   const { cpu, heap, options, threads, runner, resources } = context,
     { sys, cxx, audio, al, queues } = system,
-    { objc, dispatch, cg, sounds, fileAudio, extendedAudio } = frameworks;
+    { objc, dispatch, cg, sounds, fileAudio, extendedAudio, converters } = frameworks;
   const words: GraphicsWords = { errorFlag: 0, bindingShadow: 0 };
   const state = (): readonly [number, number] => [objc.graphicsAPI(), objc.graphicsContext()];
   const funcs = hostFunctions([
@@ -186,6 +188,7 @@ export function collectFunctions(
     sounds.funcs,
     fileAudio,
     extendedAudio.funcs,
+    converters,
     commonCrypto(cpu, heap),
     compressionImports(cpu, heap, options.signal),
     pushParserImports(cpu, heap, runner.nested),
