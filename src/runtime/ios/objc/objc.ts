@@ -1,3 +1,4 @@
+import { installBlockMethods } from "./block-methods";
 import { glkitIdentityData } from "../glkit/math/data";
 import { exceptionRaiser } from "../foundation/exceptions";
 import { installKeyValueObserving } from "./key-value-methods";
@@ -107,6 +108,7 @@ function assembleCore(
     ...{ ipa, options, platform },
   };
   installBundleMethods(core);
+  installBlockMethods(core);
   installAccessibility(core);
   return { core, emptyCache };
 }

@@ -698,7 +698,7 @@
     },
     "NSBlock": {
       "parent": "NSObject",
-      "instance": "",
+      "instance": "copy copyWithZone:",
       "class": ""
     },
     "NSBundle": {
