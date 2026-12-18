@@ -2,6 +2,7 @@ import type { GuestMemory, Heap } from "../../memory/guest-memory";
 import { ctypeImports } from "./ctype-imports";
 import { dlImports, type SymbolResolver } from "./dl-imports";
 import type { GuestImport } from "./guest-imports";
+import { libraryVersionImports } from "./library-versions";
 import { pathNameImports } from "./path-names";
 import { rand48Imports } from "./rand48";
 import { stdlibImports } from "./stdlib-imports";
@@ -31,5 +32,6 @@ export function commonLibcImports(
     ...bitScanImports(),
     ...pathNameImports(cpu, heap, errno),
     ...dlImports(cpu, heap, symbols),
+    ...libraryVersionImports(cpu),
   };
 }
