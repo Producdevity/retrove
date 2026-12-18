@@ -3,8 +3,6 @@ export const GeBits = {
   Shift: 16,
   Mask: 0xf,
   CpsrMask: 0x000f0000,
-  /** CPSR bits kept in the saved base: everything below the NZCV nibble except GE. */
-  CpsrBase: 0x0ff0ffff,
 } as const;
 
 export const geToCpsr = (ge: number): number => ((ge & GeBits.Mask) << GeBits.Shift) >>> 0;

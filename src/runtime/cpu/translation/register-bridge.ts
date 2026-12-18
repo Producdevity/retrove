@@ -1,4 +1,6 @@
-import { GeBits, geFromCpsr, geToCpsr } from "./guest-ge";
+import { CpsrBase } from "./guest-cpsr";
+import { geFromCpsr, geToCpsr } from "./guest-ge";
+import { qFromCpsr, qToCpsr } from "./guest-q";
 import type { StateLayout } from "./layout";
 
 const WORD_BYTES = 4;
@@ -14,7 +16,7 @@ const Cpsr = {
   Thumb: 0x20,
   /** IT state cannot be represented in the translated state block. */
   Unrepresentable: 0x0600fc00,
-  NonFlags: GeBits.CpsrBase,
+  NonFlags: CpsrBase,
 } as const;
 const FPSCR_NON_FLAGS = 0x0fffffff;
 const RunFast = { Mask: 0x03c00000, Value: 0x03000000 } as const;
@@ -104,6 +106,7 @@ export class RegisterBridge {
     }
     view.setUint32(layout.fpscr, fpscr, true);
     view.setUint32(layout.ge, geFromCpsr(cpsr), true);
+    view.setUint32(layout.q, qFromCpsr(cpsr), true);
     view.setUint32(layout.tls, this.#registers.read(this.#ids.threadPointer) >>> 0, true);
     this.#cpsrBase = cpsr & Cpsr.NonFlags;
     this.pc = (this.#registers.read(this.#ids.pc) | (cpsr & Cpsr.Thumb ? 1 : 0)) >>> 0;
@@ -134,6 +137,7 @@ export class RegisterBridge {
       ((this.#cpsrBase & ~Cpsr.Thumb) |
         (this.pc & 1 ? Cpsr.Thumb : 0) |
         geToCpsr(this.#view().getUint32(this.#layout().ge, true)) |
+        qToCpsr(this.#view().getUint32(this.#layout().q, true)) |
         this.#flags(this.#layout().flags)) >>>
       0
     );
