@@ -5,6 +5,7 @@ import type { Diagnostic, IpaArchive } from "../../package/ipa";
 import type { GuestArguments, HostResult } from "../../objc/host";
 import type { HostRegistrar, Implementation, StructureRegistrar } from "../../objc/registrars";
 import { Late } from "../../late";
+import type { CellStates } from "../layers";
 import type { ScreenSize } from "../screen";
 import type { installAnimationGroups } from "../animation/groups";
 import type { installBasicAnimations } from "../animation/basic";
@@ -175,6 +176,7 @@ export function createTouchState(): TouchState {
 }
 
 export interface Services {
+  cellStates: Late<CellStates>;
   animationGroups: Late<ReturnType<typeof installAnimationGroups>>;
   basicAnimations: Late<ReturnType<typeof installBasicAnimations>>;
   transactions: Late<ReturnType<typeof installTransactions>>;
@@ -204,6 +206,7 @@ export interface Services {
 }
 export function createServices(): Services {
   return {
+    cellStates: new Late("UIKit emitter cells"),
     animationGroups: new Late("UIKit animation groups"),
     basicAnimations: new Late("UIKit basic animations"),
     transactions: new Late("UIKit transactions"),

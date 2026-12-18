@@ -13,7 +13,7 @@ const DEFAULT_FONT_SIZE = 12;
 const NATURAL_ALIGNMENT = 4;
 
 /** A UIColor as a CSS color. */
-export function cssColor(host: UIKitHost, pointer: number): string {
+export function cssColor(host: Pick<UIKitHost, "read">, pointer: number): string {
   if (!pointer) return "black";
   const channel = (field: number): number =>
     Math.min(1, Math.max(0, floatFromBits(host.read(pointer + field * WORD_BYTES))));
@@ -41,7 +41,7 @@ const BASE: Style = {
 
 /** Reads the attribute objects of each run into the values layout and drawing need. */
 export async function styledRuns(
-  host: UIKitHost,
+  host: Pick<UIKitHost, "read" | "send">,
   fonts: Fonts,
   styles: TextStyles,
   model: AttributedText,

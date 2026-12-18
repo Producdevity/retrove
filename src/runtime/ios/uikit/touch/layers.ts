@@ -8,6 +8,8 @@ import { installLayerProperties } from "../layer-properties";
 import { installLayerFactory, installLayerTree } from "../layer";
 import { installLayerExtras, releaseLayerExtras } from "../layer-extras";
 import { installLayerSubclasses } from "../layer-subclasses";
+import { CellStates, installDrawingLayers } from "../layers";
+import { classPointer } from "./context";
 import { installLayerHierarchy } from "./layer-hierarchy";
 import type { TouchUiHost } from "./ui-host";
 import type { UiContext } from "./context";
@@ -134,6 +136,19 @@ function installLayerStorage(
     changed: (self) =>
       applyAnimation(layerGeometry(self), "layoutAnimation", transactions.context()),
   });
+  const cells = new CellStates();
+  ctx.services.cellStates.set(cells);
+  installDrawingLayers(
+    {
+      ...uiHost,
+      ...graphics,
+      view: data,
+      graphics: ctx.getCoreGraphics,
+      classNamed: (name) => classPointer(ctx.names, name),
+      isObject: (pointer) => ctx.helpers.responds(pointer, "retain"),
+    },
+    cells,
+  );
 }
 
 /** The part of a layer its clipping ancestors leave visible, and drawing a layer tree. */

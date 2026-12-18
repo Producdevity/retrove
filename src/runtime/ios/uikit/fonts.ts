@@ -53,14 +53,22 @@ export class Fonts {
     this.objects.set(pointer, font);
     return this.host.autorelease(pointer);
   }
+  has(pointer: number): boolean {
+    return this.objects.has(pointer);
+  }
   async named(name: string, size: number): Promise<number> {
+    const font = await this.resolve(name, size);
+    return font ? this.create(font) : 0;
+  }
+  /** The font a PostScript or bundled font name stands for, if there is one. */
+  async resolve(name: string, size: number): Promise<Font | undefined> {
     await (this.loading ??= this.load());
     const family = this.families.get(name.toLowerCase());
-    if (family) return this.create({ ...defaultFont, name, family, size });
+    if (family) return { ...defaultFont, name, family, size };
     if (
       /^(Helvetica(?:Neue)?|Arial|Courier|TimesNewRoman)(?:-(Bold|Italic|BoldItalic))?$/.test(name)
     ) {
-      return this.create({
+      return {
         ...defaultFont,
         name,
         size,
@@ -71,9 +79,9 @@ export class Fonts {
             : "sans-serif",
         weight: name.includes("Bold") ? "bold" : "normal",
         style: name.includes("Italic") ? "italic" : "normal",
-      });
+      };
     }
-    return 0;
+    return undefined;
   }
   private async load(): Promise<void> {
     const declared: unknown = this.host.ipa.info.UIAppFonts;

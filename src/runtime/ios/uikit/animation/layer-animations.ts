@@ -3,6 +3,8 @@ import type { FoundationHost } from "../../objc/host";
 import {
   CONTENTS_KEY_PATH,
   modelValue,
+  sameNumbers,
+  storedValue,
   type Presented,
   type PresentedLayer,
   type Track,
@@ -153,11 +155,13 @@ export class LayerAnimations {
       );
       return frames.length ? { keyPath, frames, times } : undefined;
     }
-    const current = modelValue(host.layer(layer), keyPath);
+    const own = modelValue(host.layer(layer), keyPath);
+    const current = own ?? storedValue(host.picture(layer), keyPath);
     if (current === undefined) return undefined;
+    const stored = own === undefined ? { stored: true } : {};
     if (state.values) {
       const frames = await this.#numbers(state.values);
-      return frames.length ? { keyPath, frames, times } : undefined;
+      return frames.length ? { keyPath, frames, times, ...stored } : undefined;
     }
     const by = byValue ? await this.#number(byValue) : undefined;
     const to = toValue ? await this.#number(toValue) : undefined;
@@ -167,7 +171,7 @@ export class LayerAnimations {
         ? to - by
         : current;
     const end = to ?? (by === undefined ? current : from + by);
-    return { keyPath, frames: [from, end], times: [] };
+    return { keyPath, frames: [from, end], times: [], ...stored };
   }
 
   #present(): void {
@@ -181,7 +185,7 @@ export class LayerAnimations {
     }
     for (const layer of new Set([...this.#shown.keys(), ...shown.keys()])) {
       const values = shown.get(layer);
-      if (layer.presented?.contents !== values?.contents)
+      if (layer.presented?.contents !== values?.contents || !sameNumbers(layer.presented, values))
         Object.assign(layer, { needsDisplay: true });
       if (values) layer.presented = values;
       else delete layer.presented;

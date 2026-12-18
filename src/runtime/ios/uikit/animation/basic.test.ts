@@ -23,6 +23,7 @@ const setup = () => {
       [52, AnimationSymbols._kCAFillModeForwards],
       [53, "transform.rotation.z"],
       [54, "contents"],
+      [55, "strokeEnd"],
     ]),
     layer: PresentedLayer & { needsDisplay?: boolean } = {
       alpha: 1,
@@ -141,6 +142,21 @@ test("picture keyframes repeat forever without keeping their layer alive", async
   await animations.forget(LAYER);
   expect(layer.presented).toBeUndefined();
   expect(references.get(animation)).toBe(0);
+});
+
+test("a stored layer value such as strokeEnd animates from its model value", async () => {
+  const { call, create, layer, pass } = setup();
+  layer.extras = { numbers: new Map([["strokeEnd", [1]]]) };
+  const animation = await create(55);
+  await call("-[CAAnimation setDuration:]", animation, 0, 0x3fe00000);
+  await call("-[CAAnimation setToValue:]", animation, 60);
+  await call("-[CALayer addAnimation:forKey:]", LAYER, animation, 0);
+  await pass(250);
+  expect(layer.presented?.numbers?.get("strokeEnd")).toBeCloseTo(0.5);
+  expect(layer.needsDisplay).toBe(true);
+  expect(layer.alpha).toBe(1);
+  await pass(250);
+  expect(layer.presented).toBeUndefined();
 });
 
 test("attached keys identify an animation", async () => {
