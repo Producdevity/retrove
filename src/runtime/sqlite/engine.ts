@@ -10,6 +10,7 @@ export const SqliteCode = {
   Row: 100,
   Done: 101,
 } as const;
+export const SQLITE_VERSION = "3.54.1";
 export const OpenFlag = { ReadOnly: 1, ReadWrite: 2, Create: 4 } as const;
 /** sqlite3_deserialize flags: the database owns and may grow the buffer. */
 const Deserialize = { FreeOnClose: 1, Resizeable: 2, ReadOnly: 4 } as const;
@@ -42,6 +43,12 @@ export class SqliteEngine {
     if (typeof result !== "bigint")
       throw new Error(`SQLite ${name} did not return a 64-bit value.`);
     return result;
+  }
+  /** The module's indirect function table, where SQLite looks up callbacks. */
+  get table(): WebAssembly.Table {
+    const table = this.module.wasm.exports.__indirect_function_table;
+    if (!(table instanceof WebAssembly.Table)) throw new Error("SQLite lacks a function table.");
+    return table;
   }
   allocate(bytes: number): number {
     const pointer = this.module.wasm.alloc(Math.max(1, bytes));

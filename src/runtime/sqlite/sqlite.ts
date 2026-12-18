@@ -12,6 +12,7 @@ export function guestSqlite(
   heap: Pick<Heap, "alloc" | "free" | "string">,
   sys: GuestLibc,
   nested: SqliteHost["callGuest"],
+  nestedSync: SqliteHost["callGuestSync"],
   diagnostic: Diagnostic,
 ): SqliteImports {
   const { readFile, writeFile } = guestFiles(cpu, heap, sys);
@@ -30,6 +31,7 @@ export function guestSqlite(
     readFile,
     writeFile,
     callGuest: (implementation, args) => nested(implementation, args),
+    callGuestSync: (implementation, args) => nestedSync(implementation, args),
     engine: loadSqlite,
     warn: (message, details) => diagnostic("warn", "sqlite", message, details),
   });

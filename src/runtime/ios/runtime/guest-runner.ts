@@ -43,6 +43,8 @@ export class GuestRunner {
   #lastYield = 0;
   #lastService = 0;
   readonly nested: RuntimeCall;
+  /** Runs guest code to completion without yielding, for callbacks a synchronous host function waits on. */
+  readonly nestedSync: (entry: number, args: readonly number[]) => number;
   constructor(
     readonly cpu: GuestCPU,
     readonly threads: GuestThreads,
@@ -53,6 +55,7 @@ export class GuestRunner {
     private readonly signal: AbortSignal | undefined,
   ) {
     this.nested = nestedCall(this);
+    this.nestedSync = (entry, args) => this.#callSync(entry, args);
   }
   /** Guest code may run from here on, with `startup`'s stack as the base of every call. */
   begin(startup: Startup): void {
@@ -110,6 +113,41 @@ export class GuestRunner {
           throw error;
         pc = error.restore(cpu);
       }
+    }
+  }
+  #callSync(entry: number, args: readonly number[]): number {
+    const { cpu } = this;
+    const state = cpu.saveState();
+    const sp =
+      Math.floor(
+        (cpu.getReg(Register.Sp) - Math.max(MIN_NESTED_FRAME, args.length * WORD_BYTES)) /
+          STACK_ALIGNMENT,
+      ) * STACK_ALIGNMENT;
+    if (sp < this.threads.stackBottom) {
+      cpu.freeState(state);
+      throw Error("Guest stack exhausted");
+    }
+    try {
+      cpu.setReg(Register.Sp, sp);
+      cpu.setReg(Register.Lr, RETURN);
+      for (const [i, arg] of args.entries()) {
+        if (i < Register.Arguments) cpu.setReg(i, arg);
+        else write32(cpu, sp + (i - Register.Arguments) * WORD_BYTES, arg);
+      }
+      for (let pc = entry; ;) {
+        const result = this.step(pc);
+        if (result instanceof Promise) {
+          result.catch(() => undefined);
+          throw Error("Guest callback needed to wait inside a synchronous host call");
+        }
+        if (!result.done && result.unwind) throw result.unwind;
+        if (result.done) return result.value;
+        if (result.wait) throw Error("Guest callback blocked inside a synchronous host call");
+        pc = result.pc;
+      }
+    } finally {
+      cpu.restoreState(state);
+      cpu.freeState(state);
     }
   }
   async #block(wait: () => unknown): Promise<void> {

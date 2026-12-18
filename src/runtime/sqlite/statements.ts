@@ -1,6 +1,7 @@
 import type { GuestArguments } from "../ios/objc/host";
 import { SqliteCode, TRANSIENT } from "./engine";
 import type { SqliteObjects, Statement } from "./connections";
+import { doubleBits, doubleFrom, int64 } from "./numbers";
 
 type Result = number | bigint | Promise<number | bigint>;
 export type SqliteImports = Record<string, (args: GuestArguments) => Result>;
@@ -9,25 +10,7 @@ const Arg = { First: 0, Second: 1, Third: 2, Fourth: 3, Fifth: 4, Sixth: 5 } as 
 /** SQLITE_STATIC and SQLITE_TRANSIENT; any other destructor is a guest function. */
 const STATIC_DESTRUCTOR = 0;
 const TRANSIENT_DESTRUCTOR = 0xffffffff;
-const WORD_BITS = 32n;
-const DOUBLE_BYTES = 8;
-const HALVES = 2;
 const PREPARE_V3 = "sqlite3_prepare_v3";
-
-function int64(low: number, high: number): bigint {
-  return BigInt.asIntN(INT64_BITS, (BigInt(high >>> 0) << WORD_BITS) | BigInt(low >>> 0));
-}
-function doubleFrom(low: number, high: number): number {
-  const view = new DataView(new ArrayBuffer(DOUBLE_BYTES));
-  view.setUint32(0, low >>> 0, true);
-  view.setUint32(DOUBLE_BYTES / HALVES, high >>> 0, true);
-  return view.getFloat64(0, true);
-}
-function doubleBits(value: number): bigint {
-  const view = new DataView(new ArrayBuffer(DOUBLE_BYTES));
-  view.setFloat64(0, value, true);
-  return view.getBigUint64(0, true);
-}
 
 /** Statement preparation, stepping and finalization. */
 export function statementImports(ready: () => SqliteObjects): SqliteImports {
@@ -104,27 +87,46 @@ type WithStatement = (
   missing?: number,
 ) => (a: GuestArguments) => Result;
 
+export type BindBuffer = "sqlite3_bind_text" | "sqlite3_bind_blob";
+
+/** Binds guest text or a blob; a `length` below zero means a NUL-terminated string. */
+export async function bindBuffer(
+  { engine, host }: SqliteObjects,
+  statement: Statement,
+  name: BindBuffer,
+  index: number,
+  pointer: number,
+  length: number,
+  destructor: number,
+): Promise<number> {
+  if (!pointer) return engine.number("sqlite3_bind_null", statement.stmt, index);
+  const bytes =
+    length < 0 && name === "sqlite3_bind_text"
+      ? host.cString(pointer)
+      : host.readBytes(pointer, Math.max(0, length));
+  const copy = engine.allocate(bytes.length);
+  engine.write(copy, bytes);
+  const code = engine.number(name, statement.stmt, index, copy, bytes.length, TRANSIENT);
+  engine.free(copy);
+  const release = destructor >>> 0;
+  if (release !== STATIC_DESTRUCTOR && release !== TRANSIENT_DESTRUCTOR)
+    await host.callGuest(release, [pointer]);
+  return code;
+}
+
 function bindImports(withStatement: WithStatement): SqliteImports {
-  const bindBytes = (name: "sqlite3_bind_text" | "sqlite3_bind_blob") => (a: GuestArguments) =>
-    withStatement(async (statement, objects) => {
-      const { engine, host } = objects,
-        index = a(Arg.Second),
-        pointer = a(Arg.Third),
-        length = a(Arg.Fourth) | 0;
-      if (!pointer) return engine.number("sqlite3_bind_null", statement.stmt, index);
-      const bytes =
-        length < 0 && name === "sqlite3_bind_text"
-          ? host.cString(pointer)
-          : host.readBytes(pointer, Math.max(0, length));
-      const copy = engine.allocate(bytes.length);
-      engine.write(copy, bytes);
-      const code = engine.number(name, statement.stmt, index, copy, bytes.length, TRANSIENT);
-      engine.free(copy);
-      const destructor = a(Arg.Fifth) >>> 0;
-      if (destructor !== STATIC_DESTRUCTOR && destructor !== TRANSIENT_DESTRUCTOR)
-        await host.callGuest(destructor, [pointer]);
-      return code;
-    })(a);
+  const bindBytes = (name: BindBuffer) => (a: GuestArguments) =>
+    withStatement((statement, objects) =>
+      bindBuffer(
+        objects,
+        statement,
+        name,
+        a(Arg.Second),
+        a(Arg.Third),
+        a(Arg.Fourth) | 0,
+        a(Arg.Fifth),
+      ),
+    )(a);
   const simple =
     (use: (statement: Statement, objects: SqliteObjects, a: GuestArguments) => number) =>
     (a: GuestArguments) =>

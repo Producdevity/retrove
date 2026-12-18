@@ -9,6 +9,7 @@ import { UIKIT_TIME_INTERVALS } from "../uikit/exported-symbols";
 import type { ObjcCore } from "./core";
 import { exportedStringNames } from "./exported-strings";
 import type { FoundationObjects } from "./late-bindings";
+import { SQLITE_VERSION } from "../../sqlite/engine";
 import { MINIMUM_INSTANCE_SIZE } from "./class-registry";
 import { BLOCK_KINDS } from "./root-object";
 
@@ -31,8 +32,12 @@ const DOUBLE_CONSTANTS = new Map<string, number>([
 const INTEGER_CONSTANTS = new Map<string, number>([
   ["_UIBackgroundTaskInvalid", 0],
   ["_kSecRandomDefault", 0],
+  ["_sqlite3_data_directory", 0],
+  ["_sqlite3_temp_directory", 0],
   ...Object.entries(AddressBookProperties),
 ]);
+/** Data symbols that are character arrays: the symbol's address holds the bytes. */
+const TEXT_DATA = new Map<string, string>([["_sqlite3_version", SQLITE_VERSION]]);
 const CONSTANT_STRING_CLASS = "___CFConstantStringClassReference";
 const EMPTY_CLASS_DATA = ["__objc_empty_cache", "__objc_empty_vtable"];
 /** The data symbols resolved by name alone; classes and geometry constants have their own tables. */
@@ -41,6 +46,7 @@ export function dataSymbolNames(): string[] {
     ...BOOLEANS.keys(),
     ...DOUBLE_CONSTANTS.keys(),
     ...INTEGER_CONSTANTS.keys(),
+    ...TEXT_DATA.keys(),
     ...exportedStringNames().keys(),
     ...BLOCK_KINDS.map((kind) => `__NSConcrete${kind}Block`),
     CONSTANT_STRING_CLASS,
@@ -129,6 +135,11 @@ function scalarData(core: ObjcCore, sources: DataSources) {
     const integer = INTEGER_CONSTANTS.get(name);
     if (integer !== undefined)
       return integers(name, WORD_BYTES, (slot) => memory.write(slot, integer));
+    const characters = TEXT_DATA.get(name);
+    if (characters !== undefined)
+      return integers(name, characters.length + 1, (slot) =>
+        memory.writeBytes(slot, new TextEncoder().encode(characters)),
+      );
     return sources.networkData(name);
   };
 }

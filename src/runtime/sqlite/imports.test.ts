@@ -1,53 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
-import initialize from "../../../web/vendor/sqlite3-node.mjs";
-import { SqliteEngine } from "./engine";
-import { sqliteImports } from "./imports";
+import { guest } from "./test-host";
 
-const engine = initialize({ print: () => undefined, printErr: () => undefined }).then(
-  (module) => new SqliteEngine(module),
-);
 const Code = { Ok: 0, Row: 100, Done: 101 } as const;
-
-function guest(files: Map<string, Uint8Array>) {
-  const memory = new Uint8Array(1 << 20);
-  const view = new DataView(memory.buffer);
-  let next = 0x100;
-  const allocate = (bytes: number) => {
-    const pointer = next;
-    next += (bytes + 15) & ~15;
-    return pointer;
-  };
-  const callbacks: number[][] = [];
-  const warnings: { message: string; details: Record<string, unknown> }[] = [];
-  const imports = sqliteImports({
-    read: (pointer) => view.getUint32(pointer, true),
-    write: (pointer, value) => view.setUint32(pointer, value >>> 0, true),
-    readBytes: (pointer, length) => memory.slice(pointer, pointer + length),
-    writeBytes: (pointer, bytes) => memory.set(bytes, pointer),
-    cString: (pointer) => memory.slice(pointer, memory.indexOf(0, pointer)),
-    allocate,
-    free: () => undefined,
-    readFile: async (path) => files.get(path),
-    writeFile: async (path, bytes) => void files.set(path, bytes),
-    callGuest: async (_function, args) => {
-      callbacks.push([...args]);
-      return 0;
-    },
-    engine: () => engine,
-    warn: (message, details) => warnings.push({ message, details }),
-  });
-  const text = (value: string) => {
-    const bytes = new TextEncoder().encode(value);
-    const pointer = allocate(bytes.length + 1);
-    memory.set(bytes, pointer);
-    return pointer;
-  };
-  const string = (pointer: number) =>
-    new TextDecoder().decode(memory.slice(pointer, memory.indexOf(0, pointer)));
-  const call = async (name: string, ...values: number[]) =>
-    await imports[name]?.((index) => values[index] ?? 0);
-  return { call, text, string, view, allocate, callbacks, warnings };
-}
 
 describe("libsqlite3", () => {
   it("stores rows in the guest file and reads them back after reopening", async () => {
