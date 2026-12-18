@@ -45,6 +45,7 @@ export class TaskFlow {
     });
   }
   private async transfer(task: Task): Promise<LoadResult> {
+    if (task.resume) return this.failed(task, NSURL_ERROR.CannotDecodeRawData, undefined);
     const url = this.ctx.state.requests.get(task.current);
     const target = url === undefined ? undefined : this.ctx.state.urls.get(url);
     const supported = !!target && SUPPORTED_REQUEST_PROTOCOLS.includes(target.protocol);

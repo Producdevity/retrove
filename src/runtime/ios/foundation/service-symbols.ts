@@ -28,10 +28,6 @@ export const SERVICE_SELF_NAMED = [
   "NSNegateBooleanTransformerName",
   "NSUnarchiveFromDataTransformerName",
   "NSKeyedUnarchiveFromDataTransformerName",
-  "NSDecimalNumberDivideByZeroException",
-  "NSDecimalNumberExactnessException",
-  "NSDecimalNumberOverflowException",
-  "NSDecimalNumberUnderflowException",
 ] as const;
 /** Exported 64 bit integer constants. */
 export const LONG_CONSTANTS = new Map<string, bigint>([

@@ -22,6 +22,11 @@ import { installUuids } from "./host/install-identifiers";
 import { installLocales, installNullAndJson } from "./host/install-json-locale";
 import { installLocaleExtras } from "./host/install-locale-extras";
 import { installNotifications } from "./host/install-notifications";
+import { installDecimalOperations } from "./decimal/operations";
+import { installProgress } from "./progress/bindings";
+import { installByteCountFormatter } from "./byte-count-formatter";
+import { installUndoManager } from "./undo/bindings";
+import { installValueTransformers } from "./value-transformers";
 import { installNumberHosts } from "./host/install-numbers";
 import { createLoader, installConnections, installResponses } from "./host/install-responses";
 import { installOperationService, installRequestObjects } from "./host/install-requests";
@@ -76,6 +81,11 @@ function createBase(params: FoundationParams): FoundationBase {
 
 function installAll(ctx: FoundationContext) {
   installNumberHosts(ctx);
+  installDecimalOperations(ctx);
+  installProgress(ctx);
+  installValueTransformers(ctx);
+  installUndoManager(ctx);
+  installByteCountFormatter(ctx);
   installDictionaries(ctx);
   installEnumerators(ctx);
   installArrayBlocksAndRanges(ctx);

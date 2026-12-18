@@ -26,6 +26,8 @@ export interface TaskRequest {
   readonly handler: number;
   readonly body: number;
   readonly expectedSend: bigint;
+  /** The task resumes a download from data the app supplied. */
+  readonly resume?: boolean;
 }
 
 /** NSURLSession objects and the tasks they own. */
@@ -75,8 +77,9 @@ export class Sessions {
       id: session.nextId++,
       kind: request.kind,
       session,
-      original: ctx.retain(request.request),
-      current: ctx.retain(request.request),
+      original: request.request ? ctx.retain(request.request) : 0,
+      current: request.request ? ctx.retain(request.request) : 0,
+      resume: !!request.resume,
       handler,
       body: request.body ? ctx.retain(request.body) : 0,
       state: TaskState.Suspended,

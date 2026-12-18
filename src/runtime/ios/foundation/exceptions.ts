@@ -37,6 +37,10 @@ export const ExceptionName = {
   InvalidArchiveOperation: "NSInvalidArchiveOperationException",
   InvalidUnarchiveOperation: "NSInvalidUnarchiveOperationException",
   UndefinedKey: "NSUndefinedKeyException",
+  DecimalDivideByZero: "NSDecimalNumberDivideByZeroException",
+  DecimalExactness: "NSDecimalNumberExactnessException",
+  DecimalOverflow: "NSDecimalNumberOverflowException",
+  DecimalUnderflow: "NSDecimalNumberUnderflowException",
 } as const;
 /** Exported NSString symbols for every exception name. */
 export const ExceptionSymbols: Readonly<Record<string, string>> = Object.fromEntries(

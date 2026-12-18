@@ -696,6 +696,11 @@
       "instance": "URLForAuxiliaryExecutable: URLForResource:withExtension: URLForResource:withExtension:subdirectory: URLForResource:withExtension:subdirectory:localization: URLsForResourcesWithExtension:subdirectory: URLsForResourcesWithExtension:subdirectory:localization: appStoreReceiptURL builtInPlugInsPath builtInPlugInsURL bundleIdentifier bundlePath bundleURL classNamed: developmentLocalization executableArchitectures executablePath executableURL infoDictionary initWithPath: initWithURL: isLoaded load loadAndReturnError: loadNibNamed:owner:options: localizations localizedInfoDictionary localizedStringForKey:value:table: objectForInfoDictionaryKey: pathForAuxiliaryExecutable: pathForResource:ofType: pathForResource:ofType:inDirectory: pathForResource:ofType:inDirectory:forLocalization: pathsForResourcesOfType:inDirectory: pathsForResourcesOfType:inDirectory:forLocalization: preferredLocalizations preflightAndReturnError: principalClass privateFrameworksPath privateFrameworksURL resourcePath resourceURL sharedFrameworksPath sharedFrameworksURL sharedSupportPath sharedSupportURL unload",
       "class": "URLForResource:withExtension:subdirectory:inBundleWithURL: URLsForResourcesWithExtension:subdirectory:inBundleWithURL: allBundles allFrameworks bundleForClass: bundleWithIdentifier: bundleWithPath: bundleWithURL: mainBundle pathForResource:ofType:inDirectory: pathsForResourcesOfType:inDirectory: preferredLocalizationsFromArray: preferredLocalizationsFromArray:forPreferences:"
     },
+    "NSByteCountFormatter": {
+      "parent": "NSFormatter",
+      "instance": "allowedUnits allowsNonnumericFormatting countStyle dealloc includesActualByteCount includesCount includesUnit init isAdaptive setAdaptive: setAllowedUnits: setAllowsNonnumericFormatting: setCountStyle: setIncludesActualByteCount: setIncludesCount: setIncludesUnit: setZeroPadsFractionDigits: stringForObjectValue: stringFromByteCount: zeroPadsFractionDigits",
+      "class": "stringFromByteCount:countStyle:"
+    },
     "NSCache": {
       "parent": "NSObject",
       "instance": "countLimit dealloc delegate evictsObjectsWithDiscardedContent init name objectForKey: removeAllObjects removeObjectForKey: setCountLimit: setDelegate: setEvictsObjectsWithDiscardedContent: setName: setObject:forKey: setObject:forKey:cost: setTotalCostLimit: totalCostLimit",
@@ -768,8 +773,13 @@
     },
     "NSDecimalNumber": {
       "parent": "NSNumber",
-      "instance": "description getValue: initWithMantissa:exponent:isNegative: initWithString: initWithString:locale: intValue integerValue longLongValue longValue objCType stringValue unsignedIntValue unsignedIntegerValue unsignedLongLongValue unsignedLongValue",
-      "class": "decimalNumberWithMantissa:exponent:isNegative: decimalNumberWithString: decimalNumberWithString:locale: notANumber one zero"
+      "instance": "compare: decimalNumberByAdding: decimalNumberByAdding:withBehavior: decimalNumberByDividingBy: decimalNumberByDividingBy:withBehavior: decimalNumberByMultiplyingBy: decimalNumberByMultiplyingBy:withBehavior: decimalNumberByMultiplyingByPowerOf10: decimalNumberByMultiplyingByPowerOf10:withBehavior: decimalNumberByRaisingToPower: decimalNumberByRaisingToPower:withBehavior: decimalNumberByRoundingAccordingToBehavior: decimalNumberBySubtracting: decimalNumberBySubtracting:withBehavior: description descriptionWithLocale: getValue: initWithMantissa:exponent:isNegative: initWithString: initWithString:locale: intValue integerValue longLongValue longValue objCType stringValue unsignedIntValue unsignedIntegerValue unsignedLongLongValue unsignedLongValue",
+      "class": "decimalNumberWithMantissa:exponent:isNegative: decimalNumberWithString: decimalNumberWithString:locale: defaultBehavior maximumDecimalNumber minimumDecimalNumber notANumber one setDefaultBehavior: zero"
+    },
+    "NSDecimalNumberHandler": {
+      "parent": "NSObject",
+      "instance": "dealloc exceptionDuringOperation:error:leftOperand:rightOperand: initWithRoundingMode:scale:raiseOnExactness:raiseOnOverflow:raiseOnUnderflow:raiseOnDivideByZero: roundingMode scale",
+      "class": "decimalNumberHandlerWithRoundingMode:scale:raiseOnExactness:raiseOnOverflow:raiseOnUnderflow:raiseOnDivideByZero: defaultDecimalNumberHandler"
     },
     "NSDictionary": {
       "parent": "NSObject",
@@ -805,6 +815,11 @@
       "parent": "NSObject",
       "instance": "URLForDirectory:inDomain:appropriateForURL:create:error: URLForPublishingUbiquitousItemAtURL:expirationDate:error: URLForUbiquityContainerIdentifier: URLsForDirectory:inDomains: attributesOfFileSystemForPath:error: attributesOfItemAtPath:error: changeCurrentDirectoryPath: componentsToDisplayForPath: containerURLForSecurityApplicationGroupIdentifier: contentsAtPath: contentsEqualAtPath:andPath: contentsOfDirectoryAtPath:error: contentsOfDirectoryAtURL:includingPropertiesForKeys:options:error: copyItemAtPath:toPath:error: copyItemAtURL:toURL:error: createDirectoryAtPath:attributes: createDirectoryAtPath:withIntermediateDirectories:attributes:error: createDirectoryAtURL:withIntermediateDirectories:attributes:error: createFileAtPath:contents:attributes: createSymbolicLinkAtPath:pathContent: createSymbolicLinkAtPath:withDestinationPath:error: createSymbolicLinkAtURL:withDestinationURL:error: currentDirectoryPath delegate destinationOfSymbolicLinkAtPath:error: directoryContentsAtPath: displayNameAtPath: enumeratorAtPath: enumeratorAtURL:includingPropertiesForKeys:options:errorHandler: evictUbiquitousItemAtURL:error: fileAttributesAtPath:traverseLink: fileExistsAtPath: fileExistsAtPath:isDirectory: fileSystemAttributesAtPath: fileSystemRepresentationWithPath: isDeletableFileAtPath: isExecutableFileAtPath: isReadableFileAtPath: isUbiquitousItemAtURL: isWritableFileAtPath: linkItemAtPath:toPath:error: linkItemAtURL:toURL:error: moveItemAtPath:toPath:error: moveItemAtURL:toURL:error: pathContentOfSymbolicLinkAtPath: removeItemAtPath:error: removeItemAtURL:error: replaceItemAtURL:withItemAtURL:backupItemName:options:resultingItemURL:error: setAttributes:ofItemAtPath:error: setDelegate: setUbiquitous:itemAtURL:destinationURL:error: startDownloadingUbiquitousItemAtURL:error: stringWithFileSystemRepresentation:length: subpathsAtPath: subpathsOfDirectoryAtPath:error: ubiquityIdentityToken",
       "class": "defaultManager"
+    },
+    "NSFormatter": {
+      "parent": "NSObject",
+      "instance": "",
+      "class": ""
     },
     "NSGlobalBlock": {
       "parent": "NSBlock",
@@ -1046,6 +1061,11 @@
       "instance": "activeProcessorCount arguments beginActivityWithOptions:reason: endActivity: environment globallyUniqueString hostName operatingSystem operatingSystemName operatingSystemVersionString performActivityWithOptions:reason:usingBlock: physicalMemory processIdentifier processName processorCount setProcessName: systemUptime",
       "class": "processInfo"
     },
+    "NSProgress": {
+      "parent": "NSObject",
+      "instance": "becomeCurrentWithPendingUnitCount: cancel cancellationHandler completedUnitCount dealloc fractionCompleted initWithParent:userInfo: isCancellable isCancelled isFinished isIndeterminate isPausable isPaused kind localizedAdditionalDescription localizedDescription pause pausingHandler resignCurrent setCancellable: setCancellationHandler: setCompletedUnitCount: setKind: setLocalizedAdditionalDescription: setLocalizedDescription: setPausable: setPausingHandler: setTotalUnitCount: setUserInfoObject:forKey: totalUnitCount userInfo",
+      "class": "currentProgress progressWithTotalUnitCount:"
+    },
     "NSPropertyListSerialization": {
       "parent": "NSObject",
       "instance": "",
@@ -1188,7 +1208,7 @@
     },
     "NSURLSession": {
       "parent": "NSObject",
-      "instance": "configuration dataTaskWithRequest: dataTaskWithRequest:completionHandler: dataTaskWithURL: dataTaskWithURL:completionHandler: dealloc delegate delegateQueue downloadTaskWithRequest: downloadTaskWithRequest:completionHandler: downloadTaskWithURL: downloadTaskWithURL:completionHandler: finishTasksAndInvalidate flushWithCompletionHandler: getTasksWithCompletionHandler: invalidateAndCancel resetWithCompletionHandler: sessionDescription setSessionDescription: uploadTaskWithRequest:fromData: uploadTaskWithRequest:fromData:completionHandler: uploadTaskWithRequest:fromFile: uploadTaskWithRequest:fromFile:completionHandler:",
+      "instance": "configuration dataTaskWithRequest: dataTaskWithRequest:completionHandler: dataTaskWithURL: dataTaskWithURL:completionHandler: dealloc delegate delegateQueue downloadTaskWithRequest: downloadTaskWithRequest:completionHandler: downloadTaskWithResumeData: downloadTaskWithResumeData:completionHandler: downloadTaskWithURL: downloadTaskWithURL:completionHandler: finishTasksAndInvalidate flushWithCompletionHandler: getTasksWithCompletionHandler: invalidateAndCancel resetWithCompletionHandler: sessionDescription setSessionDescription: uploadTaskWithRequest:fromData: uploadTaskWithRequest:fromData:completionHandler: uploadTaskWithRequest:fromFile: uploadTaskWithRequest:fromFile:completionHandler:",
       "class": "sessionWithConfiguration: sessionWithConfiguration:delegate:delegateQueue: sharedSession"
     },
     "NSURLSessionConfiguration": {
@@ -1226,6 +1246,11 @@
       "instance": "arrayForKey: boolForKey: dataForKey: dictionaryForKey: dictionaryRepresentation doubleForKey: longLongForKey: objectForKey: removeObjectForKey: setArray:forKey: setBool:forKey: setData:forKey: setDictionary:forKey: setDouble:forKey: setLongLong:forKey: setObject:forKey: setString:forKey: stringArrayForKey: stringForKey: synchronize",
       "class": "defaultStore"
     },
+    "NSUndoManager": {
+      "parent": "NSObject",
+      "instance": "beginUndoGrouping canRedo canUndo dealloc disableUndoRegistration enableUndoRegistration endUndoGrouping groupingLevel groupsByEvent init isRedoing isUndoRegistrationEnabled isUndoing levelsOfUndo redo redoActionIsDiscardable redoActionName redoMenuItemTitle redoMenuTitleForUndoActionName: registerUndoWithTarget:selector:object: removeAllActions removeAllActionsWithTarget: runLoopModes setActionIsDiscardable: setActionName: setGroupsByEvent: setLevelsOfUndo: setRunLoopModes: undo undoActionIsDiscardable undoActionName undoMenuItemTitle undoMenuTitleForUndoActionName: undoNestedGroup",
+      "class": ""
+    },
     "NSUserDefaults": {
       "parent": "NSObject",
       "instance": "URLForKey: addSuiteNamed: arrayForKey: boolForKey: dataForKey: dictionaryForKey: dictionaryRepresentation doubleForKey: floatForKey: initWithSuiteName: initWithUser: integerForKey: objectForKey: objectIsForcedForKey: objectIsForcedForKey:inDomain: persistentDomainForName: persistentDomainNames registerDefaults: removeObjectForKey: removePersistentDomainForName: removeSuiteNamed: removeVolatileDomainForName: setBool:forKey: setDouble:forKey: setFloat:forKey: setInteger:forKey: setObject:forKey: setPersistentDomain:forName: setURL:forKey: setVolatileDomain:forName: stringArrayForKey: stringForKey: synchronize volatileDomainForName: volatileDomainNames",
@@ -1235,6 +1260,11 @@
       "parent": "NSObject",
       "instance": "CATransform3DValue CGAffineTransformValue CGPointValue CGRectValue CGSizeValue CGVectorValue UIEdgeInsetsValue UIOffsetValue copy copyWithZone: dealloc getValue: initWithBytes:objCType: isEqualToValue: nonretainedObjectValue objCType pointerValue rangeValue",
       "class": "value:withObjCType: valueWithBytes:objCType: valueWithCATransform3D: valueWithCGAffineTransform: valueWithCGPoint: valueWithCGRect: valueWithCGSize: valueWithCGVector: valueWithNonretainedObject: valueWithPointer: valueWithRange: valueWithUIEdgeInsets: valueWithUIOffset:"
+    },
+    "NSValueTransformer": {
+      "parent": "NSObject",
+      "instance": "reverseTransformedValue: transformedValue:",
+      "class": "allowsReverseTransformation setValueTransformer:forName: transformedValueClass valueTransformerForName: valueTransformerNames"
     },
     "NSXMLParser": {
       "parent": "NSObject",
@@ -1655,6 +1685,31 @@
       "parent": "NSObject",
       "instance": "_glkFrame:",
       "class": ""
+    },
+    "_NSIsNilTransformer": {
+      "parent": "NSValueTransformer",
+      "instance": "transformedValue:",
+      "class": "allowsReverseTransformation transformedValueClass"
+    },
+    "_NSIsNotNilTransformer": {
+      "parent": "NSValueTransformer",
+      "instance": "transformedValue:",
+      "class": "allowsReverseTransformation transformedValueClass"
+    },
+    "_NSKeyedUnarchiveFromDataTransformer": {
+      "parent": "NSValueTransformer",
+      "instance": "reverseTransformedValue: transformedValue:",
+      "class": "allowsReverseTransformation transformedValueClass"
+    },
+    "_NSNegateBooleanTransformer": {
+      "parent": "NSValueTransformer",
+      "instance": "reverseTransformedValue: transformedValue:",
+      "class": "allowsReverseTransformation transformedValueClass"
+    },
+    "_NSUnarchiveFromDataTransformer": {
+      "parent": "NSValueTransformer",
+      "instance": "reverseTransformedValue: transformedValue:",
+      "class": "allowsReverseTransformation transformedValueClass"
     },
     "__CFHTTPMessage": {
       "parent": "NSObject",

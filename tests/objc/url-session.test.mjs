@@ -202,3 +202,16 @@ test('background sessions only accept delegate-driven transfer tasks and uploads
   await x.turn();
   assert.equal(await x.errorCode(x.calls[0][1][3]), -1009);
 });
+
+test('download tasks made from resume data fail as undecodable', async t => {
+  const x = await setup(t), session = await x.session(), done = x.block();
+  const data = await x.send(x.cls('NSData'), 'dataWithBytes:length:', x.heap.string('resume'), 6);
+  await assert.rejects(x.send(session, 'downloadTaskWithResumeData:', 0), /resumeData is nil/);
+  const task = await x.send(session, 'downloadTaskWithResumeData:completionHandler:', data, done.pointer);
+  assert.equal(await x.send(task, 'originalRequest'), 0);
+  await x.send(task, 'resume');
+  await x.turn();
+  const [, [, location, response, error]] = x.calls.find(([pc]) => pc === Guest.Block);
+  assert.deepEqual([location, response], [0, 0]);
+  assert.equal(await x.send(error, 'code'), -1015);
+});

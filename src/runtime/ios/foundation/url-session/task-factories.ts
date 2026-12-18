@@ -26,6 +26,7 @@ const FACTORIES: readonly Factory[] = FORMS.flatMap(([selector, kind, url, body]
   { selector, kind, url, body, handler: false },
   { selector: `${selector}completionHandler:`, kind, url, body, handler: true },
 ]);
+const RESUME = "downloadTaskWithResumeData:";
 const raise = (name: string, reason: string): GuestRaise => new GuestRaise(name, reason);
 
 export function installTaskFactories(ctx: FoundationContext, sessions: Sessions): void {
@@ -62,6 +63,27 @@ export function installTaskFactories(ctx: FoundationContext, sessions: Sessions)
       if (factory.body === "data") expectedSend = await size(body, "length");
       else if (factory.body === "file") expectedSend = await fileSize(body);
       return sessions.makeTask(self, { kind: factory.kind, request, handler, body, expectedSend });
+    });
+  }
+  for (const handler of [false, true]) {
+    ctx.method(SESSION, false, handler ? `${RESUME}completionHandler:` : RESUME, (self, args) => {
+      const session = sessions.record(self);
+      if (!args(FIRST))
+        throw raise(ExceptionName.InvalidArgument, "*** -[NSURLSession]: resumeData is nil");
+      const block = handler ? args(Argument.Second) : 0;
+      if (session.background && handler)
+        throw raise(
+          ExceptionName.Generic,
+          "Completion handler blocks are not supported in background sessions. Use a delegate instead.",
+        );
+      return sessions.makeTask(self, {
+        kind: SessionClass.Download,
+        request: 0,
+        handler: block,
+        body: 0,
+        expectedSend: TRANSFER_SIZE_UNKNOWN,
+        resume: true,
+      });
     });
   }
 }
