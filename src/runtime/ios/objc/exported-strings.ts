@@ -3,6 +3,8 @@ import { ColorSymbols } from "../../graphics/core-graphics/colors/bindings";
 import { CFNetworkStrings } from "../cfnetwork/bindings";
 import { BundleKey } from "../foundation/bundle";
 import { CLOUD_STORE_CHANGED } from "../foundation/cloud-store";
+import { DEFAULTS_CHANGED } from "../foundation/user-defaults";
+import { UrlResourceKeys } from "../foundation/files/url-values";
 import { FoundationErrorSymbol } from "../foundation/errors";
 import { ExceptionSymbols } from "../foundation/exceptions";
 import { LocaleSymbols } from "../foundation/locale-components";
@@ -56,6 +58,7 @@ const SELF_NAMED = [
   ...Object.values(AuthenticationMethod),
   ProtectionSpaceType.HTTPProxy,
   CLOUD_STORE_CHANGED,
+  DEFAULTS_CHANGED,
 ] as const;
 const RENAMED = [
   ["kEAGLColorFormatRGB565", "RGB565"],
@@ -133,7 +136,7 @@ export function exportedStringNames(): Map<string, string> {
   for (const name of SELF_NAMED) names.set(symbol(name), name);
   for (const [name, value] of RENAMED) names.set(symbol(name), value);
   for (const name of GAME_SERVICES) names.set(symbol(name), name);
-  for (const name of FILES_AND_METADATA) names.set(symbol(name), name);
+  for (const name of [...FILES_AND_METADATA, ...UrlResourceKeys]) names.set(symbol(name), name);
   for (const [name, value] of ATTRIBUTES) names.set(symbol(name), value);
   for (const name of [
     ...Object.values(MovieNotification),

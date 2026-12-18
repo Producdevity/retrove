@@ -1,6 +1,6 @@
 import { read32, readString, write32 } from "../../memory/guest-memory";
 import { WORD_BYTES } from "../abi/scalars";
-import { IOSPlatform } from "../platform";
+import { GuestProcess, IOSPlatform } from "../platform";
 import { Errno } from "./bsd-errno";
 import { PAGE_BYTES, PHYSICAL_MEMORY, type Failure, type MappedMemory } from "./darwin-memory";
 import type { GuestArguments } from "../objc/host";
@@ -36,11 +36,7 @@ const Sc = {
 const ARG_MAX = 262144;
 const CLOCK_TICKS = 100;
 const NGROUPS_MAX = 16;
-const ENVIRONMENT = new Map([
-  ["HOME", "/"],
-  ["TMPDIR", "/tmp/"],
-  ["LANG", "C"],
-]);
+const ENVIRONMENT = new Map<string, string>(Object.entries(GuestProcess.Environment));
 const encoder = new TextEncoder();
 
 type StatisticsValues = readonly (readonly [number, number])[];

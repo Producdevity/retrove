@@ -71,7 +71,7 @@ export interface FoundationParams {
   array: (values: number[], mutable?: boolean) => number;
   items: (pointer: number) => number[];
   threads?: ThreadService | undefined;
-  ipa: Pick<IpaArchive, "info" | "bundlePath">;
+  ipa: Pick<IpaArchive, "info" | "bundlePath" | "executablePath">;
   isKind: (pointer: number, className: string) => boolean;
   getDispatch: () => DispatchService | undefined;
   callBlock: (entry: number, args: number[]) => Promise<HostResult>;

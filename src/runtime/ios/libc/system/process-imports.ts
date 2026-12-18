@@ -2,6 +2,7 @@ import { write32, type GuestMemory } from "../../../memory/guest-memory";
 import { add32, compareExchange32 } from "../../../memory/guest-atomics";
 import { Argument } from "../../objc/host";
 import { Errno } from "../files/errno";
+import { GuestProcess } from "../../platform";
 import type { CallGuest, Finalizer, SystemCpu, SystemImport } from "./types";
 
 const MAX_SIGNAL = 31;
@@ -31,7 +32,7 @@ export function signalImports(
 ): Record<string, SystemImport> {
   const signals = new Map<number, number>();
   return {
-    _getpid: () => 1,
+    _getpid: () => GuestProcess.Identifier,
     _signal: (a) => {
       const number = a(0),
         handler = a(1);

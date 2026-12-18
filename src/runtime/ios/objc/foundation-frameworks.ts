@@ -238,6 +238,7 @@ export function installFoundationFrameworks(
     utf8: strings.utf8,
     read: memory.read,
     array: input.array,
+    items: input.items,
     property: objects.property,
     plist: objects.plist,
     dataFrom: core.data.createData,

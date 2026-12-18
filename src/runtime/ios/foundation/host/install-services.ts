@@ -3,14 +3,14 @@ import { installPasteboards } from "../../uikit/pasteboard";
 import { installCalendars } from "../calendar/bindings";
 import { installDates } from "../dates";
 import { installCloudStore } from "../cloud-store";
-import { installUserDefaults, type DefaultsStorage } from "../user-defaults";
+import { DEFAULTS_CHANGED, installUserDefaults, type DefaultsStorage } from "../user-defaults";
 import {
   DataField,
   MILLISECONDS_PER_SECOND,
   PHYSICAL_MEMORY_BYTES,
   PROCESSOR_COUNT,
 } from "./constants";
-import { bundleIdentifier, cloudStoreKey, preferenceDomain } from "./identity";
+import { bundleIdentifier, cloudStoreKey, preferenceDomain, suitePreferencesKey } from "./identity";
 import type { FoundationContext } from "./types";
 
 export function installServices(ctx: FoundationContext): void {
@@ -111,8 +111,20 @@ function installDefaults(ctx: FoundationContext): void {
       ctx.diagnostic("warn", "foundation", message, details);
     },
   };
+  const center = () => h.classPointer("NSNotificationCenter");
   installUserDefaults({
     ...host,
+    url: (pointer) => ctx.state.urls.get(pointer),
+    makeURL: (value) => h.url(value),
+    fileURL: h.fileURL,
+    suiteStorage: (name) => localPreferences(suitePreferencesKey(ctx.ipa, name)),
+    notify: async (self) => {
+      const manager = await ctx.send(center(), "defaultCenter");
+      await ctx.send(Number(manager), "postNotificationName:object:", [
+        ctx.string(DEFAULTS_CHANGED),
+        self,
+      ]);
+    },
     identifier: bundleIdentifier(ctx.ipa),
     globals: {
       AppleLanguages: h.languages(),

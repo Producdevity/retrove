@@ -10,6 +10,11 @@ export const IOSPlatform = {
   KernelRelease: "14.0.0",
   KernelVersion: "Retrove iOS compatibility runtime",
 } as const;
+/** The guest process as libc and NSProcessInfo both report it. */
+export const GuestProcess = {
+  Identifier: 1,
+  Environment: { HOME: "/", TMPDIR: "/tmp/", LANG: "C" },
+} as const;
 export function installPlatformVersions(host: Pick<FoundationHost, "method" | "string">): void {
   host.method("UIDevice", false, "systemName", () => host.string(IOSPlatform.Name));
   host.method("UIDevice", false, "systemVersion", () => host.string(IOSPlatform.Version));

@@ -4,12 +4,18 @@ export const GuestStorageKey = {
   Pasteboard: "bioshock.pasteboard.",
   VendorSuffix: ".vendor-id",
   CloudSuffix: ".cloud-store",
+  SuiteInfix: ".suite.",
 } as const;
 export function preferenceNamespaces(storage: Storage): string[] {
   const namespaces = new Set<string>();
   for (let index = 0; index < storage.length; index++) {
     const key = storage.key(index);
     if (!key?.startsWith(GuestStorageKey.Preferences)) continue;
+    const suite = key.indexOf(GuestStorageKey.SuiteInfix);
+    if (suite >= 0) {
+      namespaces.add(key.slice(GuestStorageKey.Preferences.length, suite));
+      continue;
+    }
     if (key.endsWith(GuestStorageKey.CloudSuffix)) {
       namespaces.add(
         key.slice(GuestStorageKey.Preferences.length, -GuestStorageKey.CloudSuffix.length),
@@ -52,7 +58,8 @@ export function removeGuestPreferences(
       preferences &&
       (key === GuestStorageKey.Preferences + namespace ||
         key === GuestStorageKey.Preferences + namespace + GuestStorageKey.VendorSuffix ||
-        key === GuestStorageKey.Preferences + namespace + GuestStorageKey.CloudSuffix)
+        key === GuestStorageKey.Preferences + namespace + GuestStorageKey.CloudSuffix ||
+        key.startsWith(GuestStorageKey.Preferences + namespace + GuestStorageKey.SuiteInfix))
     )
       storage.removeItem(key);
     if (

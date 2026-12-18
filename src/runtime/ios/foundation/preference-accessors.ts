@@ -13,10 +13,16 @@ export interface AccessorHost extends Pick<
   className(pointer: number): string;
   warn(message: string, details: Record<string, unknown>): void;
 }
-interface PreferenceStore {
+export interface PreferenceStore {
   get(key: string): Value;
   set(key: string, value: unknown): void;
   representation(): PreferenceDictionary;
+}
+/** The values an instance reads and writes, how they are saved, and what a change triggers. */
+export interface PreferenceBinding {
+  readonly store: PreferenceStore;
+  readonly sync: () => number;
+  readonly changed?: (self: number) => void | Promise<void>;
 }
 /** Keeps each value's object until its key changes, since apps hold on to them without retaining. */
 class ValueObjects {
@@ -37,8 +43,8 @@ class ValueObjects {
   }
 }
 export interface PreferenceAccess {
-  value(key: number): Value;
-  set(key: number, item: unknown): void;
+  readonly value: (self: number, key: number) => Value;
+  readonly set: (self: number, key: number, item: unknown) => Promise<void>;
 }
 
 const COLLECTION_GETTERS: readonly (readonly [string, (item: Value) => boolean])[] = [
@@ -62,74 +68,93 @@ const COLLECTION_GETTERS: readonly (readonly [string, (item: Value) => boolean])
 export function installPreferenceAccessors(
   host: AccessorHost,
   className: string,
-  store: PreferenceStore,
-  sync: () => number,
+  binding: (self: number) => PreferenceBinding,
 ): PreferenceAccess {
-  const value = (key: number) => store.get(host.text(key));
-  const set = (key: number, item: unknown) => {
-    store.set(host.text(key), item);
+  const value = (self: number, key: number) => binding(self).store.get(host.text(key));
+  const commit = async (self: number) => {
+    const { sync, changed } = binding(self);
     sync();
+    await changed?.(self);
   };
-  installGetters(host, className, store);
-  installSetters(host, className, set);
-  host.method(className, false, "dictionaryRepresentation", () =>
-    host.property(store.representation()),
+  const store = (self: number, key: number, item: unknown) => {
+    binding(self).store.set(host.text(key), item);
+  };
+  const set = async (self: number, key: number, item: unknown) => {
+    store(self, key, item);
+    await commit(self);
+  };
+  installGetters(host, className, binding);
+  installSetters(host, className, { set, store, commit });
+  host.method(className, false, "dictionaryRepresentation", (self) =>
+    host.property(binding(self).store.representation()),
   );
-  host.method(className, false, "synchronize", sync);
+  host.method(className, false, "synchronize", (self) => binding(self).sync());
   return { value, set };
 }
 
-function installGetters(host: AccessorHost, className: string, store: PreferenceStore) {
-  const value = (key: number) => store.get(host.text(key));
-  const objects = new ValueObjects(host);
-  const object = (key: number, item: Value) => objects.get(host.text(key), item);
-  host.method(className, false, "objectForKey:", (_, args) =>
-    object(args(Argument.First), value(args(Argument.First))),
+function installGetters(
+  host: AccessorHost,
+  className: string,
+  binding: (self: number) => PreferenceBinding,
+) {
+  const value = (self: number, key: number) => binding(self).store.get(host.text(key));
+  const caches = new WeakMap<PreferenceStore, ValueObjects>();
+  const object = (self: number, key: number, item: Value) => {
+    const { store } = binding(self);
+    let objects = caches.get(store);
+    if (!objects) caches.set(store, (objects = new ValueObjects(host)));
+    return objects.get(host.text(key), item);
+  };
+  host.method(className, false, "objectForKey:", (self, args) =>
+    object(self, args(Argument.First), value(self, args(Argument.First))),
   );
   for (const [selector, matches] of COLLECTION_GETTERS)
-    host.method(className, false, selector, (_, args) => {
-      const item = value(args(Argument.First));
-      return matches(item) ? object(args(Argument.First), item) : 0;
+    host.method(className, false, selector, (self, args) => {
+      const item = value(self, args(Argument.First));
+      return matches(item) ? object(self, args(Argument.First), item) : 0;
     });
-  host.method(className, false, "stringForKey:", (_, args) => {
-    const item = value(args(Argument.First));
-    if (typeof item === "string") return object(args(Argument.First), item);
+  host.method(className, false, "stringForKey:", (self, args) => {
+    const item = value(self, args(Argument.First));
+    if (typeof item === "string") return object(self, args(Argument.First), item);
     if (typeof item === "number") return host.string(String(item));
     return typeof item === "boolean" ? host.string(String(Number(item))) : 0;
   });
-  host.method(className, false, "boolForKey:", (_, args) => {
-    const item = value(args(Argument.First));
+  host.method(className, false, "boolForKey:", (self, args) => {
+    const item = value(self, args(Argument.First));
     return Number(typeof item === "string" ? /^(?:y|t|[1-9])/i.test(item) : Boolean(item));
   });
-  host.method(className, false, "doubleForKey:", (_, args) =>
-    doubleBits(Number(value(args(Argument.First))) || 0),
+  host.method(className, false, "doubleForKey:", (self, args) =>
+    doubleBits(Number(value(self, args(Argument.First))) || 0),
   );
 }
 
-function installSetters(
-  host: AccessorHost,
-  className: string,
-  set: (key: number, item: unknown) => void,
-) {
-  host.method(className, false, "setObject:forKey:", (_, args) => {
+interface Writers {
+  readonly set: (self: number, key: number, item: unknown) => Promise<void>;
+  readonly store: (self: number, key: number, item: unknown) => void;
+  readonly commit: (self: number) => Promise<void>;
+}
+function installSetters(host: AccessorHost, className: string, { set, store, commit }: Writers) {
+  host.method(className, false, "setObject:forKey:", async (self, args) => {
     const object = args(Argument.First);
     try {
-      set(args(Argument.Second), host.plist(object));
+      store(self, args(Argument.Second), host.plist(object));
     } catch {
       // iOS 4-6 log and skip non-property-list values instead of raising.
       host.warn("Attempt to insert non-property value", {
         key: host.text(args(Argument.Second)),
         class: host.className(object),
       });
+      return;
     }
+    await commit(self);
   });
-  host.method(className, false, "setBool:forKey:", (_, args) =>
-    set(args(Argument.Second), Boolean(args(Argument.First))),
+  host.method(className, false, "setBool:forKey:", (self, args) =>
+    set(self, args(Argument.Second), Boolean(args(Argument.First))),
   );
-  host.method(className, false, "setDouble:forKey:", (_, args) =>
-    set(args(Argument.Third), doubleFromBits(args(Argument.First), args(Argument.Second))),
+  host.method(className, false, "setDouble:forKey:", (self, args) =>
+    set(self, args(Argument.Third), doubleFromBits(args(Argument.First), args(Argument.Second))),
   );
-  host.method(className, false, "removeObjectForKey:", (_, args) =>
-    set(args(Argument.First), undefined),
+  host.method(className, false, "removeObjectForKey:", (self, args) =>
+    set(self, args(Argument.First), undefined),
   );
 }

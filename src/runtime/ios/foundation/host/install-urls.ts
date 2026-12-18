@@ -1,4 +1,5 @@
 import { installUrlPaths, pathComponents } from "../paths";
+import { installFileUrlPaths, isDirectory } from "./install-url-paths";
 import type { FoundationContext } from "./types";
 
 const URL_CLASS = "NSURL";
@@ -9,16 +10,6 @@ type Component = [string, (url: URL) => string, (value: string) => string];
 /** A URL's path as iOS reports it: decoded, without the slash that marks a directory. */
 function filePath(url: URL): string {
   return decodeURIComponent(url.pathname).replace(/(?<=.)\/$/, "");
-}
-async function isDirectory({ heap, cpu, send, h }: FoundationContext, path: number) {
-  const result = heap.zero(1);
-  try {
-    const manager = Number(await send(h.classPointer("NSFileManager"), "defaultManager"));
-    await send(manager, "fileExistsAtPath:isDirectory:", [path, result]);
-    return cpu.read(result, 1)[0] === 1;
-  } finally {
-    heap.free(result);
-  }
 }
 export function installUrls(ctx: FoundationContext): void {
   const { method, hostClass, h, state, string, text, retain, destroy } = ctx;
@@ -80,6 +71,7 @@ export function installUrls(ctx: FoundationContext): void {
     destroy(self);
   });
   installFileUrls(ctx, urlOf);
+  installFileUrlPaths(ctx, urlOf);
   installBundleUrls(ctx);
 }
 

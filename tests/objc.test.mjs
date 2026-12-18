@@ -381,8 +381,7 @@ test('NSURL backup exclusion checks file existence and reports unsupported resou
   assert.equal(await x.send(url,'setResourceValue:forKey:error:',yes,key,error),1);
   assert.equal(x.read(error),0x1234);
   assert.deepEqual(paths,['/Documents/a b.dat']);
-  assert.equal(await x.send(url,'setResourceValue:forKey:error:',no,key,error),0);
-  assert.equal(await x.send(x.read(error),'code'),3328);
+  assert.equal(await x.send(url,'setResourceValue:forKey:error:',no,key,error),1);
   assert.equal(await x.send(url,'setResourceValue:forKey:error:',yes,await string('UnknownKey'),error),0);
   assert.equal(await x.send(x.read(error),'code'),3328);
   const missing=await x.send(x.cls('NSURL'),'fileURLWithPath:',await string('/Documents/missing'));

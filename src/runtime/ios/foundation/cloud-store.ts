@@ -15,9 +15,8 @@ interface CloudStoreHost extends AccessorHost {
 export function installCloudStore(host: CloudStoreHost): void {
   host.hostClass(CLASS, "NSObject");
   const store = new UserDefaults(host.storage.read());
-  const access = installPreferenceAccessors(host, CLASS, store, () =>
-    Number(host.storage.write(store.stored())),
-  );
+  const binding = { store, sync: () => Number(host.storage.write(store.stored())) };
+  const access = installPreferenceAccessors(host, CLASS, () => binding);
   host.method(CLASS, true, "defaultStore", host.singleton(CLASS));
   for (const setter of [
     "setString:forKey:",
@@ -25,14 +24,18 @@ export function installCloudStore(host: CloudStoreHost): void {
     "setDictionary:forKey:",
     "setData:forKey:",
   ])
-    host.method(CLASS, false, setter, (_, args) =>
-      access.set(args(Argument.Second), host.plist(args(Argument.First))),
+    host.method(CLASS, false, setter, (self, args) =>
+      access.set(self, args(Argument.Second), host.plist(args(Argument.First))),
     );
-  host.method(CLASS, false, "longLongForKey:", (_, args) =>
-    BigInt.asUintN(WIDE_BITS, BigInt(Math.trunc(Number(access.value(args(Argument.First))) || 0))),
+  host.method(CLASS, false, "longLongForKey:", (self, args) =>
+    BigInt.asUintN(
+      WIDE_BITS,
+      BigInt(Math.trunc(Number(access.value(self, args(Argument.First))) || 0)),
+    ),
   );
-  host.method(CLASS, false, "setLongLong:forKey:", (_, args) =>
+  host.method(CLASS, false, "setLongLong:forKey:", (self, args) =>
     access.set(
+      self,
       args(Argument.Third),
       Number(
         BigInt.asIntN(
