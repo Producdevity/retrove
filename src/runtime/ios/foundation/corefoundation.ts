@@ -1,5 +1,6 @@
 import { installAllocators } from "./core-foundation/allocator";
 import { timeFunctions } from "./core-foundation/time-functions";
+import { valueFunctions } from "./core-foundation/value-functions";
 import { typeFunctions } from "./core-foundation/type-functions";
 import { bitVectorFunctions } from "./bit-vectors";
 import { collectionFunctions } from "./core-foundation/collection-functions";
@@ -35,6 +36,7 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
       ...allocators.functions,
       ...typeFunctions(host),
       ...timeFunctions(host),
+      ...valueFunctions(host),
       _CFNumberGetValue: numberValue(host.cpu, host.foundation),
       _CFNumberGetType: numberType(host),
       _CFMakeCollectable: (a) => a(0),
