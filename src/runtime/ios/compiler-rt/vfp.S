@@ -65,6 +65,44 @@ compare_double gtdf2vfp, gt
 compare_double ledf2vfp, ls
 compare_double ltdf2vfp, lo
 compare_double unorddf2vfp, vs
+.macro order_result unordered
+ mov r0, #\unordered
+ moveq r0, #0
+ mvnmi r0, #0
+ movgt r0, #1
+.endm
+.macro three_way_single name, unordered
+.global retrove_\name
+retrove_\name:
+ vmov s14, r0
+ vmov s15, r1
+ vcmp.f32 s14, s15
+ vmrs APSR_nzcv, fpscr
+ order_result \unordered
+ bx lr
+.endm
+.macro three_way_double name, unordered
+.global retrove_\name
+retrove_\name:
+ vmov d6, r0, r1
+ vmov d7, r2, r3
+ vcmp.f64 d6, d7
+ vmrs APSR_nzcv, fpscr
+ order_result \unordered
+ bx lr
+.endm
+three_way_single eqsf2, 1
+three_way_single nesf2, 1
+three_way_single ltsf2, 1
+three_way_single lesf2, 1
+three_way_single gesf2, -1
+three_way_single gtsf2, -1
+three_way_double eqdf2, 1
+three_way_double nedf2, 1
+three_way_double ltdf2, 1
+three_way_double ledf2, 1
+three_way_double gedf2, -1
+three_way_double gtdf2, -1
 .macro convert_single name, operation
 .global retrove_\name
 retrove_\name:
@@ -76,6 +114,7 @@ retrove_\name:
 convert_single floatsisfvfp, f32.s32
 convert_single floatunssisfvfp, f32.u32
 convert_single fixsfsivfp, s32.f32
+convert_single fixunssfsivfp, u32.f32
 .macro integer_double name, operation
 .global retrove_\name
 retrove_\name:

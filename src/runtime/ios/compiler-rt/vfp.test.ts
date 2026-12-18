@@ -107,3 +107,40 @@ test("Darwin VFP conversions preserve signed and unsigned boundaries and truncat
     x.cpu.close();
   }
 });
+test("soft-float comparisons return libgcc three-way results with the unordered sign each relation needs", async () => {
+  const x = await fixture();
+  try {
+    const order = (a: number, b: number) => (a < b ? -1 : a > b ? 1 : 0);
+    const comparisons = [
+      ["eq", 1],
+      ["ne", 1],
+      ["lt", 1],
+      ["le", 1],
+      ["ge", -1],
+      ["gt", -1],
+    ] as const;
+    for (const wide of [false, true])
+      for (const [name, unordered] of comparisons)
+        for (const a of [-Infinity, -1, -0, 0, 1, Infinity, NaN])
+          for (const b of [-Infinity, -1, 0, 1, Infinity, NaN]) {
+            const args = wide ? [...x.double(a), ...x.double(b)] : [x.single(a), x.single(b)];
+            const expected = Number.isNaN(a) || Number.isNaN(b) ? unordered : order(a, b);
+            expect(x.call(name + (wide ? "df2" : "sf2"), ...args) | 0).toBe(expected);
+          }
+  } finally {
+    x.cpu.close();
+  }
+});
+test("soft-float arithmetic and conversions share the VFP helpers", async () => {
+  const x = await fixture();
+  try {
+    x.call("addsf3", x.single(1.5), x.single(2.25));
+    expect(x.result(false)).toBe(3.75);
+    expect(x.call("fixsfsi", x.single(-7.9)) | 0).toBe(-7);
+    expect(x.call("fixunssfsi", x.single(4000000000))).toBe(4000000000);
+    x.call("floatunsidf", 0xffffffff);
+    expect(x.result(true)).toBe(0xffffffff);
+  } finally {
+    x.cpu.close();
+  }
+});
