@@ -17,7 +17,7 @@ const RESPONSE = "NSURLResponse";
 const HTTP_RESPONSE = "NSHTTPURLResponse";
 const CONNECTION = "NSURLConnection";
 
-interface LoadResult {
+export interface LoadResult {
   data?: number;
   response?: number;
   error?: number;
@@ -66,7 +66,7 @@ export function installResponses(ctx: FoundationContext): void {
   });
 }
 
-function createLoader(ctx: FoundationContext): (request: number) => Promise<LoadResult> {
+export function createLoader(ctx: FoundationContext): (request: number) => Promise<LoadResult> {
   const { state, h, send, string, autorelease, alloc, retain } = ctx;
   return async (request) => {
     const url = state.requests.get(request);

@@ -1,6 +1,8 @@
 import { installArrayEdits } from "./collections/array-edits";
 import { installArrayBlocksAndRanges } from "./collections/array-methods";
 import { installArrayQueries } from "./collections/array-queries";
+import { installContainers } from "./containers/bindings";
+import { installNotificationQueue } from "./notification-queue";
 import { installCountedSets } from "./collections/counted-set";
 import { installDataExtras } from "./collections/data-extras";
 import { installDictionaryExtras } from "./collections/dictionary-extras";
@@ -21,7 +23,7 @@ import { installLocales, installNullAndJson } from "./host/install-json-locale";
 import { installLocaleExtras } from "./host/install-locale-extras";
 import { installNotifications } from "./host/install-notifications";
 import { installNumberHosts } from "./host/install-numbers";
-import { installConnections, installResponses } from "./host/install-responses";
+import { createLoader, installConnections, installResponses } from "./host/install-responses";
 import { installOperationService, installRequestObjects } from "./host/install-requests";
 import { installProcessInfo } from "./host/install-process-info";
 import { installServices } from "./host/install-services";
@@ -37,6 +39,8 @@ import {
   type FoundationParams,
 } from "./host/types";
 import { installKeyValues } from "./key-values";
+import { installUrlComponents } from "./url-components/bindings";
+import { installUrlSessions } from "./url-session/bindings";
 import { installCookies } from "./networking/cookies";
 import { installCredentials } from "./networking/credentials";
 import { installNetServices } from "./networking/net-services";
@@ -86,6 +90,7 @@ function installAll(ctx: FoundationContext) {
   installSetExtras(ctx);
   installCountedSets(ctx);
   installOrderedSets(ctx);
+  installContainers(ctx);
   installKeyValues(ctx);
   ctx.method("NSObject", false, "description", (self) => ctx.string(ctx.h.description(self)));
   installPredicates(ctx);
@@ -98,6 +103,7 @@ function installAll(ctx: FoundationContext) {
   installServices(ctx, locales);
   installProcessInfo(ctx);
   installUrls(ctx);
+  installUrlComponents(ctx);
   installBundles(ctx);
   installCookies(ctx);
   installCredentials(ctx);
@@ -108,9 +114,11 @@ function installAll(ctx: FoundationContext) {
   installRequestObjects(ctx);
   installResponses(ctx);
   const connections = installConnections(ctx, operations);
+  installUrlSessions(ctx, createLoader(ctx), () => operations.main());
   installDevice(ctx);
   const { threadIdentity } = installThreads(ctx);
   installNotifications(ctx);
+  installNotificationQueue(ctx);
   return { operations, connections, threadIdentity };
 }
 

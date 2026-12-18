@@ -7,6 +7,7 @@ import { LocationAccuracy } from "../services/core-location";
 import { DOWNLOAD_TIME_REMAINING_UNKNOWN } from "../storekit/constants";
 import { UIKIT_TIME_INTERVALS } from "../uikit/exported-symbols";
 import type { ObjcCore } from "./core";
+import { LONG_CONSTANTS } from "../foundation/service-symbols";
 import { exportedStringNames } from "./exported-strings";
 import type { FoundationObjects } from "./late-bindings";
 import { SQLITE_VERSION } from "../../sqlite/engine";
@@ -46,6 +47,7 @@ export function dataSymbolNames(): string[] {
     ...BOOLEANS.keys(),
     ...DOUBLE_CONSTANTS.keys(),
     ...INTEGER_CONSTANTS.keys(),
+    ...LONG_CONSTANTS.keys(),
     ...TEXT_DATA.keys(),
     ...exportedStringNames().keys(),
     ...BLOCK_KINDS.map((kind) => `__NSConcrete${kind}Block`),
@@ -131,6 +133,11 @@ function scalarData(core: ObjcCore, sources: DataSources) {
     if (double !== undefined)
       return integers(name, DOUBLE_BYTES, (slot) =>
         memory.writeBytes(slot, new Uint8Array(new Float64Array([double]).buffer)),
+      );
+    const long = LONG_CONSTANTS.get(name);
+    if (long !== undefined)
+      return integers(name, DOUBLE_BYTES, (slot) =>
+        memory.writeBytes(slot, new Uint8Array(new BigInt64Array([long]).buffer)),
       );
     const integer = INTEGER_CONSTANTS.get(name);
     if (integer !== undefined)

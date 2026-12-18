@@ -16,6 +16,11 @@ import type { installDecimalNumbers } from "../decimal/bindings";
 import type { NumericValue } from "../numbers";
 
 export { Late };
+export interface ObjectLifetime {
+  /** Runs when an object's memory is freed, after its dealloc. */
+  onDestroy(listener: (pointer: number) => void): void;
+  readonly owned: ReadonlyMap<number, { readonly count: number }>;
+}
 export interface GuestHeap {
   alloc(bytes: number): number;
   free(address: number): void;
@@ -56,6 +61,7 @@ export interface FoundationParams {
   autorelease: (pointer: number) => number;
   retain: (pointer: number) => number;
   release: (pointer: number) => Promise<void>;
+  lifetime: ObjectLifetime;
   read: (address: number) => number;
   write: (address: number, value: number) => void;
   string: (value: string) => number;
