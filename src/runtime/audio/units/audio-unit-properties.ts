@@ -4,15 +4,25 @@ import { AudioStatus, withUnit } from "./audio-state";
 import type { AudioRuntime, OutputUnit } from "./audio-state";
 import { parseStream, STREAM_BYTES } from "./audio-stream";
 
-const Property = { Stream: 8, Frames: 14, Callback: 23, IO: 2003 } as const;
-const Scope = { Global: 0, Input: 1, Output: 2 } as const;
+export const UnitProperty = {
+  Stream: 8,
+  Frames: 14,
+  Callback: 23,
+  IsRunning: 2001,
+  IO: 2003,
+} as const;
+const Property = UnitProperty;
+export const UnitScope = { Global: 0, Input: 1, Output: 2 } as const;
+const Scope = UnitScope;
+/** kAudioUnitErr_PropertyNotWritable. */
+const NOT_WRITABLE = -10865;
 const Argument = { Id: 1, Scope: 2, Element: 3, Data: 4, Size: 5 } as const;
 const WORD_BYTES = 4;
 const CALLBACK_BYTES = 8;
 const MIN_FRAMES = 64;
 const MAX_FRAMES = 16384;
 
-function propertySize(property: number, scope: number): number {
+export function propertySize(property: number, scope: number): number {
   switch (property) {
     case Property.Stream:
       return scope === Scope.Input || scope === Scope.Output ? STREAM_BYTES : AudioStatus.BadScope;
@@ -22,6 +32,8 @@ function propertySize(property: number, scope: number): number {
       return scope === Scope.Global || scope === Scope.Input
         ? CALLBACK_BYTES
         : AudioStatus.BadScope;
+    case Property.IsRunning:
+      return scope === Scope.Global ? WORD_BYTES : AudioStatus.BadScope;
     case Property.IO:
       return scope === Scope.Output ? WORD_BYTES : AudioStatus.BadScope;
     default:
@@ -39,6 +51,7 @@ function writeProperty(
   const property = args(Argument.Id),
     scope = args(Argument.Scope),
     pointer = args(Argument.Data);
+  if (property === Property.IsRunning) return NOT_WRITABLE;
   if (unit.work) return AudioStatus.ReadOnlyWhileInitialized;
   if (args(Argument.Size) !== size) return AudioStatus.BadSize;
   if (property === Property.Stream) {
@@ -74,7 +87,8 @@ function readProperty(
   else if (property === Property.Callback) {
     write32(cpu, pointer, unit.callback);
     write32(cpu, pointer + WORD_BYTES, unit.ref);
-  } else write32(cpu, pointer, property === Property.Frames ? unit.maximum : 1);
+  } else if (property === Property.Frames) write32(cpu, pointer, unit.maximum);
+  else write32(cpu, pointer, property === Property.IsRunning ? Number(unit.started) : 1);
   write32(cpu, sizePointer, size);
   return 0;
 }

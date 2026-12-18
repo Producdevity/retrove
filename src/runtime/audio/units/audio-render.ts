@@ -1,6 +1,7 @@
 import { read32, write32 } from "../../memory/guest-memory";
 import { StreamResampler } from "../stream-output";
 import { WorkletStream } from "../worklet-stream";
+import { withRenderNotifies } from "./audio-unit-extras";
 import type { AudioRuntime, OutputUnit } from "./audio-state";
 import { streamView } from "./audio-stream";
 
@@ -139,17 +140,11 @@ async function render(
     { rate, channels, frameBytes } = format;
   const length = frames * frameBytes;
   prepareBuffers(runtime, unit, length);
-  const status = Number(
-    await runtime.callGuest(unit.callback, [
-      unit.ref,
-      work,
-      work + Work.Timestamp,
-      0,
-      frames,
-      work + Work.List,
-    ]),
-  );
-  if (status) throw new Error("RemoteIO render callback returned OSStatus " + (status | 0));
+  const args = [work + Work.Timestamp, 0, frames, work + Work.List];
+  await withRenderNotifies(runtime, unit, work + Work.Flags, args, async () => {
+    const status = Number(await runtime.callGuest(unit.callback, [unit.ref, work, ...args]));
+    if (status) throw new Error("RemoteIO render callback returned OSStatus " + (status | 0));
+  });
   const planar = readOutput(runtime, unit, length);
   unit.samples += frames;
   // One continuous resampler and a sample-exact schedule keep buffer joins click-free.

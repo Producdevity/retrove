@@ -56,6 +56,8 @@ export interface OutputUnit {
   settled: number;
   sources: Set<AudioBufferSourceNode>;
   stream: WorkletStream | null;
+  listeners: { property: number; proc: number; ref: number }[];
+  notifies: { proc: number; ref: number }[];
 }
 export interface Session {
   ready: boolean;

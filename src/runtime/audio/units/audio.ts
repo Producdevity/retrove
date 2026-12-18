@@ -12,7 +12,8 @@ import type { SessionObjects } from "./session-model";
 import { AudioStatus, release, stopSources, withUnit } from "./audio-state";
 import type { AudioImport, AudioRuntime, OutputUnit } from "./audio-state";
 import { defaultStream, parseStream, RIOC } from "./audio-stream";
-import { unitProperty } from "./audio-unit-properties";
+import { unitProperty, UnitProperty, UnitScope } from "./audio-unit-properties";
+import { announceProperty, unitExtras } from "./audio-unit-extras";
 
 const AUDIO_UNIT_TYPE = tag("auou");
 const APPLE_MANUFACTURER = tag("appl");
@@ -60,6 +61,8 @@ function newUnit(): OutputUnit {
     settled: 0,
     sources: new Set(),
     stream: null,
+    listeners: [],
+    notifies: [],
   };
 }
 
@@ -107,10 +110,26 @@ async function renderUnit(runtime: AudioRuntime, args: (index: number) => number
   }
 }
 
+function setRunning(
+  runtime: AudioRuntime,
+  args: (index: number) => number,
+  change: (unit: OutputUnit) => number,
+): number | Promise<number> {
+  const unit = runtime.units.get(args(0)),
+    before = unit?.started;
+  const status = withUnit(runtime, args, change);
+  if (status || !unit || before === unit.started) return status;
+  if (!unit.listeners.some((entry) => entry.property === UnitProperty.IsRunning)) return status;
+  return announceProperty(runtime, args(0), UnitProperty.IsRunning, UnitScope.Global).then(
+    () => status,
+  );
+}
+
 function unitImports(runtime: AudioRuntime): Record<string, AudioImport> {
   const { cpu, units } = runtime;
   let next = 1;
   return {
+    ...unitExtras(runtime),
     _AudioComponentFindNext: (args) => findComponent(runtime, args),
     _AudioComponentInstanceNew: (args) => {
       if (runtime.rendering) return AudioStatus.Rendering;
@@ -125,7 +144,7 @@ function unitImports(runtime: AudioRuntime): Record<string, AudioImport> {
     _AudioUnitInitialize: (args) => withUnit(runtime, args, (unit) => initialize(runtime, unit)),
     _AudioUnitRender: (args) => renderUnit(runtime, args),
     _AudioOutputUnitStart: (args) =>
-      withUnit(runtime, args, (unit) => {
+      setRunning(runtime, args, (unit) => {
         if (!unit.work) return AudioStatus.Uninitialized;
         if (!unit.started) {
           unit.time = 0;
@@ -135,7 +154,7 @@ function unitImports(runtime: AudioRuntime): Record<string, AudioImport> {
         return 0;
       }),
     _AudioOutputUnitStop: (args) =>
-      withUnit(runtime, args, (unit) => {
+      setRunning(runtime, args, (unit) => {
         stopSources(unit);
         return 0;
       }),
