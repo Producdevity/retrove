@@ -6,11 +6,15 @@ const EXECUTE = 4;
 const ALL_PERMISSIONS = 7;
 const WORD_BYTES = 4;
 const WORD_ALIGNMENT = WORD_BYTES - 1;
+const DWORD_BYTES = 8;
+const BYTE_BITS = 8;
+const DWORD_ALIGNMENT = DWORD_BYTES - 1;
 /** Atomic guest word operations; values are unsigned 32-bit and `old` values are returned. */
 export interface GuestAtomics {
   compareExchange32(address: number, expected: number, replacement: number): number;
   add32(address: number, delta: number): number;
   store32(address: number, value: number): void;
+  compareExchange64(address: number, expected: bigint, replacement: bigint): bigint;
 }
 
 /** Validates a guest address and the range after it; returns the address. */
@@ -103,6 +107,20 @@ export class GuestMappings implements GuestAtomics {
   }
   store32(address: number, value: number): void {
     this.#atomic(address, (words, index) => Atomics.store(words, index, value | 0));
+  }
+  compareExchange64(address: number, expected: bigint, replacement: bigint): bigint {
+    guestRange(address, DWORD_BYTES);
+    if (address & DWORD_ALIGNMENT) throw new RangeError("Atomic guest doublewords must be aligned");
+    const host = this.tier.pages.host(address);
+    if (host < 0) throw new Error("Guest memory write failed: Invalid memory write (unmapped)");
+    const old = Atomics.compareExchange(
+      this.tier.pages.dwords,
+      host / DWORD_BYTES,
+      expected,
+      replacement,
+    );
+    if (!this.#dataOnly(address, DWORD_BYTES)) this.tier.invalidate(address, DWORD_BYTES);
+    return BigInt.asUintN(DWORD_BYTES * BYTE_BITS, old);
   }
   read32(address: number): number {
     const word = this.tier.pages.word(guestRange(address, WORD_BYTES));

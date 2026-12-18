@@ -2,6 +2,8 @@ import type { AtomicGuestMemory } from "../../memory/guest-atomics";
 
 const HEX = 16;
 const WORD_BYTES = Int32Array.BYTES_PER_ELEMENT;
+const DWORD_BYTES = BigInt64Array.BYTES_PER_ELEMENT;
+const BYTE_BITS = 8;
 
 /**
  * Guest memory as an execution worker sees it: guest address A is host byte `arena + A` of the
@@ -12,6 +14,7 @@ export class GuestView implements AtomicGuestMemory {
   readonly #bytes: Uint8Array;
   readonly #view: DataView;
   readonly #words: Int32Array;
+  readonly #dwords: BigInt64Array;
   constructor(
     memory: WebAssembly.Memory,
     private readonly arena: number,
@@ -21,6 +24,7 @@ export class GuestView implements AtomicGuestMemory {
     this.#bytes = new Uint8Array(memory.buffer);
     this.#view = new DataView(memory.buffer);
     this.#words = new Int32Array(memory.buffer);
+    this.#dwords = new BigInt64Array(memory.buffer);
   }
   #host(address: number, size: number): number {
     if (!Number.isInteger(address) || address < 0 || address + size > this.mask + 1)
@@ -55,5 +59,13 @@ export class GuestView implements AtomicGuestMemory {
   }
   store32(address: number, value: number): void {
     Atomics.store(this.#words, this.#word(address), value | 0);
+  }
+  compareExchange64(address: number, expected: bigint, replacement: bigint): bigint {
+    const host = this.#host(address, DWORD_BYTES);
+    if (host % DWORD_BYTES) throw new RangeError("Atomic guest doublewords must be aligned");
+    return BigInt.asUintN(
+      DWORD_BYTES * BYTE_BITS,
+      Atomics.compareExchange(this.#dwords, host / DWORD_BYTES, expected, replacement),
+    );
   }
 }

@@ -1,28 +1,33 @@
-import { add32, compareExchange32, type AtomicGuestMemory } from "../../memory/guest-atomics";
-import type { LocalImport } from "./local-import-types";
+import type { AtomicGuestMemory } from "../../memory/guest-atomics";
+import { osAtomicImports, spinLockTry, spinLockUnlock } from "../../ios/libc/os-atomics";
+import { Forward, type LocalImport } from "./local-import-types";
 
-export const ATOMIC_NAMES = [
-  "_OSAtomicAdd32Barrier",
-  "_OSAtomicCompareAndSwap32Barrier",
-  "_OSAtomicCompareAndSwapPtrBarrier",
-] as const;
-/** OSAtomicCompareAndSwap argument words: old value, new value, address. */
-const Swap = { Expected: 0, Replacement: 1, Address: 2 } as const;
-/** OSAtomicAdd32 argument words: delta, address. */
-const Add = { Delta: 0, Address: 1 } as const;
+const unmapped: AtomicGuestMemory = {
+  read: () => {
+    throw new Error("No guest memory");
+  },
+  write: () => {
+    throw new Error("No guest memory");
+  },
+};
+const SPIN_NAMES = ["_OSSpinLockLock", "_OSSpinLockTry", "_OSSpinLockUnlock"] as const;
+export const ATOMIC_NAMES: readonly string[] = [
+  ...Object.keys(osAtomicImports(unmapped)),
+  ...SPIN_NAMES,
+];
 
-/** Word atomics over the shared guest memory, the same operations the main thread runs. */
-export function atomicImports(
-  memory: AtomicGuestMemory,
-): Record<(typeof ATOMIC_NAMES)[number], LocalImport> {
-  const swap: LocalImport = (a) =>
-    Number(
-      compareExchange32(memory, a(Swap.Address), a(Swap.Expected), a(Swap.Replacement)) ===
-        a(Swap.Expected) >>> 0,
-    );
+/**
+ * OSAtomic functions over the shared guest memory: the same code the main thread runs, atomic
+ * against translated code on every thread. A contended spinlock parks on the main thread.
+ */
+export function atomicImports(memory: AtomicGuestMemory): Record<string, LocalImport> {
   return {
-    _OSAtomicAdd32Barrier: (a) => add32(memory, a(Add.Address), a(Add.Delta)),
-    _OSAtomicCompareAndSwap32Barrier: swap,
-    _OSAtomicCompareAndSwapPtrBarrier: swap,
+    ...osAtomicImports(memory),
+    _OSSpinLockLock: (a) => (spinLockTry(memory, a(0)) ? 0 : Forward),
+    _OSSpinLockTry: (a) => Number(spinLockTry(memory, a(0))),
+    _OSSpinLockUnlock: (a) => {
+      spinLockUnlock(memory, a(0));
+      return undefined;
+    },
   };
 }
