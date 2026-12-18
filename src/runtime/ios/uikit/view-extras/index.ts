@@ -10,6 +10,7 @@ const BOOL_MASK = 0xff;
 /** UIViewTintAdjustmentMode. */
 const TintAdjustment = { Automatic: 0, Normal: 1 } as const;
 const NO_FRAME = [0, 0, 0, 0];
+const SystemAnimation = { Views: 1, Animations: 3, Completion: 4 } as const;
 const STRING_PROPERTIES = ["accessibilityIdentifier", "restorationIdentifier"] as const;
 /** Callbacks UIView only declares, so a subclass's call to super does nothing. */
 const NO_OPS = [
@@ -80,6 +81,21 @@ export function installViewExtras(ctx: UiContext): void {
     "setAnimationStartDate:",
   ])
     method(VIEW, true, selector, () => undefined);
+  // UISystemAnimationDelete is the only system animation: it removes the views once it ends.
+  method(
+    VIEW,
+    true,
+    "performSystemAnimation:onViews:options:animations:completion:",
+    async (_, args) => {
+      const views = args(SystemAnimation.Views);
+      const animations = args(SystemAnimation.Animations);
+      const completion = args(SystemAnimation.Completion);
+      if (animations) await ctx.callBlock(animations, []);
+      for (const view of views ? collections.items(views) : [])
+        await send(view, "removeFromSuperview");
+      if (completion) await ctx.callBlock(completion, [1]);
+    },
+  );
   installConstraintStubs(ctx);
   installMotionEffects(ctx);
 }

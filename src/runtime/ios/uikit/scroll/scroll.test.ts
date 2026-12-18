@@ -54,6 +54,8 @@ function fixture() {
     now: () => now,
     boundsChanged: () => {},
     isControl: () => false,
+    create: () => 0,
+    selector: () => 0,
   };
   const views = new ScrollViews(host),
     interaction = new ScrollInteraction(views),

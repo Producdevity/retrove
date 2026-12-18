@@ -30,6 +30,8 @@ import { createLayout, createViewDeallocation, installViewMethods } from "./view
 import { installScreenModes } from "../screen/modes";
 import { installViewExtras } from "../view-extras";
 import { installApplicationExtras } from "../application/extras";
+import { installBarExtras } from "../bar-extras";
+import { installControllerExtras } from "../controller";
 import { installEvents } from "../events";
 import { installWindowKeys } from "../window-keys";
 import { touchStoredValues } from "../stored-values";
@@ -133,6 +135,8 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
   installEvents(ctx);
   installWindowKeys(ctx);
   installApplicationExtras(ctx);
+  installControllerExtras(ctx);
+  installBarExtras(ctx);
   installCollections(ctx, collections);
   const { connect, disconnect } = createPointerEvents(ctx);
   const { pump, cancelTouches } = createDispatcher(ctx, installHitTesting(ctx), layout);

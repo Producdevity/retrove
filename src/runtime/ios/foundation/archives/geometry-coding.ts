@@ -17,6 +17,8 @@ const GEOMETRY = [
   ["CGRect", Floats.Quad, rect],
   ["CGAffineTransform", Floats.Transform, (v: readonly string[]) => `[${v.join(", ")}]`],
   ["UIEdgeInsets", Floats.Quad, braces],
+  ["CGVector", Floats.Pair, braces],
+  ["UIOffset", Floats.Pair, braces],
 ] as const;
 
 interface GeometryHost extends Pick<FoundationHost, "method" | "string" | "text" | "write"> {

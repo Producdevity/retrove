@@ -13,7 +13,21 @@ export const ScrollTiming = {
   MinimumVelocity: 0.02,
   NormalRate: 0.998,
 } as const;
+export interface ZoomState {
+  minimum: number;
+  maximum: number;
+  scale: number;
+  bounces: boolean;
+  zooming: boolean;
+  /** The scale when the pinch began. */
+  start: number;
+  pan: number;
+  pinch: number;
+}
 export interface ScrollState {
+  zoom: ZoomState;
+  keyboardDismissMode: number;
+  indexDisplayMode: number;
   size: Point;
   inset: Insets;
   delegate: number;
@@ -45,6 +59,9 @@ export interface ScrollHost extends UIKitHost {
   local(pointer: number, point: Point): Point;
   now(): number;
   boundsChanged(pointer: number): void;
+  /** A new instance of a UIKit class, not yet initialised. */
+  create(className: string): number;
+  selector(name: string): number;
 }
 export class ScrollViews {
   readonly states = new Map<number, ScrollState>();
@@ -53,6 +70,18 @@ export class ScrollViews {
     let value = this.states.get(self);
     if (!value) {
       value = {
+        zoom: {
+          minimum: 1,
+          maximum: 1,
+          scale: 1,
+          bounces: true,
+          zooming: false,
+          start: 1,
+          pan: 0,
+          pinch: 0,
+        },
+        keyboardDismissMode: 0,
+        indexDisplayMode: 0,
         size: [0, 0],
         inset: [0, 0, 0, 0],
         delegate: 0,

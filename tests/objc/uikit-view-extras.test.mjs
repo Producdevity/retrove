@@ -77,3 +77,11 @@ test('endEditing resigns the first responder in the subtree only', async t => {
   assert.equal(await x.send(root,'endEditing:',1), 1);
   assert.equal(await x.send(field,'isFirstResponder'), 0);
 });
+
+test('the system delete animation removes the views it is given', async t => {
+  const {x, v, view} = await setup(t);
+  const parent = await view('UIView'), child = await view('UIView');
+  await x.send(parent,'addSubview:',child);
+  await x.send(x.cls('UIView'),'performSystemAnimation:onViews:options:animations:completion:',0,await v.array([child]),0,0,0);
+  assert.equal(await x.send(child,'superview'), 0);
+});

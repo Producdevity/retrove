@@ -4,6 +4,7 @@ import { imageDrawingFunctions } from "../uikit/image/drawing-functions";
 import { cfNetwork } from "../cfnetwork/cfnetwork";
 import { addressBookFunctions } from "../services/address-book";
 import { photoAlbumFunctions } from "../services/photo-album";
+import { accessibilityFunctions } from "../uikit/accessibility-functions";
 import type { Exceptions } from "./app-services";
 import { arcFunctions } from "./arc-functions";
 import { blockImplementationFunctions } from "./block-implementations";
@@ -231,6 +232,7 @@ export function runtimeFunctions(parts: FunctionParts): GuestFunctions {
       alloc: core.ownership.alloc,
       emptyArray: () => frameworks.input.array([]),
     }),
+    ...accessibilityFunctions(),
     ...photoAlbumFunctions({
       later: (task) => core.late.scheduler().later(task),
       send: messenger.send,
