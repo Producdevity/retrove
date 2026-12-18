@@ -41,7 +41,7 @@ test('drawing contexts restore unbalanced guest state and remain local to each g
     });
     assert.equal(f._UIGraphicsGetCurrentContext(),outer);
   });
-  assert.deepEqual(calls,[['save'],['save'],['save'],['fill','evenodd'],['stroke'],['beginPath'],['restore'],['restore'],['restore']]);
+  assert.deepEqual(calls,[['getTransform'],['save'],['getTransform'],['save'],['save'],['fill','evenodd'],['stroke'],['beginPath'],['restore'],['restore'],['restore']]);
   assert.equal(live.size,0);
 });
 

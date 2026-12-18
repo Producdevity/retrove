@@ -38,10 +38,10 @@ const PREFERRED: readonly (readonly [number, number])[] = [
   [Platform.Macintosh, Encoding.MacRoman],
 ];
 
-function view(bytes: Uint8Array): DataView {
+export function view(bytes: Uint8Array): DataView {
   return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
-function table(data: DataView, tag: string): number | undefined {
+export function table(data: DataView, tag: string): number | undefined {
   const count = data.getUint16(Directory.TableCount);
   for (let index = 0; index < count; index++) {
     const at = Directory.Records + index * Directory.RecordBytes;

@@ -1,4 +1,5 @@
 import type { RasterContext } from "./bitmap-context";
+import { placePatterns } from "./pattern-place";
 import type { Bounds, ContextObject, QuartzObjects } from "./quartz-objects";
 
 const PIXEL_CENTER = 0.5;
@@ -80,6 +81,7 @@ export function rasterize(
   bounds: Bounds | null,
   contains: (x: number, y: number) => boolean,
   stroke: boolean,
+  prepare?: () => void,
 ): void {
   if (!bounds) return;
   const [minX, minY, maxX, maxY] = bounds;
@@ -109,6 +111,7 @@ export function rasterize(
   canvas.setTransform(1, 0, 0, 1, 0, 0);
   try {
     if (stroke) canvas.fillStyle = canvas.strokeStyle;
+    prepare?.();
     for (const [x, y, width] of spans) canvas.fillRect(x, y, width, 1);
   } finally {
     canvas.restore();
@@ -125,6 +128,7 @@ export function fillRect(
   object.bitmap?.refresh();
   const canvas = object.canvas;
   if (object.antialias) {
+    placePatterns(object);
     canvas.fillRect(x, y, width, height);
     object.bitmap?.commit();
     return;
@@ -136,6 +140,7 @@ export function fillRect(
     deviceBounds(canvas, x, y, width, height),
     (px, py) => canvas.isPointInPath(path, px, py),
     false,
+    () => placePatterns(object),
   );
   object.bitmap?.commit();
 }
@@ -146,12 +151,22 @@ export function drawPath(object: ContextObject, mode: number): void {
   const rule =
     mode === DrawMode.EvenOddFill || mode === DrawMode.EvenOddFillStroke ? "evenodd" : "nonzero";
   if (FILL_MODES.includes(mode)) {
-    if (object.antialias) canvas.fill(rule);
-    else rasterize(canvas, object.bounds, (x, y) => canvas.isPointInPath(x, y, rule), false);
+    if (object.antialias) {
+      placePatterns(object);
+      canvas.fill(rule);
+    } else {
+      const prepare = () => placePatterns(object);
+      rasterize(canvas, object.bounds, (x, y) => canvas.isPointInPath(x, y, rule), false, prepare);
+    }
   }
   if (STROKE_MODES.includes(mode)) {
-    if (object.antialias) canvas.stroke();
-    else rasterize(canvas, object.bounds, (x, y) => canvas.isPointInStroke(x, y), true);
+    if (object.antialias) {
+      placePatterns(object);
+      canvas.stroke();
+    } else {
+      const prepare = () => placePatterns(object);
+      rasterize(canvas, object.bounds, (x, y) => canvas.isPointInStroke(x, y), true, prepare);
+    }
   }
   canvas.beginPath();
   object.path = [];

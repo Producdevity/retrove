@@ -1,49 +1,29 @@
-import { floatBits, floatFromBits, WORD_BYTES } from "../../ios/abi/scalars";
+import { floatFromBits } from "../../ios/abi/scalars";
 import type { GuestArguments } from "../../ios/objc/host";
 import { glyphCharacters } from "./font-tables";
+import { textPositionImports, textShowImports } from "./text-show";
 import { QuartzTable, type TableMemory } from "./quartz-table";
+import { drawText, type TextCanvas, type TextState } from "./text-draw";
+
+export { TextMode, type TextCanvas, type TextState } from "./text-draw";
 
 interface CGFont {
   readonly family: string;
   readonly characters: Map<number, number>;
-}
-export type TextCanvas = Pick<
-  CanvasRenderingContext2D,
-  | "font"
-  | "fillStyle"
-  | "measureText"
-  | "fillText"
-  | "strokeText"
-  | "save"
-  | "restore"
-  | "translate"
-  | "scale"
-  | "transform"
-  | "textBaseline"
-  | "textAlign"
->;
-export interface TextState {
-  font: number;
-  size: number;
-  mode: number;
-  x: number;
-  y: number;
-  /** The a, b, c, d of the text matrix; its translation is the text position. */
-  matrix: [number, number, number, number];
+  readonly bytes: Uint8Array;
 }
 interface TextHost extends TableMemory {
   readBytes(pointer: number, length: number): Uint8Array;
   writeWord(pointer: number, value: number): void;
+  readString(pointer: number): string;
   /** The contents of a data provider. */
   providerBytes(provider: number): Uint8Array | undefined;
   /** Makes a font usable by canvas text under `family`. */
   loadFont(family: string, bytes: Uint8Array): Promise<void>;
   paint(context: number, draw: (canvas: TextCanvas) => void): boolean;
 }
-export const TextMode = { Fill: 0, Stroke: 1, FillStroke: 2, Invisible: 3 } as const;
 const Glyphs = { Context: 0, X: 1, Y: 2, Address: 3, Count: 4 } as const;
 const GLYPH_BYTES = 2;
-const TEXT_MATRIX_FLOATS = 6;
 const DEFAULT_FONT_SIZE = 12;
 const REPLACEMENT = 0xfffd;
 
@@ -69,26 +49,13 @@ function showGlyphs(
     data.getUint16(index * GLYPH_BYTES, true),
   );
   const value = glyphText(font.characters, glyphs);
-  host.paint(args(Glyphs.Context), (canvas) => {
-    canvas.save();
-    try {
-      canvas.font = `${text.size}px "${font.family}"`;
-      canvas.textAlign = "left";
-      canvas.textBaseline = "alphabetic";
-      const width = canvas.measureText(value).width;
-      // Quartz text space is y-up with an identity text matrix; canvas glyphs are y-down.
-      canvas.translate(text.x, text.y);
-      canvas.transform(...text.matrix, 0, 0);
-      canvas.scale(1, -1);
-      if (text.mode === TextMode.Fill || text.mode === TextMode.FillStroke)
-        canvas.fillText(value, 0, 0);
-      if (text.mode === TextMode.Stroke || text.mode === TextMode.FillStroke)
-        canvas.strokeText(value, 0, 0);
-      text.x += width;
-    } finally {
-      canvas.restore();
-    }
-  });
+  drawText(
+    (context, draw) => host.paint(context, draw),
+    args(Glyphs.Context),
+    text,
+    value,
+    `${text.size}px "${font.family}"`,
+  );
 }
 
 /** CGFont from TrueType data and glyph drawing with CGContextShowGlyphsAtPoint. */
@@ -101,12 +68,23 @@ export function textImports(host: TextHost) {
     if (!value)
       states.set(
         context,
-        (value = { font: 0, size: DEFAULT_FONT_SIZE, mode: 0, x: 0, y: 0, matrix: [1, 0, 0, 1] }),
+        (value = {
+          font: 0,
+          size: DEFAULT_FONT_SIZE,
+          mode: 0,
+          x: 0,
+          y: 0,
+          matrix: [1, 0, 0, 1],
+          spacing: 0,
+          selected: undefined,
+        }),
       );
     return value;
   };
   const show = (args: GuestArguments) => showGlyphs(host, state(args(Glyphs.Context)), fonts, args);
   const imports = {
+    ...textShowImports(host, state),
+    ...textPositionImports(host, state, (context) => states.get(context)),
     _CGFontCreateWithDataProvider: async (args: GuestArguments) => {
       const bytes = host.providerBytes(args(0));
       if (!bytes) return 0;
@@ -118,12 +96,14 @@ export function textImports(host: TextHost) {
       }
       const family = `RetroveCGFont${++families}`;
       await host.loadFont(family, bytes);
-      return fonts.add({ family, characters });
+      return fonts.add({ family, characters, bytes });
     },
     _CGFontRetain: (args: GuestArguments) => (args(0) ? fonts.retain(args(0)) : 0),
     _CGFontRelease: (args: GuestArguments) => fonts.release(args(0)),
     _CGContextSetFont: (args: GuestArguments) => {
-      state(args(0)).font = args(1);
+      const text = state(args(0));
+      text.font = args(1);
+      text.selected = undefined;
     },
     _CGContextSetFontSize: (args: GuestArguments) => {
       state(args(0)).size = floatFromBits(args(1));
@@ -131,40 +111,13 @@ export function textImports(host: TextHost) {
     _CGContextSetTextDrawingMode: (args: GuestArguments) => {
       state(args(0)).mode = args(1);
     },
-    _CGContextSetTextPosition: (args: GuestArguments) => {
-      const text = state(args(0));
-      text.x = floatFromBits(args(1));
-      text.y = floatFromBits(args(Glyphs.Y));
-    },
-    _CGContextGetTextPosition: (args: GuestArguments) => {
-      const text = states.get(args(1));
-      host.writeWord(args(0), floatBits(text?.x ?? 0));
-      host.writeWord(args(0) + WORD_BYTES, floatBits(text?.y ?? 0));
-    },
-    _CGContextGetTextMatrix: (args: GuestArguments) => {
-      const text = state(args(1));
-      const values = [...text.matrix, text.x, text.y];
-      values.forEach((value, index) =>
-        host.writeWord(args(0) + index * WORD_BYTES, floatBits(value)),
-      );
-      return args(0);
-    },
-    _CGContextSetTextMatrix: (args: GuestArguments) => {
-      const text = state(args(0));
-      const [a = 1, b = 0, c = 0, d = 1, tx = 0, ty = 0] = Array.from(
-        { length: TEXT_MATRIX_FLOATS },
-        (_, index) => floatFromBits(args(1 + index)),
-      );
-      text.matrix = [a, b, c, d];
-      text.x = tx;
-      text.y = ty;
-    },
     _CGContextShowGlyphsAtPoint: show,
   };
   return {
     imports,
     state,
     tables: [fonts],
+    fontBytes: (pointer: number) => fonts.get(pointer)?.bytes,
     forget: (context: number) => states.delete(context),
   };
 }

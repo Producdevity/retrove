@@ -1,36 +1,26 @@
 import { readString, write32, type GuestMemory } from "../../memory/guest-memory";
-import { bitmapImageMetadata, bitmapImports } from "./bitmap-imports";
 import type { RasterContext } from "./bitmap-context";
-import { colorImports } from "./colors/bindings";
 import type { Colors } from "./colors/model";
-import { colorSpaceImports } from "./color-space";
-import { contextCallImports, setAntialias, type Imports } from "./context-calls";
-import { componentColor, contextDrawingImports } from "./context-drawing";
-import { contextEffectImports } from "./context-effects";
-import { addDeviceBounds, drawPath } from "./context-raster";
-import { drawingStateImports } from "./drawing-state";
+import type { Imports } from "./context-calls";
+import { addDeviceBounds } from "./context-raster";
 import { decodeImageFile, encodedImageImports } from "./encoded-images";
 import { fileProviders, type FileProviders } from "./file-providers";
 import { gradientImports } from "./gradients";
 import { imageContexts, type ImageContexts } from "./image-contexts";
 import { hostedServices } from "./hosted-services";
-import { imageMetadataImports } from "./image-metadata";
 import { layerImports } from "./layers";
-import { objectImports } from "./object-imports";
-import { pathImports } from "./path-imports";
 import { cgPathImports, type Segment } from "./paths";
 import { createQuartzImage, quartzPixels, type DecodedImage } from "./quartz-images";
-import {
-  contextObject,
-  QuartzObjects,
-  type CoreGraphicsObjc,
-  type QuartzHeap,
-} from "./quartz-objects";
+import { QuartzObjects, type CoreGraphicsObjc, type QuartzHeap } from "./quartz-objects";
+import type { QuartzTable } from "./quartz-table";
+import { fontImports } from "./font-imports";
+import { storeFloats } from "./struct-store";
 import { textImports } from "./text";
 import { trackedPath } from "./tracked-path";
-import { clipImports } from "./context-clip";
 import { quartzTypeId, type QuartzType } from "../../ios/abi/type-ids";
 import { extraImports } from "./quartz-extras";
+import { objectCallImports } from "./object-call-imports";
+import { additionalServices } from "./quartz-additions";
 
 export type { CoreGraphicsObjc, QuartzHeap };
 export interface CoreGraphicsOptions {
@@ -76,80 +66,6 @@ async function loadFont(family: string, bytes: Uint8Array): Promise<void> {
   const face = new FontFace(family, new Uint8Array(bytes));
   await face.load();
   fontSet()?.add(face);
-}
-
-function drawingImports(objects: QuartzObjects): Imports {
-  const context = (pointer: number) => objects.canvas(pointer);
-  const bounds = (pointer: number, x: number, y: number, width: number, height: number) =>
-    addDeviceBounds(objects, pointer, x, y, width, height);
-  const draw = (pointer: number, mode: number) => {
-    const object = objects.context(pointer);
-    if (object) drawPath(object, mode);
-  };
-  const spaceComponents = (pointer: number) => objects.space(pointer)?.components;
-  return {
-    ...contextEffectImports({
-      context,
-      setAntialias: (pointer, enabled) => setAntialias(objects, pointer, enabled),
-      color: (pointer) => {
-        const value = objects.colors.rgba(pointer);
-        return value ? componentColor(value) : undefined;
-      },
-    }),
-    ...colorImports({
-      colors: objects.colors,
-      text: (pointer) => objects.objc.stringText(pointer),
-    }),
-    ...drawingStateImports({ context, rgba: (pointer) => objects.colors.rgba(pointer) }),
-    ...colorSpaceImports({ components: spaceComponents }),
-    ...clipImports(objects),
-    ...contextDrawingImports({
-      context,
-      path: (pointer) => trackedPath(objects, pointer),
-      bounds,
-      draw,
-      floats: (pointer, count) => objects.floats(pointer, count),
-      spaceComponents,
-    }),
-    ...pathImports({
-      path: (pointer) => trackedPath(objects, pointer),
-      reset: (pointer) => {
-        const object = objects.context(pointer);
-        if (object) object.bounds = null;
-      },
-      bounds,
-      draw,
-    }),
-  };
-}
-
-function bitmapHostImports(objects: QuartzObjects): Imports {
-  const { cpu, heap } = objects;
-  return bitmapImports({
-    read: (pointer, length) => cpu.read(pointer, length),
-    write: (pointer, bytes) => cpu.write(pointer, bytes),
-    allocate: (length) => heap.zero(length),
-    free: (pointer) => heap.free(pointer),
-    components: (pointer) => objects.space(pointer)?.components,
-    create: (bitmap, release) => {
-      const pointer = objects.add(
-        contextObject(bitmap.canvas, release ? { bitmap, release } : { bitmap }),
-      );
-      if (pointer) objects.retain(bitmap.space);
-      return pointer;
-    },
-    context: (pointer) => objects.context(pointer),
-    image: (pointer) => quartzPixels(objects, pointer) ?? undefined,
-    snapshot: (bitmap) => {
-      const pointer = objects.add({
-        kind: "image",
-        ...bitmapImageMetadata(bitmap),
-        rgba: new Uint8ClampedArray(bitmap.rgba()),
-      });
-      if (pointer) objects.retain(bitmap.space);
-      return pointer;
-    },
-  });
 }
 
 /** File-backed providers and the images decoded from any provider. */
@@ -209,15 +125,46 @@ function quartzTypeOf(
   };
 }
 
-function objectCallImports(objects: QuartzObjects): Imports {
+type ObjectSurface = Pick<
+  CoreGraphics,
+  | "createImage"
+  | "pixels"
+  | "pathSegments"
+  | "createPath"
+  | "retain"
+  | "release"
+  | "setColor"
+  | "withContext"
+  | "drawCurrent"
+  | "currentCanvas"
+>;
+function objectSurface(objects: QuartzObjects, paths: QuartzTable<Segment[]>): ObjectSurface {
   return {
-    ...drawingImports(objects),
-    ...bitmapHostImports(objects),
-    ...objectImports(objects),
-    ...imageMetadataImports({ image: objects.image.bind(objects) }),
-    ...contextCallImports(objects),
+    createImage: (width, height, rgba) => createQuartzImage(objects, width, height, rgba),
+    pixels: (pointer) => quartzPixels(objects, pointer),
+    pathSegments: (pointer) => paths.get(pointer),
+    createPath: (segments) => paths.add([...segments]),
+    retain: objects.retain.bind(objects),
+    release: objects.release.bind(objects),
+    setColor: (channels, fill, stroke) => objects.setColor(channels, fill, stroke),
+    withContext: (canvas, callback) => objects.withContext(canvas, callback),
+    drawCurrent: (draw) => objects.drawCurrent(draw),
+    currentCanvas: () => objects.canvas(objects.current()),
   };
 }
+
+const fontCalls = (
+  objects: QuartzObjects,
+  cpu: GuestMemory,
+  fontBytes: (font: number) => Uint8Array | undefined,
+) =>
+  fontImports({
+    fontBytes,
+    readBytes: (pointer, length) => cpu.read(pointer, length),
+    write: (address, bytes) => cpu.write(address, bytes),
+    storeFloats: (destination, values) => storeFloats(cpu, destination, values),
+    createString: (value) => objects.objc.imageIo?.create(value) ?? 0,
+  });
 
 /** Quartz objects live independently of Objective-C objects and retain their backing storage. */
 export function coreGraphics(
@@ -255,13 +202,15 @@ export function coreGraphics(
     paint,
     readBytes: (pointer, length) => cpu.read(pointer, length),
     writeWord: (pointer, value) => write32(cpu, pointer, value),
+    readString: (pointer) => readString(cpu, pointer),
     providerBytes: (pointer) => files.bytes(pointer),
     loadFont,
   });
   const hosted = hostedServices(objects, { readFile, urlPath }, files, text, paths.paths);
   const layers = layerImports(objects, memory, (address, value) => write32(cpu, address, value));
+  const extras = additionalServices(objects, cpu, memory, paint, paths.paths, urlPath);
   objects.tables.push(layers.layers, files.table, paths.paths, gradients.gradients, ...text.tables);
-  objects.tables.push(...hosted.tables);
+  objects.tables.push(...hosted.tables, ...extras.tables);
   objects.forgetContext = (pointer) => void text.forget(pointer);
   const funcs: Imports = {
     ...paths.imports,
@@ -270,7 +219,9 @@ export function coreGraphics(
     ...hosted.imports,
     ...layers.imports,
     ...text.imports,
+    ...fontCalls(objects, cpu, text.fontBytes),
     ...gradients.imports,
+    ...extras.imports,
     ...objectCallImports(objects),
   };
   return {
@@ -285,18 +236,10 @@ export function coreGraphics(
       [paths.paths, "CGPath"],
       [gradients.gradients, "CGGradient"],
       ...hosted.types,
+      ...extras.types,
     ]),
-    createImage: (width, height, rgba) => createQuartzImage(objects, width, height, rgba),
-    pixels: (pointer) => quartzPixels(objects, pointer),
-    pathSegments: (pointer) => paths.paths.get(pointer),
-    createPath: (segments) => paths.paths.add([...segments]),
-    retain: objects.retain.bind(objects),
-    release: objects.release.bind(objects),
-    setColor: (channels, fill, stroke) => objects.setColor(channels, fill, stroke),
-    withContext: (canvas, callback) => objects.withContext(canvas, callback),
-    drawCurrent: (draw) => objects.drawCurrent(draw),
+    ...objectSurface(objects, paths.paths),
     paint,
-    currentCanvas: () => objects.canvas(objects.current()),
     imageContexts: imageContexts(objects),
   };
 }

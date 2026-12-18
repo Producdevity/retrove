@@ -13,7 +13,7 @@ const BIT_INDEX = 7;
 const SINGLE_BIT = 1;
 
 /** How much of the image a mask lets through at each pixel, from 0 to 1. */
-function coverage(mask: DecodedImage, offset: number): number {
+export function coverage(mask: DecodedImage, offset: number): number {
   const alpha = mask.rgba[offset + ALPHA] ?? COLOR_MAXIMUM;
   if (mask.isMask) return alpha / COLOR_MAXIMUM;
   return 1 - (mask.rgba[offset] ?? 0) / COLOR_MAXIMUM;

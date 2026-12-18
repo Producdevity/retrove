@@ -1,3 +1,4 @@
+import { cmykToRgba } from "./cmyk";
 import type { Imports } from "./context-calls";
 import { componentColor } from "./context-drawing";
 import type { QuartzObjects } from "./quartz-objects";
@@ -6,17 +7,7 @@ import { floatWords } from "./quartz-objects";
 const CMYK_FLOATS = 5;
 const Argument = { Context: 0, Components: 1 } as const;
 
-/** Naive conversion; the runtime has no CMYK color management. */
-function cmykColor([
-  cyan = 0,
-  magenta = 0,
-  yellow = 0,
-  black = 0,
-  alpha = 1,
-]: readonly number[]): string {
-  const key = 1 - black;
-  return componentColor([(1 - cyan) * key, (1 - magenta) * key, (1 - yellow) * key, alpha]);
-}
+const cmykColor = (components: readonly number[]): string => componentColor(cmykToRgba(components));
 
 /** Setters for rendering hints a canvas has no counterpart for, and the CMYK color setters. */
 export function contextSettingImports(objects: QuartzObjects): Imports {

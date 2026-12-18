@@ -5,6 +5,7 @@ import {
   contextObject,
   type ContextObject,
   type CoreGraphicsObjc,
+  type DataConsumerSink,
   type HandleTable,
   type ImageObject,
   type NewObject,
@@ -29,6 +30,14 @@ export class QuartzObjects {
   readonly stacks = new Map<number, number[]>();
   readonly tables: HandleTable[] = [];
   readonly colors: Colors;
+  /** Set by the pattern service; handles CGContextSetFill/StrokeColorWithColor for pattern colors. */
+  applyPatternColor?: (
+    context: number,
+    color: number,
+    stroke: boolean,
+  ) => Promise<void> | undefined;
+  /** Set by the data consumer service for the writers that accept a CGDataConsumer. */
+  consumers?: DataConsumerSink;
   forgetContext: (pointer: number) => void = () => {};
   callGuest: ((target: number, args: number[]) => Promise<number>) | undefined;
 
@@ -43,6 +52,9 @@ export class QuartzObjects {
       read: (pointer, size) => cpu.read(pointer, size),
       write: (pointer, bytes) => cpu.write(pointer, bytes),
       spaceComponents: (pointer) => this.space(pointer)?.components,
+      spaceModel: (pointer) => this.space(pointer)?.model,
+      retainObject: (pointer) => this.retain(pointer),
+      releaseObject: (pointer) => this.release(pointer),
       createSpace: (components) => this.add({ kind: "space", components }),
       retainSpace: (pointer) => this.retain(pointer),
       releaseSpace: (pointer) => this.release(pointer),
@@ -132,6 +144,7 @@ export class QuartzObjects {
           await this.callGuest?.(object.release.callback, [object.release.info, data]);
       }
     }
+    if (object.kind === "space" && object.base) await this.release(object.base);
     if (object.kind === "provider") await this.releaseProvider(object);
     if (object.kind === "image") {
       if (object.source) await this.release(object.source.provider);
@@ -152,8 +165,9 @@ export class QuartzObjects {
     }
     return colors;
   }
-  private async releaseProvider({ data, memory }: ProviderObject): Promise<void> {
+  private async releaseProvider({ data, memory, release }: ProviderObject): Promise<void> {
     if (data) await this.objc.releaseObject(data);
+    if (release) await this.callGuest?.(release.callback, [release.info]);
     if (memory?.release)
       await this.callGuest?.(memory.release, [memory.info, memory.address, memory.size]);
   }

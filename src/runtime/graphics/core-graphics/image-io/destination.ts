@@ -4,7 +4,8 @@ import { encodeImage } from "./encode";
 
 export type DestinationTarget =
   | { readonly kind: "data"; readonly pointer: number }
-  | { readonly kind: "file"; readonly path: string };
+  | { readonly kind: "file"; readonly path: string }
+  | { readonly kind: "consumer"; readonly pointer: number };
 interface AddedImage {
   readonly raster: Raster;
   readonly properties: PropertyRecord;
