@@ -28,6 +28,17 @@ const ORIGIN: Location = {
   vertical: UNKNOWN,
 };
 
+/** A CLLocationCoordinate2D passed by value: latitude then longitude, two words each. */
+export function coordinateAt(
+  args: (index: number) => number,
+  first: number,
+): Pick<Location, "latitude" | "longitude"> {
+  return {
+    latitude: doubleFromBits(args(first + Word.Latitude), args(first + Word.Latitude + 1)),
+    longitude: doubleFromBits(args(first + Word.Longitude), args(first + Word.Longitude + 1)),
+  };
+}
+
 /** Great-circle distance in meters. */
 export function distance(
   from: Pick<Location, "latitude" | "longitude">,

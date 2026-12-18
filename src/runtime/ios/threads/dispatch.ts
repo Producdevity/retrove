@@ -1,7 +1,7 @@
 import { write32 } from "../../memory/guest-memory";
 import type { GuestImport } from "../libc/guest-imports";
 import { BlockRuntime, type BlockObjects, type NestedCall } from "./block-runtime";
-import { queueAt, type DispatchCpu } from "./dispatch-context";
+import { functionAt, queueAt, type DispatchCpu } from "./dispatch-context";
 import { copiedBlock, jobWork } from "./dispatch-jobs";
 import { groupImports } from "./dispatch-group-imports";
 import { InlineCalls, type HostGate } from "./dispatch-inline";
@@ -87,6 +87,10 @@ function createDispatch(
       };
       scheduler.post(queue, jobWork(context, { ...job, dispose }, { extra: args }));
     },
+    enqueueFunction: (handle: number, fn: number, args: readonly number[]): void =>
+      scheduler.post(queueAt(context, handle), { fn: functionAt(fn), args }),
+    retainQueue: (handle: number): void => lifetime.retain(queueAt(context, handle)),
+    releaseQueue: (handle: number): Promise<void> => lifetime.release(queueAt(context, handle)),
     copy: (block: number): Promise<number> => blocks.copy(block),
     release: (block: number, byref?: boolean): Promise<void> => blocks.release(block, byref),
   };

@@ -12,7 +12,7 @@ export const DeclarationKey = {
   TagSpecification: "UTTypeTagSpecification",
   Version: "UTTypeVersion",
 } as const;
-const EXPORTED_TYPE_DECLARATIONS = "UTExportedTypeDeclarations";
+export const EXPORTED_TYPE_DECLARATIONS = "UTExportedTypeDeclarations";
 const IMPORTED_TYPE_DECLARATIONS = "UTImportedTypeDeclarations";
 /** kUTType constants by name suffix, as identifier. */
 const TYPES = `

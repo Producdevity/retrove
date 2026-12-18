@@ -24,6 +24,7 @@ import { DispatchMode } from "./messaging";
 import type { FoundationFrameworks } from "./foundation-frameworks";
 import { coreFoundationFunctions } from "./core-foundation-functions";
 import { foundationFunctions } from "./foundation-functions";
+import { locationFunctions } from "../services/location-functions";
 import { uniformTypeFunctions } from "./uniform-type-functions";
 import { Argument, type GuestArguments, type HostResult } from "./host";
 import type { InvocationRuntime } from "./invocation-calls";
@@ -224,6 +225,8 @@ export function runtimeFunctions(parts: FunctionParts): GuestFunctions {
       array: frameworks.input.array,
       dataFrom: data.createData,
       release: ownership.releaseFromHost,
+      dispatch: core.late.dispatch,
+      error: (code, domain) => ownership.retain(frameworks.files.error(code, domain)),
     }),
     ...structCopyImports({ readBytes: memory.bytes, writeBytes: memory.writeBytes }),
     ...propertyAccessors({
@@ -251,6 +254,7 @@ export function runtimeFunctions(parts: FunctionParts): GuestFunctions {
     ...rectDrawingFunctions({ coreGraphics: () => ownership.coreGraphics }),
     ...textAlignmentFunctions,
     ...avGeometryFunctions(memory.write),
+    ...locationFunctions(memory.write),
     ...addressBookFunctions({
       ...standardHost(core),
       ...blockServices(core),

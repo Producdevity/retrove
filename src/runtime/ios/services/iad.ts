@@ -1,10 +1,12 @@
-import { delegateAccessors, failLater, type ServiceHost } from "./host";
+import { Argument } from "../objc/host";
+import { delegateAccessors, failLater, replyLater, type ServiceHost } from "./host";
 
 const DOMAIN = "ADErrorDomain";
 /** ADErrorInventoryUnavailable: no ad is ever served. */
 const AD_ERROR_INVENTORY_UNAVAILABLE = 3;
 const CLASS = "ADBannerView";
 const INTERSTITIAL = "ADInterstitialAd";
+const CLIENT = "ADClient";
 /** Exported ADBannerContentSizeIdentifier strings. */
 export const AdSymbols: Readonly<Record<string, string>> = Object.fromEntries(
   ["320x50", "480x32", "Portrait", "Landscape"].map((size) => [
@@ -47,6 +49,24 @@ export function installAdBanners(host: ServiceHost): void {
     } else delegates.delete(self);
   });
   installInterstitials(host);
+  installClient(host);
+}
+
+/** The iAd client of a device with no iAd attribution: no install is ever attributed to an ad. */
+function installClient(host: ServiceHost): void {
+  host.hostClass(CLIENT, "NSObject");
+  let shared = 0;
+  host.method(CLIENT, true, "sharedClient", () => {
+    shared ||= host.alloc(host.classNamed(CLIENT));
+    return shared;
+  });
+  host.method(
+    CLIENT,
+    false,
+    "determineAppInstallationAttributionWithCompletionHandler:",
+    (_self, args) => replyLater(host, args(Argument.First), () => [0]),
+  );
+  host.method(CLIENT, false, "addClientToSegments:replaceExisting:", () => undefined);
 }
 
 function installInterstitials(host: ServiceHost): void {

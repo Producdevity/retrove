@@ -10,6 +10,10 @@ import { moviePlayers } from "../media/movie";
 import { installMovieViewControllers } from "../media/movie-view-controller";
 import { installAccounts } from "../services/accounts";
 import { installAdBanners } from "../services/iad";
+import { installCoreTelephony } from "../services/core-telephony";
+import { installGeocoding } from "../services/geocoder";
+import { installLocationRegions } from "../services/location-regions";
+import { installSocial } from "../services/social";
 import { installLocationManager } from "../services/core-location";
 import { installMotionManager } from "../services/core-motion";
 import { installCalendarEvents } from "../services/event-kit";
@@ -37,7 +41,6 @@ const DIAGNOSTIC_LEVELS: readonly string[] = ["debug", "info", "warn", "error"];
 function isDiagnosticLevel(level: string): level is DiagnosticLevel {
   return DIAGNOSTIC_LEVELS.includes(level);
 }
-const CALL_CENTER = "CTCallCenter";
 type DiagnosticLevel = Parameters<Diagnostic>[0];
 export type Exceptions = ReturnType<typeof installExceptions>;
 export interface AppServices {
@@ -80,6 +83,9 @@ function installNetworkServices(
     installCalendarEvents,
     installLocationManager,
     installAdBanners,
+    installCoreTelephony,
+    installGeocoding,
+    installSocial,
   ])
     install(service);
   installPasteboardImages({
@@ -90,9 +96,10 @@ function installNetworkServices(
   });
   const structures = { ...service, structure: registry.method };
   installLocationValues(structures);
+  installLocationRegions(structures);
   installMotionManager(structures);
 }
-/** NSException, NSNumberFormatter and CoreTelephony. */
+/** NSException and NSNumberFormatter. */
 function installFoundationServices(
   core: ObjcCore,
   frameworks: FoundationFrameworks,
@@ -122,12 +129,6 @@ function installFoundationServices(
     },
     number: (value) => objects.number(value),
   });
-  // CoreTelephony: no call is ever in progress, so the event handler never fires.
-  registry.hostClass(CALL_CENTER, "NSObject");
-  registry.method(CALL_CENTER, false, "init", (self) => self);
-  for (const name of ["currentCalls", "callEventHandler"])
-    registry.method(CALL_CENTER, false, name, () => 0);
-  registry.method(CALL_CENTER, false, "setCallEventHandler:", () => undefined);
   return exceptions;
 }
 /** MPMoviePlayerController, its view controller and AVAudioSession. */

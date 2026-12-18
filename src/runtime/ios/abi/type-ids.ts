@@ -70,3 +70,6 @@ export const quartzTypeId = (type: QuartzType): number =>
 export function typeIdName(id: number): string | undefined {
   return CORE_FOUNDATION_TYPES[id - FIRST_CORE_FOUNDATION_ID] ?? QUARTZ_TYPES[id - FIRST_QUARTZ_ID];
 }
+
+/** SCNetworkReachabilityGetTypeID; outside the CoreFoundation and Quartz ranges. */
+export const NETWORK_REACHABILITY_TYPE_ID = 0x5343;

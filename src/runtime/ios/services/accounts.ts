@@ -2,9 +2,10 @@ import { Argument } from "../objc/host";
 import { installInstanceValues } from "../objc/instance-values";
 import { replyLater, type ServiceHost } from "./host";
 
-const DOMAIN = "com.apple.accounts";
+export const ACCOUNTS_ERROR_DOMAIN = "com.apple.accounts";
+const DOMAIN = ACCOUNTS_ERROR_DOMAIN;
 /** ACErrorCode values. */
-const AccountError = { NotFound: 6, PermissionDenied: 7 } as const;
+export const AccountError = { NotFound: 6, PermissionDenied: 7 } as const;
 const Class = {
   Account: "ACAccount",
   Credential: "ACAccountCredential",

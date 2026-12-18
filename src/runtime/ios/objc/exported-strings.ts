@@ -3,6 +3,7 @@ import { GameKitSymbols } from "../gamekit/constants";
 import { AUTHENTICATION_CHANGED } from "../gamekit/offline";
 import { ColorSymbols } from "../../graphics/core-graphics/colors/bindings";
 import { CFNetworkStrings } from "../cfnetwork/bindings";
+import { SystemConfigurationStrings } from "../cfnetwork/system-configuration";
 import { KeyValueSymbols } from "./key-value-delivery";
 import { BundleKey } from "../foundation/bundle";
 import { CLOUD_STORE_CHANGED } from "../foundation/cloud-store";
@@ -26,6 +27,8 @@ import { AccountSymbols } from "../services/accounts";
 import { AddressBookSymbols } from "../services/address-book";
 import { LocationSymbols } from "../services/core-location";
 import { MotionSymbols } from "../services/core-motion";
+import { TelephonySymbols } from "../services/core-telephony";
+import { SocialSymbols } from "../services/social";
 import { EventSymbols } from "../services/event-kit";
 import { AdSymbols } from "../services/iad";
 import { UniformTypeSymbols } from "../services/uniform-types";
@@ -152,6 +155,7 @@ export function exportedStringNames(): Map<string, string> {
     ...UniformTypeSymbols,
   });
   add({ ...AccountSymbols, ...AddressBookSymbols, ...EventSymbols });
+  add({ ...TelephonySymbols, ...SocialSymbols });
   add(SecuritySymbols);
   add(MediaPlayerSymbols);
   add(StoreKitSymbols);
@@ -163,6 +167,7 @@ export function exportedStringNames(): Map<string, string> {
   add(CoreVideoSymbols);
   add(LocaleSymbols);
   add(CFNetworkStrings);
+  add(SystemConfigurationStrings);
   for (const value of [...Object.values(LocaleKey), ...PreferencesSymbol])
     names.set(symbol(value), value);
   for (const [name, value] of Object.entries(BundleKey)) names.set(`_kCFBundle${name}Key`, value);

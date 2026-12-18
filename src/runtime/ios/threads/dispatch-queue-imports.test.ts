@@ -178,3 +178,15 @@ test("a queue with a serial target runs behind the target's other work", async (
   await h.runWorker();
   expect(seen).toEqual([first, second]);
 });
+
+test("the host runs a guest function on a queue it keeps alive", async () => {
+  const h = dispatchHarness();
+  const queue = Number(await h.call("_dispatch_queue_create", h.string("host"), 0));
+  const fn = h.guestFunction();
+  h.dispatch.retainQueue(queue);
+  h.dispatch.enqueueFunction(queue, fn, [7, 8, 9]);
+  await h.call("_dispatch_release", queue);
+  await h.runWorker();
+  expect(h.calls.map((entry) => entry.args)).toEqual([[7, 8, 9]]);
+  await h.dispatch.releaseQueue(queue);
+});

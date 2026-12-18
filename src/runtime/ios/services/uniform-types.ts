@@ -1,4 +1,4 @@
-import { DeclarationKey, TagClass } from "./uniform-type-symbols";
+import { DeclarationKey, EXPORTED_TYPE_DECLARATIONS, TagClass } from "./uniform-type-symbols";
 import { UNIFORM_TYPES, type UniformType } from "./uniform-type-table";
 
 export { TagClass, UniformTypeSymbols } from "./uniform-type-symbols";
@@ -70,4 +70,15 @@ export function declarationOf(identifier: string): Record<string, unknown> | und
       ...(type.mimeTypes.length ? { [TagClass.MIMEType]: [...type.mimeTypes] } : {}),
     },
   };
+}
+
+/** Whether the app's Info.plist exports the type, which makes the app bundle its declaring bundle. */
+export function exportsType(info: Readonly<Record<string, unknown>>, identifier: string): boolean {
+  const declarations = info[EXPORTED_TYPE_DECLARATIONS];
+  if (!Array.isArray(declarations)) return false;
+  return declarations.some((declaration) => {
+    if (typeof declaration !== "object" || declaration === null) return false;
+    const declared: unknown = Reflect.get(declaration, DeclarationKey.Identifier);
+    return typeof declared === "string" && typesEqual(declared, identifier);
+  });
 }
