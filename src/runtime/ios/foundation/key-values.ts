@@ -4,6 +4,7 @@ import { ExceptionName } from "./exceptions";
 import { instanceObjectOffset, storeInstanceObject } from "../objc/outlets";
 import { readString } from "../../memory/guest-memory";
 import { installKeyValueDefaults } from "./key-value-errors";
+import { installObjectCodingDefaults } from "./object-coding-defaults";
 import type { FoundationContext } from "./host/types";
 
 const OBJECT_TYPES = "@#";
@@ -88,6 +89,7 @@ async function setProperty(
 export function installKeyValues(ctx: FoundationContext): void {
   const { method, text, items } = ctx;
   installKeyValueDefaults(ctx);
+  installObjectCodingDefaults(ctx);
   method("NSObject", false, "valueForKey:", (self, args) =>
     property(ctx, self, text(args(Argument.First))),
   );

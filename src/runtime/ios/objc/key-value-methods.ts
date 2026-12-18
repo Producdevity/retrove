@@ -1,6 +1,7 @@
 import { ExceptionName } from "../foundation/exceptions";
 import type { ObjcCore } from "./core";
 import { Argument, type HostResult } from "./host";
+import { indexedMutation, setMutation } from "./key-value-mutations";
 import { keyValueObserving } from "./key-value-observing";
 import { exceptionRaiser, isLandingPad, objectText, receiverText } from "./key-value-raising";
 
@@ -118,15 +119,38 @@ export function installKeyValueObserving(core: ObjcCore): void {
       `${objectText(core, self)}: An ${OBSERVE} message was received but not handled.\nKey path: ${strings.text(args(Argument.First))}`,
     ),
   );
-  method(OBJECT, false, "willChangeValueForKey:", (self, args) =>
-    observing.will(self, strings.text(args(Argument.First))),
-  );
-  method(OBJECT, false, "didChangeValueForKey:", async (self, args) => {
-    const result = await observing.did(self, strings.text(args(Argument.First)));
+  const changed = async (self: number, key: number): Promise<HostResult> => {
+    const result = await observing.did(self, strings.text(key));
     if (isLandingPad(result)) return result;
     await core.late.foundation().operationsChanged(self);
     return undefined;
-  });
+  };
+  method(OBJECT, false, "willChangeValueForKey:", (self, args) =>
+    observing.will(self, strings.text(args(Argument.First))),
+  );
+  method(OBJECT, false, "didChangeValueForKey:", (self, args) =>
+    changed(self, args(Argument.First)),
+  );
+  method(OBJECT, false, "willChange:valuesAtIndexes:forKey:", (self, args) =>
+    observing.will(
+      self,
+      strings.text(args(Argument.Third)),
+      indexedMutation(args(Argument.First), args(Argument.Second)),
+    ),
+  );
+  method(OBJECT, false, "didChange:valuesAtIndexes:forKey:", (self, args) =>
+    changed(self, args(Argument.Third)),
+  );
+  method(OBJECT, false, "willChangeValueForKey:withSetMutation:usingObjects:", (self, args) =>
+    observing.will(
+      self,
+      strings.text(args(Argument.First)),
+      setMutation(args(Argument.Second), args(Argument.Third)),
+    ),
+  );
+  method(OBJECT, false, "didChangeValueForKey:withSetMutation:usingObjects:", (self, args) =>
+    changed(self, args(Argument.First)),
+  );
   method(OBJECT, false, "observationInfo", (self) => infos.get(self) ?? 0);
   method(OBJECT, false, "setObservationInfo:", (self, args) => {
     infos.set(self, args(Argument.First));

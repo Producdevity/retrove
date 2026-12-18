@@ -51,7 +51,8 @@ export function createEncoderGraph(
       }
     },
     async replace(object) {
-      return (await notify(pointer, WILL_ENCODE, [pointer, object])) ?? object;
+      const own = await host.send(object, "replacementObjectForKeyedArchiver:", [pointer]);
+      return (await notify(pointer, WILL_ENCODE, [pointer, own])) ?? own;
     },
     async encoded(object) {
       await notify(pointer, DID_ENCODE, [pointer, object]);

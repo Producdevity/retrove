@@ -113,7 +113,9 @@ function beginArchive(
       contexts.push(new CodingContext(fields));
       try {
         const builtin = await host.initializeBuiltin(object, name, fields, graph);
-        return builtin ?? (await host.send(object, "initWithCoder:", [pointer]));
+        if (builtin !== undefined) return builtin;
+        const initialized = await host.send(object, "initWithCoder:", [pointer]);
+        return initialized && host.send(initialized, "awakeAfterUsingCoder:", [pointer]);
       } finally {
         contexts.pop();
       }

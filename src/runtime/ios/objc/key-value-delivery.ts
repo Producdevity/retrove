@@ -2,9 +2,9 @@ import type { GuestLandingPad } from "../../cxx/landing-pad";
 import type { ObjcCore } from "./core";
 import type { HostResult } from "./host";
 import { isLandingPad } from "./key-value-raising";
+import { ChangeKind } from "./key-value-mutations";
 import type { Change, Registration } from "./key-value-registrations";
 
-const CHANGE_KIND_SETTING = 1;
 const ChangeKey = {
   Kind: "kind",
   New: "new",
@@ -49,7 +49,10 @@ export function keyValueDelivery(core: ObjcCore): Delivery {
     },
     deliver: async (registration, change) => {
       const { number, dictionary } = late.foundation();
-      const pairs: [number, number][] = [[string(ChangeKey.Kind), number(CHANGE_KIND_SETTING)]];
+      const pairs: [number, number][] = [
+        [string(ChangeKey.Kind), number(change.kind ?? ChangeKind.Setting)],
+      ];
+      if (change.indexes) pairs.push([string(ChangeKey.Indexes), change.indexes]);
       if (change.newValue !== undefined)
         pairs.push([string(ChangeKey.New), await entry(change.newValue)]);
       if (change.oldValue !== undefined)

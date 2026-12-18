@@ -2,6 +2,7 @@ import { ExceptionName } from "../foundation/exceptions";
 import type { ObjcCore } from "./core";
 import type { HostResult } from "./host";
 import { keyValueDelivery } from "./key-value-delivery";
+import type { Mutation } from "./key-value-mutations";
 import { keyValueNotifications } from "./key-value-notifications";
 import { exceptionRaiser, isLandingPad } from "./key-value-raising";
 import { ObservingOption, registrationIndex, type Registration } from "./key-value-registrations";
@@ -9,7 +10,7 @@ import { keyValueSubclasses } from "./key-value-subclasses";
 
 export { ObservingOption };
 export interface KeyValueObserving {
-  readonly will: (object: number, key: string) => Promise<HostResult>;
+  readonly will: (object: number, key: string, mutation?: Mutation) => Promise<HostResult>;
   readonly did: (object: number, key: string) => Promise<HostResult>;
   readonly add: (
     target: number,
@@ -60,7 +61,8 @@ export function keyValueObserving(core: ObjcCore): KeyValueObserving {
   const notify = keyValueNotifications(core, index, delivery, link);
   ownership.onDestroy((object) => {
     for (const registration of index.drop(object))
-      for (const { old } of registration.pending) if (old) void ownership.releaseFromHost(old);
+      for (const { old, added } of registration.pending)
+        for (const held of [old, added]) if (held) void ownership.releaseFromHost(held);
   });
   return {
     ...notify,
@@ -82,7 +84,8 @@ export function keyValueObserving(core: ObjcCore): KeyValueObserving {
           ExceptionName.Range,
           `Cannot remove an observer <${await delivery.describe(observer)}> for the key path "${keyPath}" from <${await delivery.describe(target)}> because it is not registered as an observer.`,
         );
-      for (const { old } of registration.pending) if (old) await ownership.releaseFromHost(old);
+      for (const { old, added } of registration.pending)
+        for (const held of [old, added]) if (held) await ownership.releaseFromHost(held);
     },
   };
 }

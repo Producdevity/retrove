@@ -1,3 +1,5 @@
+import type { Mutation } from "./key-value-mutations";
+
 /** NSKeyValueObservingOptions. */
 export const ObservingOption = { New: 1, Old: 2, Initial: 4, Prior: 8 } as const;
 export interface Link {
@@ -7,6 +9,8 @@ export interface Link {
 export interface Pending {
   readonly link: number;
   readonly old: number;
+  readonly added: number;
+  readonly mutation?: Mutation | undefined;
 }
 export interface Registration {
   readonly target: number;
@@ -22,6 +26,8 @@ export interface Change {
   readonly prior?: boolean | undefined;
   readonly newValue?: number | undefined;
   readonly oldValue?: number | undefined;
+  readonly kind?: number | undefined;
+  readonly indexes?: number | undefined;
 }
 export interface RegistrationIndex {
   readonly create: (
