@@ -15,6 +15,18 @@ test('object_copy duplicates instance bytes and extra bytes into a new owned obj
  assert.notEqual(copy,object);assert.equal(x.read(copy),cls);assert.equal(x.read(copy+4),0xabcd);assert.equal(x.read(copy+8),0x1234);
  assert.equal(await x.send(copy,'retainCount'),1);assert.equal(x.f('_NSCopyObject',0,0,0),0);
 });
+test('extra reference counts, NSGetSizeAndAlignment and NSDeallocateObject',async t=>{
+ const x=await fixture(t),object=await x.send(x.cls('NSObject'),'new');
+ assert.equal(x.f('_NSExtraRefCount',object),0);assert.equal(x.f('_NSDecrementExtraRefCountWasZero',object),1);
+ x.f('_NSIncrementExtraRefCount',object);x.f('_NSIncrementExtraRefCount',object);
+ assert.equal(x.f('_NSExtraRefCount',object),2);assert.equal(await x.send(object,'retainCount'),3);
+ assert.equal(x.f('_NSDecrementExtraRefCountWasZero',object),0);assert.equal(x.f('_NSExtraRefCount',object),1);
+ assert.equal(x.f('_NSShouldRetainWithZone',object,0),1);
+ const type=x.heap.string('{CGRect={CGPoint=ff}{CGSize=ff}}c'),size=x.heap.zero(4),align=x.heap.zero(4);
+ assert.equal(x.f('_NSGetSizeAndAlignment',type,size,align),type+32);assert.equal(x.read(size),16);assert.equal(x.read(align),4);
+ const chars=x.heap.string('[3c]');assert.equal(x.f('_NSGetSizeAndAlignment',chars,size,0),chars+4);assert.equal(x.read(size),3);
+ const doomed=await x.send(x.cls('NSObject'),'new');await x.f('_NSDeallocateObject',doomed);assert.equal(x.heap.live.has(doomed),false);
+});
 test('objc_removeAssociatedObjects releases every associated object of the owner',async t=>{
  const x=await fixture(t),owner=await x.send(x.cls('NSObject'),'new'),value=await x.send(x.cls('NSObject'),'new');
  await x.f('_objc_setAssociatedObject',owner,x.heap.string('k'),value,1);await x.send(value,'release');

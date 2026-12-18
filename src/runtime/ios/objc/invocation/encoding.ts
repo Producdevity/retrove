@@ -101,6 +101,8 @@ class TypeReader {
 }
 /** The size in bytes of one encoded type. */
 export const typeSize = (encoding: string): number => new TypeReader(encoding).type().size;
+/** The first encoded type in `source`; its `encoding` length is the number of characters read. */
+export const leadingType = (source: string): EncodedType => new TypeReader(source).type();
 
 export function parseMethodEncoding(source: string): MethodEncoding {
   const reader = new TypeReader(source),
