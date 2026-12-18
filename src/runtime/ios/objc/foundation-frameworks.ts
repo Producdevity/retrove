@@ -9,6 +9,7 @@ import { BLOCK_INVOKE_OFFSET } from "../foundation/host/constants";
 import type { FoundationParams } from "../foundation/host/types";
 import { fileManager, type FileObjects } from "../foundation/foundation-files";
 import type { FileSystemServices } from "../foundation/files/types";
+import { installConditionLocks } from "../foundation/condition-locks";
 import { installLocks } from "../foundation/locks";
 import { installPorts, type PortRunLoops } from "../foundation/ports";
 import { installScanners } from "../foundation/scanner-host";
@@ -94,15 +95,17 @@ function installSynchronization(core: ObjcCore, input: TouchUIKit): PortRunLoops
   installStringEditing({ ...host, array: input.array }, characterSets);
   const waitMethod = (name: string, selector: string, implementation: HostMethod) =>
     registry.method(name, false, selector, implementation);
-  installLocks({
+  const lockHost = {
     ...host,
     read: memory.read,
-    compareExchange: (pointer, expected, value) =>
+    compareExchange: (pointer: number, expected: number, value: number) =>
       compareExchange32(guest.cpu, pointer, expected, value),
-    store: (pointer, value) => store32(guest.cpu, pointer, value),
+    store: (pointer: number, value: number) => store32(guest.cpu, pointer, value),
     currentThread: ownership.threadId,
     waitMethod,
-  });
+  };
+  installLocks(lockHost);
+  installConditionLocks(lockHost);
   return installPorts({
     ...host,
     hasPendingSource: (loop, mode) =>
