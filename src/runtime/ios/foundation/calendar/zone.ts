@@ -7,7 +7,7 @@ export interface TimeZone {
   offset?: number;
 }
 /** Part of NSTimeZone's abbreviationDictionary; Foundation also resolves names through it. */
-const ABBREVIATIONS: Readonly<Record<string, string>> = {
+export const ABBREVIATIONS: Readonly<Record<string, string>> = {
   GMT: "GMT",
   UTC: "UTC",
   PST: "America/Los_Angeles",

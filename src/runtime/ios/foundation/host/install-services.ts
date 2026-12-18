@@ -1,6 +1,7 @@
 import { HEX_RADIX } from "./constants";
 import { installPasteboards } from "../../uikit/pasteboard";
 import { installCalendars } from "../calendar/bindings";
+import type { Locales } from "./install-json-locale";
 import { installDates } from "../dates";
 import { installCloudStore } from "../cloud-store";
 import { DEFAULTS_CHANGED, installUserDefaults, type DefaultsStorage } from "../user-defaults";
@@ -13,7 +14,7 @@ import {
 import { bundleIdentifier, cloudStoreKey, preferenceDomain, suitePreferencesKey } from "./identity";
 import type { FoundationContext } from "./types";
 
-export function installServices(ctx: FoundationContext): void {
+export function installServices(ctx: FoundationContext, locales: Locales): void {
   const { hostClass, method, h, isKind } = ctx;
   const dates = installDates({
     hostClass,
@@ -38,6 +39,10 @@ export function installServices(ctx: FoundationContext): void {
     write: ctx.write,
     referenceTime: dates.referenceTime,
     createDate: dates.create,
+    property: h.property,
+    structureMethod: ctx.structureMethod,
+    localeIdentifier: locales.identifier,
+    currentLocale: locales.current,
   });
   installPasteboards({
     hostClass,

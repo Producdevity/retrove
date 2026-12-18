@@ -1,10 +1,11 @@
 import { Argument, type FoundationHost } from "../../objc/host";
-import { MILLISECONDS_PER_SECOND, offsetForZone, systemZone, type TimeZone } from "./zone";
+import { MILLISECONDS_PER_SECOND, offsetForZone, type TimeZone } from "./zone";
 
 export interface DateFormatterHost extends FoundationHost {
   unixSeconds(date: number): number;
   createDate(unixSeconds: number): number;
   zone(pointer: number): TimeZone;
+  defaultZone(): TimeZone;
 }
 const CLASS = "NSDateFormatter";
 const SECONDS_PER_MINUTE = 60;
@@ -132,7 +133,7 @@ export function installDateFormatter(host: DateFormatterHost): void {
   const get = (self: number): State => {
     let state = states.get(self);
     if (!state) {
-      state = { pattern: "", dateStyle: 0, timeStyle: 0, zone: systemZone() };
+      state = { pattern: "", dateStyle: 0, timeStyle: 0, zone: host.defaultZone() };
       states.set(self, state);
     }
     return state;
@@ -167,7 +168,7 @@ export function installDateFormatter(host: DateFormatterHost): void {
     get(self).timeStyle = args(Argument.First);
   });
   host.method(CLASS, false, "setTimeZone:", (self, args) => {
-    get(self).zone = args(Argument.First) ? host.zone(args(Argument.First)) : systemZone();
+    get(self).zone = args(Argument.First) ? host.zone(args(Argument.First)) : host.defaultZone();
   });
   for (const ignored of [
     "setLocale:",
