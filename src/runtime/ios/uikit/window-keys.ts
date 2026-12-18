@@ -4,6 +4,7 @@ import { callImplementation } from "../objc/registrars";
 import { postNotification } from "./notifications";
 import { structureMethod } from "./host";
 import { classPointer, type UiContext } from "./touch/context";
+import { attachRootView } from "./touch/controllers";
 import { writePoint } from "./touch/geometry";
 import type { PointLike } from "./touch/view-data";
 
@@ -25,6 +26,7 @@ export function installWindowKeys(ctx: UiContext): void {
   const visible = new Set<number>();
   const announce = (name: string, window: number) => postNotification(ctx, name, window);
   const show = async (window: number): Promise<void> => {
+    await attachRootView(ctx, window);
     if (visible.has(window)) return;
     visible.add(window);
     await announce(WindowNotification.BecomeVisible, window);

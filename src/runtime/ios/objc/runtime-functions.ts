@@ -45,13 +45,24 @@ export function exceptionThrowing(core: ObjcCore, exceptions: () => Exceptions):
   const uncaught = async (exception: number) => {
     if (uncaughtHandler) await guest.callGuest(uncaughtHandler, [exception]);
   };
-  const throwException = async (exception: number): Promise<HostResult> => {
-    if (options.cxx) return options.cxx.throwObjC(exception, () => uncaught(exception));
-    await uncaught(exception);
+  const plain = (exception: number) =>
+    `Uncaught guest Objective-C exception at 0x${exception.toString(HEX)}`;
+  const failure = (exception: number): Error => {
     const description = exceptions().describe(exception);
-    throw new Error(
-      `Uncaught guest Objective-C exception at 0x${exception.toString(HEX)}${description ? ` (${description})` : ""}`,
-    );
+    return new Error(`${plain(exception)}${description ? ` (${description})` : ""}`);
+  };
+  const throwException = async (exception: number): Promise<HostResult> => {
+    if (options.cxx) {
+      try {
+        return await options.cxx.throwObjC(exception, () => uncaught(exception));
+      } catch (error) {
+        throw error instanceof Error && error.message === plain(exception)
+          ? failure(exception)
+          : error;
+      }
+    }
+    await uncaught(exception);
+    throw failure(exception);
   };
   return {
     throwException,

@@ -77,8 +77,22 @@ export function installControllerViews(ctx: UiContext): void {
   });
 }
 
+/** Shows the root controller's view in the window; a controller whose loadView sets no view stays empty. */
+export async function attachRootView(ctx: UiContext, window: number): Promise<void> {
+  const { kit, send } = ctx;
+  const bounds = kit.data(window).bounds;
+  const controller = kit.data(window).rootController;
+  if (!controller) return;
+  const root = Number(await send(controller, "view"));
+  if (!root || kit.data(root).parent === window) return;
+  if (!kit.data(root).bounds[GeometryField.Width]) {
+    kit.setFrame(root, bounds[GeometryField.Width] ? bounds : kit.bounds());
+  }
+  await ctx.services.appearance.get().attach(window, root);
+}
+
 export function installWindowControllers(ctx: UiContext): void {
-  const { method, state, kit, retain, releaseFromHost, send } = ctx;
+  const { method, state, kit, retain, releaseFromHost } = ctx;
   const { data } = kit;
   method(WINDOW_CLASS, false, "setRootViewController:", async (self, args) => {
     const view = data(self);
@@ -93,13 +107,7 @@ export function installWindowControllers(ctx: UiContext): void {
       await releaseFromHost(previous);
     }
     view.rootController = retain(controller);
-    if (!controller) return;
-    const root = Number(await send(controller, "view"));
-    if (!root) throw new Error("UIWindow root controller returned nil view");
-    if (!data(root).bounds[GeometryField.Width]) {
-      kit.setFrame(root, view.bounds[GeometryField.Width] ? view.bounds : kit.bounds());
-    }
-    await ctx.services.appearance.get().attach(self, root);
+    await attachRootView(ctx, self);
   });
   method(WINDOW_CLASS, false, "rootViewController", (self) => data(self).rootController ?? 0);
 }

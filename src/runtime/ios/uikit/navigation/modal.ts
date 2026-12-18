@@ -15,20 +15,17 @@ class ModalPresentation {
   async #appearance(controller: number, phase: string, animated: number): Promise<void> {
     await this.host.send(controller, phase, [animated], true);
   }
-  async present(self: number, controller: number, animated: number): Promise<void> {
+  async present(self: number, controller: number, animated: number): Promise<boolean> {
     const { host, tree } = this;
-    if (!controller || tree.presented.has(self)) return;
+    if (!controller || tree.presented.has(self)) return false;
     if (tree.presenters.has(controller))
       throw new GuestRaise(
         ExceptionName.InvalidArgument,
         "Application tried to present modally an active controller.",
       );
     const window = host.keyWindow();
-    if (!window)
-      throw new GuestRaise(
-        ExceptionName.InternalInconsistency,
-        "Modal view controller presented without a key window.",
-      );
+    // UIKit only logs "not in the window hierarchy" here and presents nothing.
+    if (!window) return false;
     tree.presented.set(self, host.retain(controller));
     tree.presenters.set(controller, self);
     const view = objectResult(await host.send(controller, "view"));
@@ -41,6 +38,7 @@ class ModalPresentation {
     } finally {
       tree.beingPresented.delete(controller);
     }
+    return true;
   }
   async #dismiss(presenter: number, animated: number): Promise<void> {
     const { host, tree } = this;
@@ -73,13 +71,13 @@ class ModalPresentation {
 
 function installPresentation(host: NavigationHost, tree: ControllerTree): void {
   const modal = new ModalPresentation(host, tree);
-  host.method(CLASS, false, "presentModalViewController:animated:", (self, args) =>
-    modal.present(self, args(Argument.First), args(Argument.Second)),
-  );
+  host.method(CLASS, false, "presentModalViewController:animated:", async (self, args) => {
+    await modal.present(self, args(Argument.First), args(Argument.Second));
+  });
   host.method(CLASS, false, "presentViewController:animated:completion:", async (self, args) => {
     const completion = args(Argument.Third);
-    await modal.present(self, args(Argument.First), args(Argument.Second));
-    await modal.complete(completion);
+    if (await modal.present(self, args(Argument.First), args(Argument.Second)))
+      await modal.complete(completion);
   });
   host.method(CLASS, false, "dismissModalViewControllerAnimated:", (self, args) =>
     modal.dismissFrom(self, args(Argument.First)),
