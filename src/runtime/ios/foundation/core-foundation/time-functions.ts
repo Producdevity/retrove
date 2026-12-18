@@ -17,8 +17,8 @@ const DATE = "NSDate";
 const BYTE_MASK = 0xff;
 const SIGNED_BYTE_LIMIT = 0x80;
 const BYTE_RANGE = 0x100;
-/** Where the double of a call sits when the first argument is an object, with r1 skipped. */
-const AFTER_OBJECT = Argument.Third;
+/** Where the double of a call sits after one word argument; the iOS ABI does not align doubles. */
+const AFTER_OBJECT = Argument.Second;
 /** CFGregorianDate packs year, then month, day, hour and minute bytes, then the seconds double. */
 const GregorianWord = { Year: 0, Packed: 1, Seconds: 2 } as const;
 const Shift = { Month: 0, Day: 8, Hour: 16, Minute: 24 } as const;
@@ -65,7 +65,7 @@ function gregorianFunctions(
     _CFAbsoluteTimeGetWeekOfYear: field(weekOfYear),
     _CFAbsoluteTimeGetGregorianDate: async (a) => {
       const at = doubleAt(a, AFTER_OBJECT);
-      const date = toGregorian(at + (await zoneOffset(host, tools, a(Argument.Fifth), at)));
+      const date = toGregorian(at + (await zoneOffset(host, tools, a(Argument.Fourth), at)));
       host.write(a(0), date.year);
       host.write(
         a(0) + WORD_BYTES,
@@ -94,8 +94,8 @@ function dateFunctions(
     _CFDateCreate: async (a) =>
       tools.owned(
         await send(tools.cls(DATE), "dateWithTimeIntervalSinceReferenceDate:", [
+          a(Argument.Second),
           a(Argument.Third),
-          a(Argument.Fourth),
         ]),
       ),
     _CFDateGetAbsoluteTime: async (a) => doubleBits(await tools.absolute(a(0))),

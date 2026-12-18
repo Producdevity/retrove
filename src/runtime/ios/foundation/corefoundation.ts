@@ -9,6 +9,10 @@ import { urlFunctions } from "./core-foundation/url-functions";
 import { timerFunctions } from "./core-foundation/timer-functions";
 import { typeFunctions } from "./core-foundation/type-functions";
 import { bitVectorFunctions } from "./bit-vectors";
+import { bagFunctions } from "./core-foundation/bag-functions";
+import { binaryHeapFunctions } from "./core-foundation/binary-heap-functions";
+import { stringTokenizerFunctions } from "./core-foundation/string-tokenizer-functions";
+import { treeFunctions } from "./core-foundation/tree-functions";
 import { collectionFunctions } from "./core-foundation/collection-functions";
 import { Collections } from "./core-foundation/collections";
 import { dataSymbols } from "./core-foundation/data-symbols";
@@ -41,7 +45,12 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
         ...host,
         string: host.makeString,
         readBytes: (pointer, count) => host.cpu.read(pointer, count),
+        writeBytes: (pointer, bytes) => host.cpu.write(pointer, bytes),
       }),
+      ...bagFunctions(host, collections, symbols),
+      ...binaryHeapFunctions(host, symbols),
+      ...treeFunctions(host),
+      ...stringTokenizerFunctions(host),
       ...collectionFunctions(host, collections, symbols),
       ...allocators.functions,
       ...typeFunctions(host),

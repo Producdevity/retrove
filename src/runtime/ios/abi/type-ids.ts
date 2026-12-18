@@ -30,6 +30,9 @@ export const CORE_FOUNDATION_TYPES = [
   "CFUUID",
   "CFWriteStream",
   "CFNotificationCenter",
+  "CFBinaryHeap",
+  "CFTree",
+  "CFStringTokenizer",
 ] as const;
 export type CoreFoundationType = (typeof CORE_FOUNDATION_TYPES)[number];
 
