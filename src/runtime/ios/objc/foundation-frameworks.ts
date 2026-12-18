@@ -50,6 +50,8 @@ function installInput(core: ObjcCore, application: Application): TouchUIKit {
     sendStructure: structureSender(core),
     callBlock: (block, args) =>
       core.guest.callGuest(memory.read(block + BLOCK_INVOKE_OFFSET), [block, ...args]),
+    copyBlock: (block) => late.dispatch().copy(block),
+    releaseBlock: (block) => late.dispatch().release(block),
     className: (pointer: number) => registry.classes.get(memory.read(pointer))?.name ?? "unknown",
     getOrientation: () => application.statusBar.orientation,
     getCoreGraphics: () => ownership.coreGraphics,

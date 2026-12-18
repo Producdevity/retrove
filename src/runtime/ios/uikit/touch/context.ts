@@ -79,6 +79,9 @@ export interface TouchParams {
   ) => Promise<number[]>;
   /** Calls a guest block with its arguments after the block pointer. */
   callBlock: (block: number, args: number[]) => Promise<unknown>;
+  /** Moves a block to the heap so it outlives the call that received it. */
+  copyBlock: (block: number) => Promise<number>;
+  releaseBlock: (block: number) => Promise<void>;
   movieVideo?: ((view: number) => HTMLElement | null | undefined) | undefined;
   glPresented?: (() => boolean) | undefined;
 }

@@ -9,6 +9,7 @@ export interface LayerTiming {
   timeOffset: number;
   speed: number;
   repeatCount: number;
+  repeatDuration: number;
   autoreverses: boolean;
   fillMode: string;
 }
@@ -25,6 +26,7 @@ export function installLayerTiming(host: LayerTimingHost): void {
       timeOffset: 0,
       speed: 1,
       repeatCount: 0,
+      repeatDuration: 0,
       autoreverses: false,
       fillMode: AnimationSymbols._kCAFillModeRemoved,
     });
@@ -32,6 +34,7 @@ export function installLayerTiming(host: LayerTimingHost): void {
     ["beginTime", "setBeginTime:"],
     ["duration", "setDuration:"],
     ["timeOffset", "setTimeOffset:"],
+    ["repeatDuration", "setRepeatDuration:"],
   ] as const) {
     host.method(CLASS, false, getter, (self) => doubleBits(timing(self)[getter]));
     host.method(CLASS, false, setter, (self, args) => {

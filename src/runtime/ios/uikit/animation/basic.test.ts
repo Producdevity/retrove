@@ -56,6 +56,8 @@ const setup = () => {
     isPicture: (pointer) => pointer === PICTURE_A || pointer === PICTURE_B,
     items: (pointer) => (pointer === PICTURES ? [PICTURE_A, PICTURE_B] : []),
     curve: () => LINEAR,
+    retainGraphics: () => undefined,
+    releaseGraphics: async () => undefined,
     now: () => now,
   });
   const call = async (name: string, self: number, ...args: number[]) =>

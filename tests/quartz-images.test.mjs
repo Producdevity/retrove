@@ -146,3 +146,18 @@ test('rect helpers standardize, divide and detect the infinite rect', () => {
   const infinite = floats(constants.get('_CGRectInfinite'), 4);
   expect(call('_CGRectIsInfinite', ...infinite.map(word))).toBe(1);
 });
+
+test('CATransform3D inverts and reports whether it stays in the plane', () => {
+  const {scratch, floats, memory} = quartzFixture();
+  const {funcs} = geometry({write: (address, bytes) => memory.set(bytes, address)}, {zero: () => scratch()});
+  const out = scratch();
+  const translate = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 30, 40, 0, 1];
+  funcs._CATransform3DInvert(i => [out, ...translate.map(word)][i] ?? 0);
+  expect(floats(out, 16).slice(12, 14)).toEqual([-30, -40]);
+  const singular = Array(16).fill(0);
+  funcs._CATransform3DInvert(i => [out, ...singular.map(word)][i] ?? 0);
+  expect(floats(out, 16)).toEqual(singular);
+  expect(funcs._CATransform3DIsAffine(i => translate.map(word)[i] ?? 0)).toBe(1);
+  const perspective = translate.map((v, index) => (index === 11 ? 0.002 : v));
+  expect(funcs._CATransform3DIsAffine(i => perspective.map(word)[i] ?? 0)).toBe(0);
+});

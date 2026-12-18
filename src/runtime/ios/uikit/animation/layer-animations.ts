@@ -107,6 +107,8 @@ export class LayerAnimations {
   readonly #states = new Map<number, AnimationState>();
   readonly #running: Running[] = [];
   #shown = new Map<PresentedLayer, Presented>();
+  /** Runs when an animation object is destroyed, to let go of what other modules attached. */
+  readonly onDestroy: ((pointer: number) => Promise<void>)[] = [];
   constructor(readonly host: AnimationHost) {}
 
   state(pointer: number): AnimationState {
@@ -134,6 +136,7 @@ export class LayerAnimations {
   async destroy(pointer: number): Promise<void> {
     const state = this.#states.get(pointer);
     this.#states.delete(pointer);
+    for (const cleanup of this.onDestroy) await cleanup(pointer);
     if (state) {
       for (const key of ObjectValue) await this.host.release(state[key]);
       for (const value of state.extra.values()) await this.host.release(value);
@@ -251,6 +254,10 @@ export class LayerAnimations {
     for (const item of removed) this.#drop(item);
     if (removed.length) this.#present();
     for (const item of removed) await this.host.release(item.animation);
+  }
+  /** The keys the animations on a layer were added under. */
+  keys(layer: number): string[] {
+    return this.#running.filter((item) => item.layer === layer && item.key).map((item) => item.key);
   }
   find(layer: number, key: string): number {
     return this.#running.find((item) => item.layer === layer && item.key === key)?.animation ?? 0;

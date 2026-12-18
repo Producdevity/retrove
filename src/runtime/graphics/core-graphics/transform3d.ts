@@ -1,6 +1,7 @@
 import { floatFromBits } from "../../ios/abi/scalars";
 import type { GuestArguments } from "../../ios/objc/host";
 import { affineArguments, type AffineTransform } from "./affine";
+import { invert3D, isAffine3D } from "./transform3d-inverse";
 
 const SIZE = 4;
 /** Floats in a CATransform3D, stored row by row for row vectors. */
@@ -77,6 +78,11 @@ export function transform3DImports(store: Store): Record<string, (args: GuestArg
     _CATransform3DIsIdentity: (args) => equal(transform3DArguments(args), IDENTITY3D),
     _CATransform3DEqualToTransform: (args) =>
       equal(transform3DArguments(args), transform3DArguments(args, TRANSFORM3D_FLOATS)),
+    _CATransform3DIsAffine: (args) => Number(isAffine3D(transform3DArguments(args))),
+    _CATransform3DInvert: (args) => {
+      const matrix = transform3DArguments(args, 1);
+      return store(args(0), invert3D(matrix) ?? matrix);
+    },
     _CATransform3DMakeTranslation: (args) => store(args(0), translation3D(...vector(args, 1))),
     _CATransform3DMakeScale: (args) => store(args(0), scale3D(...vector(args, 1))),
     _CATransform3DMakeRotation: (args) =>
