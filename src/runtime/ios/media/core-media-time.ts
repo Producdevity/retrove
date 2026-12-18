@@ -1,0 +1,95 @@
+import { f64, i64, doubleWide, type Argument } from "../libc/float-words";
+
+/** CMTime as CoreMedia lays it out: value, timescale, flags, epoch. */
+const CMTime = { Value: 0, Timescale: 8, Flags: 12, Bytes: 24 } as const;
+/** CMTimeFlags. */
+export const CMTimeFlags = {
+  Valid: 0x1,
+  HasBeenRounded: 0x2,
+  PositiveInfinity: 0x4,
+  NegativeInfinity: 0x8,
+  Indefinite: 0x10,
+} as const;
+const INT64_LIMIT = 0x8000_0000_0000_0000;
+const INFINITE_TIMESCALE = 1;
+/** Arguments after the hidden result pointer. */
+const Result = { Value: 1, Seconds: 1, Timescale: 3 } as const;
+/** CMTime passed by value takes r0..r3: value in two words, then timescale and flags. */
+const ByValue = { Value: 0, Timescale: 2, Flags: 3 } as const;
+
+interface Parts {
+  readonly value: bigint;
+  readonly timescale: number;
+  readonly flags: number;
+}
+const INVALID: Parts = { value: 0n, timescale: 0, flags: 0 };
+
+function bytesOf({ value, timescale, flags }: Parts): Uint8Array {
+  const bytes = new Uint8Array(CMTime.Bytes);
+  const view = new DataView(bytes.buffer);
+  view.setBigInt64(CMTime.Value, value, true);
+  view.setInt32(CMTime.Timescale, timescale, true);
+  view.setUint32(CMTime.Flags, flags, true);
+  return bytes;
+}
+
+const infinity = (negative: boolean): Parts => ({
+  value: 0n,
+  timescale: INFINITE_TIMESCALE,
+  flags:
+    CMTimeFlags.Valid | (negative ? CMTimeFlags.NegativeInfinity : CMTimeFlags.PositiveInfinity),
+});
+
+/** The time for `seconds` at `timescale`, which shrinks when the value would not fit 64 bits. */
+export function timeFromSeconds(seconds: number, timescale: number): Parts {
+  if (Number.isNaN(seconds) || timescale <= 0) return INVALID;
+  if (!Number.isFinite(seconds)) return infinity(seconds < 0);
+  let scale = timescale;
+  let flags: number = CMTimeFlags.Valid;
+  const magnitude = Math.abs(seconds);
+  if (magnitude * scale >= INT64_LIMIT) {
+    scale = Math.min(scale, Math.floor(INT64_LIMIT / magnitude));
+    if (scale < 1) return infinity(seconds < 0);
+    flags |= CMTimeFlags.HasBeenRounded;
+  }
+  return { value: BigInt(Math.round(seconds * scale)), timescale: scale, flags };
+}
+
+/** The seconds a time stands for: NaN for invalid and indefinite times. */
+export function secondsOfTime({ value, timescale, flags }: Parts): number {
+  if (!(flags & CMTimeFlags.Valid) || flags & CMTimeFlags.Indefinite) return NaN;
+  if (flags & CMTimeFlags.PositiveInfinity) return Infinity;
+  if (flags & CMTimeFlags.NegativeInfinity) return -Infinity;
+  return timescale > 0 ? Number(value) / timescale : NaN;
+}
+
+/** CMTimeMake, CMTimeMakeWithSeconds and CMTimeGetSeconds. */
+export function coreMediaTimeFunctions(
+  writeBytes: (address: number, bytes: Uint8Array) => void,
+): Record<string, (a: Argument) => number | bigint> {
+  const store = (a: Argument, parts: Parts): number => {
+    writeBytes(a(0), bytesOf(parts));
+    return a(0);
+  };
+  return {
+    _CMTimeMake: (a) => {
+      const timescale = a(Result.Timescale) | 0;
+      return store(
+        a,
+        timescale > 0
+          ? { value: i64(a, Result.Value), timescale, flags: CMTimeFlags.Valid }
+          : INVALID,
+      );
+    },
+    _CMTimeMakeWithSeconds: (a) =>
+      store(a, timeFromSeconds(f64(a, Result.Seconds), a(Result.Timescale) | 0)),
+    _CMTimeGetSeconds: (a) =>
+      doubleWide(
+        secondsOfTime({
+          value: i64(a, ByValue.Value),
+          timescale: a(ByValue.Timescale) | 0,
+          flags: a(ByValue.Flags) >>> 0,
+        }),
+      ),
+  };
+}
