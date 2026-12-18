@@ -53,9 +53,17 @@ export async function fixture() {
     if (typeof result !== "bigint") throw new Error(`${name} did not return a double`);
     return new DataView(BigInt64Array.of(result).buffer).getFloat64(0, true);
   };
+  const floatPair = async (name: string, ...args: number[]): Promise<[number, number]> => {
+    const fn = table.get(name);
+    if (!fn) throw new Error(`missing ${name}`);
+    const result = await fn((index: number) => args[index] ?? 0);
+    if (typeof result !== "bigint") throw new Error(`${name} did not return two words`);
+    const halves = new Float32Array(BigInt64Array.of(result).buffer);
+    return [halves[0] ?? Number.NaN, halves[1] ?? Number.NaN];
+  };
   const error = (): number => read32(cpu, errno);
   const text = (value: string): number => heap.string(value);
-  return { cpu, heap, errno, error, call, wide, calls, guest, text };
+  return { cpu, heap, errno, error, call, wide, floatPair, calls, guest, text };
 }
 
 export const words = (value: number): number[] => {

@@ -7,6 +7,8 @@ import { fixture, near, words } from "./posix-fixture";
 const ESRCH = 3;
 const EINVAL = 22;
 
+const FLOAT_TOLERANCE = 1e-6;
+
 describe("math", () => {
   test("Bessel functions match libm", async () => {
     const { wide } = await fixture();
@@ -31,17 +33,20 @@ describe("math", () => {
     expect(await wide("_scalb", ...words(3), ...words(0.5))).toBeNaN();
   });
 
-  test("complex functions write their result through the return pointer", async () => {
-    const { cpu, heap, call } = await fixture();
-    const out = heap.zero(16);
-    await call("_csqrt", out, ...words(-4), ...words(0));
-    const result = new DataView(cpu.read(out, 16).slice().buffer);
-    near(result.getFloat64(0, true), 0);
-    near(result.getFloat64(8, true), 2);
-    await call("_cexp", out, ...words(0), ...words(Math.PI));
-    const exponent = new DataView(cpu.read(out, 16).slice().buffer);
-    near(exponent.getFloat64(0, true), -1);
-    near(exponent.getFloat64(8, true), 0);
+  test("float complex functions pass and return values in registers", async () => {
+    const { floatPair } = await fixture();
+    const close = (actual: number, expected: number) =>
+      expect(Math.abs(actual - expected)).toBeLessThan(FLOAT_TOLERANCE);
+    const float = (n: number) => new Uint32Array(Float32Array.of(n).buffer)[0] ?? 0;
+    const [re, im] = await floatPair("_csqrtf", float(-4), float(0));
+    close(re, 0);
+    close(im, 2);
+    const [eRe, eIm] = await floatPair("_cexpf", float(0), float(Math.PI));
+    close(eRe, -1);
+    close(eIm, 0);
+    const [pRe, pIm] = await floatPair("_cpowf", float(0), float(1), float(2), float(0));
+    close(pRe, -1);
+    close(pIm, 0);
   });
 
   test("fenv entry points and default environments are provided", async () => {

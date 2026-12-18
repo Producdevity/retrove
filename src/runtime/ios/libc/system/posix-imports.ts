@@ -41,7 +41,7 @@ export function posixImports(services: PosixServices): Record<string, SystemImpo
     ...mallocImports(cpu, heap),
     ...machImports(cpu, heap, services.threadID),
     ...besselImports(),
-    ...complexImports(cpu),
+    ...complexImports(),
     ...sortImports(cpu, errno, callGuest),
     ...treeImports(cpu, heap, callGuest),
     ...listImports(cpu, heap, errno),
