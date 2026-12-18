@@ -70,6 +70,7 @@ const SELF_NAMED = [
   "UIScreenDidDisconnectNotification",
   "kCGColorSpaceExtendedRange",
   "NSPOSIXErrorDomain",
+  "NSStreamDataWrittenToMemoryStreamKey",
   "NSCocoaErrorDomain",
   "NSMachErrorDomain",
   "NSFilePosixPermissions",

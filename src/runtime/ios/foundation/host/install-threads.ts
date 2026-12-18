@@ -20,6 +20,7 @@ export function installThreads(ctx: FoundationContext): {
     classMethod: (name, handler) => method(THREAD, true, name, (_, args) => handler(args)),
   });
   const objects = new Map<number, number>();
+  const multiThreaded = { value: false };
   const names = new Map<number, string>();
   const dictionaries = new Map<number, number>();
   const registry: { register: ((pointer: number) => void) | undefined } = { register: undefined };
@@ -51,7 +52,7 @@ export function installThreads(ctx: FoundationContext): {
     selector: (pointer) => readString(ctx.cpu, pointer),
     send: ctx.send,
     guestMethod: (receiver, name) => typeof ctx.lookup(ctx.read(receiver), name) === "number",
-    spawn: createSpawner(ctx, objects),
+    spawn: createSpawner(ctx, objects, multiThreaded),
   });
   registry.register = (pointer) => instances.register(pointer);
   method(THREAD, true, "mainThread", () => thread(MAIN_THREAD_ID));
@@ -59,6 +60,12 @@ export function installThreads(ctx: FoundationContext): {
   for (const name of ["callStackSymbols", "callStackReturnAddresses"])
     method(THREAD, true, name, () => ctx.autorelease(ctx.array([])));
   method(THREAD, true, "isMainThread", () => Number(threadId() === MAIN_THREAD_ID));
+  method(THREAD, true, "isMultiThreaded", () => Number(multiThreaded.value));
+  method(THREAD, true, "threadPriority", () => ctx.send(thread(threadId()), "threadPriority"));
+  method(THREAD, true, "setThreadPriority:", async (_, args) => {
+    await ctx.send(thread(threadId()), "setThreadPriority:", [args(0), args(1)]);
+    return 1;
+  });
   method(THREAD, false, "isMainThread", (self) => Number(thread(MAIN_THREAD_ID) === self));
   method(THREAD, false, "setName:", (self, args) => {
     names.set(self, args(0) ? text(args(0)) : "");
@@ -74,7 +81,7 @@ export function installThreads(ctx: FoundationContext): {
     dictionaries.set(self, created);
     return created;
   });
-  installDetached(ctx, requireThreads(threads));
+  installDetached(ctx, requireThreads(threads), multiThreaded);
   return {
     threadIdentity: (pointer) => [...objects].find(([, value]) => value === pointer)?.[0] ?? 0,
   };
@@ -93,7 +100,11 @@ function guestEntry(ctx: FoundationContext, receiver: number, name: string): num
   return pc;
 }
 
-function installDetached(ctx: FoundationContext, threads: () => ThreadService): void {
+function installDetached(
+  ctx: FoundationContext,
+  threads: () => ThreadService,
+  multiThreaded: { value: boolean },
+): void {
   const { method, cpu, retain, release } = ctx;
   const detach = (selector: number, target: number, argument: number): void => {
     const pc = guestEntry(ctx, target, readString(cpu, selector));
@@ -104,6 +115,7 @@ function installDetached(ctx: FoundationContext, threads: () => ThreadService): 
       await release(argument);
     });
     if (!id) throw new Error(STACK_FAILURE);
+    multiThreaded.value = true;
   };
   method(THREAD, true, "detachNewThreadSelector:toTarget:withObject:", (_, args) => {
     detach(args(0), args(1), args(Argument.Third));
@@ -117,7 +129,11 @@ function installDetached(ctx: FoundationContext, threads: () => ThreadService): 
 
 type Spawn = Parameters<typeof installThreadInstances>[0]["spawn"];
 
-function createSpawner(ctx: FoundationContext, objects: Map<number, number>): Spawn {
+function createSpawner(
+  ctx: FoundationContext,
+  objects: Map<number, number>,
+  multiThreaded: { value: boolean },
+): Spawn {
   const tasks = new Map<number, () => Promise<void>>();
   let gate: number | undefined;
   return (self, entry, task, exited) => {
@@ -135,6 +151,7 @@ function createSpawner(ctx: FoundationContext, objects: Map<number, number>): Sp
       );
       if (!id) throw new Error(STACK_FAILURE);
       objects.set(id, self);
+      multiThreaded.value = true;
       return;
     }
     if (!hostGate) throw new Error("NSThread workers are unavailable");
@@ -155,5 +172,6 @@ function createSpawner(ctx: FoundationContext, objects: Map<number, number>): Sp
       throw new Error(STACK_FAILURE);
     }
     objects.set(id, self);
+    multiThreaded.value = true;
   };
 }

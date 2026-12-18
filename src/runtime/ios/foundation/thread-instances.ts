@@ -1,9 +1,13 @@
 import { ExceptionName, GuestRaise } from "./exceptions";
 import { Argument, type FoundationHost, type HostResult } from "../objc/host";
+import {
+  DEFAULT_PRIORITY,
+  DEFAULT_STACK_BYTES,
+  installThreadAttributes,
+  type ThreadAttributes,
+} from "./thread-attributes";
 const CLASS = "NSThread";
-interface State {
-  state: "new" | "executing" | "finished";
-  cancelled: boolean;
+interface State extends ThreadAttributes {
   target: number;
   selector: string;
   argument: number;
@@ -38,7 +42,15 @@ export function installThreadInstances(host: ThreadHost) {
   const get = (self: number): State => {
     let value = states.get(self);
     if (!value) {
-      value = { state: "new", cancelled: false, target: 0, selector: "", argument: 0 };
+      value = {
+        state: "new",
+        cancelled: false,
+        target: 0,
+        selector: "",
+        argument: 0,
+        priority: DEFAULT_PRIORITY,
+        stackSize: DEFAULT_STACK_BYTES,
+      };
       states.set(self, value);
     }
     return value;
@@ -80,12 +92,7 @@ export function installThreadInstances(host: ThreadHost) {
       throw error;
     }
   });
-  host.method(CLASS, false, "cancel", (self) => {
-    get(self).cancelled = true;
-  });
-  host.method(CLASS, false, "isCancelled", (self) => Number(get(self).cancelled));
-  host.method(CLASS, false, "isExecuting", (self) => Number(get(self).state === "executing"));
-  host.method(CLASS, false, "isFinished", (self) => Number(get(self).state === "finished"));
+  installThreadAttributes(host, get);
   host.method(CLASS, false, "dealloc", async (self) => {
     const value = states.get(self);
     states.delete(self);

@@ -11,6 +11,7 @@ import { fileManager, type FileObjects } from "../foundation/foundation-files";
 import { installConditionLocks } from "../foundation/condition-locks";
 import { installLocks } from "../foundation/locks";
 import { installPorts, type PortRunLoops } from "../foundation/ports";
+import { scannerHost } from "./locale-separator";
 import { installScanners } from "../foundation/scanner-host";
 import { installStringSearch } from "../foundation/string-search";
 import { installStringEditing } from "../foundation/text/string-editing";
@@ -79,7 +80,7 @@ function installInput(core: ObjcCore, application: Application): TouchUIKit {
 function installSynchronization(core: ObjcCore, input: TouchUIKit): PortRunLoops {
   const { registry, ownership, memory, messenger, late, guest } = core;
   const host = standardHost(core);
-  const characterSets = installScanners(host, characterSetData(core));
+  const characterSets = installScanners(scannerHost(core, host), characterSetData(core));
   installStringSearch(
     {
       text: core.strings.text,

@@ -1,6 +1,7 @@
 import { expect, test } from "vite-plus/test";
 import { ArchiveReference } from "../../ios/foundation/archives/graph";
 import { parsePlist } from ".";
+import { encodeXmlPlist } from "./xml-writer";
 
 const xml = (body: string) =>
   new TextEncoder().encode(
@@ -60,4 +61,11 @@ test("binary plists decode dictionaries, integers, strings and UIDs", () => {
 
 test("binary plists reject reference cycles", () => {
   expect(() => parsePlist(binary([[0xa1, 0]]))).toThrow("reference");
+});
+
+test("XML plists write archive UIDs as CF$UID dictionaries and read them back as such", () => {
+  const bytes = encodeXmlPlist({ $top: { root: new ArchiveReference(3) } });
+  const text = new TextDecoder().decode(bytes);
+  expect(text).toContain("<key>CF$UID</key>\n\t\t\t<integer>3</integer>");
+  expect(parsePlist(bytes)).toEqual({ $top: { root: { CF$UID: 3 } } });
 });

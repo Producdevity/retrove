@@ -1,56 +1,48 @@
-import { Argument, type FoundationHost } from "../../objc/host";
-import { floatFromBits } from "../../abi/scalars";
-import { ArchiveEncoder } from "./encoder";
+import { Argument } from "../../objc/host";
+import { encodeXmlPlist } from "../../../formats/plist/xml-writer";
+import { PropertyListFormat } from "../property-list-serialization";
+import { CodingContext } from "./coding-context";
 import { encodeBinaryPlist } from "./plist-writer";
-import { archiveKey, type ArchiveFields } from "./graph";
+import { archiverNotifier, createEncoderGraph } from "./archiver-graph";
+import { installArchiverOptions, DEFAULT_OUTPUT_FORMAT } from "./archiver-options";
+import { ARCHIVER, type ArchiverHost, type EncoderState } from "./archiver-state";
+import { installUnkeyedValues } from "./archiver-unkeyed";
+import { installKeyedValues } from "./archiver-values";
+import { installCoderVersions } from "./coder-base";
 
-const ARCHIVER = "NSKeyedArchiver";
-interface ArchiverHost extends FoundationHost {
-  classes(pointer: number): string[];
-  scalar(pointer: number): string | number | boolean | bigint | undefined;
-  builtin(
-    pointer: number,
-    name: string,
-    fields: ArchiveFields,
-    encoder: ArchiveEncoder,
-  ): Promise<boolean>;
-  send(pointer: number, selector: string, args: number[]): Promise<number>;
-  data(bytes: Uint8Array): number;
-  replaceData(pointer: number, bytes: Uint8Array): void;
-  writeFile(path: number, bytes: Uint8Array): Promise<boolean>;
-}
-interface EncoderState {
-  graph: ArchiveEncoder;
-  contexts: ArchiveFields[];
-  data: number;
-  finished: boolean;
-}
+const WILL_FINISH = "archiverWillFinish:";
+const DID_FINISH = "archiverDidFinish:";
+
 export function installArchiver(host: ArchiverHost) {
   const archiverClass = host.hostClass(ARCHIVER, "NSCoder");
   const states = new Map<number, EncoderState>();
-  function state(pointer: number) {
+  const globalNames = new Map<string, string>();
+  const notify = archiverNotifier(host, states);
+  function known(pointer: number) {
     const value = states.get(pointer);
-    if (!value || value.finished) throw Error("Keyed archiver is not writing an archive");
+    if (!value) throw Error("Keyed archiver is not initialized");
+    return value;
+  }
+  function state(pointer: number) {
+    const value = known(pointer);
+    if (value.finished) throw Error("Keyed archiver is not writing an archive");
     return value;
   }
   function initialize(pointer: number, data = 0) {
     if (states.has(pointer)) throw Error("Keyed archiver initialized twice");
-    const contexts: ArchiveFields[] = [];
-    const graph = new ArchiveEncoder({
-      classes: (p) => host.classes(p),
-      scalar: (p) => host.scalar(p),
-      async encode(object, name, fields) {
-        contexts.push(fields);
-        try {
-          if (!(await host.builtin(object, name, fields, graph)))
-            await host.send(object, "encodeWithCoder:", [pointer]);
-        } finally {
-          contexts.pop();
-        }
-      },
+    const contexts: CodingContext[] = [];
+    const graph = createEncoderGraph(host, states, globalNames, pointer, contexts);
+    contexts.push(new CodingContext(graph.top));
+    states.set(pointer, {
+      graph,
+      contexts,
+      data: host.retain(data),
+      finished: false,
+      delegate: 0,
+      names: new Map(),
+      format: DEFAULT_OUTPUT_FORMAT,
+      secure: false,
     });
-    contexts.push(graph.top);
-    states.set(pointer, { graph, contexts, data: host.retain(data), finished: false });
     return pointer;
   }
   async function root(pointer: number) {
@@ -73,12 +65,23 @@ export function installArchiver(host: ArchiverHost) {
     initialize(self, args(Argument.First)),
   );
   host.method(ARCHIVER, false, "allowsKeyedCoding", () => 1);
-  installValues(host, state);
-  host.method(ARCHIVER, false, "finishEncoding", (self) => {
+  installKeyedValues(host, state);
+  installUnkeyedValues(host, state);
+  installArchiverOptions(host, known, state, globalNames);
+  installCoderVersions(host, ARCHIVER);
+  host.method(ARCHIVER, false, "finishEncoding", async (self) => {
     if (states.get(self)?.finished) return;
     const value = state(self);
-    host.replaceData(value.data, encodeBinaryPlist(value.graph.finish()));
+    await notify(self, WILL_FINISH, [self]);
+    const archive = value.graph.finish();
+    host.replaceData(
+      value.data,
+      value.format === PropertyListFormat.XML
+        ? encodeXmlPlist(archive)
+        : encodeBinaryPlist(archive),
+    );
     value.finished = true;
+    await notify(self, DID_FINISH, [self]);
   });
   host.method(ARCHIVER, false, "dealloc", async (self) => {
     const value = states.get(self);
@@ -89,59 +92,4 @@ export function installArchiver(host: ArchiverHost) {
       host.destroy(self);
     }
   });
-}
-function installValues(host: ArchiverHost, state: (pointer: number) => EncoderState) {
-  function context(pointer: number) {
-    const fields = state(pointer).contexts.at(-1);
-    if (!fields) throw Error("Missing archive encoding context");
-    return fields;
-  }
-  const set = (pointer: number, key: number, value: unknown) => {
-    const name = archiveKey(host.text(key)),
-      fields = context(pointer);
-    if (Object.hasOwn(fields, name)) throw Error("Duplicate keyed archive key " + name);
-    Object.defineProperty(fields, name, {
-      value,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
-  };
-  host.method(ARCHIVER, false, "encodeObject:forKey:", async (self, args) => {
-    const key = args(Argument.Second);
-    const value = await state(self).graph.encode(args(Argument.First));
-    set(self, key, value);
-  });
-  host.method(ARCHIVER, false, "encodeConditionalObject:forKey:", (self, args) => {
-    set(self, args(Argument.Second), undefined);
-    state(self).graph.encodeConditional(
-      context(self),
-      archiveKey(host.text(args(Argument.Second))),
-      args(Argument.First),
-    );
-  });
-  for (const selector of ["encodeInt:forKey:", "encodeInt32:forKey:", "encodeInteger:forKey:"])
-    host.method(ARCHIVER, false, selector, (self, args) =>
-      set(self, args(Argument.Second), args(Argument.First) | 0),
-    );
-  host.method(ARCHIVER, false, "encodeBool:forKey:", (self, args) =>
-    set(self, args(Argument.Second), Boolean(args(Argument.First))),
-  );
-  host.method(ARCHIVER, false, "encodeFloat:forKey:", (self, args) =>
-    set(self, args(Argument.Second), floatFromBits(args(Argument.First))),
-  );
-  for (const [selector, kind] of [
-    ["encodeDouble:forKey:", "double"],
-    ["encodeInt64:forKey:", "integer"],
-  ] as const)
-    host.method(ARCHIVER, false, selector, (self, args) => {
-      const bits = new DataView(new ArrayBuffer(Float64Array.BYTES_PER_ELEMENT));
-      bits.setUint32(0, args(Argument.First), true);
-      bits.setUint32(Uint32Array.BYTES_PER_ELEMENT, args(Argument.Second), true);
-      set(
-        self,
-        args(Argument.Third),
-        kind === "double" ? bits.getFloat64(0, true) : bits.getBigInt64(0, true),
-      );
-    });
 }

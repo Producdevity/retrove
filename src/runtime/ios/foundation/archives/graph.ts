@@ -6,19 +6,23 @@ export const CUSTOM_OBJECT_KEY = "RetroveNibCustomObject";
 const CLASS_SWAPPER = "UIClassSwapper";
 const CUSTOM_OBJECT = "UICustomObject";
 
+/** A keyed archive that is malformed rather than unsupported by the runtime. */
+export class ArchiveFormatError extends Error {}
+
 export class ArchiveReference {
   constructor(readonly index: number) {
-    if (!Number.isSafeInteger(index) || index < 0) throw Error("Invalid archive reference");
+    if (!Number.isSafeInteger(index) || index < 0)
+      throw new ArchiveFormatError("Invalid archive reference");
   }
 }
 export function archiveFields(value: unknown): ArchiveFields {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw Error("Invalid keyed archive dictionary");
+    throw new ArchiveFormatError("Invalid keyed archive dictionary");
   }
   return Object.fromEntries(Object.entries(value));
 }
 export function archiveArray(value: unknown): unknown[] {
-  if (!Array.isArray(value)) throw Error("Invalid keyed archive array");
+  if (!Array.isArray(value)) throw new ArchiveFormatError("Invalid keyed archive array");
   return value;
 }
 interface ArchiveHost {
@@ -28,6 +32,10 @@ interface ArchiveHost {
   hasClass(className: string): boolean;
   initialize(pointer: number, className: string, fields: ArchiveFields): Promise<number>;
   release(pointer: number): Promise<void>;
+  /** The class to instantiate for an archived class name, after mappings and the delegate. */
+  resolve?(className: string, classes: string[]): Promise<string>;
+  /** A retained object that stands in for the decoded one, or 0 to keep it. */
+  decoded?(pointer: number): Promise<number>;
 }
 
 export class ArchiveGraph {
@@ -44,10 +52,11 @@ export class ArchiveGraph {
   ) {
     const archive = archiveFields(value);
     if (archive.$archiver !== "NSKeyedArchiver" || archive.$version !== ARCHIVE_VERSION) {
-      throw Error("Unsupported keyed archive format");
+      throw new ArchiveFormatError("Unsupported keyed archive format");
     }
     this.objects = archiveArray(archive.$objects);
-    if (this.objects[0] !== "$null") throw Error("Invalid keyed archive null object");
+    if (this.objects[0] !== "$null")
+      throw new ArchiveFormatError("Invalid keyed archive null object");
     this.top = archiveFields(archive.$top);
   }
   private reference(value: unknown): number {
@@ -58,12 +67,12 @@ export class ArchiveGraph {
       index < 0 ||
       index >= this.objects.length
     ) {
-      throw Error("Invalid keyed archive object reference");
+      throw new ArchiveFormatError("Invalid keyed archive object reference");
     }
     return index;
   }
   async decode(value: unknown): Promise<number> {
-    if (this.failed) throw Error("Keyed archive decoding has failed");
+    if (this.failed) throw new ArchiveFormatError("Keyed archive decoding has failed");
     if (value === undefined) return 0;
     const index = this.reference(value);
     if (index === 0) return 0;
@@ -71,7 +80,7 @@ export class ArchiveGraph {
     if (cached !== undefined) return cached;
     if (++this.depth > MAX_DECODE_DEPTH) {
       this.depth--;
-      throw Error("Keyed archive nesting limit exceeded");
+      throw new ArchiveFormatError("Keyed archive nesting limit exceeded");
     }
     try {
       return await this.instantiate(index);
@@ -93,13 +102,15 @@ export class ArchiveGraph {
       const pointer = this.host.scalar(value);
       this.ownership.add(pointer);
       this.decoded.set(index, pointer);
-      return pointer;
+      return this.substitute(index, pointer);
     }
     const fields = archiveFields(value);
     const descriptor = archiveFields(this.objects[this.reference(fields.$class)]);
     const archived = descriptor.$classname;
-    if (typeof archived !== "string") throw Error("Invalid keyed archive class name");
-    const className = archived === CLASS_SWAPPER ? this.swapped(fields) : archived;
+    if (typeof archived !== "string")
+      throw new ArchiveFormatError("Invalid keyed archive class name");
+    const named = archived === CLASS_SWAPPER ? this.swapped(fields) : archived;
+    const className = (await this.host.resolve?.(named, classNames(descriptor.$classes))) ?? named;
     const pointer = this.host.allocate(className);
     this.ownership.add(pointer);
     this.decoded.set(index, pointer);
@@ -109,7 +120,14 @@ export class ArchiveGraph {
       this.ownership.add(initialized);
       this.decoded.set(index, initialized);
     }
-    return initialized;
+    return this.substitute(index, initialized);
+  }
+  private async substitute(index: number, pointer: number): Promise<number> {
+    const replacement = (await this.host.decoded?.(pointer)) ?? 0;
+    if (!replacement || replacement === pointer) return pointer;
+    this.ownership.add(replacement);
+    this.decoded.set(index, replacement);
+    return replacement;
   }
   /** Interface Builder's stand-in for a custom class: use it, or the original when missing. */
   private swapped(fields: ArchiveFields): string {
@@ -134,6 +152,11 @@ export class ArchiveGraph {
   }
 }
 
+function classNames(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((name): name is string => typeof name === "string")
+    : [];
+}
 export function archiveKey(key: string): string {
   return key.startsWith("$") ? "$" + key : key;
 }
