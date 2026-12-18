@@ -1,6 +1,7 @@
 import { installStringLongLong } from "../text/integer-value";
 import { DECIMAL_RADIX } from "./constants";
 import { installStringExtras } from "./install-string-extras";
+import { installStringPropertyLists } from "./install-string-property-lists";
 import { installStringSearch } from "./install-string-search";
 import type { FoundationContext } from "./types";
 
@@ -38,6 +39,7 @@ export function installStrings(ctx: FoundationContext): void {
   installNumericConversions(ctx);
   installStringSearch(ctx);
   installStringExtras(ctx);
+  installStringPropertyLists(ctx);
 }
 
 function installNumericConversions(ctx: FoundationContext): void {

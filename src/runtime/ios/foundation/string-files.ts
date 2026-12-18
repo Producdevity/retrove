@@ -152,6 +152,9 @@ export function installStringWrites(host: StringFileHost): void {
   host.method(STRING_CLASS, false, "writeToFile:atomically:", (self, args) =>
     write(self, args(Argument.First), null, 0),
   );
+  host.method(STRING_CLASS, false, "writeToURL:atomically:", async (self, args) =>
+    write(self, await fileURLPath(host, args(Argument.First)), null, 0),
+  );
   host.method(STRING_CLASS, false, "writeToURL:atomically:encoding:error:", async (self, args) =>
     write(
       self,

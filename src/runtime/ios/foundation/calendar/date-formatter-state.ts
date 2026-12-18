@@ -16,6 +16,10 @@ export interface FormatterState {
   /** Unix seconds that supply fields a parsed string leaves out. */
   defaultDate: number | undefined;
   twoDigitStart: number | undefined;
+  behavior: number;
+  generatesCalendarDates: boolean;
+  /** Unix seconds set by setGregorianStartDate:; undefined keeps the default. */
+  gregorianStart: number | undefined;
 }
 
 export const symbolsOf = (state: FormatterState, identifier: string): DateSymbols => ({

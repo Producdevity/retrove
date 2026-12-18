@@ -2,6 +2,7 @@ import { Argument, type GuestArguments } from "../../objc/host";
 import { installCollectionEquality } from "../collection-equality";
 import { installCollectionInitializers } from "../collections";
 import { installDictionaryArrays } from "../dictionaries";
+import { installSharedKeySets } from "../dictionary-key-sets";
 import { pointer as objectPointer } from "../operations/host";
 import { BYTES_PER_WORD, PAIR_STEP } from "./constants";
 import type { FoundationContext } from "./types";
@@ -29,6 +30,11 @@ export function installDictionaries(ctx: FoundationContext): void {
     items,
     dictionary: h.dictionary,
     copyKey: async (pointer) => objectPointer(await send(pointer, "copy")),
+  });
+  installSharedKeySets({
+    ...ctx,
+    emptyDictionary: (type) => autorelease(h.dictionary(type, [])),
+    classPointer: h.classPointer,
   });
   method(DICTIONARY, true, "dictionary", (cls) => autorelease(h.dictionary(cls, [])));
   method(MUTABLE_DICTIONARY, true, "dictionaryWithCapacity:", (cls) =>

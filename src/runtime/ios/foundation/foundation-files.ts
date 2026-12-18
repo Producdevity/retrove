@@ -17,6 +17,7 @@ import { installPathMethods } from "./files/manager-paths";
 import { installManagerUrls } from "./files/manager-urls";
 import type { FileManagerHost, FileObjects } from "./files/types";
 import { installPropertyListFiles } from "./files/property-list-files";
+import { installUrlBookmarks } from "./files/url-bookmarks";
 import { installUrlValues } from "./files/url-values";
 import { installVolume } from "./files/volume";
 import { installPropertyListSerialization } from "./property-list-serialization";
@@ -122,6 +123,7 @@ export function fileManager(host: FileManagerHost): FileObjects {
   installFileStreams(files);
   installVolume(files);
   installUrlValues(files);
+  installUrlBookmarks(files);
   installDirectoryMethods(files);
   installDirectoryEnumerator({
     ...host,

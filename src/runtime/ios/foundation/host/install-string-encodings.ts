@@ -10,6 +10,7 @@ import {
   UTF16_FAMILY_START,
   UTF16_UNIT_BYTES,
 } from "./constants";
+import { DEFAULT_C_STRING_ENCODING } from "../c-strings";
 import type { FoundationContext } from "./types";
 
 const STRING = "NSString";
@@ -19,6 +20,7 @@ const BOM_HIGH = 0xff;
 const BOM_LOW = 0xfe;
 const BYTE_ORDER_MARK = Uint8Array.of(BOM_HIGH, BOM_LOW);
 const UTF8_MAX_BYTES_PER_UNIT = 3;
+const CString = { Location: 2, Length: 3, Remaining: 4 } as const;
 const GetBytes = {
   Buffer: 0,
   MaxLength: 1,
@@ -111,6 +113,32 @@ function installQueries(ctx: FoundationContext): void {
     if (!args(0) || !bytes || bytes.length + terminator > args(1)) return 0;
     cpu.write(args(0), bytes);
     cpu.write(args(0) + bytes.length, new Uint8Array(terminator));
+    return 1;
+  });
+  method(STRING, false, "getCString:maxLength:range:remainingRange:", (self, args) => {
+    const value = text(self);
+    const [location, length, remaining] = [
+      args(CString.Location),
+      args(CString.Length),
+      args(CString.Remaining),
+    ];
+    validRange(value, location, length);
+    const limit = Math.max(0, args(1) - 1);
+    const converted = convert(
+      value.slice(location, location + length),
+      DEFAULT_C_STRING_ENCODING,
+      limit,
+      false,
+    );
+    if (!converted) return 0;
+    if (args(0) && args(1) > 0) {
+      cpu.write(args(0), converted.bytes);
+      cpu.write(args(0) + converted.bytes.length, new Uint8Array(1));
+    }
+    if (remaining) {
+      ctx.write(remaining, location + converted.units);
+      ctx.write(remaining + BYTES_PER_WORD, length - converted.units);
+    }
     return 1;
   });
   method(

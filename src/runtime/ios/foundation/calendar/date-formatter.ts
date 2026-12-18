@@ -8,6 +8,7 @@ import type { FormatContext } from "./date-pattern-format";
 import { parsePrefix } from "./date-pattern-parse";
 import type { Parsed } from "./date-pattern-fields";
 import { patternForStyles, patternForTemplate } from "./date-patterns";
+import { BEHAVIOR_10_4, installBehavior } from "./date-formatter-behavior";
 import type { TimeZone } from "./zone";
 
 export interface DateFormatterHost extends FoundationHost {
@@ -42,6 +43,7 @@ export function parsePattern(pattern: string, text: string, zone: TimeZone): num
 export function installDateFormatter(host: DateFormatterHost): void {
   host.hostClass(CLASS, "NSObject");
   const states = new Map<number, FormatterState>();
+  const defaults = { behavior: BEHAVIOR_10_4 };
   const get = (self: number): FormatterState => {
     let state = states.get(self);
     if (!state) {
@@ -57,6 +59,9 @@ export function installDateFormatter(host: DateFormatterHost): void {
         overrides: new Map(),
         defaultDate: undefined,
         twoDigitStart: undefined,
+        behavior: defaults.behavior,
+        generatesCalendarDates: false,
+        gregorianStart: undefined,
       };
       states.set(self, state);
     }
@@ -91,7 +96,7 @@ export function installDateFormatter(host: DateFormatterHost): void {
   host.method(CLASS, false, "setTimeStyle:", (self, args) => {
     Object.assign(get(self), { timeStyle: args(Argument.First), pattern: "" });
   });
-  host.method(CLASS, false, "setFormatterBehavior:", () => undefined);
+  installBehavior(host, get, defaults);
   host.method(CLASS, false, "stringFromDate:", (self, args) => {
     const state = get(self);
     return args(Argument.First)
