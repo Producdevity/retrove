@@ -1,6 +1,7 @@
 import { installIndexPaths } from "../../foundation/index-paths";
 import { installScrollViews } from "../scroll/bindings";
 import { installCollectionViews } from "../collection";
+import { installPageViewControllers } from "../page";
 import { installRefreshControls } from "../refresh";
 import { installSearchBars } from "../search-bar";
 import { installTables } from "../table/bindings";
@@ -90,6 +91,7 @@ function installTableWidgets(
   installCollectionViews(ctx, host, indexPaths, scrollers.views);
   installRefreshControls(ctx, scrollers.views);
   installSearchBars(ctx);
+  installPageViewControllers(ctx);
 }
 
 export function installFieldWidgets(
