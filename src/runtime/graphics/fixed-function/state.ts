@@ -7,6 +7,10 @@ import { Fog } from "./fog";
 import { Lighting } from "./lighting";
 import { lightingDraw } from "./lighting-shader";
 import { GL } from "./host";
+import { ClipPlanes } from "./clip-planes";
+import { LogicOp } from "./logic-op";
+import { PointState, pointDraw } from "./point";
+import { initialTextureCoordinates } from "./texture-coordinates";
 export interface ArrayPointer {
   size: number;
   type: number;
@@ -22,6 +26,9 @@ export class FixedState {
   readonly capabilities = new Set<number>();
   readonly fog = new Fog();
   readonly lighting = new Lighting();
+  readonly clip = new ClipPlanes();
+  readonly point = new PointState();
+  readonly textureCoordinates = initialTextureCoordinates();
   readonly textures = Array.from({ length: FIXED_TEXTURE_UNITS }, () => ({
     enabled: false,
     handle: 0,
@@ -35,7 +42,7 @@ export class FixedState {
   clientTexture = 0;
   alphaFunction: number = AlphaFunction.Always;
   alphaReference = 0;
-  pointSize = 1;
+  logicOp: number = LogicOp.Copy;
   texture(unit = this.matrices.textureUnit) {
     const value = this.textures[unit];
     if (!value) throw new Error("Invalid ES 1 texture unit.");
@@ -60,7 +67,8 @@ export class FixedState {
       textures: [stage(0), stage(1)],
       alphaFunction: this.capabilities.has(alphaTest) ? this.alphaFunction : AlphaFunction.Always,
       alphaReference: this.alphaReference,
-      pointSize: this.pointSize,
+      point: pointDraw(this.point, points.drawing),
+      clipPlanes: this.clip.enabled(this.capabilities),
       pointSizeArray: this.enabledArrays.has(Attribute.PointSize),
       pointSprite: points.drawing && this.capabilities.has(points.sprite),
       lighting: lightingDraw(this.lighting, this.capabilities),

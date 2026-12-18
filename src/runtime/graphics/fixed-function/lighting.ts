@@ -4,7 +4,7 @@ import { transform, type Vector4 } from "./matrix";
 
 export const LIGHT_COUNT = 8;
 const FRONT_AND_BACK = 0x0408;
-const LightParameter = {
+export const LightParameter = {
   Ambient: 0x1200,
   Diffuse: 0x1201,
   Specular: 0x1202,
@@ -16,7 +16,7 @@ const LightParameter = {
   LinearAttenuation: 0x1208,
   QuadraticAttenuation: 0x1209,
 } as const;
-const MaterialParameter = {
+export const MaterialParameter = {
   Emission: 0x1600,
   Shininess: 0x1601,
   AmbientAndDiffuse: 0x1602,

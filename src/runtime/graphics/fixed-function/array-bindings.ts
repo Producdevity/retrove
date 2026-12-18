@@ -1,6 +1,7 @@
 import { floatFromBits } from "../../ios/abi/scalars";
 import { Attribute } from "./shader";
 import { Component, FIXED_SCALE, GL, type GraphicsBridge } from "./host";
+import { applyTextureCoordinates } from "./texture-coordinates";
 import type { FixedState } from "./state";
 const MIN_ARRAY_COMPONENTS = 2;
 const PointerArgument = { Size: 0, Type: 1, Stride: 2, Pointer: 3 } as const;
@@ -123,11 +124,6 @@ export function installArrays(bridge: GraphicsBridge, current: () => FixedState)
     bridge.register("Normal3" + suffix, (args) => {
       current().normal = [decode(args(0)), decode(args(1)), decode(args(Component.Z))];
     });
-    bridge.register("PointSize" + suffix, (args) => {
-      const size = decode(args(0));
-      if (size <= 0) bridge.host.error(GL.InvalidValue);
-      else current().pointSize = size;
-    });
   }
   bridge.register("ShadeModel", (args) => {
     if (args(0) !== GL.Smooth) throw new Error("ES 1 flat shading is not implemented.");
@@ -160,6 +156,7 @@ export function prepareArrays(bridge: GraphicsBridge, state: FixedState): boolea
     }
     if (!state.enabledArrays.has(Attribute.Color))
       bridge.host.gl().vertexAttrib4f(Attribute.Color, ...state.color);
+    applyTextureCoordinates(() => bridge.host.gl(), state.textureCoordinates, state.enabledArrays);
     if (state.capabilities.has(GL.Lighting) && !state.enabledArrays.has(Attribute.Normal))
       bridge.host.gl().vertexAttrib3f(Attribute.Normal, ...state.normal);
     return true;
