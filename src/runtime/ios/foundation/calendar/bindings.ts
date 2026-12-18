@@ -18,10 +18,13 @@ export interface CalendarHost extends FoundationHost {
   referenceTime(pointer: number): number;
   createDate(seconds: number): number;
   property(value: unknown): number;
+  unbox(pointer: number): unknown;
   structureMethod: StructureRegistrar;
   /** The ICU identifier of an NSLocale; nil means the current locale. */
   localeIdentifier: (locale: number) => string;
   currentLocale: () => number;
+  items: (array: number) => number[];
+  read: (address: number) => number;
 }
 const CALENDAR_CLASS = "NSCalendar";
 const GREGORIAN_IDENTIFIER = "gregorian";
@@ -53,13 +56,6 @@ export function installCalendars(host: CalendarHost): void {
     dateSeconds,
     localeTag: (locale) => languageTag(host.localeIdentifier(locale)),
   });
-  installDateFormatter({
-    ...host,
-    unixSeconds: dateSeconds,
-    createDate: (seconds) => host.createDate(seconds),
-    zone: (pointer) => zones.get(pointer),
-    defaultZone: zones.defaultZone,
-  });
   installDateDescriptions(host, {
     unixSeconds: dateSeconds,
     defaultZone: zones.defaultZone,
@@ -85,6 +81,15 @@ export function installCalendars(host: CalendarHost): void {
     return pointer;
   };
   const store: Store = { calendars, state, zones, define, weekFor };
+  installDateFormatter({
+    ...host,
+    unixSeconds: dateSeconds,
+    createDate: (seconds) => host.createDate(seconds),
+    zone: (pointer) => zones.get(pointer),
+    defaultZone: zones.defaultZone,
+    createZone: zones.create,
+    defaultCalendar: () => host.autorelease(define(host.alloc(cls), GREGORIAN_IDENTIFIER)),
+  });
   installConstructors(host, store, cls);
   installSettings(host, store, cls);
   const components = installComponents(host, {

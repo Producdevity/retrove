@@ -68,31 +68,38 @@ export function installCalendarQueries(host: QueryHost, queries: Queries): void 
   });
   const range = (implementation: (self: number, args: GuestArguments) => UnitRange | undefined) =>
     structured(implementation, host);
-  host.structureMethod(
-    CALENDAR_CLASS,
-    false,
-    "rangeOfUnit:inUnit:forDate:",
-    range((self, args) => {
-      const small = unitComponent(args(Argument.First));
-      const large = unitComponent(args(Argument.Second));
-      return small && large
-        ? rangeIn(seconds(args(Argument.Third)), rules(self), small, large)
-        : undefined;
-    }),
+  const rangeIn3 = (self: number, args: GuestArguments): UnitRange | undefined => {
+    const small = unitComponent(args(Argument.First));
+    const large = unitComponent(args(Argument.Second));
+    return small && large
+      ? rangeIn(seconds(args(Argument.Third)), rules(self), small, large)
+      : undefined;
+  };
+  host.structureMethod(CALENDAR_CLASS, false, "rangeOfUnit:inUnit:forDate:", range(rangeIn3));
+  host.method(CALENDAR_CLASS, false, "_cfRangeOfUnit:inUnit:forDate:", (self, args) =>
+    packed(rangeIn3(self, args)),
   );
   for (const [selector, largest] of [
     ["minimumRangeOfUnit:", false],
     ["maximumRangeOfUnit:", true],
-  ] as const)
-    host.structureMethod(
-      CALENDAR_CLASS,
-      false,
-      selector,
-      range((_self, args) => {
-        const unit = unitComponent(args(Argument.First));
-        return unit ? extremeRange(unit, largest) : undefined;
-      }),
+  ] as const) {
+    const extreme = (_self: number, args: GuestArguments): UnitRange | undefined => {
+      const unit = unitComponent(args(Argument.First));
+      return unit ? extremeRange(unit, largest) : undefined;
+    };
+    host.structureMethod(CALENDAR_CLASS, false, selector, range(extreme));
+    host.method(CALENDAR_CLASS, false, `_cf${capitalized(selector)}`, (self, args) =>
+      packed(extreme(self, args)),
     );
+  }
+}
+
+const PAIR_SHIFT = 32n;
+const capitalized = (name: string): string => `${name[0]?.toUpperCase() ?? ""}${name.slice(1)}`;
+/** A range as one 64-bit result, location in the low word, for CFCalendar's range functions. */
+function packed(range: UnitRange | undefined): bigint {
+  const { location, length } = range ?? NO_RANGE;
+  return (BigInt(length >>> 0) << PAIR_SHIFT) | BigInt(location >>> 0);
 }
 
 /** An NSRange-returning method; a missing range becomes {NSNotFound, 0}. */

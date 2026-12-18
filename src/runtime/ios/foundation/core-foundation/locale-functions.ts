@@ -23,6 +23,24 @@ export function localeFunctions(host: CoreFoundationHost): Record<string, CoreFo
     _CFLocaleCopyISOCountryCodes: classCopy("ISOCountryCodes"),
     _CFLocaleCopyISOLanguageCodes: classCopy("ISOLanguageCodes"),
     _CFLocaleCopyISOCurrencyCodes: classCopy("ISOCurrencyCodes"),
+    _CFLocaleCopyCommonISOCurrencyCodes: classCopy("commonISOCurrencyCodes"),
+    _CFLocaleCopyAvailableLocaleIdentifiers: classCopy("availableLocaleIdentifiers"),
+    _CFLocaleCopyDisplayNameForPropertyValue: (a) =>
+      a(Argument.Second) && a(Argument.Third)
+        ? tools.copy(a(0), "displayNameForKey:value:", [a(Argument.Second), a(Argument.Third)])
+        : 0,
+    _CFLocaleCreateComponentsFromLocaleIdentifier: (a) =>
+      allocatorDenied(host, a(0)) || !a(Argument.Second)
+        ? 0
+        : tools.copy(locale, "componentsFromLocaleIdentifier:", [a(Argument.Second)]),
+    _CFLocaleCreateLocaleIdentifierFromComponents: (a) =>
+      allocatorDenied(host, a(0)) || !a(Argument.Second)
+        ? 0
+        : tools.copy(locale, "localeIdentifierFromComponents:", [a(Argument.Second)]),
+    _CFLocaleGetLanguageCharacterDirection: (a) =>
+      host.send(locale, "characterDirectionForLanguage:", [a(0)]),
+    _CFLocaleGetLanguageLineDirection: (a) =>
+      host.send(locale, "lineDirectionForLanguage:", [a(0)]),
     _CFLocaleCreate: (a) =>
       allocatorDenied(host, a(0)) || !a(Argument.Second)
         ? 0

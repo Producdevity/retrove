@@ -11,6 +11,10 @@ import type { CoreFoundationFunction, CoreFoundationHost } from "./types";
 const CLASS_TYPES: readonly (readonly [string, CoreFoundationType])[] = [
   ["CFAllocator", "CFAllocator"],
   ["CFBitVector", "CFBitVector"],
+  ["CFBag", "CFBag"],
+  ["CFBinaryHeap", "CFBinaryHeap"],
+  ["CFTree", "CFTree"],
+  ["CFStringTokenizer", "CFStringTokenizer"],
   ["CFUUID", "CFUUID"],
   ["NSString", "CFString"],
   ["NSArray", "CFArray"],

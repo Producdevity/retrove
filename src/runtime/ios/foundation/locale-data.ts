@@ -121,6 +121,26 @@ function twoLetterCodes(type: "region" | "language"): string[] {
 export const isoCountryCodes = (): string[] => twoLetterCodes("region");
 export const isoLanguageCodes = (): string[] => twoLetterCodes("language");
 export const isoCurrencyCodes = (): string[] => Intl.supportedValuesOf("currency");
+/** Currencies some region uses, the way ICU's common currency list is. */
+export function commonCurrencyCodes(): string[] {
+  const used = new Set<string>();
+  for (const country of isoCountryCodes()) {
+    const code = currencyCode(country);
+    if (code) used.add(code);
+  }
+  return [...used].sort();
+}
+/** Language and language_REGION identifiers the runtime has locale data for. */
+export function availableLocaleIdentifiers(): string[] {
+  const identifiers = new Set<string>();
+  for (const language of isoLanguageCodes()) {
+    if (Intl.DateTimeFormat.supportedLocalesOf([language]).length === 0) continue;
+    identifiers.add(language);
+    const region = new Intl.Locale(language).maximize().region;
+    if (region) identifiers.add(`${language}_${region}`);
+  }
+  return [...identifiers].sort();
+}
 
 export function canonicalLocaleIdentifier(identifier: string): string {
   return canonicalTag(identifier).replaceAll("-", "_");

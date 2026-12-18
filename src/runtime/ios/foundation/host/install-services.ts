@@ -1,6 +1,7 @@
 import { HEX_RADIX } from "./constants";
 import { installPasteboards } from "../../uikit/pasteboard";
 import { installCalendars } from "../calendar/bindings";
+import { installNumberFormatter } from "../number-formatter";
 import type { Locales } from "./install-json-locale";
 import { installDates } from "../dates";
 import { installCloudStore } from "../cloud-store";
@@ -40,10 +41,14 @@ export function installServices(ctx: FoundationContext, locales: Locales): void 
     referenceTime: dates.referenceTime,
     createDate: dates.create,
     property: h.property,
+    unbox: h.unbox,
     structureMethod: ctx.structureMethod,
     localeIdentifier: locales.identifier,
     currentLocale: locales.current,
+    items: ctx.items,
+    read: ctx.read,
   });
+  installNumbers(ctx, locales);
   installPasteboards({
     hostClass,
     method,
@@ -156,4 +161,33 @@ export function installProcessInfo(ctx: FoundationContext): void {
     return h.bits.getBigUint64(0, true);
   });
   method("NSProcessInfo", false, "environment", () => h.property({}));
+}
+
+function installNumbers(ctx: FoundationContext, locales: Locales): void {
+  const { h } = ctx;
+  installNumberFormatter({
+    hostClass: ctx.hostClass,
+    method: ctx.method,
+    alloc: ctx.alloc,
+    destroy: ctx.destroy,
+    retain: ctx.retain,
+    release: ctx.release,
+    autorelease: ctx.autorelease,
+    text: ctx.text,
+    string: ctx.string,
+    write: ctx.write,
+    read: ctx.read,
+    localeIdentifier: locales.identifier,
+    currentLocale: locales.current,
+    numberValue: (pointer) => {
+      if (!pointer) return undefined;
+      const value = h.unbox(pointer);
+      return typeof value === "boolean"
+        ? Number(value)
+        : typeof value === "number"
+          ? value
+          : undefined;
+    },
+    number: (value) => h.number(value),
+  });
 }

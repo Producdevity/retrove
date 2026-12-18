@@ -74,22 +74,51 @@ function roundTrip(view: DataView, kind: NumberKind, value: number): number {
   }
 }
 
+/** Stores `number` as the CFNumberType and reports whether it was represented exactly. */
+export function storeNumber(
+  cpu: GuestMemory,
+  type: number,
+  out: number,
+  number: number,
+): boolean | undefined {
+  const kind = NUMBER_KINDS[type];
+  if (!kind || !out) return undefined;
+  if (kind === "BigInt64" && !Number.isFinite(number)) return false;
+  const bytes = new Uint8Array(KIND_BYTES[kind]);
+  const actual = roundTrip(new DataView(bytes.buffer), kind, number);
+  cpu.write(out, bytes);
+  return actual === number || (Number.isNaN(actual) && Number.isNaN(number));
+}
+
+/** Reads the number a pointer holds as the CFNumberType, or undefined for an unknown type. */
+export function loadNumber(cpu: GuestMemory, type: number, pointer: number): number | undefined {
+  const kind = NUMBER_KINDS[type];
+  if (!kind || !pointer) return undefined;
+  const bytes = cpu.read(pointer, KIND_BYTES[kind]);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  switch (kind) {
+    case "Int8":
+      return view.getInt8(0);
+    case "Int16":
+      return view.getInt16(0, true);
+    case "Int32":
+      return view.getInt32(0, true);
+    case "BigInt64":
+      return Number(view.getBigInt64(0, true));
+    case "Float32":
+      return view.getFloat32(0, true);
+    case "Float64":
+      return view.getFloat64(0, true);
+  }
+}
+
 /** CFNumberGetValue: stores the number and reports whether it was represented exactly. */
 export function numberValue(
   cpu: GuestMemory,
   foundation: FoundationBridge,
 ): (a: (index: number) => number) => number {
-  return (a) => {
-    const kind = NUMBER_KINDS[a(Argument.Second)],
-      out = a(Argument.Third);
-    const number = Number(foundation.unbox(a(0)));
-    if (!kind || !out) return 0;
-    if (kind === "BigInt64" && !Number.isFinite(number)) return 0;
-    const bytes = new Uint8Array(KIND_BYTES[kind]);
-    const actual = roundTrip(new DataView(bytes.buffer), kind, number);
-    cpu.write(out, bytes);
-    return Number(actual === number || (Number.isNaN(actual) && Number.isNaN(number)));
-  };
+  return (a) =>
+    Number(storeNumber(cpu, a(Argument.Second), a(Argument.Third), Number(foundation.unbox(a(0)))));
 }
 
 export function numberType(host: CoreFoundationHost): CoreFoundationFunction {

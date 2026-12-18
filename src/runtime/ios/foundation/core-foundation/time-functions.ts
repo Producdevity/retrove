@@ -9,6 +9,9 @@ import {
   weekOfYear,
   type GregorianDate,
 } from "./gregorian";
+import { zoneOffset } from "./zone-offset";
+import { gregorianUnitFunctions } from "./gregorian-units-functions";
+import { zoneExtraFunctions } from "./zone-extra-functions";
 import { Argument, type CoreFoundationFunction, type CoreFoundationHost } from "./types";
 
 type Arguments = (index: number) => number;
@@ -17,8 +20,8 @@ const DATE = "NSDate";
 const BYTE_MASK = 0xff;
 const SIGNED_BYTE_LIMIT = 0x80;
 const BYTE_RANGE = 0x100;
-/** Where the double of a call sits when the first argument is an object, with r1 skipped. */
-const AFTER_OBJECT = Argument.Third;
+/** Where the double of a call sits after one word argument; the iOS ABI does not align doubles. */
+const AFTER_OBJECT = Argument.Second;
 /** CFGregorianDate packs year, then month, day, hour and minute bytes, then the seconds double. */
 const GregorianWord = { Year: 0, Packed: 1, Seconds: 2 } as const;
 const Shift = { Month: 0, Day: 8, Hour: 16, Minute: 24 } as const;
@@ -41,12 +44,6 @@ function readGregorian(a: Arguments): GregorianDate {
 }
 
 /** The offset a time zone applies at an absolute time; a NULL zone is GMT. */
-async function zoneOffset(host: CoreFoundationHost, tools: Bridge, zone: number, at: number) {
-  if (!zone) return 0;
-  const result = await host.send(zone, "secondsFromGMTForDate:", [await tools.date(at)]);
-  return typeof result === "number" ? result | 0 : 0;
-}
-
 function gregorianFunctions(
   host: CoreFoundationHost,
   tools: Bridge,
@@ -65,7 +62,7 @@ function gregorianFunctions(
     _CFAbsoluteTimeGetWeekOfYear: field(weekOfYear),
     _CFAbsoluteTimeGetGregorianDate: async (a) => {
       const at = doubleAt(a, AFTER_OBJECT);
-      const date = toGregorian(at + (await zoneOffset(host, tools, a(Argument.Fifth), at)));
+      const date = toGregorian(at + (await zoneOffset(host, tools, a(Argument.Fourth), at)));
       host.write(a(0), date.year);
       host.write(
         a(0) + WORD_BYTES,
@@ -94,8 +91,8 @@ function dateFunctions(
     _CFDateCreate: async (a) =>
       tools.owned(
         await send(tools.cls(DATE), "dateWithTimeIntervalSinceReferenceDate:", [
+          a(Argument.Second),
           a(Argument.Third),
-          a(Argument.Fourth),
         ]),
       ),
     _CFDateGetAbsoluteTime: async (a) => doubleBits(await tools.absolute(a(0))),
@@ -152,6 +149,8 @@ function zoneFunctions(
 export function timeFunctions(host: CoreFoundationHost): Record<string, CoreFoundationFunction> {
   const tools = bridge(host);
   return {
+    ...gregorianUnitFunctions(host, tools),
+    ...zoneExtraFunctions(host, tools),
     ...dateFunctions(host, tools),
     ...gregorianFunctions(host, tools),
     ...zoneFunctions(host, tools),

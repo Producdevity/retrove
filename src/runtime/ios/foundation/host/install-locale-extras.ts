@@ -1,6 +1,8 @@
 import { Argument } from "../../objc/host";
 import {
+  availableLocaleIdentifiers,
   canonicalLocaleIdentifier,
+  commonCurrencyCodes,
   canonicalTag,
   characterDirection,
   displayName,
@@ -35,6 +37,8 @@ export function installLocaleExtras(ctx: FoundationContext, locales: Locales): v
   method(LOCALE, true, "ISOCountryCodes", strings(isoCountryCodes()));
   method(LOCALE, true, "ISOLanguageCodes", strings(isoLanguageCodes()));
   method(LOCALE, true, "ISOCurrencyCodes", strings(isoCurrencyCodes()));
+  method(LOCALE, true, "commonISOCurrencyCodes", strings(commonCurrencyCodes()));
+  method(LOCALE, true, "availableLocaleIdentifiers", strings(availableLocaleIdentifiers()));
   method(LOCALE, true, "canonicalLocaleIdentifierFromString:", (_self, args) =>
     args(0) ? ctx.string(canonicalLocaleIdentifier(text(args(0)))) : 0,
   );

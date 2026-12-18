@@ -15,6 +15,8 @@ const SECONDS_SINCE_1904 = 3_061_152_000;
 const DOUBLE_WORDS = 2;
 const KEY_OPERATIONS = 5;
 const VALUE_OPERATIONS = 4;
+const HEAP_OPERATIONS = 4;
+const STRING_HEAP_SHARED = 3;
 export const CallbackTable = {
   Array: "_kCFTypeArrayCallBacks",
   DictionaryKey: "_kCFTypeDictionaryKeyCallBacks",
@@ -24,8 +26,11 @@ export const CallbackTable = {
   CopySet: "_kCFCopyStringSetCallBacks",
   Bag: "_kCFTypeBagCallBacks",
   CopyBag: "_kCFCopyStringBagCallBacks",
+  StringHeap: "_kCFStringBinaryHeapCallBacks",
 } as const;
-const TABLES: readonly string[] = Object.values(CallbackTable);
+const TABLES: readonly string[] = Object.values(CallbackTable).filter(
+  (name) => name !== CallbackTable.StringHeap,
+);
 const COPYING_TABLES: readonly string[] = [
   CallbackTable.CopyDictionaryKey,
   CallbackTable.CopySet,
@@ -73,6 +78,23 @@ export function dataSymbols(host: CoreFoundationHost): DataSymbols {
     }
     return pointer;
   }
+  /** kCFStringBinaryHeapCallBacks: version, retain, release, description, then a string compare. */
+  function stringHeapTable(): number {
+    const pointer = host.zero(WORD * (HEAP_OPERATIONS + 1));
+    const compare: [string, (a: (index: number) => number) => unknown] = [
+      "compare",
+      (a) => send(a(0), "compare:", [a(1)]),
+    ];
+    for (const [i, [operation, handler]] of [
+      ...callbacks.slice(0, STRING_HEAP_SHARED),
+      compare,
+    ].entries())
+      host.write(
+        pointer + WORD * (i + 1),
+        host.hostGate({ name: `CFString.${operation}` }, handler),
+      );
+    return pointer;
+  }
   function boxed(value: number): number {
     const pointer = host.zero(WORD * DOUBLE_WORDS);
     host.write(pointer, host.retain(foundation.number(value)));
@@ -95,7 +117,8 @@ export function dataSymbols(host: CoreFoundationHost): DataSymbols {
       } else if (name === NULL_SYMBOL) {
         pointer = host.zero(WORD);
         host.write(pointer, host.retain(foundation.singleton(NULL_CLASS)));
-      } else if (TABLES.includes(name)) pointer = table(name);
+      } else if (name === CallbackTable.StringHeap) pointer = stringHeapTable();
+      else if (TABLES.includes(name)) pointer = table(name);
       else return null;
       constants.set(name, pointer);
       return pointer;

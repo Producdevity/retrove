@@ -1,19 +1,15 @@
-import { Argument, type FoundationHost, type GuestArguments, type HostResult } from "../objc/host";
+import { Argument, type FoundationHost } from "../objc/host";
+import { bitAt, byteSize, clearTail, describe, hashOf, type Vector } from "./bit-vector-bits";
+import { bitVectorOperations, type Functions, type VectorAccess } from "./bit-vector-operations";
+
 const CLASS = "CFBitVector";
-const BITS_PER_BYTE = 8;
-const HIGH_BIT = BITS_PER_BYTE - 1;
 const CF_INDEX_MAXIMUM = 0x7fffffff;
-interface Vector {
-  readonly bytes: Uint8Array;
-  readonly count: number;
-  readonly mutable: boolean;
-}
 interface BitVectorHost extends FoundationHost {
-  readBytes(address: number, count: number): Uint8Array;
+  readonly readBytes: (address: number, count: number) => Uint8Array;
+  readonly writeBytes: (address: number, bytes: Uint8Array) => void;
 }
-export function bitVectorFunctions(
-  host: BitVectorHost,
-): Record<string, (args: GuestArguments) => HostResult> {
+
+export function bitVectorFunctions(host: BitVectorHost): Functions {
   const klass = host.hostClass(CLASS, "NSObject"),
     vectors = new Map<number, Vector>();
   const get = (pointer: number): Vector => {
@@ -32,30 +28,50 @@ export function bitVectorFunctions(
     vectors.set(pointer, value);
     return pointer;
   };
-  const indexed = (pointer: number, index: number): Vector => {
-    const value = get(pointer);
-    if (!Number.isInteger(index) || index < 0 || index >= value.count)
-      throw new RangeError("CFBitVector index is out of bounds.");
-    return value;
-  };
   const copy = (allocator: number, pointer: number, mutable: boolean): number => {
     const value = get(pointer);
     return create(allocator, { bytes: value.bytes.slice(), count: value.count, mutable });
   };
-  host.method(CLASS, false, "dealloc", (self) => {
-    vectors.delete(self);
-    host.destroy(self);
-  });
+  const access: VectorAccess = {
+    count,
+    writeBytes: (address, bytes) => host.writeBytes(address, bytes),
+    indexed: (pointer, index) => {
+      const value = get(pointer);
+      if (!Number.isInteger(index) || index < 0 || index >= value.count)
+        throw new RangeError("CFBitVector index is out of bounds.");
+      return value;
+    },
+    editable: (pointer) => {
+      const value = get(pointer);
+      if (!value.mutable) throw new Error("Cannot mutate an immutable CFBitVector.");
+      return value;
+    },
+    span: (pointer, a, first) => {
+      const [value, start, length] = [get(pointer), a(first), a(first + 1)];
+      if (start < 0 || length < 0 || start + length > value.count)
+        throw new RangeError("CFBitVector range is out of bounds.");
+      return { value, start, end: start + length };
+    },
+  };
+  installMethods(host, vectors, get);
   return {
+    ...bitVectorOperations(access),
     _CFBitVectorCreate: (args) => {
       const size = count(args(Argument.Third)),
-        length = Math.ceil(size / BITS_PER_BYTE);
+        length = byteSize(size);
       if (!args(1) && length) throw new Error("Missing CFBitVector bytes.");
-      return create(args(0), {
-        bytes: length ? host.readBytes(args(1), length).slice() : new Uint8Array(),
-        count: size,
-        mutable: false,
-      });
+      return create(
+        args(0),
+        clearTail({
+          bytes: length ? host.readBytes(args(1), length).slice() : new Uint8Array(),
+          count: size,
+          mutable: false,
+        }),
+      );
+    },
+    _CFBitVectorCreateMutable: (args) => {
+      count(args(1));
+      return create(args(0), { bytes: new Uint8Array(), count: 0, mutable: true });
     },
     _CFBitVectorCreateCopy: (args) => copy(args(0), args(1), false),
     _CFBitVectorCreateMutableCopy: (args) => {
@@ -63,18 +79,29 @@ export function bitVectorFunctions(
       return copy(args(0), args(Argument.Third), true);
     },
     _CFBitVectorGetCount: (args) => get(args(0)).count,
-    _CFBitVectorGetBitAtIndex: (args) => {
-      const value = indexed(args(0), args(1)),
-        byte = value.bytes[Math.floor(args(1) / BITS_PER_BYTE)];
-      return ((byte ?? 0) >>> (HIGH_BIT - (args(1) % BITS_PER_BYTE))) & 1;
-    },
-    _CFBitVectorSetBitAtIndex: (args) => {
-      const value = indexed(args(0), args(1));
-      if (!value.mutable) throw new Error("Cannot mutate an immutable CFBitVector.");
-      const index = Math.floor(args(1) / BITS_PER_BYTE),
-        mask = 1 << (HIGH_BIT - (args(1) % BITS_PER_BYTE)),
-        old = value.bytes[index] ?? 0;
-      value.bytes[index] = args(Argument.Third) ? old | mask : old & ~mask;
-    },
+    _CFBitVectorGetBitAtIndex: (args) => bitAt(access.indexed(args(0), args(1)), args(1)),
   };
+}
+
+function installMethods(
+  host: BitVectorHost,
+  vectors: Map<number, Vector>,
+  get: (pointer: number) => Vector,
+): void {
+  host.method(CLASS, false, "dealloc", (self) => {
+    vectors.delete(self);
+    host.destroy(self);
+  });
+  host.method(CLASS, false, "hash", (self) => hashOf(get(self)));
+  host.method(CLASS, false, "isEqual:", (self, a) => {
+    const [mine, other] = [get(self), vectors.get(a(0))];
+    return Number(
+      !!other &&
+        mine.count === other.count &&
+        mine.bytes.every((byte, index) => byte === other.bytes[index]),
+    );
+  });
+  host.method(CLASS, false, "description", (self) =>
+    host.autorelease(host.string(describe(get(self), self))),
+  );
 }
