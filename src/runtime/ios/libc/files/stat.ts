@@ -1,4 +1,10 @@
-import { virtualInode, type DirectoryEntry, type FileStat, type Inode } from "../file-metadata";
+import {
+  statBytes,
+  virtualInode,
+  type DirectoryEntry,
+  type FileStat,
+  type Inode,
+} from "../file-metadata";
 import type { Inode as StoredInode, PathEntry } from "../../../storage/records";
 import { ConsoleDevice } from "./console-device";
 import { DIRECTORY_LINKS, Device, Mode } from "./constants";
@@ -54,6 +60,7 @@ export async function descriptorStat(fs: FileSystem, fd: number): Promise<FileSt
       size: 0,
     };
   const file = fs.fdFor(fd);
+  if (file.directory) return pathStat(fs, file.directory);
   if (file.device)
     return { device: Device.Standard, inode: fd, mode: Mode.Socket | Mode.StandardDevice, size: 0 };
   if (file.bundle) return bundleStat(fs, file.bundle);
@@ -136,4 +143,11 @@ export async function directoryEntries(
 ): Promise<DirectoryEntry[]> {
   if (located.bundle !== undefined) return bundleEntries(fs, located.bundle);
   return homeEntries(fs, located.home);
+}
+
+/** stat and lstat: the virtual file system has no symbolic links, so they agree. */
+export async function writeStat(fs: FileSystem, path: number, output: number): Promise<number> {
+  if (!path || !output) raise(Errno.Fault);
+  fs.cpu.write(output, statBytes(await pathStat(fs, fs.locate(path))));
+  return 0;
 }

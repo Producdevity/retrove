@@ -47,6 +47,8 @@ export const Mode = {
   BundleExecutable: 0o555,
   BundleDirectory: 0o555,
   Temporary: 0o600,
+  PrivateDirectory: 0o700,
+  Fifo: 0o10000,
   StandardDevice: 0o666,
   OwnerRead: 0o400,
   OwnerWrite: 0o200,
@@ -88,6 +90,7 @@ export const NEWLINE = 10;
 export const INT64_BITS = 64;
 export const WORD_BITS = 32n;
 export const ZERO = 0n;
+export const UNIT = 1n;
 export const DIRENT_HANDLE_HEADER = 4;
 export const LAST_BUFFER_MODE = 2;
 export const FAILED_OFFSET = -1n;

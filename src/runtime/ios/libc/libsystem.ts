@@ -1,6 +1,6 @@
 import { defaultRuneLocale, stringImports } from "./strings";
 import { formatImports } from "./format-imports";
-import { write32, type GuestMemory, type Heap } from "../../memory/guest-memory";
+import { read32, write32, type GuestMemory, type Heap } from "../../memory/guest-memory";
 import type { BacktraceImage } from "./backtrace";
 import { backtraceImports } from "./backtrace";
 import { calendarImports } from "./calendar";
@@ -23,6 +23,8 @@ import { errorImports } from "./system/error-imports";
 import { localeImports } from "./system/locale-imports";
 import { atomicImports, lifecycleImports, signalImports } from "./system/process-imports";
 import { timeImports } from "./system/time-imports";
+import { extraLibcImports } from "./libc-extras";
+import { streamLockImports } from "./stream-locks";
 import type { CallGuest, Finalizer, SystemCpu, SystemImport } from "./system/types";
 import type { GuestArguments } from "../objc/host";
 import type { GuestImport } from "./guest-imports";
@@ -74,7 +76,7 @@ function socketTable(files: FileImports): DescriptorTable {
   };
 }
 
-function scanFiles(files: FileImports): ScanFiles {
+function scanFiles(cpu: GuestMemory, files: FileImports, data: Map<string, number>): ScanFiles {
   const call = async (name: string, a: GuestArguments): Promise<unknown> => files[name]?.(a);
   const count = async (name: string, a: GuestArguments): Promise<number> => {
     const value = await call(name, a);
@@ -85,12 +87,36 @@ function scanFiles(files: FileImports): ScanFiles {
     _ftell: (a) => count("_ftell", a),
     _fread: (a) => count("_fread", a),
     _fseek: (a) => call("_fseek", a),
+    stdin: () => read32(cpu, data.get("___stdinp") ?? 0),
   };
 }
 
 function executableName(ipa: BundleArchive): string | undefined {
   const name = ipa.info?.CFBundleExecutable;
   return typeof name === "string" ? name : undefined;
+}
+
+function installData(cpu: GuestMemory, heap: Heap, data: Map<string, number>): void {
+  const guard = crypto.getRandomValues(new Uint32Array(1));
+  guestWord(cpu, heap, data, "___stack_chk_guard", (guard[0] ?? 0) & STACK_GUARD_MASK);
+  guestWord(cpu, heap, data, "_mach_task_self_", TASK);
+  data.set("__DefaultRuneLocale", defaultRuneLocale(cpu, heap));
+  data.set("_in6addr_any", heap.zero(IPV6_BYTES));
+  for (const [name, address] of libcData(cpu, heap)) data.set(name, address);
+  const loopback = heap.zero(IPV6_BYTES);
+  cpu.write(loopback + IPV6_BYTES - 1, Uint8Array.of(1));
+  data.set("_in6addr_loopback", loopback);
+}
+
+function formatSink(files: FileImports, ownFiles: Record<string, GuestImport>) {
+  return {
+    writeBytes: (fd: number, bytes: Uint8Array) => files.writeBytes(fd, bytes),
+    _fwrite: async (a: GuestArguments): Promise<number> => {
+      const written = await ownFiles._fwrite?.(a);
+      if (typeof written !== "number") throw new Error("Guest fwrite returned a non-number");
+      return written;
+    },
+  };
 }
 
 /** The libSystem C runtime imports one guest app resolves against. */
@@ -108,33 +134,29 @@ export function systemImports(
 ): SystemImports {
   const data = new Map<string, number>();
   const errno = heap.zero(Uint32Array.BYTES_PER_ELEMENT);
-  const guard = crypto.getRandomValues(new Uint32Array(1));
-  guestWord(cpu, heap, data, "___stack_chk_guard", (guard[0] ?? 0) & STACK_GUARD_MASK);
-  guestWord(cpu, heap, data, "_mach_task_self_", TASK);
-  data.set("__DefaultRuneLocale", defaultRuneLocale(cpu, heap));
-  data.set("_in6addr_any", heap.zero(IPV6_BYTES));
-  for (const [name, address] of libcData(cpu, heap)) data.set(name, address);
-  const loopback = heap.zero(IPV6_BYTES);
-  cpu.write(loopback + IPV6_BYTES - 1, Uint8Array.of(1));
-  data.set("_in6addr_loopback", loopback);
+  installData(cpu, heap, data);
   const locale = localeImports(cpu, heap);
-  const files = fileImports(cpu, ipa, heap, errno, log, undefined, diagnostic, missingAsset, data);
+  const files = fileImports(
+    cpu,
+    ipa,
+    heap,
+    errno,
+    log,
+    undefined,
+    diagnostic,
+    missingAsset,
+    data,
+    callGuest,
+  );
   const finalizers: Finalizer[] = [];
   const symbols: SymbolResolver = { resolve: undefined };
   const ownFiles: Record<string, GuestImport> = files;
-  const formatFiles = {
-    writeBytes: (fd: number, bytes: Uint8Array) => files.writeBytes(fd, bytes),
-    _fwrite: async (a: GuestArguments): Promise<number> => {
-      const written = await ownFiles._fwrite?.(a);
-      if (typeof written !== "number") throw new Error("Guest fwrite returned a non-number");
-      return written;
-    },
-  };
+  const formatFiles = formatSink(files, ownFiles);
   const funcs: Record<string, SystemImport> = {
     ...virtualMemoryImports(cpu, errno),
     ...darwinSystem(cpu, heap, errno),
     ...darwinAlgorithms(cpu, callGuest),
-    ...scanImports(cpu, heap, scanFiles(files)),
+    ...scanImports(cpu, heap, scanFiles(cpu, files, data)),
     ...backtraceImports(cpu, heap, errno, image, executableName(ipa)),
     ...dynamicLoaderImports(cpu, heap, callGuest, image, `/${ipa.executablePath ?? ""}`),
     ...networkImports(cpu, heap, errno, socketTable(files)),
@@ -152,6 +174,12 @@ export function systemImports(
     ...lifecycleImports(threadID, finalizers, cpu),
     ...commonLibcImports(cpu, heap, errno, finalizers, symbols),
     ...formatImports(cpu, heap, errno, formatFiles, log),
+    ...extraLibcImports(cpu, heap, errno, {
+      data,
+      programName: () => executableName(ipa) ?? "app",
+      writeBytes: (fd, bytes) => files.writeBytes(fd, bytes),
+    }),
+    ...streamLockImports(threadID),
     ...ownFiles,
   };
   const copy = funcs._memcpy;

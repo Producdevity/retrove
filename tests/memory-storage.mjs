@@ -11,6 +11,7 @@ export function memoryStorage() {
   });
   return { run: (_mode, fn) => fn({ paths: store(paths), inodes: store(inodes), chunks: {
     get: k => structuredClone(chunks.get(k.join(":"))), put: (k,v) => chunks.set(k.join(":"), structuredClone(v)),
+    delete: k => chunks.delete(k.join(":")),
     deleteInode: id => { for (const key of chunks.keys()) if (key.startsWith(id + ":")) chunks.delete(key); }
   } }), close() {}, inodes, chunks };
 }

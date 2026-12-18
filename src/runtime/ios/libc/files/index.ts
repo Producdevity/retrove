@@ -9,6 +9,20 @@ import { duplicateImports } from "./duplicate-imports";
 import { FileError } from "./errno";
 import { FileSystem } from "./file-system";
 import { setMetadata } from "./namespace";
+import { funopenImports } from "./funopen";
+import { copyfileImports } from "./copyfile-imports";
+import { directoryExtraImports } from "./directory-extras";
+import { walkImports } from "./directory-walk";
+import { globImports } from "./glob-imports";
+import { lockImports } from "./lock-imports";
+import { attributeImports, pathExtraImports } from "./path-extras-imports";
+import { positionalImports } from "./positional-imports";
+import { temporaryImports } from "./temporary-imports";
+import { volumeImports } from "./volume-imports";
+import { lineImports } from "./stream-lines";
+import { streamMiscImports } from "./stream-misc-imports";
+import { streamPositionImports } from "./stream-position";
+import type { CallGuest } from "../system/types";
 import { streamIoImports } from "./stream-io-imports";
 import { streamLifecycleImports } from "./stream-imports";
 import { installStandardStreams, writeBytes } from "./streams";
@@ -89,6 +103,7 @@ export function fileImports(
   diagnostic?: DiagnosticSink,
   missingAsset?: (path: string) => void,
   data?: Map<string, number>,
+  callGuest?: CallGuest,
 ): FileImports {
   const fs = new FileSystem(cpu, ipa, heap, errno, log, storage, diagnostic, missingAsset);
   if (data) installStandardStreams(fs, data);
@@ -98,6 +113,20 @@ export function fileImports(
     ...directoryImports(fs),
     ...streamLifecycleImports(fs),
     ...streamIoImports(fs),
+    ...streamPositionImports(fs),
+    ...lineImports(fs),
+    ...streamMiscImports(fs),
+    ...positionalImports(fs),
+    ...pathExtraImports(fs),
+    ...attributeImports(fs),
+    ...temporaryImports(fs),
+    ...volumeImports(fs),
+    ...lockImports(fs),
+    ...copyfileImports(fs),
+    ...directoryExtraImports(fs, callGuest),
+    ...globImports(fs, callGuest),
+    ...(callGuest ? walkImports(fs, callGuest) : {}),
+    ...(callGuest ? funopenImports(fs, callGuest) : {}),
   };
   for (const [name, value] of Object.entries(services(fs)))
     Object.defineProperty(funcs, name, { value });

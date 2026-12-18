@@ -4,7 +4,6 @@ import {
   BYTE_MASK,
   FIRST_FILE_DESCRIPTOR,
   LAST_BUFFER_MODE,
-  MAX_TRANSFER_BYTES,
   Mode,
   Open,
   TEMPORARY_NAME_BYTES,
@@ -120,6 +119,8 @@ export function streamLifecycleImports(fs: FileSystem): Record<string, GuestImpo
       const pointer = a(0),
         fd = fs.streamFor(pointer).fd;
       await closeDescriptor(fs, fd);
+      const line = fs.streams.get(pointer)?.lineBuffer;
+      if (line) fs.heap.free(line.pointer);
       fs.streams.delete(pointer);
       if (fd >= FIRST_FILE_DESCRIPTOR) fs.heap.free(pointer);
       return 0;
@@ -153,22 +154,6 @@ export function streamLifecycleImports(fs: FileSystem): Record<string, GuestImpo
       delete stream.pushback;
       stream.eof = stream.error = false;
       setStreamStatus(fs, pointer, stream);
-    }),
-    _fseek: checked(async (a) => {
-      const pointer = a(0),
-        stream = fs.streamFor(pointer);
-      const adjust = stream.pushback !== undefined && a(Argument.Third) === Whence.Current ? 1 : 0;
-      await seekDescriptor(fs, stream.fd, BigInt((a(1) | 0) - adjust), a(Argument.Third));
-      delete stream.pushback;
-      stream.eof = false;
-      setStreamStatus(fs, pointer, stream);
-      return 0;
-    }),
-    _ftell: checked((a) => {
-      const stream = fs.streamFor(a(0)),
-        position = fs.fdFor(stream.fd).offset - (stream.pushback !== undefined ? 1 : 0);
-      if (position > MAX_TRANSFER_BYTES) raise(Errno.Overflow);
-      return position;
     }),
   };
 }

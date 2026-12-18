@@ -7,12 +7,11 @@ import {
   MAX_TRANSFER_BYTES,
   NEWLINE,
   Standard,
-  Stream,
   Whence,
 } from "./constants";
 import { Errno, raise } from "./errno";
 import type { FileSystem } from "./file-system";
-import { setStreamStatus, streamRead, writeBytes } from "./streams";
+import { readCharacter, setStreamStatus, streamRead, writeBytes, writeCharacter } from "./streams";
 import { immediate, seekDescriptor, writeDescriptor } from "./transfer";
 
 function transfer(fs: FileSystem, doWrite: boolean): GuestImport {
@@ -66,24 +65,28 @@ async function readLine(fs: FileSystem, a: GuestArguments): Promise<number> {
   return destination;
 }
 
-async function readCharacter(fs: FileSystem, pointer: number): Promise<number> {
-  const stream = fs.streamFor(pointer);
-  const scratch = pointer + Stream.Scratch;
-  if (await streamRead(fs, stream, scratch, 1)) return fs.cpu.read(scratch, 1)[0] ?? 0;
-  stream.eof = true;
-  setStreamStatus(fs, pointer, stream);
-  return -1;
-}
-
 export function streamIoImports(fs: FileSystem): Record<string, GuestImport> {
   const checked = fs.checked.bind(fs);
+  const putchar: GuestImport = async (a) => {
+    const ch = a(0) & BYTE_MASK;
+    return (await writeBytes(fs, Standard.Output, Uint8Array.of(ch))) === 1 ? ch : -1;
+  };
+  const getc = checked((a) => readCharacter(fs, a(0)));
+  const putc = checked((a) => writeCharacter(fs, a(1), a(0)));
+  const getchar = checked(() => readCharacter(fs, fs.stdin));
   return {
     _fread: transfer(fs, false),
     _fwrite: transfer(fs, true),
-    _putchar: async (a) => {
-      const ch = a(0) & BYTE_MASK;
-      return (await writeBytes(fs, Standard.Output, Uint8Array.of(ch))) === 1 ? ch : -1;
-    },
+    _putchar: putchar,
+    _putchar_unlocked: putchar,
+    _getchar: getchar,
+    _getchar_unlocked: getchar,
+    _fgetc: getc,
+    _getc_unlocked: getc,
+    ___srget: getc,
+    _putc: putc,
+    _putc_unlocked: putc,
+    ___swbuf: putc,
     _puts: async (a) => {
       const source = readCStringBytes(fs.cpu, a(0)),
         bytes = new Uint8Array(source.length + 1);
@@ -97,15 +100,8 @@ export function streamIoImports(fs: FileSystem): Record<string, GuestImport> {
       const written = immediate(await writeDescriptor(fs, fs.streamFor(a(1)).fd, pointer, count));
       return written === count ? 0 : -1;
     }),
-    _fputc: checked(async (a) => {
-      const pointer = a(1),
-        stream = fs.streamFor(pointer),
-        ch = a(0) & BYTE_MASK;
-      fs.cpu.write(pointer + Stream.Scratch, Uint8Array.of(ch));
-      const written = immediate(await writeDescriptor(fs, stream.fd, pointer + Stream.Scratch, 1));
-      return written === 1 ? ch : -1;
-    }),
-    _getc: checked((a) => readCharacter(fs, a(0))),
+    _fputc: putc,
+    _getc: getc,
     _fgets: checked((a) => readLine(fs, a), 0),
   };
 }

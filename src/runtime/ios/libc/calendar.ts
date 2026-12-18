@@ -168,6 +168,7 @@ export function calendarImports(
       return doubles.getBigUint64(0, true);
     },
     _gmtime: (a) => convert(a, false, false),
+    _gmtime_r: (a) => convert(a, false, true),
     _localtime: (a) => convert(a, true, false),
     _localtime_r: (a) => convert(a, true, true),
     _mktime: (a) => normalize(a(0), true),

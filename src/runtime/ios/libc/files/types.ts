@@ -30,6 +30,7 @@ export interface DescriptorDevice {
   read(pointer: number, count: number): TransferResult | Promise<TransferResult>;
   write(pointer: number, count: number): TransferResult | Promise<TransferResult>;
   close(): void | Promise<void>;
+  seek?(distance: bigint, origin: number): bigint | Promise<bigint>;
 }
 export interface LargeAsset {
   references: number;
@@ -52,6 +53,8 @@ export interface OpenFile {
   shares?: number;
   closeOnExec?: boolean;
   nonblocking?: boolean;
+  /** Set on descriptors made by dirfd: they only name a directory. */
+  directory?: Located;
 }
 export interface GuestStream {
   fd: number;
@@ -59,8 +62,19 @@ export interface GuestStream {
   eof: boolean;
   error: boolean;
   pushback?: number | undefined;
+  /** fwide orientation: positive wide, negative byte, absent unset. */
+  orientation?: number;
+  lineBuffer?: { readonly pointer: number; readonly capacity: number };
 }
 export interface DirectoryStream {
-  readonly entries: readonly DirectoryEntry[];
+  entries: readonly DirectoryEntry[];
+  readonly located: Located;
   position: number;
+  /** The descriptor dirfd handed out, once asked for. */
+  descriptor?: number;
+}
+/** An advisory flock held by one open file; the key names the file it covers. */
+export interface FileLock {
+  readonly key: string;
+  readonly exclusive: boolean;
 }

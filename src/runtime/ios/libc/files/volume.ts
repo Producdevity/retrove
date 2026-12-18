@@ -27,8 +27,7 @@ const Field = {
   Bytes: MOUNTED_FROM + PATH_BYTES + RESERVED_WORDS * WORD_BYTES,
 } as const;
 
-export async function writeVolume(fs: FileSystem, path: number, output: number): Promise<number> {
-  await pathStat(fs, fs.locate(path));
+export function volumeBytes(): Uint8Array {
   const bytes = new Uint8Array(Field.Bytes),
     view = new DataView(bytes.buffer),
     encoder = new TextEncoder();
@@ -44,6 +43,52 @@ export async function writeVolume(fs: FileSystem, path: number, output: number):
   bytes.set(encoder.encode("hfs"), Field.TypeName);
   bytes.set(encoder.encode("/private/var"), Field.MountedOn);
   bytes.set(encoder.encode("/dev/disk0s1s2"), Field.MountedFrom);
-  fs.cpu.write(output, bytes);
+  return bytes;
+}
+
+export async function writeVolume(fs: FileSystem, path: number, output: number): Promise<number> {
+  await pathStat(fs, fs.locate(path));
+  fs.cpu.write(output, volumeBytes());
   return 0;
+}
+
+const VfsField = {
+  BlockSize: 0,
+  FragmentSize: 4,
+  Blocks: 8,
+  FreeBlocks: 12,
+  AvailableBlocks: 16,
+  Files: 20,
+  FreeFiles: 24,
+  AvailableFiles: 28,
+  Identifier: 32,
+  Flags: 36,
+  NameMax: 40,
+  Bytes: 44,
+} as const;
+const READ_ONLY_MOUNT = 1;
+const NO_SETUID_MOUNT = 2;
+const NAME_MAX = 255;
+const VOLUME_IDENTIFIER = 0x1000002;
+
+/** struct statvfs: Darwin keeps every count in 32 bits. */
+export function statvfsBytes(readOnly: boolean): Uint8Array {
+  const bytes = new Uint8Array(VfsField.Bytes),
+    view = new DataView(bytes.buffer);
+  const free = Math.floor(Volume.FreeBytes / BLOCK_BYTES);
+  const fields: [number, number][] = [
+    [VfsField.BlockSize, BLOCK_BYTES],
+    [VfsField.FragmentSize, BLOCK_BYTES],
+    [VfsField.Blocks, Math.floor(Volume.Bytes / BLOCK_BYTES)],
+    [VfsField.FreeBlocks, free],
+    [VfsField.AvailableBlocks, free],
+    [VfsField.Files, FILES],
+    [VfsField.FreeFiles, FILES],
+    [VfsField.AvailableFiles, FILES],
+    [VfsField.Identifier, VOLUME_IDENTIFIER],
+    [VfsField.Flags, NO_SETUID_MOUNT | (readOnly ? READ_ONLY_MOUNT : 0)],
+    [VfsField.NameMax, NAME_MAX],
+  ];
+  for (const [at, value] of fields) view.setUint32(at, value, true);
+  return bytes;
 }
