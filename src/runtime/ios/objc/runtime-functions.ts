@@ -20,6 +20,7 @@ import { DispatchMode } from "./messaging";
 import type { FoundationFrameworks } from "./foundation-frameworks";
 import { coreFoundationFunctions } from "./core-foundation-functions";
 import { foundationFunctions } from "./foundation-functions";
+import { uniformTypeFunctions } from "./uniform-type-functions";
 import { Argument, type GuestArguments, type HostResult } from "./host";
 import type { InvocationRuntime } from "./invocation-calls";
 import { propertyAccessors, structCopyImports } from "./properties";
@@ -222,6 +223,7 @@ export function runtimeFunctions(parts: FunctionParts): GuestFunctions {
     ...objectFunctions(core),
     ...parts.exceptions.functions,
     ...foundationFunctions(core, frameworks),
+    ...uniformTypeFunctions(core, frameworks),
     ...coreFoundationFunctions(core, frameworks),
     ...geometryStringFunctions({ ...core.strings, write: memory.write }),
     ...glkitMathFunctions({ ...standardHost(core), memory }),

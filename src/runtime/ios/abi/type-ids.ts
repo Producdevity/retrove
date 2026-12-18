@@ -41,6 +41,12 @@ export const QUARTZ_TYPES = [
   "CGGradient",
   "CGLayer",
   "CGPath",
+  "CGImageSource",
+  "CGImageDestination",
+  "CTFont",
+  "CTLine",
+  "CTFramesetter",
+  "CTFrame",
 ] as const;
 export type QuartzType = (typeof QUARTZ_TYPES)[number];
 

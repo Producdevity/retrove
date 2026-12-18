@@ -1,5 +1,4 @@
 import { DataField } from "../foundation/data";
-import { identifierForTag, preferredTag } from "../services/uniform-types";
 import type { ObjcCore } from "./core";
 import type { FoundationFrameworks } from "./foundation-frameworks";
 import { Argument, type GuestArguments } from "./host";
@@ -21,15 +20,14 @@ const DIRECTORIES = new Map<number, string>([
   [SearchPathDirectory.Caches, "Library/Caches"],
   [SearchPathDirectory.ApplicationSupport, "Library/Application Support"],
 ]);
-/** NSLog and the CoreFoundation, path and UTType functions apps call directly. */
+/** NSLog and the CoreFoundation, path functions apps call directly. */
 export function foundationFunctions(
   core: ObjcCore,
   frameworks: FoundationFrameworks,
 ): GuestFunctions {
   const { memory, ownership, strings, data, options } = core;
   const { foundation: objects, input } = frameworks;
-  const { text, string } = strings;
-  const both = (a: GuestArguments) => !!a(Argument.First) && !!a(Argument.Second);
+  const { string } = strings;
   return {
     _NSLog: (a: GuestArguments) => {
       const message = objects.formatted(a(Argument.First), (index) => a(index + 1));
@@ -56,18 +54,6 @@ export function foundationFunctions(
           ? [string((a(Argument.Third) ? "/" : "~/") + directory)]
           : [];
       return ownership.autorelease(input.array(paths));
-    },
-    _UTTypeCreatePreferredIdentifierForTag: (a: GuestArguments) =>
-      both(a)
-        ? ownership.retain(
-            string(identifierForTag(text(a(Argument.First)), text(a(Argument.Second)))),
-          )
-        : 0,
-    _UTTypeCopyPreferredTagWithClass: (a: GuestArguments) => {
-      const tag = both(a)
-        ? preferredTag(text(a(Argument.First)), text(a(Argument.Second)))
-        : undefined;
-      return tag === undefined ? 0 : ownership.retain(string(tag));
     },
     _NSHomeDirectory: () => string("/"),
     _NSTemporaryDirectory: () => string("/tmp/"),

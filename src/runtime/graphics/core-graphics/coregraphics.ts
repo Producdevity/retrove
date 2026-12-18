@@ -13,6 +13,7 @@ import { decodeImageFile, encodedImageImports } from "./encoded-images";
 import { fileProviders, type FileProviders } from "./file-providers";
 import { gradientImports } from "./gradients";
 import { imageContexts, type ImageContexts } from "./image-contexts";
+import { hostedServices } from "./hosted-services";
 import { imageMetadataImports } from "./image-metadata";
 import { layerImports } from "./layers";
 import { objectImports } from "./object-imports";
@@ -208,6 +209,16 @@ function quartzTypeOf(
   };
 }
 
+function objectCallImports(objects: QuartzObjects): Imports {
+  return {
+    ...drawingImports(objects),
+    ...bitmapHostImports(objects),
+    ...objectImports(objects),
+    ...imageMetadataImports({ image: objects.image.bind(objects) }),
+    ...contextCallImports(objects),
+  };
+}
+
 /** Quartz objects live independently of Objective-C objects and retain their backing storage. */
 export function coreGraphics(
   cpu: GuestMemory,
@@ -247,21 +258,20 @@ export function coreGraphics(
     providerBytes: (pointer) => files.bytes(pointer),
     loadFont,
   });
+  const hosted = hostedServices(objects, { readFile, urlPath }, files, text, paths.paths);
   const layers = layerImports(objects, memory, (address, value) => write32(cpu, address, value));
   objects.tables.push(layers.layers, files.table, paths.paths, gradients.gradients, ...text.tables);
+  objects.tables.push(...hosted.tables);
   objects.forgetContext = (pointer) => void text.forget(pointer);
   const funcs: Imports = {
     ...paths.imports,
     ...extraImports(objects, cpu, memory, paths.paths, files),
     ...files.imports,
+    ...hosted.imports,
     ...layers.imports,
     ...text.imports,
     ...gradients.imports,
-    ...drawingImports(objects),
-    ...bitmapHostImports(objects),
-    ...objectImports(objects),
-    ...imageMetadataImports({ image: objects.image.bind(objects) }),
-    ...contextCallImports(objects),
+    ...objectCallImports(objects),
   };
   return {
     funcs,
@@ -274,6 +284,7 @@ export function coreGraphics(
       [layers.layers, "CGLayer"],
       [paths.paths, "CGPath"],
       [gradients.gradients, "CGGradient"],
+      ...hosted.types,
     ]),
     createImage: (width, height, rgba) => createQuartzImage(objects, width, height, rgba),
     pixels: (pointer) => quartzPixels(objects, pointer),

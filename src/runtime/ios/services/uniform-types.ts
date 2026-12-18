@@ -1,42 +1,73 @@
-/** UTType tag classes as exported by MobileCoreServices. */
-export const TagClass = {
-  FilenameExtension: "public.filename-extension",
-  MIMEType: "public.mime-type",
-} as const;
-export const UniformTypeSymbols: Readonly<Record<string, string>> = {
-  _kUTTagClassFilenameExtension: TagClass.FilenameExtension,
-  _kUTTagClassMIMEType: TagClass.MIMEType,
-};
-const TYPES: readonly { uti: string; extensions: readonly string[]; mime: string }[] = [
-  { uti: "public.png", extensions: ["png"], mime: "image/png" },
-  { uti: "public.jpeg", extensions: ["jpg", "jpeg"], mime: "image/jpeg" },
-  { uti: "com.compuserve.gif", extensions: ["gif"], mime: "image/gif" },
-  { uti: "public.plain-text", extensions: ["txt"], mime: "text/plain" },
-  { uti: "public.html", extensions: ["html", "htm"], mime: "text/html" },
-  { uti: "public.json", extensions: ["json"], mime: "application/json" },
-  { uti: "public.xml", extensions: ["xml"], mime: "application/xml" },
-  { uti: "com.apple.property-list", extensions: ["plist"], mime: "application/x-plist" },
-  { uti: "com.adobe.pdf", extensions: ["pdf"], mime: "application/pdf" },
-  { uti: "public.zip-archive", extensions: ["zip"], mime: "application/zip" },
-  { uti: "public.mp3", extensions: ["mp3"], mime: "audio/mpeg" },
-  { uti: "public.mpeg-4-audio", extensions: ["m4a"], mime: "audio/mp4" },
-  { uti: "com.microsoft.waveform-audio", extensions: ["wav"], mime: "audio/wav" },
-  { uti: "com.apple.coreaudio-format", extensions: ["caf"], mime: "audio/x-caf" },
-  { uti: "public.mpeg-4", extensions: ["mp4"], mime: "video/mp4" },
-  { uti: "com.apple.quicktime-movie", extensions: ["mov"], mime: "video/quicktime" },
-];
+import { DeclarationKey, TagClass } from "./uniform-type-symbols";
+import { UNIFORM_TYPES, type UniformType } from "./uniform-type-table";
 
-/** UTTypeCreatePreferredIdentifierForTag; unknown tags get a dynamic identifier as on iOS. */
-export function identifierForTag(tagClass: string, tag: string): string {
+export { TagClass, UniformTypeSymbols } from "./uniform-type-symbols";
+const DYNAMIC_PREFIX = "dyn.";
+const DynamicTag = { [TagClass.FilenameExtension]: "ext", [TagClass.MIMEType]: "mime" } as const;
+const known = new Map(UNIFORM_TYPES.map((type) => [type.identifier.toLowerCase(), type]));
+const lookup = (identifier: string): UniformType | undefined => known.get(identifier.toLowerCase());
+const tagsOf = (type: UniformType, tagClass: string): readonly string[] =>
+  tagClass === TagClass.MIMEType ? type.mimeTypes : type.extensions;
+
+/** UTTypeEqual: identifiers compare without regard to case. */
+export const typesEqual = (first: string, second: string): boolean =>
+  first.toLowerCase() === second.toLowerCase();
+/** UTTypeConformsTo: a type conforms to itself and to every type above it. */
+export function conformsTo(identifier: string, parent: string): boolean {
+  const pending = [identifier],
+    seen = new Set<string>();
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    if (typesEqual(next, parent)) return true;
+    if (seen.has(next.toLowerCase())) continue;
+    seen.add(next.toLowerCase());
+    pending.push(...(lookup(next)?.conformsTo ?? []));
+  }
+  return false;
+}
+function dynamicIdentifier(tagClass: string, tag: string): string {
+  const kind =
+    tagClass === TagClass.MIMEType
+      ? DynamicTag[TagClass.MIMEType]
+      : DynamicTag[TagClass.FilenameExtension];
+  return `${DYNAMIC_PREFIX}${kind}.${tag.toLowerCase()}`;
+}
+/** UTTypeCreateAllIdentifiersForTag; a tag no type declares gets a dynamic identifier. */
+export function identifiersForTag(
+  tagClass: string,
+  tag: string,
+  conforming?: string,
+): readonly string[] {
   const key = tag.toLowerCase();
-  const match = TYPES.find((type) =>
-    tagClass === TagClass.MIMEType ? type.mime === key : type.extensions.includes(key),
-  );
-  return match?.uti ?? `dyn.${tagClass === TagClass.MIMEType ? "mime" : "ext"}.${key}`;
+  const matches = UNIFORM_TYPES.filter(
+    (type) =>
+      tagsOf(type, tagClass).some((candidate) => candidate.toLowerCase() === key) &&
+      (conforming === undefined || conformsTo(type.identifier, conforming)),
+  ).map((type) => type.identifier);
+  return matches.length ? matches : [dynamicIdentifier(tagClass, key)];
+}
+/** UTTypeCreatePreferredIdentifierForTag. */
+export function identifierForTag(tagClass: string, tag: string, conforming?: string): string {
+  return identifiersForTag(tagClass, tag, conforming)[0] ?? dynamicIdentifier(tagClass, tag);
 }
 /** UTTypeCopyPreferredTagWithClass; undefined when the type has no tag of that class. */
-export function preferredTag(uti: string, tagClass: string): string | undefined {
-  const match = TYPES.find((type) => type.uti === uti);
-  if (!match) return undefined;
-  return tagClass === TagClass.MIMEType ? match.mime : match.extensions[0];
+export function preferredTag(identifier: string, tagClass: string): string | undefined {
+  const type = lookup(identifier);
+  return type && tagsOf(type, tagClass)[0];
+}
+/** UTTypeCopyDescription; undefined for types nothing declares. */
+export const descriptionOf = (identifier: string): string | undefined =>
+  lookup(identifier)?.description;
+/** UTTypeCopyDeclaration as a property list; undefined for types nothing declares. */
+export function declarationOf(identifier: string): Record<string, unknown> | undefined {
+  const type = lookup(identifier);
+  if (!type) return undefined;
+  return {
+    [DeclarationKey.Identifier]: type.identifier,
+    [DeclarationKey.Description]: type.description,
+    ...(type.conformsTo.length ? { [DeclarationKey.ConformsTo]: [...type.conformsTo] } : {}),
+    [DeclarationKey.TagSpecification]: {
+      ...(type.extensions.length ? { [TagClass.FilenameExtension]: [...type.extensions] } : {}),
+      ...(type.mimeTypes.length ? { [TagClass.MIMEType]: [...type.mimeTypes] } : {}),
+    },
+  };
 }

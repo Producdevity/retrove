@@ -30,6 +30,8 @@ import { UniformTypeSymbols } from "../services/uniform-types";
 import { AnimationSymbols } from "../uikit/animation/animation-state";
 import { CoreAnimationSymbols } from "../uikit/animation/core-animation-symbols";
 import { TimingSymbols } from "../uikit/animation/timing-functions";
+import { CoreTextSymbols } from "../../graphics/core-text/symbols";
+import { ImageIoSymbols } from "../../graphics/core-graphics/image-io/symbols";
 import { TransitionSymbols } from "../uikit/animation/transitions";
 import { LayerGravitySymbols } from "../uikit/image/content-gravity";
 import { UIKIT_SELF_NAMED, UIKitSymbols } from "../uikit/exported-symbols";
@@ -150,6 +152,8 @@ export function exportedStringNames(): Map<string, string> {
   add(MediaPlayerSymbols);
   add(StoreKitSymbols);
   add(GameKitSymbols);
+  for (const [name, value] of Object.entries(ImageIoSymbols)) names.set(symbol(name), value);
+  for (const [name, value] of Object.entries(CoreTextSymbols)) names.set(symbol(name), value);
   add(KeyValueSymbols);
   add(AudioSessionSymbols);
   add(LocaleSymbols);
