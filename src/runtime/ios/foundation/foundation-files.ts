@@ -12,7 +12,9 @@ import { installMoveAndLinks } from "./files/manager-links";
 import { installFileStreams } from "./files/streams";
 import { installDirectoryMethods } from "./files/manager-directories";
 import { installItemMethods } from "./files/manager-items";
+import { installManagerExtras } from "./files/manager-extras";
 import { installPathMethods } from "./files/manager-paths";
+import { installManagerUrls } from "./files/manager-urls";
 import type { FileManagerHost, FileObjects } from "./files/types";
 import { installPropertyListFiles } from "./files/property-list-files";
 import { installUrlValues } from "./files/url-values";
@@ -129,6 +131,8 @@ export function fileManager(host: FileManagerHost): FileObjects {
   const contents = installFileReaders(files);
   installItemMethods(files);
   installMoveAndLinks(files);
+  installManagerExtras(files);
+  installManagerUrls(files);
   const writer = archiveWriter(files);
   installDataWrites(files, writer);
   return {
