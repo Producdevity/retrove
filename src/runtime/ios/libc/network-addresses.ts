@@ -1,7 +1,8 @@
-import { read32, type GuestMemory } from "../../memory/guest-memory";
+import { read32, write32, type GuestMemory } from "../../memory/guest-memory";
 
 export const LOCAL_ADDRESS = 0x0100007f;
 export const AF_INET = 2;
+export const AF_INET6 = 30;
 export const SOCKADDR_BYTES = 16;
 const SOCKADDR_PROBE_BYTES = 8;
 const LOOPBACK_OCTET = 127;
@@ -72,4 +73,16 @@ export function sockaddrBytes(ip: number, port: number): Uint8Array {
   bytes[PORT_FIELD + 1] = port & BYTE_MASK;
   new DataView(bytes.buffer).setUint32(ADDRESS_FIELD, ip, true);
   return bytes;
+}
+
+/** Writes a sockaddr truncated to the caller's buffer, then the full length back, as accept and getsockname do. */
+export function storeSocketAddress(
+  cpu: GuestMemory,
+  pointer: number,
+  lengthPointer: number,
+  address: SocketAddress,
+): void {
+  const bytes = sockaddrBytes(address.ip, address.port);
+  cpu.write(pointer, bytes.subarray(0, read32(cpu, lengthPointer)));
+  write32(cpu, lengthPointer, bytes.length);
 }
