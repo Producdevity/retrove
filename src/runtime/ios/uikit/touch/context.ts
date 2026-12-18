@@ -33,6 +33,7 @@ import type { Geometry } from "./geometry";
 import type { Collections } from "./collections";
 import type { UiHelpers } from "./helpers";
 import { InputMetrics } from "../../../diagnostics/input-metrics";
+import type { AutoLayout } from "../autolayout/engine";
 import type { PointerSample } from "./pointer-queue";
 import { PointerQueue } from "./pointer-queue";
 import type { PointLike, ViewAnimation, ViewData } from "./view-data";
@@ -196,6 +197,7 @@ export interface Services {
   controllerNibs: Late<ReturnType<typeof installControllerNibs>>;
   controllerTree: Late<ControllerTree>;
   appearance: Late<ViewAppearance>;
+  autoLayout: Late<AutoLayout>;
 }
 export function createServices(): Services {
   return {
@@ -223,6 +225,7 @@ export function createServices(): Services {
     controllerNibs: new Late("UIKit controller nibs"),
     controllerTree: new Late("UIKit controller tree"),
     appearance: new Late("UIKit view appearance"),
+    autoLayout: new Late("UIKit Auto Layout"),
   };
 }
 export interface TouchBase extends TouchParams {

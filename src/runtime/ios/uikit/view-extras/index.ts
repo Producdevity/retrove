@@ -1,8 +1,8 @@
 import { floatBits } from "../../abi/scalars";
 import { Argument } from "../../objc/host";
+import { installAutoLayout } from "../autolayout";
 import { truthy } from "../gesture/arbitration";
 import type { UiContext } from "../touch/context";
-import { installConstraintStubs } from "./constraints";
 import { installMotionEffects } from "./motion";
 
 const VIEW = "UIView";
@@ -96,6 +96,6 @@ export function installViewExtras(ctx: UiContext): void {
       if (completion) await ctx.callBlock(completion, [1]);
     },
   );
-  installConstraintStubs(ctx);
+  installAutoLayout(ctx);
   installMotionEffects(ctx);
 }

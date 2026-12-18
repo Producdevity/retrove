@@ -1,3 +1,4 @@
+import { relayoutConstrained } from "./touch/view-data";
 import { Argument } from "../objc/host";
 import { objectResult, type UIKitHost } from "./host";
 import { ControlActions, ControlEvent, ControlState } from "./control-actions";
@@ -52,6 +53,7 @@ export class Controls {
     const view = this.host.view(self);
     view.needsDisplay = true;
     view.needsLayout = true;
+    relayoutConstrained((pointer) => this.host.view(pointer), self);
   }
   remove(self: number): void {
     this.states.delete(self);

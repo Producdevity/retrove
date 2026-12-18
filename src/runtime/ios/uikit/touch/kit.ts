@@ -44,8 +44,8 @@ export function createViewKit(base: TouchBase): ViewKit {
       [, , width, height] = view.bounds;
     if ((oldWidth === width && oldHeight === height) || view.autoresizesSubviews === 0) return;
     for (const child of view.children) {
-      const { frame, autoresizingMask } = data(child);
-      if (autoresizingMask)
+      const { frame, autoresizingMask, constraintBased } = data(child);
+      if (autoresizingMask && !constraintBased)
         setFrame(
           child,
           autoresized(frame, autoresizingMask, [oldWidth, oldHeight], [width, height]),
