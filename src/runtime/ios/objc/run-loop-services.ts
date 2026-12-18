@@ -14,6 +14,7 @@ import { foundationRunLoop, type RunLoop } from "../foundation/runloop";
 import { installAudioPlayers } from "../media/audio-player";
 import { installMusicPlayer } from "../media/music-player";
 import { installAccelerometer } from "../uikit/motion/accelerometer";
+import { installDeviceOrientation } from "../uikit/motion/device-orientation";
 import type { ObjcCore } from "./core";
 import { isKind, standardHost } from "./core";
 import type { DisplayLinks } from "./display-links";
@@ -24,9 +25,11 @@ import { pointerResult } from "./runtime-types";
 const UI_MODES = new Set<string>([RunLoopMode.Default, RunLoopMode.Common]);
 export type AudioPlayers = ReturnType<typeof installAudioPlayers>;
 export type Accelerometer = ReturnType<typeof installAccelerometer>;
+export type DeviceOrientations = ReturnType<typeof installDeviceOrientation>;
 export interface RunLoopServices {
   readonly audioPlayers: AudioPlayers;
   readonly accelerometer: Accelerometer;
+  readonly deviceOrientation: DeviceOrientations;
   readonly scheduler: RunLoop;
   readonly runLoopSources: RunLoopSources;
   /** CFNetwork's exported integer constants. */
@@ -38,11 +41,11 @@ function dataBytes({ memory }: ObjcCore, pointer: number): Uint8Array {
     memory.read(pointer + DataField.Length),
   );
 }
-/** MPMusicPlayerController, AVAudioPlayer and UIAccelerometer. */
+/** MPMusicPlayerController, AVAudioPlayer, UIAccelerometer and UIDevice orientation. */
 function installMedia(
   core: ObjcCore,
   frameworks: FoundationFrameworks,
-): Pick<RunLoopServices, "audioPlayers" | "accelerometer"> {
+): Pick<RunLoopServices, "audioPlayers" | "accelerometer" | "deviceOrientation"> {
   const { messenger, options } = core;
   const host = standardHost(core);
   const send = async (receiver: number, selector: string, args?: number[]) =>
@@ -68,7 +71,12 @@ function installMedia(
     },
   });
   const accelerometer = installAccelerometer({ ...host, send });
-  return { audioPlayers, accelerometer };
+  const deviceOrientation = installDeviceOrientation({
+    ...host,
+    send,
+    classPointer: (name) => core.registry.names.get(name) ?? 0,
+  });
+  return { audioPlayers, accelerometer, deviceOrientation };
 }
 /** CFRunLoopSource and the run loop functions CoreFoundation exports. */
 function installSources(
@@ -200,7 +208,7 @@ export function installRunLoopServices(
   pumpNestedUI: () => Promise<void>,
 ): RunLoopServices {
   const { registry, messenger, memory, guest, late } = core;
-  const { audioPlayers, accelerometer } = installMedia(core, frameworks);
+  const { audioPlayers, accelerometer, deviceOrientation } = installMedia(core, frameworks);
   const scheduler = (late.bindings.scheduler = foundationRunLoop({
     ...standardHost(core),
     cpu: guest.cpu,
@@ -215,5 +223,12 @@ export function installRunLoopServices(
   }));
   const runLoopSources = installSources(core, frameworks, displays, scheduler, pumpNestedUI);
   const networkData = installNetwork(core, frameworks, runLoopSources);
-  return { audioPlayers, accelerometer, scheduler, runLoopSources, networkData };
+  return {
+    audioPlayers,
+    accelerometer,
+    deviceOrientation,
+    scheduler,
+    runLoopSources,
+    networkData,
+  };
 }

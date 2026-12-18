@@ -78,6 +78,7 @@ async function loopTurn(parts: MainLoopParts, time: number): Promise<void> {
   await input.pumpAlerts();
   if (lifecycle.active) await input.pump();
   await runLoop.accelerometer.pump(lifecycle.active);
+  await runLoop.deviceOrientation.pump(lifecycle.active);
   for (const [pointer, display] of [...displays.displays]) {
     if (
       !lifecycle.active ||

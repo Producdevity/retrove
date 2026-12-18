@@ -22,19 +22,6 @@ export const PROCESSOR_COUNT = 1;
 export const NOT_FOUND = 0x7fff_ffff;
 export const DEFAULT_LANGUAGE = "en-US";
 export const NIL_UUID = "00000000-0000-0000-0000-000000000000";
-export const DeviceOrientation = {
-  Unknown: 0,
-  PortraitPrimary: 1,
-  PortraitSecondary: 2,
-  LandscapePrimary: 3,
-  LandscapeSecondary: 4,
-} as const;
-export const OrientationName: Record<string, number> = {
-  "portrait-primary": DeviceOrientation.PortraitPrimary,
-  "portrait-secondary": DeviceOrientation.PortraitSecondary,
-  "landscape-primary": DeviceOrientation.LandscapePrimary,
-  "landscape-secondary": DeviceOrientation.LandscapeSecondary,
-};
 export const StringCompare = {
   CaseInsensitive: 1,
   Backwards: 4,

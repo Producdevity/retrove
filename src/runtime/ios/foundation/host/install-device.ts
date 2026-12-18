@@ -2,7 +2,6 @@ import { floatBits } from "../../abi/scalars";
 import { Argument } from "../../objc/host";
 import { installPlatformVersions } from "../../platform";
 import { installDeviceIdentity } from "../../uikit/device-identity";
-import { DeviceOrientation, OrientationName } from "./constants";
 import { vendorIdentifierKey } from "./identity";
 import type { FoundationContext } from "./types";
 
@@ -44,19 +43,4 @@ export function installDevice(ctx: FoundationContext): void {
   method(DEVICE, false, "setProximityMonitoringEnabled:", () => undefined);
   method(DEVICE, false, "isProximityMonitoringEnabled", () => 0);
   method(DEVICE, false, "proximityState", () => 0);
-  let orientationRequests = 0;
-  method(DEVICE, false, "beginGeneratingDeviceOrientationNotifications", () => {
-    orientationRequests++;
-  });
-  method(DEVICE, false, "endGeneratingDeviceOrientationNotifications", () => {
-    orientationRequests = Math.max(0, orientationRequests - 1);
-  });
-  method(DEVICE, false, "isGeneratingDeviceOrientationNotifications", () =>
-    Number(orientationRequests > 0),
-  );
-  method(DEVICE, false, "orientation", () => {
-    if (!orientationRequests) return DeviceOrientation.Unknown;
-    const type = globalThis.screen?.orientation?.type;
-    return (type === undefined ? undefined : OrientationName[type]) ?? DeviceOrientation.Unknown;
-  });
 }
