@@ -1,3 +1,4 @@
+import { ExceptionName, GuestRaise } from "../exceptions";
 import { NOT_FOUND } from "../host/constants";
 import type { FoundationContext } from "../host/types";
 
@@ -5,7 +6,7 @@ const MUTABLE_INDEX_SET = "NSMutableIndexSet";
 
 /** The members of an NSIndexSet in ascending order. */
 export async function indexList(ctx: FoundationContext, set: number): Promise<number[]> {
-  if (!set) throw new Error("NSInvalidArgumentException: nil index set");
+  if (!set) throw new GuestRaise(ExceptionName.InvalidArgument, "nil index set");
   const members: number[] = [];
   let next = Number(await ctx.send(set, "firstIndex"));
   while (next !== NOT_FOUND) {

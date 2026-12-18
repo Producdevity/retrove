@@ -1,4 +1,6 @@
 import type { GuestAccess } from "./guest-access";
+import { raising, type RaiseException } from "./guest-raise";
+import { sameDefault } from "./method-resolution";
 import { zoneCopySelector, type HostMethod } from "./host";
 import type { ClassRecord, MethodTable, MethodValue, ObjcHeap } from "./runtime-types";
 
@@ -42,6 +44,8 @@ export interface ClassRegistry {
     supported?: boolean,
   ) => number;
   readonly method: MethodRegistrar;
+  /** Installs how host methods raise a GuestRaise in the guest, once messaging exists. */
+  readonly setRaise: (raise: RaiseException) => void;
   /** The class record for a pointer the runtime registered. */
   readonly record: (pointer: number) => ClassRecord;
   readonly lookup: (start: number, name: string) => MethodValue | null;
@@ -257,10 +261,19 @@ export function classRegistry(memory: GuestAccess, heap: ObjcHeap): ClassRegistr
   ): void {
     const pointer = classPointer(className);
     const methods = record(meta ? read(pointer) : pointer).methods;
-    methods.set(name, implementation);
+    const stored =
+      typeof implementation === "function" && !("stret" in implementation)
+        ? sameDefault(implementation, raising(implementation, raiseInGuest))
+        : implementation;
+    methods.set(name, stored);
     const zoned = zoneCopySelector(name);
-    if (zoned) methods.set(zoned, implementation);
+    if (zoned) methods.set(zoned, stored);
   }
+  let raise: RaiseException | undefined;
+  const raiseInGuest: RaiseException = (name, reason) => {
+    if (!raise) throw new Error(`${name} raised before Objective-C messaging was ready: ${reason}`);
+    return raise(name, reason);
+  };
   return {
     classes,
     names,
@@ -271,6 +284,9 @@ export function classRegistry(memory: GuestAccess, heap: ObjcHeap): ClassRegistr
     hostClass: (name, parentName, size = MINIMUM_INSTANCE_SIZE, supported = true) =>
       defineHostClass(tables, memory, heap, name, parentName, size, supported),
     method,
+    setRaise: (value) => {
+      raise = value;
+    },
     record,
     lookup: (start, name) => hierarchyLookup(classes, read, start, name),
     subclass: (start, ancestor) => isSubclass(read, start, ancestor),

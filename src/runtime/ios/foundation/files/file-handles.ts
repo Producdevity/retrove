@@ -1,3 +1,4 @@
+import { ExceptionName, GuestRaise } from "../exceptions";
 import { Open, Whence } from "../../libc/files/constants";
 import { Argument } from "../../objc/host";
 import { DataField } from "../data";
@@ -12,7 +13,8 @@ class FileHandles {
 
   descriptor(self: number): number {
     const descriptor = this.#descriptors.get(self);
-    if (descriptor === undefined) throw new Error("NSFileHandle used after closeFile");
+    if (descriptor === undefined)
+      throw new GuestRaise(ExceptionName.FileHandleOperation, "NSFileHandle used after closeFile");
     return descriptor;
   }
   async open(path: number, flags: number): Promise<number> {
@@ -33,7 +35,8 @@ class FileHandles {
   /** Moves the file position and returns the new offset. */
   async seek(self: number, low: number, high: number, whence: number): Promise<bigint> {
     const offset = await this.files.invoke("_lseek", this.descriptor(self), low, high, whence);
-    if (offset < 0) throw new Error("NSFileHandle seek failed");
+    if (offset < 0)
+      throw new GuestRaise(ExceptionName.FileHandleOperation, "NSFileHandle seek failed");
     return BigInt(offset);
   }
   async read(self: number, limit: number): Promise<number> {
@@ -46,7 +49,8 @@ class FileHandles {
       while (total < limit) {
         const wanted = Math.min(IO_CHUNK_BYTES, limit - total);
         const count = await this.files.invoke("_read", descriptor, buffer, wanted);
-        if (count < 0) throw new Error("NSFileHandle read failed");
+        if (count < 0)
+          throw new GuestRaise(ExceptionName.FileHandleOperation, "NSFileHandle read failed");
         if (!count) break;
         chunks.push(host.cpu.read(buffer, count).slice());
         total += count;
@@ -78,7 +82,8 @@ class FileHandles {
       length = host.read(data + DataField.Length);
     for (let at = 0; at < length;) {
       const count = await this.files.invoke("_write", descriptor, source + at, length - at);
-      if (count <= 0) throw new Error("NSFileHandle write failed");
+      if (count <= 0)
+        throw new GuestRaise(ExceptionName.FileHandleOperation, "NSFileHandle write failed");
       at += count;
     }
   }

@@ -1,3 +1,4 @@
+import { ExceptionName, GuestRaise } from "../exceptions";
 import { Argument } from "../../objc/host";
 import type { FoundationContext } from "../host/types";
 import { checkedRange, rangeError, sortedWithOptions } from "./array-queries";
@@ -88,7 +89,10 @@ function installInsertions(ctx: FoundationContext, { replaceRange }: Editors): v
     const objects = [...items(args(0))],
       indexes = await indexList(ctx, args(1));
     if (objects.length !== indexes.length)
-      throw new Error("NSInvalidArgumentException: count of objects differs from count of indexes");
+      throw new GuestRaise(
+        ExceptionName.InvalidArgument,
+        "count of objects differs from count of indexes",
+      );
     const list = items(self);
     indexes.forEach((index, offset) => {
       if (index > list.length) throw rangeError(index, 0, list.length);
@@ -99,7 +103,10 @@ function installInsertions(ctx: FoundationContext, { replaceRange }: Editors): v
     const objects = [...items(args(Argument.Second))],
       indexes = await indexList(ctx, args(0));
     if (objects.length !== indexes.length)
-      throw new Error("NSInvalidArgumentException: count of objects differs from count of indexes");
+      throw new GuestRaise(
+        ExceptionName.InvalidArgument,
+        "count of objects differs from count of indexes",
+      );
     for (const [offset, index] of indexes.entries())
       await replaceRange(self, index, 1, [objects[offset] ?? 0]);
   });

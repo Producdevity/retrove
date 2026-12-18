@@ -1,3 +1,4 @@
+import { ExceptionName, GuestRaise } from "../exceptions";
 import { searchText, StringCompareOption, type SearchText } from "./search-text";
 const SUPPORTED_OPTIONS = Object.values(StringCompareOption).reduce((mask, flag) => mask | flag, 0);
 interface Match {
@@ -12,7 +13,7 @@ export function validateRange(value: string, location: number, length: number): 
     length < 0 ||
     location + length > value.length
   )
-    throw new Error("NSString replacement range exceeds bounds.");
+    throw new GuestRaise(ExceptionName.Range, "NSString replacement range exceeds bounds.");
 }
 export function replaceRange(
   value: string,

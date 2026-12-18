@@ -1,3 +1,4 @@
+import { ExceptionName, GuestRaise } from "./exceptions";
 import { Argument, type FoundationHost, type HostResult } from "../objc/host";
 const CLASS = "NSThread";
 interface State {
@@ -57,7 +58,8 @@ export function installThreadInstances(host: ThreadHost) {
   });
   host.method(CLASS, false, "start", async (self) => {
     const value = get(self);
-    if (value.state !== "new") throw new Error("NSThread can only be started once.");
+    if (value.state !== "new")
+      throw new GuestRaise(ExceptionName.InvalidArgument, "NSThread can only be started once.");
     value.state = "executing";
     host.retain(self);
     try {

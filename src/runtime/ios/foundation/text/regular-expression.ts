@@ -1,3 +1,4 @@
+import { ExceptionName, GuestRaise } from "../exceptions";
 /** NSRegularExpressionOptions. */
 export const RegexOption = {
   CaseInsensitive: 1,
@@ -91,7 +92,8 @@ export function matchesIn(
   length: number,
   anchored = false,
 ): RegexMatch[] {
-  if (location + length > text.length) throw new Error("NSRegularExpression range out of bounds");
+  if (location + length > text.length)
+    throw new GuestRaise(ExceptionName.Range, "NSRegularExpression range out of bounds");
   const matches: RegexMatch[] = [];
   let next = 0;
   for (const match of text.slice(location, location + length).matchAll(regex)) {

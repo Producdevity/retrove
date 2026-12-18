@@ -1,3 +1,4 @@
+import { ExceptionName, GuestRaise } from "../exceptions";
 import { Argument } from "../../objc/host";
 import { readString } from "../../../memory/guest-memory";
 import { comparisonOrder, mergeSorted } from "../host/sorting";
@@ -46,7 +47,7 @@ export function installSortDescriptors(ctx: FoundationContext): void {
     comparator: number,
   ): Promise<number> => {
     if (key && !ctx.isKind(key, "NSString"))
-      throw new Error("NSInvalidArgumentException: key must be a string");
+      throw new GuestRaise(ExceptionName.InvalidArgument, "key must be a string");
     const copied = comparator ? await ctx.getDispatch()?.copy(comparator) : 0;
     stored.set(self, {
       key: keyText(key),

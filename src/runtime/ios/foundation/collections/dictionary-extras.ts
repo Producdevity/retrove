@@ -1,3 +1,4 @@
+import { ExceptionName, GuestRaise } from "../exceptions";
 import { Argument } from "../../objc/host";
 import { BYTES_PER_WORD } from "../host/constants";
 import { comparisonOrder, mergeSorted } from "../host/sorting";
@@ -13,11 +14,11 @@ function installInitializers(ctx: FoundationContext): void {
   const { method, h, items, read } = ctx;
   const fill = async (self: number, values: readonly number[], keys: readonly number[]) => {
     if (values.length !== keys.length)
-      throw new Error("NSInvalidArgumentException: object and key counts differ");
+      throw new GuestRaise(ExceptionName.InvalidArgument, "object and key counts differ");
     for (const [index, key] of keys.entries()) {
       const value = values[index] ?? 0;
       if (!key || !value)
-        throw new Error("NSInvalidArgumentException: attempt to insert nil object or key");
+        throw new GuestRaise(ExceptionName.InvalidArgument, "attempt to insert nil object or key");
       await h.associated(self, key, value);
     }
     return self;

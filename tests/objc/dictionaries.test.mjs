@@ -13,10 +13,10 @@ test('NSDictionary array construction copies keys, retains values and keeps the 
  assert.equal(readString(x.cpu,await x.send(stored,'UTF8String')),'score');assert.notEqual(stored,key);
  assert.equal(await x.send(dictionary,'objectForKey:',stored),value);assert.equal(await x.send(value,'class'),x.cls('NSObject'));
 });
-test('NSDictionary array construction rejects unequal lengths before copying keys or publishing a result',async t=>{
+test('NSDictionary array construction with unequal lengths raises NSInvalidArgumentException',async t=>{
  const x=await fixture(t),empty=await x.send(x.cls('NSArray'),'array'),keys=await x.send(x.cls('NSArray'),'arrayWithObject:',await x.send(x.cls('NSObject'),'new'));
- const selector=x.sel('dictionaryWithObjects:forKeys:'),before=x.heap.live.size;
- await assert.rejects(()=>x.f('_objc_msgSend',x.cls('NSDictionary'),selector,empty,keys),/counts differ/);assert.equal(x.heap.live.size,before);
+ const selector=x.sel('dictionaryWithObjects:forKeys:');
+ await assert.rejects(()=>x.f('_objc_msgSend',x.cls('NSDictionary'),selector,empty,keys),/NSInvalidArgumentException.*counts differ/);
 });
 
 

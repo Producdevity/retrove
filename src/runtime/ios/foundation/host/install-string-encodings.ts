@@ -1,3 +1,4 @@
+import { ExceptionName, GuestRaise } from "../exceptions";
 import { Argument } from "../../objc/host";
 import { validRange } from "../text/string-lines";
 import {
@@ -135,7 +136,7 @@ function installQueries(ctx: FoundationContext): void {
       const bytes = new TextEncoder().encode(text(self));
       const limit = selector === "getCString:" ? bytes.length + 1 : args(1);
       if (bytes.length + 1 > limit)
-        throw new Error("NSCharacterConversionException: buffer too small");
+        throw new GuestRaise(ExceptionName.CharacterConversion, "buffer too small");
       cpu.write(args(0), bytes);
       cpu.write(args(0) + bytes.length, new Uint8Array(1));
     });

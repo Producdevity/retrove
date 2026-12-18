@@ -1,3 +1,4 @@
+import { ExceptionName, GuestRaise } from "../exceptions";
 import { Argument } from "../../objc/host";
 import { BYTES_PER_WORD } from "../host/constants";
 import type { FoundationContext } from "../host/types";
@@ -13,7 +14,8 @@ function installConstruction(ctx: FoundationContext): void {
   const { method, items } = ctx;
   const addAll = async (target: number, objects: readonly number[]) => {
     for (const object of objects) {
-      if (!object) throw new Error("NSInvalidArgumentException: attempt to insert nil object");
+      if (!object)
+        throw new GuestRaise(ExceptionName.InvalidArgument, "attempt to insert nil object");
       if ((await positionOf(ctx, items(target), object)) < 0)
         items(target).push(ctx.retain(object));
     }

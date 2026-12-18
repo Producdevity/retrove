@@ -1,4 +1,7 @@
+import type { RaiseException } from "../objc/guest-raise";
 import { Argument, type FoundationHost, type HostResult } from "../objc/host";
+
+export { GuestRaise, type RaiseException } from "../objc/guest-raise";
 
 export interface ExceptionHost extends FoundationHost {
   /** Formats a printf-style NSString format with the guest variadic arguments. */
@@ -39,8 +42,6 @@ export const ExceptionName = {
 export const ExceptionSymbols: Readonly<Record<string, string>> = Object.fromEntries(
   Object.values(ExceptionName).map((name) => [`_${name}`, name]),
 );
-/** Raises a guest-catchable exception; the result must be returned from the host method. */
-export type RaiseException = (name: string, reason: string) => Promise<HostResult>;
 export interface ExceptionRaiser {
   send(self: number, selector: string, args: number[]): Promise<HostResult>;
   string(value: string): number;

@@ -1,3 +1,4 @@
+import { ExceptionName, GuestRaise } from "../exceptions";
 import { Argument, type FoundationHost } from "../../objc/host";
 import type { CharacterSet } from "../character-set";
 import type { CharacterSets } from "../character-set-host";
@@ -33,7 +34,8 @@ export function separated(value: string, set: CharacterSet): string[] {
 /** Shortens the text or extends it with the repeated pad, entered at `start`. */
 export function padded(value: string, length: number, pad: string, start: number): string {
   if (length <= value.length) return value.slice(0, length);
-  if (start >= pad.length) throw new Error("NSString padding index outside the pad string");
+  if (start >= pad.length)
+    throw new GuestRaise(ExceptionName.Range, "NSString padding index outside the pad string");
   const missing = length - value.length;
   return (
     value + pad.repeat(Math.ceil((start + missing) / pad.length)).slice(start, start + missing)

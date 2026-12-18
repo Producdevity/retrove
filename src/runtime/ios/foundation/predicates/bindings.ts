@@ -1,3 +1,4 @@
+import { ExceptionName, GuestRaise } from "../exceptions";
 import { doubleFromBits } from "../../abi/scalars";
 import { Argument, type GuestArguments } from "../../objc/host";
 import { invokeBlock } from "../collections/members";
@@ -47,7 +48,11 @@ function arrayArguments(ctx: FoundationContext, array: number, held: number[]): 
   const values = array ? [...ctx.items(array)] : [];
   const object = (): number => {
     const value = values.shift();
-    if (value === undefined) throw new Error("NSPredicate format has too few arguments");
+    if (value === undefined)
+      throw new GuestRaise(
+        ExceptionName.InvalidArgument,
+        "NSPredicate format has too few arguments",
+      );
     held.push(ctx.retain(value));
     return value;
   };

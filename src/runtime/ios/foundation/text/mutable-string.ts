@@ -1,3 +1,4 @@
+import { ExceptionName, GuestRaise } from "../exceptions";
 import { Argument, type FoundationHost } from "../../objc/host";
 
 const MUTABLE_STRING_CLASS = "NSMutableString";
@@ -8,7 +9,10 @@ interface MutableStringHost extends Pick<FoundationHost, "method" | "text"> {
 // NSString indices and lengths count UTF-16 code units, the same units as JavaScript strings.
 function edit(current: string, location: number, length: number, replacement: string): string {
   if (location > current.length || length > current.length - location)
-    throw new Error(`NSMutableString range {${location}, ${length}} is out of bounds.`);
+    throw new GuestRaise(
+      ExceptionName.Range,
+      `NSMutableString range {${location}, ${length}} is out of bounds.`,
+    );
   return current.slice(0, location) + replacement + current.slice(location + length);
 }
 

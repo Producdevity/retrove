@@ -1,3 +1,4 @@
+import { ExceptionName, GuestRaise } from "../exceptions";
 import { Argument, type GuestArguments } from "../../objc/host";
 import { BYTES_PER_WORD, DataField, NOT_FOUND } from "../host/constants";
 import type { FoundationContext } from "../host/types";
@@ -96,7 +97,7 @@ export function installDataExtras(ctx: FoundationContext): void {
   method(DATA, false, "initWithBytesNoCopy:length:deallocator:", async (self, args) => {
     const pointer = args(BYTES_NO_COPY.Pointer),
       length = args(BYTES_NO_COPY.Length);
-    if (length && !pointer) throw new Error("NSInvalidArgumentException: nil bytes");
+    if (length && !pointer) throw new GuestRaise(ExceptionName.InvalidArgument, "nil bytes");
     const data = makeData(pointer ? cpu.read(pointer, length).slice() : new Uint8Array(), self);
     if (args(BYTES_NO_COPY.Deallocator))
       await invokeBlock(ctx, args(BYTES_NO_COPY.Deallocator), [pointer, length]);

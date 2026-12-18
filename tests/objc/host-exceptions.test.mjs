@@ -40,3 +40,18 @@ test('key-value coding failures and ordered set misuse raise guest exceptions', 
   assert.equal((await describe())[0], 'NSInvalidArgumentException');
   assert.equal(thrown.length, 3);
 });
+
+test('collection and string misuse deep in host helpers raises guest exceptions', async t => {
+  const {x, v, thrown, describe} = await thrower(t);
+  const array = await x.send(x.cls('NSMutableArray'), 'array');
+  await x.send(array, 'addObject:', await v.str('a'));
+  await x.send(array, 'replaceObjectAtIndex:withObject:', 5, await v.str('b'));
+  assert.equal((await describe())[0], 'NSRangeException');
+  const indexes = await x.send(x.cls('NSIndexSet'), 'indexSetWithIndex:', 0);
+  await x.send(array, 'insertObjects:atIndexes:', await x.send(x.cls('NSArray'), 'array'), indexes);
+  assert.equal((await describe())[0], 'NSInvalidArgumentException');
+  const text = await x.send(x.cls('NSMutableString'), 'stringWithString:', await v.str('abc'));
+  await x.send(text, 'deleteCharactersInRange:', 2, 5);
+  assert.equal((await describe())[0], 'NSRangeException');
+  assert.equal(thrown.length, 3);
+});

@@ -14,6 +14,11 @@ export function rootDefault<T extends object>(implementation: T): T {
   rootDefaults.add(implementation);
   return implementation;
 }
+/** Marks a wrapper of a root default as a root default too. */
+export function sameDefault<T extends object>(original: object, wrapper: T): T {
+  if (rootDefaults.has(original)) rootDefaults.add(wrapper);
+  return wrapper;
+}
 export interface MethodResolution {
   /** The class's own implementation of a miss-path hook, or null when only NSObject's exists. */
   readonly overridden: (start: number, name: string) => MethodValue | null;

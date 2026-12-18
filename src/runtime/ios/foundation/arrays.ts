@@ -1,3 +1,4 @@
+import { ExceptionName, GuestRaise } from "./exceptions";
 import type { FoundationHost, HostResult } from "../objc/host";
 import { NOT_FOUND } from "./string-search";
 const ARRAY_CLASS = "NSArray";
@@ -50,9 +51,10 @@ export function installArrayMethods(host: ArrayHost): void {
   host.method("NSMutableArray", false, "replaceObjectAtIndex:withObject:", async (self, args) => {
     const index = args(0),
       object = args(1);
-    if (!object) throw new Error("Cannot insert nil into NSMutableArray.");
+    if (!object)
+      throw new GuestRaise(ExceptionName.InvalidArgument, "Cannot insert nil into NSMutableArray.");
     if (index >= word(await host.send(self, "count", [])))
-      throw new Error("NSArray index outside bounds");
+      throw new GuestRaise(ExceptionName.Range, "NSArray index outside bounds");
     await host.send(self, "insertObject:atIndex:", [object, index + 1]);
     await host.send(self, "removeObjectAtIndex:", [index]);
   });

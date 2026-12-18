@@ -1,3 +1,4 @@
+import { exceptionRaiser } from "../foundation/exceptions";
 import { installKeyValueObserving } from "./key-value-methods";
 import type { GuestCPU } from "../../cpu/cpu";
 import { geometry } from "../../graphics/core-graphics/geometry";
@@ -72,6 +73,17 @@ function assembleCore(
   });
   const late = lateServices();
   const strings = stringObjects(memory, guest.heap, registry, ownership);
+  registry.setRaise(
+    exceptionRaiser({
+      send: messages.send,
+      string: strings.string,
+      classPointer: (name) => {
+        const pointer = registry.names.get(name);
+        if (pointer === undefined) throw new Error(`Unknown Objective-C class ${name}`);
+        return pointer;
+      },
+    }),
+  );
   installStringMethods({
     memory,
     heap: guest.heap,

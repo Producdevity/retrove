@@ -1,3 +1,4 @@
+import { ExceptionName, GuestRaise } from "../exceptions";
 import { Argument } from "../../objc/host";
 import { BYTES_PER_WORD, NOT_FOUND } from "../host/constants";
 import { comparisonOrder, mergeSorted } from "../host/sorting";
@@ -43,7 +44,7 @@ async function passing(
   limit: number,
 ): Promise<number[]> {
   const found: number[] = [];
-  if (!block) throw new Error("NSInvalidArgumentException: nil block");
+  if (!block) throw new GuestRaise(ExceptionName.InvalidArgument, "nil block");
   await visitWithStop(
     ctx,
     block,
@@ -66,7 +67,7 @@ export function sortedWithOptions(
   list: readonly number[],
   block: number,
 ): Promise<number[]> {
-  if (!block) throw new Error("NSInvalidArgumentException: nil comparator");
+  if (!block) throw new GuestRaise(ExceptionName.InvalidArgument, "nil comparator");
   return sortedBy(ctx, list, block);
 }
 async function binarySearch(
@@ -80,8 +81,12 @@ async function binarySearch(
   checkedRange(list.length, location, length);
   const exact = BinarySearch.FirstEqual | BinarySearch.LastEqual;
   if ((options & exact) === exact)
-    throw new Error("NSInvalidArgumentException: FirstEqual and LastEqual are mutually exclusive");
-  if (!args(Search.Comparator)) throw new Error("NSInvalidArgumentException: nil comparator");
+    throw new GuestRaise(
+      ExceptionName.InvalidArgument,
+      "FirstEqual and LastEqual are mutually exclusive",
+    );
+  if (!args(Search.Comparator))
+    throw new GuestRaise(ExceptionName.InvalidArgument, "nil comparator");
   const order = async (index: number) =>
     comparisonOrder(
       await invokeBlock(ctx, args(Search.Comparator), [list[index] ?? 0, args(Search.Object)]),
@@ -186,7 +191,8 @@ export function installArrayQueries(ctx: FoundationContext): void {
   method(ARRAY, false, "initWithObjects:count:", (self, args) => {
     for (let index = 0; index < args(1); index++) {
       const object = ctx.read(args(0) + index * BYTES_PER_WORD);
-      if (!object) throw new Error(`NSInvalidArgumentException: nil object at index ${index}`);
+      if (!object)
+        throw new GuestRaise(ExceptionName.InvalidArgument, `nil object at index ${index}`);
       items(self).push(ctx.retain(object));
     }
     return self;
