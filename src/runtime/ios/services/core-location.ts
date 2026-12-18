@@ -1,4 +1,7 @@
+import { doubleBits } from "../abi/scalars";
 import { Argument } from "../objc/host";
+import { installInstanceValues } from "../objc/instance-values";
+import { pointerResult } from "../objc/runtime-types";
 import { delegateAccessors, failLater, type ServiceHost } from "./host";
 
 export const LOCATION_ERROR_DOMAIN = "kCLErrorDomain";
@@ -9,10 +12,21 @@ export const LocationError = {
   Network: 2,
   RegionMonitoringDenied: 4,
   GeocodeCanceled: 10,
+  DeferredFailed: 11,
   RangingUnavailable: 16,
 } as const;
 const CL_AUTHORIZATION_DENIED = 2;
 const CLASS = "CLLocationManager";
+/** CLActivityTypeOther and CLDeviceOrientationPortrait, the defaults. */
+const ACTIVITY_OTHER = 1;
+const ORIENTATION_PORTRAIT = 1;
+/** kCLLocationAccuracyBest and kCLDistanceFilterNone, the defaults. */
+const ACCURACY_BEST = -1;
+const DISTANCE_FILTER_NONE = -1;
+/** The heading filter defaults to one degree. */
+const HEADING_FILTER_DEGREES = 1;
+/** maximumRegionMonitoringDistance when region monitoring is unavailable. */
+const NO_REGION_MONITORING = -1;
 export const LocationSymbols: Readonly<Record<string, string>> = {
   _kCLErrorDomain: DOMAIN,
   _kCLErrorUserInfoAlternateRegionKey: "alternateRegion",
@@ -20,7 +34,7 @@ export const LocationSymbols: Readonly<Record<string, string>> = {
 /** CLLocationAccuracy constants, exported as doubles in meters. */
 export const LocationAccuracy: Readonly<Record<string, number>> = {
   _kCLLocationAccuracyBestForNavigation: -2,
-  _kCLLocationAccuracyBest: -1,
+  _kCLLocationAccuracyBest: ACCURACY_BEST,
   _kCLLocationAccuracyNearestTenMeters: 10,
   _kCLLocationAccuracyHundredMeters: 100,
   _kCLLocationAccuracyKilometer: 1000,
@@ -29,7 +43,7 @@ export const LocationAccuracy: Readonly<Record<string, number>> = {
 
 /** CLLocationDistance and CLLocationDegrees constants that switch a filter off. */
 export const LocationFilters: Readonly<Record<string, number>> = {
-  _kCLDistanceFilterNone: -1,
+  _kCLDistanceFilterNone: DISTANCE_FILTER_NONE,
   _kCLHeadingFilterNone: -1,
 };
 
@@ -58,17 +72,53 @@ export function installLocationManager(host: ServiceHost): void {
   ])
     host.method(CLASS, true, name, () => 0);
   delegateAccessors(host, CLASS, delegates);
+  installProperties(host, delegates);
+  installUpdates(host, delegates);
+  installRegionCalls(host, delegates);
+}
+
+function installProperties(host: ServiceHost, delegates: Map<number, number>): void {
+  installInstanceValues(
+    host,
+    CLASS,
+    {
+      objects: ["purpose"],
+      words: {
+        activityType: ACTIVITY_OTHER,
+        pausesLocationUpdatesAutomatically: 1,
+        headingOrientation: ORIENTATION_PORTRAIT,
+      },
+      doubles: {
+        desiredAccuracy: ACCURACY_BEST,
+        distanceFilter: DISTANCE_FILTER_NONE,
+        headingFilter: HEADING_FILTER_DEGREES,
+      },
+    },
+    (self) => {
+      delegates.delete(self);
+      host.destroy(self);
+    },
+  );
+  host.method(CLASS, false, "maximumRegionMonitoringDistance", () =>
+    doubleBits(NO_REGION_MONITORING),
+  );
+  for (const name of ["monitoredRegions", "rangedRegions"])
+    host.method(CLASS, false, name, async () =>
+      pointerResult(await host.send(host.classNamed("NSSet"), "set")),
+    );
   for (const name of ["location", "heading"]) host.method(CLASS, false, name, () => 0);
+}
+
+/** Location and heading updates fail, since the user never grants access. */
+function installUpdates(host: ServiceHost, delegates: Map<number, number>): void {
   for (const name of [
-    "setDesiredAccuracy:",
-    "setDistanceFilter:",
-    "setPurpose:",
-    "setHeadingFilter:",
     "stopUpdatingLocation",
     "stopUpdatingHeading",
     "stopMonitoringSignificantLocationChanges",
     "requestWhenInUseAuthorization",
     "requestAlwaysAuthorization",
+    "disallowDeferredLocationUpdates",
+    "dismissHeadingCalibrationDisplay",
   ])
     host.method(CLASS, false, name, () => undefined);
   for (const name of [
@@ -85,9 +135,31 @@ export function installLocationManager(host: ServiceHost): void {
         () => host.error(LocationError.Denied, DOMAIN),
       ),
     );
+  host.method(CLASS, false, "allowDeferredLocationUpdatesUntilTraveled:timeout:", (self) =>
+    failLater(
+      host,
+      () => delegates.get(self) ?? 0,
+      "locationManager:didFinishDeferredUpdatesWithError:",
+      [self],
+      () => host.error(LocationError.DeferredFailed, DOMAIN),
+    ),
+  );
+}
+
+function installRegionCalls(host: ServiceHost, delegates: Map<number, number>): void {
   for (const [name, selector, code] of [
     [
       "startMonitoringForRegion:",
+      "locationManager:monitoringDidFailForRegion:withError:",
+      LocationError.RegionMonitoringDenied,
+    ],
+    [
+      "startMonitoringForRegion:desiredAccuracy:",
+      "locationManager:monitoringDidFailForRegion:withError:",
+      LocationError.RegionMonitoringDenied,
+    ],
+    [
+      "requestStateForRegion:",
       "locationManager:monitoringDidFailForRegion:withError:",
       LocationError.RegionMonitoringDenied,
     ],
@@ -108,8 +180,4 @@ export function installLocationManager(host: ServiceHost): void {
     );
   for (const name of ["stopMonitoringForRegion:", "stopRangingBeaconsInRegion:"])
     host.method(CLASS, false, name, () => undefined);
-  host.method(CLASS, false, "dealloc", (self) => {
-    delegates.delete(self);
-    host.destroy(self);
-  });
 }

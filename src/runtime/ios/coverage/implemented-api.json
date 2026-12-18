@@ -358,17 +358,17 @@
     },
     "CLHeading": {
       "parent": "NSObject",
-      "instance": "headingAccuracy magneticHeading trueHeading",
+      "instance": "headingAccuracy magneticHeading timestamp trueHeading x y z",
       "class": ""
     },
     "CLLocation": {
       "parent": "NSObject",
-      "instance": "altitude coordinate course dealloc distanceFromLocation: getDistanceFrom: horizontalAccuracy initWithCoordinate:altitude:horizontalAccuracy:verticalAccuracy:timestamp: initWithLatitude:longitude: speed verticalAccuracy",
+      "instance": "altitude coordinate course dealloc distanceFromLocation: getDistanceFrom: horizontalAccuracy initWithCoordinate:altitude:horizontalAccuracy:verticalAccuracy:course:speed:timestamp: initWithCoordinate:altitude:horizontalAccuracy:verticalAccuracy:timestamp: initWithLatitude:longitude: speed timestamp verticalAccuracy",
       "class": ""
     },
     "CLLocationManager": {
       "parent": "NSObject",
-      "instance": "dealloc delegate heading headingAvailable init location locationServicesEnabled requestAlwaysAuthorization requestWhenInUseAuthorization setDelegate: setDesiredAccuracy: setDistanceFilter: setHeadingFilter: setPurpose: startMonitoringForRegion: startMonitoringSignificantLocationChanges startRangingBeaconsInRegion: startUpdatingHeading startUpdatingLocation stopMonitoringForRegion: stopMonitoringSignificantLocationChanges stopRangingBeaconsInRegion: stopUpdatingHeading stopUpdatingLocation",
+      "instance": "activityType allowDeferredLocationUpdatesUntilTraveled:timeout: dealloc delegate desiredAccuracy disallowDeferredLocationUpdates dismissHeadingCalibrationDisplay distanceFilter heading headingAvailable headingFilter headingOrientation init location locationServicesEnabled maximumRegionMonitoringDistance monitoredRegions pausesLocationUpdatesAutomatically purpose rangedRegions requestAlwaysAuthorization requestStateForRegion: requestWhenInUseAuthorization setActivityType: setDelegate: setDesiredAccuracy: setDistanceFilter: setHeadingFilter: setHeadingOrientation: setPausesLocationUpdatesAutomatically: setPurpose: startMonitoringForRegion: startMonitoringForRegion:desiredAccuracy: startMonitoringSignificantLocationChanges startRangingBeaconsInRegion: startUpdatingHeading startUpdatingLocation stopMonitoringForRegion: stopMonitoringSignificantLocationChanges stopRangingBeaconsInRegion: stopUpdatingHeading stopUpdatingLocation",
       "class": "authorizationStatus deferredLocationUpdatesAvailable headingAvailable isMonitoringAvailableForClass: isRangingAvailable locationServicesEnabled regionMonitoringAvailable regionMonitoringEnabled significantLocationChangeMonitoringAvailable"
     },
     "CLPlacemark": {

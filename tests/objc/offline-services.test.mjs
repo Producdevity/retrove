@@ -135,6 +135,28 @@ test('locations made by the app report their coordinate and distance', async t =
   assert.equal(double(await x.send(amsterdam,'distanceFromLocation:',amsterdam)), 0);
 });
 
+test('location managers keep their settings and fixes keep course, speed and timestamp', async t => {
+  const x = await services(t), manager = await x.make('CLLocationManager');
+  assert.equal(double(await x.send(manager, 'desiredAccuracy')), -1);
+  await x.send(manager, 'setDesiredAccuracy:', ...words(100));
+  await x.send(manager, 'setDistanceFilter:', ...words(25));
+  await x.send(manager, 'setPausesLocationUpdatesAutomatically:', 0);
+  assert.deepEqual([double(await x.send(manager, 'desiredAccuracy')), double(await x.send(manager, 'distanceFilter'))], [100, 25]);
+  assert.deepEqual([await x.send(manager, 'pausesLocationUpdatesAutomatically'), await x.send(manager, 'activityType')], [0, 1]);
+  await x.send(manager, 'setPurpose:', await x.str('maps'));
+  assert.equal(await x.text(await x.send(manager, 'purpose')), 'maps');
+  assert.equal(await x.send(await x.send(manager, 'monitoredRegions'), 'count'), 0);
+  assert.equal(double(await x.send(manager, 'maximumRegionMonitoringDistance')), -1);
+  const date = await x.send(x.cls('NSDate'), 'date');
+  const fix = await x.make('CLLocation', 'initWithCoordinate:altitude:horizontalAccuracy:verticalAccuracy:course:speed:timestamp:',
+    ...words(1), ...words(2), ...words(3), ...words(4), ...words(5), ...words(90), ...words(12), date);
+  assert.deepEqual([double(await x.send(fix, 'course')), double(await x.send(fix, 'speed')), double(await x.send(fix, 'verticalAccuracy'))], [90, 12, 5]);
+  assert.equal(await x.send(fix, 'timestamp'), date);
+  const plain = await x.make('CLLocation', 'initWithLatitude:longitude:', ...words(1), ...words(2));
+  assert.notEqual(await x.send(plain, 'timestamp'), 0);
+  assert.equal(double(await x.send(plain, 'course')), -1);
+});
+
 test('calendar events keep their values but are refused when saved', async t => {
   const x = await services(t), store = await x.make('EKEventStore'), error = x.heap.zero(4);
   const event = await x.send(x.cls('EKEvent'),'eventWithEventStore:',store), date = await x.send(x.cls('NSDate'),'date');
