@@ -72,7 +72,7 @@ export interface TouchParams {
   getCoreGraphics: () => CoreGraphics | undefined;
   getOrientation: () => number;
   diagnostic?: Diagnostic | undefined;
-  nibs: () => Pick<NibLoader, "named" | "file" | "storyboard">;
+  nibs: () => Pick<NibLoader, "named" | "file" | "load" | "path" | "storyboard">;
   readFile: (path: string) => Promise<Uint8Array | undefined>;
   currentThread?: (() => number) | undefined;
   /** Sends a message whose result is a structure and returns that structure's words. */

@@ -107,10 +107,15 @@ export class NibLoader {
       throw new Error("Invalid main nib name.");
     this.roots.add(this.host.retain(await this.named(name, application, 0)));
   }
-  async named(name: string, owner: number, bundle: number): Promise<number> {
+  /** The path inside the IPA of a nib in a bundle, when it exists. */
+  async path(name: string, bundle: number): Promise<string | undefined> {
     const prefix = await this.bundlePrefix(bundle);
-    const candidates = [`${prefix}/${name}.nib`, `${prefix}/en.lproj/${name}.nib`];
-    const path = candidates.find((candidate) => this.host.ipa.has(candidate));
+    return [`${prefix}/${name}.nib`, `${prefix}/en.lproj/${name}.nib`].find((candidate) =>
+      this.host.ipa.has(candidate),
+    );
+  }
+  async named(name: string, owner: number, bundle: number): Promise<number> {
+    const path = await this.path(name, bundle);
     if (!path) throw new Error("Nib file was not found: " + name);
     return this.load(await this.host.ipa.read(path), owner);
   }
