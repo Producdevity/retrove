@@ -1,5 +1,6 @@
 import { field, flag } from "./bits";
 import { Register, unsupported, type Instruction } from "./instruction";
+import { decodeThumbSumAbsolute } from "./thumb-parallel";
 
 const Op2 = {
   GroupMask: 0b1111000,
@@ -24,6 +25,7 @@ const Op = {
   UnsignedDivide: 0b011,
   Unsigned: 0b010,
   Accumulate: 0b100,
+  SumAbsolute: 0b111,
 } as const;
 const Op2Value = { Accumulate: 0, Subtract: 1, Divide: 0b1111, Long: 0 } as const;
 const RoundBit = 4;
@@ -52,6 +54,8 @@ export function decodeThumbMultiply(
       const round = flag(h2, RoundBit);
       return { cond, kind: "mulhigh", rd, rn, rm, ...accumulate, subtract, round };
     }
+    if (op === Op.SumAbsolute && field(h2, Field.LongOp2) === 0)
+      return decodeThumbSumAbsolute(h1, h2, cond);
     if (op !== Op.Plain) return unsupported(cond);
     if (kind === Op2Value.Accumulate) {
       const accumulate = ra === Register.PC ? "none" : "add";
