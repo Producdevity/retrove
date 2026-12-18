@@ -12,6 +12,7 @@ import { installIndexSetBlocks } from "./collections/index-set-blocks";
 import { installSetExtras } from "./collections/set-extras";
 import { installSetAlgebra } from "./collections/set-methods";
 import { installSortDescriptors } from "./collections/sort-descriptors";
+import { installMetadataQuery } from "./metadata-query";
 import { FastEnumeration } from "./fast-enumeration";
 import { createHelpers } from "./host/helpers";
 import { installDevice } from "./host/install-device";
@@ -90,6 +91,7 @@ function installAll(ctx: FoundationContext) {
   installEnumerators(ctx);
   installArrayBlocksAndRanges(ctx);
   installSortDescriptors(ctx);
+  installMetadataQuery(ctx);
   installArrayQueries(ctx);
   installArrayEdits(ctx);
   installDataExtras(ctx);

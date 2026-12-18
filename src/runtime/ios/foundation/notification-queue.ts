@@ -7,7 +7,7 @@ const QUEUE = "NSNotificationQueue";
 const CENTER = "NSNotificationCenter";
 const POST_NOTIFICATION = "postNotification:";
 /** NSPostingStyle. */
-const PostingStyle = { WhenIdle: 1, ASAP: 2, Now: 3 } as const;
+export const PostingStyle = { WhenIdle: 1, ASAP: 2, Now: 3 } as const;
 /** NSNotificationCoalescing bit mask. */
 const Coalescing = { OnName: 1, OnSender: 2 } as const;
 

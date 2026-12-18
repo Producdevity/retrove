@@ -99,6 +99,7 @@ const FILES_AND_METADATA = [
   "NSMetadataItemFSNameKey",
   "NSMetadataItemURLKey",
   "NSMetadataQueryDidFinishGatheringNotification",
+  "NSMetadataQueryDidStartGatheringNotification",
   "NSMetadataQueryDidUpdateNotification",
   "NSMetadataQueryUbiquitousDocumentsScope",
   "NSMetadataUbiquitousItemDownloadingStatusKey",
