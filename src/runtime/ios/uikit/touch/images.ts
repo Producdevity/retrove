@@ -2,13 +2,17 @@ import { floatBits } from "../../abi/scalars";
 import { DataField } from "../../foundation/data";
 import { drawScrollIndicators } from "../scroll/indicators";
 import { uiImages } from "../image/uikit-images";
+import { styledRuns } from "../text/styling";
+import { createLayerPainters, type PainterHost } from "../layers";
+import type { LayerPainters } from "../layers/layer-painters";
 import type { TouchContext } from "./context";
 
 type DrawContext = CanvasRenderingContext2D;
 
-function hasHostDrawing(ctx: TouchContext, pointer: number): boolean {
+function hasHostDrawing(ctx: TouchContext, painters: LayerPainters, pointer: number): boolean {
   const { services } = ctx;
   return !!(
+    painters.has(pointer) ||
     services.tables.peek()?.has(pointer) ||
     services.textViews.peek()?.has(pointer) ||
     services.pickerViews.peek()?.has(pointer) ||
@@ -37,8 +41,17 @@ async function drawLabel(ctx: TouchContext, pointer: number, canvas: DrawContext
   );
 }
 
-async function drawHost(ctx: TouchContext, pointer: number, canvas: DrawContext): Promise<void> {
+async function drawHost(
+  ctx: TouchContext,
+  painters: LayerPainters,
+  pointer: number,
+  canvas: DrawContext,
+): Promise<void> {
   const { services } = ctx;
+  if (painters.has(pointer)) {
+    await painters.draw(pointer, canvas);
+    return;
+  }
   const tables = services.tables.peek();
   const scrollers = services.scrollers.peek();
   const labels = services.textViews.peek();
@@ -71,8 +84,36 @@ async function drawHost(ctx: TouchContext, pointer: number, canvas: DrawContext)
   labels?.draw(pointer, canvas);
 }
 
+function painterHost(ctx: TouchContext): PainterHost {
+  return {
+    graphics: ctx.getCoreGraphics,
+    send: ctx.send,
+    elements: ctx.collections.items,
+    text: ctx.text,
+    now: () => performance.now(),
+    lookup: ctx.lookup,
+    read: ctx.read,
+    data: ctx.kit.data,
+  };
+}
+
 export function installImages(ctx: TouchContext): void {
   const { services, kit, geo, collections, lookup, read } = ctx;
+  const painters = createLayerPainters(
+    painterHost(ctx),
+    () => services.cellStates.get(),
+    () => {
+      const text = services.textViews.peek()?.text;
+      if (!text) return undefined;
+      const { fonts, styles, strings } = text;
+      return {
+        fonts,
+        model: (pointer) => strings.model(pointer),
+        runs: (model, defaults) =>
+          styledRuns({ read: ctx.read, send: ctx.send }, fonts, styles, model, defaults),
+      };
+    },
+  );
   const images = uiImages({
     hostClass: ctx.hostClass,
     method: ctx.method,
@@ -104,8 +145,9 @@ export function installImages(ctx: TouchContext): void {
     uiPattern: (pointer: number) => services.uiColors.peek()?.patterns.get(pointer),
     glLayer: (pointer: number) => !!lookup(read(pointer), "setDrawableProperties:"),
     elements: collections.items,
-    hasHostDrawing: (pointer: number) => hasHostDrawing(ctx, pointer),
-    drawHost: (pointer: number, canvas: DrawContext) => drawHost(ctx, pointer, canvas),
+    hasHostDrawing: (pointer: number) => hasHostDrawing(ctx, painters, pointer),
+    layerDrawing: (pointer: number) => painters.drawing(pointer),
+    drawHost: (pointer: number, canvas: DrawContext) => drawHost(ctx, painters, pointer, canvas),
   });
   services.imageViews.set(images);
 }

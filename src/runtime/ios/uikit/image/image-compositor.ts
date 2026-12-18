@@ -4,6 +4,7 @@ import { PlacementCache } from "../view/placement-cache";
 import type { ImageViewAnimations } from "./animation";
 import type { ImageStore } from "./image-store";
 import { nodeContent, paintNode, type NodeContent } from "./image-node-paint";
+import { paintReplicas, subtreeDirty } from "./layer-rendering";
 import {
   active,
   displayPlacement,
@@ -109,6 +110,8 @@ export class ImageCompositor {
     const here: Inherited = { x: inherited.x, y: inherited.y, alpha, opacityTiming, layoutTiming };
     const [bx, by, vw, vh] = state.bounds;
     const content = nodeContent(host, this.store, this.animations.frame(view), view, state);
+    const drawing = host.layerDrawing?.(view);
+    if (drawing?.animated) state.needsDisplay = true;
     if (vw > 0 && vh > 0 && this.#hasContent(content))
       await this.#drawNode(pass, view, state, here, content);
     const video = host.movieVideo?.(view);
@@ -117,7 +120,7 @@ export class ImageCompositor {
     // GL content sits in the view order at its EAGL layer, so views behind it stay behind the game.
     if (state.layer && host.glLayer?.(state.layer)) pass.glOrder = pass.order++;
     if (state.layer) await this.#visit(pass, state.layer, here);
-    const children = [...state.children].sort(
+    const children = (drawing?.replication ? [] : [...state.children]).sort(
       (a, b) => (host.data(a).zPosition ?? 0) - (host.data(b).zPosition ?? 0),
     );
     for (const child of children) {
@@ -163,7 +166,9 @@ export class ImageCompositor {
     const node = this.#node(view, state);
     pass.shown.add(view);
     const zIndex = pass.order++;
-    const scale = state.contentScaleFactor ? floatFromBits(state.contentScaleFactor) : 1;
+    const scaleBits =
+      state.contentScaleFactor ?? (host.layerDrawing?.(view) && state.contentsScale);
+    const scale = scaleBits ? floatFromBits(scaleBits) : 1;
     const px = Math.max(1, Math.ceil(vw * scale));
     const py = Math.max(1, Math.ceil(vh * scale));
     if (node.width !== px || node.height !== py) {
@@ -182,7 +187,19 @@ export class ImageCompositor {
         : this.#placements.get(view, (at) => host.data(at), pass.screenKey, compute);
     }
     this.#applyStyles(pass, node, state, inherited, placement, zIndex);
-    if (state.needsDisplay) await paintNode(host, this.store, node, view, state, content);
+    const replication = host.layerDrawing?.(view)?.replication;
+    if (replication && subtreeDirty(host, state)) state.needsDisplay = true;
+    if (!state.needsDisplay) return;
+    await paintNode(host, this.store, node, view, state, content);
+    if (replication)
+      await paintReplicas(
+        host,
+        this.store,
+        (at) => this.animations.frame(at),
+        view,
+        replication,
+        node,
+      );
   }
 
   #applyStyles(

@@ -34,7 +34,8 @@ export function presentPart(
   if (time < 0 && !part.showsBefore) return;
   if (time > activeDuration(schedule) && !part.showsAfter) return;
   if (track) {
-    const layer = track.keyPath === CONTENTS_KEY_PATH ? target.picture : target.layer;
+    const stored = track.keyPath === CONTENTS_KEY_PATH || track.stored;
+    const layer = stored ? target.picture : target.layer;
     const values = shown.get(layer) ?? {};
     shown.set(layer, values);
     present(values, layer, track, progressAt(schedule, time));

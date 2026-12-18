@@ -24,6 +24,7 @@ export interface LayerExtras {
 export interface ExtrasState {
   extras?: LayerExtras | undefined;
   backingView?: number | undefined;
+  needsDisplay?: boolean | undefined;
 }
 interface ExtrasHost extends Pick<
   UIKitHost,
@@ -41,6 +42,8 @@ export interface StoredProperties {
   flags?: readonly (readonly [getter: string, setter: string, key: string, initial: boolean])[];
   texts?: readonly (readonly [getter: string, setter: string, initial: string])[];
   objects?: readonly (readonly [getter: string, setter: string])[];
+  /** Setting any of these draws the layer again. */
+  redraws?: boolean;
 }
 const LAYER_PROPERTIES: StoredProperties = {
   numbers: [
@@ -104,8 +107,11 @@ export function installStoredProperties(
   properties: StoredProperties,
 ): void {
   const extras: Extras = (self) => layerExtras(host.view(self));
-  installNumbers(host, className, extras, properties.numbers ?? []);
-  installFlags(host, className, extras, properties.flags ?? []);
+  const changed = (self: number): void => {
+    if (properties.redraws) host.view(self).needsDisplay = true;
+  };
+  installNumbers(host, className, extras, properties.numbers ?? [], changed);
+  installFlags(host, className, extras, properties.flags ?? [], changed);
   for (const [getter, setter, initial] of properties.texts ?? []) {
     host.method(className, false, getter, (self) => {
       const text = extras(self).texts.get(getter) ?? initial;
@@ -114,6 +120,7 @@ export function installStoredProperties(
     host.method(className, false, setter, (self, args) => {
       if (args(0)) extras(self).texts.set(getter, host.text(args(0)));
       else extras(self).texts.delete(getter);
+      changed(self);
     });
   }
   for (const [getter, setter] of properties.objects ?? []) {
@@ -122,6 +129,7 @@ export function installStoredProperties(
       const { objects } = extras(self),
         previous = objects.get(getter) ?? 0;
       objects.set(getter, args(0) ? host.retain(args(0)) : 0);
+      changed(self);
       if (previous) await host.release(previous);
     });
   }
@@ -132,6 +140,7 @@ function installNumbers(
   className: string,
   extras: Extras,
   specs: NonNullable<StoredProperties["numbers"]>,
+  changed: (self: number) => void,
 ): void {
   const read = (self: number, key: string, initial: readonly number[]) =>
     extras(self).numbers.get(key) ?? initial;
@@ -155,6 +164,7 @@ function installNumbers(
       const values = initial.map((_, index) => floatFromBits(args(index)));
       if (!values.every(Number.isFinite)) throw new Error(`Invalid ${className} ${getter}.`);
       extras(self).numbers.set(getter, values);
+      changed(self);
     });
   }
 }
@@ -164,6 +174,7 @@ function installFlags(
   className: string,
   extras: Extras,
   specs: NonNullable<StoredProperties["flags"]>,
+  changed: (self: number) => void,
 ): void {
   for (const [getter, setter, key, initial] of specs) {
     host.method(className, false, getter, (self) =>
@@ -171,6 +182,7 @@ function installFlags(
     );
     host.method(className, false, setter, (self, args) => {
       extras(self).numbers.set(key, [Number(Boolean(args(0)))]);
+      changed(self);
     });
   }
 }

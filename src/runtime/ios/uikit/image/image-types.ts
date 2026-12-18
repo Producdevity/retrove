@@ -108,6 +108,23 @@ export interface ImageViewData extends ViewState {
   opacityAnimation?: ViewTiming | undefined;
   layoutAnimation?: ViewTiming | undefined;
 }
+/** A replicator layer's instances, drawn in place of its sublayers' own nodes. */
+export interface Replication {
+  readonly count: number;
+  /** Applied again for each instance: a, b, c, d, tx, ty of the 2D part. */
+  readonly transform: readonly number[];
+  /** The point of the layer's bounds the transform turns about. */
+  readonly anchor: readonly [number, number];
+  readonly color: RGBA;
+  /** Added to the color for each instance after the first. */
+  readonly colorStep: RGBA;
+}
+/** How a layer that draws itself takes part in compositing. */
+export interface LayerDrawing {
+  /** The layer changes without being told, so it is drawn on every pass. */
+  readonly animated: boolean;
+  readonly replication?: Replication | undefined;
+}
 export type DisplayPoint = (point: Point, view: number, window: number) => Point;
 
 export interface ImagesHost extends Pick<
@@ -134,6 +151,8 @@ export interface ImagesHost extends Pick<
   displayPoint?: DisplayPoint | undefined;
   displayBounds?(window: number): Rectangle | undefined;
   hasHostDrawing?(view: number): boolean;
+  /** How a self-drawing layer (shape, text, replicator, emitter) takes part; undefined for others. */
+  layerDrawing?(view: number): LayerDrawing | undefined;
   drawHost?(view: number, context: CanvasRenderingContext2D): Promise<void> | void;
   clip?(view: number): string;
   uiColor?(color: number): RGBA | undefined;

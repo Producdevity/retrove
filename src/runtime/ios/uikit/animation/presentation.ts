@@ -6,16 +6,21 @@ export interface Presented {
   alpha?: number;
   transform?: Matrix;
   contents?: number;
+  /** Stored layer values, such as a shape layer's strokeEnd, by key. */
+  numbers?: Map<string, number>;
 }
 export interface PresentedLayer {
   alpha: number;
   transform: Matrix;
   presented?: Presented;
+  extras?: { readonly numbers: ReadonlyMap<string, readonly number[]> } | undefined;
 }
 export interface Track {
   readonly keyPath: string;
   readonly frames: readonly number[];
   readonly times: readonly number[];
+  /** The key path names a stored layer value rather than alpha or the transform. */
+  readonly stored?: boolean;
 }
 export const CONTENTS_KEY_PATH = "contents";
 const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
@@ -88,11 +93,24 @@ export function modelValue(layer: PresentedLayer, keyPath: string): number | und
   if (keyPath === OPACITY_KEY_PATH) return layer.alpha;
   return TRANSFORM_PATHS.get(keyPath)?.read(layer.transform);
 }
+/** A stored single-number layer value, which is animatable once the layer has set it. */
+export function storedValue(layer: PresentedLayer, keyPath: string): number | undefined {
+  return layer.extras?.numbers.get(keyPath)?.[0];
+}
+/** Whether two presentations show the same stored values. */
+export function sameNumbers(first: Presented | undefined, second: Presented | undefined): boolean {
+  const a = first?.numbers,
+    b = second?.numbers;
+  return (
+    (a?.size ?? 0) === (b?.size ?? 0) &&
+    [...(a ?? [])].every(([key, value]) => b?.get(key) === value)
+  );
+}
 /** Adds what `track` shows at `progress` to `shown`. */
 export function present(
   shown: Presented,
   layer: PresentedLayer,
-  { keyPath, frames, times }: Track,
+  { keyPath, frames, times, stored }: Track,
   progress: number,
 ): void {
   if (keyPath === CONTENTS_KEY_PATH) {
@@ -100,6 +118,11 @@ export function present(
     return;
   }
   const value = interpolate(frames, times, progress);
+  if (stored) {
+    shown.numbers ??= new Map();
+    shown.numbers.set(keyPath, value);
+    return;
+  }
   if (keyPath === OPACITY_KEY_PATH) shown.alpha = value;
   const path = TRANSFORM_PATHS.get(keyPath);
   if (path) shown.transform = path.write(shown.transform ?? layer.transform ?? IDENTITY, value);

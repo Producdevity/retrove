@@ -9,8 +9,8 @@ import { UIKitClass, structureMethod, type Rectangle, type UIKitHost } from "./h
 import { installTextViews, type LabelHost } from "./text-view";
 import { installLabelExtras } from "./label-extras";
 import { installAttributedDrawing } from "./text/methods";
-import { installAttributedStrings } from "./text/attributed-string";
-import { installTextStyles } from "./text/styles";
+import { installAttributedStrings, type AttributedStrings } from "./text/attributed-string";
+import { installTextStyles, type TextStyles } from "./text/styles";
 import type { StyledRun } from "./text/layout";
 
 function installProperties(host: UIKitHost, labels: Labels): void {
@@ -106,6 +106,8 @@ export function installLabels(
   font(pointer: number): Font;
   size(pointer: number, width?: number): [number, number];
   draw(pointer: number, context: CanvasRenderingContext2D): void;
+  /** What a CATextLayer lays its text out with. */
+  text: { fonts: Fonts; styles: TextStyles; strings: AttributedStrings };
   /** Installs UITextView once UIScrollView exists. */
   installTextViews(scrollDealloc: (self: number) => unknown): void;
   close(): void;
@@ -160,6 +162,7 @@ export function installLabels(
     font: (pointer: number) => fonts.get(pointer),
     size: (pointer) => drawing.size(pointer),
     draw: (pointer, context) => drawing.draw(pointer, context),
+    text: { fonts, styles, strings },
     installTextViews: (scrollDealloc) => {
       installTextViews(host, labels, fonts, scrollDealloc);
       attributedTextFor("UITextView");
