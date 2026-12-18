@@ -1,11 +1,7 @@
 import { doubleBits, doubleFromBits, floatBits, floatFromBits } from "../../abi/scalars";
-import {
-  AnimationSymbols,
-  LayerAnimations,
-  ObjectValue,
-  type AnimationHost,
-} from "./layer-animations";
-import type { Curve } from "./timing-functions";
+import { AnimationSymbols, ObjectValue } from "./animation-state";
+import { LayerAnimations } from "./layer-animations";
+import { installAnimationExtras, type ExtrasAnimationHost } from "./animation-extras";
 
 const AnimationClass = {
   Base: "CAAnimation",
@@ -16,9 +12,7 @@ const AnimationClass = {
 } as const;
 const LAYER_CLASS = "CALayer";
 const DEFAULT_DURATION = 0.25;
-interface AnimationMethodsHost extends AnimationHost {
-  curve(timingFunction: number): Curve;
-}
+type AnimationMethodsHost = ExtrasAnimationHost;
 
 export function installBasicAnimations(host: AnimationMethodsHost): LayerAnimations {
   host.hostClass(AnimationClass.Base, "NSObject");
@@ -32,6 +26,7 @@ export function installBasicAnimations(host: AnimationMethodsHost): LayerAnimati
   installValues(host, animations);
   installKeyValues(host, animations);
   installLayerAnimations(host, animations);
+  installAnimationExtras(host, animations);
   return animations;
 }
 
@@ -74,9 +69,6 @@ function installTiming(host: AnimationMethodsHost, animations: LayerAnimations):
   host.method(AnimationClass.Base, false, "setAutoreverses:", (self, args) =>
     animations.time(self, { autoreverses: Boolean(args(0)) }),
   );
-  host.method(AnimationClass.Base, false, "setTimingFunction:", (self, args) =>
-    animations.time(self, { curve: host.curve(args(0)) }),
-  );
   host.method(AnimationClass.Base, false, "isRemovedOnCompletion", (self) =>
     Number(animations.state(self).removedOnCompletion),
   );
@@ -97,7 +89,6 @@ function installValues(host: AnimationMethodsHost, animations: LayerAnimations):
   host.method(AnimationClass.Property, false, "setKeyPath:", (self, args) => {
     animations.state(self).keyPath = args(0) ? host.text(args(0)) : "";
   });
-  host.method(AnimationClass.Keyframe, false, "path", () => 0);
   for (const key of ObjectValue) {
     const className = key === "animations" ? AnimationClass.Group : AnimationClass.Base;
     const name = `${key.charAt(0).toUpperCase()}${key.slice(1)}`;

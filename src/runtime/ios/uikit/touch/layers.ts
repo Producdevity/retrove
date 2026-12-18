@@ -6,18 +6,28 @@ import { installLayerColors } from "../layer-colors";
 import { installLayerTiming } from "../layer-timing";
 import { installLayerProperties } from "../layer-properties";
 import { installLayerFactory, installLayerTree } from "../layer";
+import { installLayerExtras, releaseLayerExtras } from "../layer-extras";
+import { installLayerSubclasses } from "../layer-subclasses";
+import { installLayerHierarchy } from "./layer-hierarchy";
 import type { TouchUiHost } from "./ui-host";
 import type { UiContext } from "./context";
 import { rectangleMethod, requireCoreGraphics } from "./helpers";
 import { Argument } from "../../objc/host";
-import { applyAnimation } from "./view-data";
+import { applyAnimation, type ViewData } from "./view-data";
 
 const LAYER_CLASS = "CALayer";
 
 export function installLayers(ctx: UiContext, uiHost: TouchUiHost): void {
   const { services, helpers, kit, collections, getCoreGraphics } = ctx;
   const { data } = kit;
-  const transactions = installTransactions({ ...uiHost, thread: helpers.thread, now: helpers.now });
+  const transactions = installTransactions({
+    ...uiHost,
+    thread: helpers.thread,
+    now: helpers.now,
+    callBlock: ctx.callBlock,
+    copyBlock: ctx.copyBlock,
+    releaseBlock: ctx.releaseBlock,
+  });
   services.transactions.set(transactions);
   const layerGeometry = (self: number) => data(data(self).backingView || self);
   installLayerProperties({
@@ -38,21 +48,7 @@ export function installLayers(ctx: UiContext, uiHost: TouchUiHost): void {
       await requireCoreGraphics(ctx).release(pointer);
     },
   });
-  const curve = installTimingFunctions(uiHost);
-  services.basicAnimations.set(
-    installBasicAnimations({
-      ...uiHost,
-      send: async (receiver, selector, args) => Number(await ctx.send(receiver, selector, args)),
-      responds: helpers.responds,
-      layer: layerGeometry,
-      picture: data,
-      isPicture: (pointer) => Boolean(getCoreGraphics()?.pixels(pointer)),
-      items: collections.items,
-      curve,
-      now: helpers.now,
-    }),
-  );
-  installTransitions(uiHost);
+  installAnimations(ctx, uiHost, layerGeometry);
   installLayerColors({
     ...uiHost,
     rgba: (pointer) => getCoreGraphics()?.colors.rgba(pointer),
@@ -79,6 +75,8 @@ export function installLayers(ctx: UiContext, uiHost: TouchUiHost): void {
     array: collections.array,
   });
   installLayerTiming({ ...uiHost, view: data });
+  installLayerStorage(ctx, uiHost, transactions, layerGeometry);
+  installLayerHierarchy(ctx);
   ctx.method(LAYER_CLASS, false, "setNeedsDisplay", (self) => {
     data(self).needsDisplay = true;
   });
@@ -87,6 +85,55 @@ export function installLayers(ctx: UiContext, uiHost: TouchUiHost): void {
   });
   installLayerRendering(ctx);
   installLayerDealloc(ctx);
+}
+
+function installAnimations(
+  ctx: UiContext,
+  uiHost: TouchUiHost,
+  layerGeometry: (self: number) => ViewData,
+): void {
+  const { services, helpers, kit, collections, getCoreGraphics } = ctx;
+  const { data } = kit;
+  const curve = installTimingFunctions(uiHost);
+  services.basicAnimations.set(
+    installBasicAnimations({
+      ...uiHost,
+      send: async (receiver, selector, args) => Number(await ctx.send(receiver, selector, args)),
+      responds: helpers.responds,
+      layer: layerGeometry,
+      picture: data,
+      isPicture: (pointer) => Boolean(getCoreGraphics()?.pixels(pointer)),
+      items: collections.items,
+      curve,
+      retainGraphics: (pointer) => void requireCoreGraphics(ctx).retain(pointer),
+      releaseGraphics: async (pointer) => await requireCoreGraphics(ctx).release(pointer),
+      now: helpers.now,
+    }),
+  );
+  services.basicAnimations.get().track = () => services.transactions.get().track();
+  installTransitions(uiHost, services.basicAnimations.get());
+}
+
+/** The layer values that are kept for the app but not drawn, and the layer subclasses. */
+function installLayerStorage(
+  ctx: UiContext,
+  uiHost: TouchUiHost,
+  transactions: ReturnType<typeof installTransactions>,
+  layerGeometry: (self: number) => ViewData,
+): void {
+  const { data } = ctx.kit;
+  const graphics = {
+    retainGraphics: (pointer: number) => void requireCoreGraphics(ctx).retain(pointer),
+    releaseGraphics: async (pointer: number) => await requireCoreGraphics(ctx).release(pointer),
+  };
+  installLayerExtras({ ...uiHost, ...graphics, view: data });
+  installLayerSubclasses({
+    ...uiHost,
+    ...graphics,
+    view: data,
+    changed: (self) =>
+      applyAnimation(layerGeometry(self), "layoutAnimation", transactions.context()),
+  });
 }
 
 /** The part of a layer its clipping ancestors leave visible, and drawing a layer tree. */
@@ -139,6 +186,11 @@ function installLayerDealloc(ctx: UiContext): void {
       if (view.contents) await getCoreGraphics()?.release(view.contents);
       for (const color of [view.borderColor, view.layerBackgroundColor, view.shadowColor])
         if (color) await requireCoreGraphics(ctx).release(color);
+      await releaseLayerExtras(
+        view.extras,
+        (pointer) => releaseFromHost(pointer),
+        async (pointer) => await requireCoreGraphics(ctx).release(pointer),
+      );
       if (view.drawableProperties) await releaseFromHost(view.drawableProperties);
       state.views.delete(self);
     }

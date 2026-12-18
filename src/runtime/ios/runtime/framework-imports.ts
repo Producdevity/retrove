@@ -50,6 +50,9 @@ function quartzHost(objc: ObjcRuntime): CoreGraphicsObjc {
     funcs: {
       _CFDataGetBytePtr: word("_CFDataGetBytePtr"),
       _CFDataGetLength: word("_CFDataGetLength"),
+      _CFDataCreate: word("_CFDataCreate"),
+      _CFArrayGetCount: word("_CFArrayGetCount"),
+      _CFArrayGetValueAtIndex: word("_CFArrayGetValueAtIndex"),
     },
     retainObject: objc.retainObject,
     releaseObject: objc.releaseObject,
@@ -119,6 +122,7 @@ export function frameworkLayer(
   const cg = coreGraphics(cpu, heap, quartzHost(objc), {
     readFile: guestFiles(cpu, heap, sys).readFile,
     urlPath: (url) => objc.fileURLPath(url),
+    callGuest: (target, args) => nested(target, args),
   });
   objc.attachCoreGraphics(cg);
   const sounds = systemSounds(cpu, ipa, audioContext, (url) => objc.fileURLPath(url), nested);

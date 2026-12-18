@@ -19,6 +19,8 @@ type GradientCanvas = Pick<
 interface GradientHost extends TableMemory {
   floats(address: number, count: number): number[];
   spaceComponents(space: number): number | undefined;
+  /** The RGBA of every CGColor in a CFArray, or undefined when one is not a CGColor. */
+  colors(array: number): readonly (readonly number[])[] | undefined;
   /** Runs a drawing operation on a context, keeping bitmap memory in sync. */
   paint(pointer: number, draw: (canvas: GradientCanvas) => void): void;
 }
@@ -43,6 +45,7 @@ const Radial = {
   EndRadius: 7,
   Options: 8,
 } as const;
+const CreateColors = { Space: 0, Colors: 1, Locations: 2 } as const;
 const Create = { Space: 0, Components: 1, Locations: 2, Count: 3 } as const;
 
 /** Color stops for CGGradientCreateWithColorComponents; locations default to even spacing. */
@@ -113,23 +116,40 @@ function circle(x: number, y: number, radius: number): [number, number][] {
   });
 }
 
+/** Fills the polygon with the style, restoring the canvas state. */
+const fillPolygon = (
+  canvas: GradientCanvas,
+  style: CanvasGradient,
+  polygon: [number, number][],
+) => {
+  const path = new Path2D();
+  polygon.forEach(([x, y], index) => (index ? path.lineTo(x, y) : path.moveTo(x, y)));
+  path.closePath();
+  canvas.save();
+  try {
+    canvas.fillStyle = style;
+    canvas.fill(path);
+  } finally {
+    canvas.restore();
+  }
+};
+const styled = (style: CanvasGradient, stops: readonly Stop[]) => {
+  for (const [offset, color] of stops) style.addColorStop(offset, color);
+  return style;
+};
+
 export function gradientImports(host: GradientHost) {
   const gradients = new QuartzTable<Stop[]>(host);
-  const fill = (canvas: GradientCanvas, style: CanvasGradient, polygon: [number, number][]) => {
-    const path = new Path2D();
-    polygon.forEach(([x, y], index) => (index ? path.lineTo(x, y) : path.moveTo(x, y)));
-    path.closePath();
-    canvas.save();
-    try {
-      canvas.fillStyle = style;
-      canvas.fill(path);
-    } finally {
-      canvas.restore();
-    }
-  };
-  const styled = (style: CanvasGradient, stops: readonly Stop[]) => {
-    for (const [offset, color] of stops) style.addColorStop(offset, color);
-    return style;
+  const createFromColors = (args: GuestArguments): number => {
+    const colors = host.colors(args(CreateColors.Colors));
+    if (!colors?.length) return 0;
+    const flat = colors.flat();
+    const locations = args(CreateColors.Locations)
+      ? host.floats(args(CreateColors.Locations), colors.length)
+      : undefined;
+    return gradients.add(
+      gradientStops(flat, locations, colors.length, flat.length / colors.length),
+    );
   };
   const imports = {
     _CGGradientCreateWithColorComponents: (args: GuestArguments) => {
@@ -146,6 +166,7 @@ export function gradientImports(host: GradientHost) {
         ),
       );
     },
+    _CGGradientCreateWithColors: (args: GuestArguments) => createFromColors(args),
     _CGGradientRetain: (args: GuestArguments) => (args(0) ? gradients.retain(args(0)) : 0),
     _CGGradientRelease: (args: GuestArguments) => gradients.release(args(0)),
     _CGContextDrawLinearGradient: (args: GuestArguments) => {
@@ -162,7 +183,8 @@ export function gradientImports(host: GradientHost) {
           args(Linear.Options),
           reach(start, userCorners(canvas)),
         );
-        if (band) fill(canvas, styled(canvas.createLinearGradient(...start, ...end), stops), band);
+        if (band)
+          fillPolygon(canvas, styled(canvas.createLinearGradient(...start, ...end), stops), band);
       });
     },
     _CGContextDrawRadialGradient: (args: GuestArguments) => {
@@ -182,7 +204,7 @@ export function gradientImports(host: GradientHost) {
           args(Radial.Options) & Option.AfterEnd
             ? userCorners(canvas)
             : circle(value(Radial.EndX), value(Radial.EndY), Math.max(0, value(Radial.EndRadius)));
-        fill(canvas, styled(style, stops), area);
+        fillPolygon(canvas, styled(style, stops), area);
       });
     },
   };

@@ -9,14 +9,8 @@ import {
 } from "./presentation";
 import { activeDuration, type Schedule } from "./progress";
 import { presentPart, type TimelinePart } from "./timeline";
-import { LINEAR } from "./timing-functions";
+import { AnimationSymbols, initial, ObjectValue, type AnimationState } from "./animation-state";
 
-export const AnimationSymbols = {
-  _kCAFillModeForwards: "forwards",
-  _kCAFillModeBackwards: "backwards",
-  _kCAFillModeBoth: "both",
-  _kCAFillModeRemoved: "removed",
-} as const;
 const FILLS_FORWARD = new Set<string>([
   AnimationSymbols._kCAFillModeForwards,
   AnimationSymbols._kCAFillModeBoth,
@@ -25,28 +19,7 @@ const FILLS_BACKWARD = new Set<string>([
   AnimationSymbols._kCAFillModeBackwards,
   AnimationSymbols._kCAFillModeBoth,
 ]);
-const DEFAULT_DURATION = 0.25;
 const MILLISECONDS_PER_SECOND = 1000;
-export const ObjectValue = [
-  "fromValue",
-  "toValue",
-  "byValue",
-  "delegate",
-  "values",
-  "keyTimes",
-  "animations",
-] as const;
-export type ObjectValue = (typeof ObjectValue)[number];
-export interface AnimationState extends Record<ObjectValue, number> {
-  keyPath: string;
-  schedule: Schedule;
-  /** Seconds on the parent's clock, or 0 to start at once. */
-  beginTime: number;
-  removedOnCompletion: boolean;
-  fillMode: string;
-  /** Objects the app attached with setValue:forKey:. */
-  readonly extra: Map<string, number>;
-}
 interface Running {
   readonly layer: number;
   /** A finite animation keeps its layer until it ends; the layer owns the others. */
@@ -56,6 +29,8 @@ interface Running {
   readonly start: number;
   readonly timeline: TimelinePart;
   done: boolean;
+  /** Tells the transaction the animation was added in that it is over. */
+  readonly settle: (() => Promise<void>) | undefined;
 }
 export interface AnimationHost extends Pick<
   FoundationHost,
@@ -80,33 +55,15 @@ export interface AnimationHost extends Pick<
   now(): number;
 }
 
-const initial = (): AnimationState => ({
-  keyPath: "",
-  schedule: {
-    duration: DEFAULT_DURATION,
-    speed: 1,
-    repeatCount: 0,
-    autoreverses: false,
-    curve: LINEAR,
-  },
-  beginTime: 0,
-  removedOnCompletion: true,
-  fillMode: AnimationSymbols._kCAFillModeRemoved,
-  fromValue: 0,
-  toValue: 0,
-  byValue: 0,
-  delegate: 0,
-  values: 0,
-  keyTimes: 0,
-  animations: 0,
-  extra: new Map(),
-});
-
 /** The animations added to layers: what they show each frame and when they end. */
 export class LayerAnimations {
   readonly #states = new Map<number, AnimationState>();
   readonly #running: Running[] = [];
   #shown = new Map<PresentedLayer, Presented>();
+  /** Runs when an animation object is destroyed, to let go of what other modules attached. */
+  readonly onDestroy: ((pointer: number) => Promise<void>)[] = [];
+  /** Enrols a new animation in the current CATransaction. */
+  track: (() => () => Promise<void>) | undefined;
   constructor(readonly host: AnimationHost) {}
 
   state(pointer: number): AnimationState {
@@ -134,6 +91,7 @@ export class LayerAnimations {
   async destroy(pointer: number): Promise<void> {
     const state = this.#states.get(pointer);
     this.#states.delete(pointer);
+    for (const cleanup of this.onDestroy) await cleanup(pointer);
     if (state) {
       for (const key of ObjectValue) await this.host.release(state[key]);
       for (const value of state.extra.values()) await this.host.release(value);
@@ -156,6 +114,7 @@ export class LayerAnimations {
       start: state.beginTime ? state.beginTime * MILLISECONDS_PER_SECOND : host.now(),
       timeline,
       done: false,
+      settle: this.track?.(),
     });
     this.#present();
     if (state.delegate && host.responds(state.delegate, "animationDidStart:"))
@@ -250,7 +209,14 @@ export class LayerAnimations {
     const removed = this.#running.filter((item) => item.layer === layer);
     for (const item of removed) this.#drop(item);
     if (removed.length) this.#present();
-    for (const item of removed) await this.host.release(item.animation);
+    for (const item of removed) {
+      await this.host.release(item.animation);
+      await item.settle?.();
+    }
+  }
+  /** The keys the animations on a layer were added under. */
+  keys(layer: number): string[] {
+    return this.#running.filter((item) => item.layer === layer && item.key).map((item) => item.key);
   }
   find(layer: number, key: string): number {
     return this.#running.find((item) => item.layer === layer && item.key === key)?.animation ?? 0;
@@ -288,10 +254,14 @@ export class LayerAnimations {
     const index = this.#running.indexOf(item);
     if (index >= 0) this.#running.splice(index, 1);
   }
-  async #stopped({ animation }: Running, finished: boolean): Promise<void> {
+  async #stopped({ animation, settle }: Running, finished: boolean): Promise<void> {
     const { delegate } = this.state(animation);
-    if (delegate && this.host.responds(delegate, "animationDidStop:finished:"))
-      await this.host.send(delegate, "animationDidStop:finished:", [animation, Number(finished)]);
+    try {
+      if (delegate && this.host.responds(delegate, "animationDidStop:finished:"))
+        await this.host.send(delegate, "animationDidStop:finished:", [animation, Number(finished)]);
+    } finally {
+      await settle?.();
+    }
   }
   async #release(item: Running): Promise<void> {
     await this.host.release(item.animation);

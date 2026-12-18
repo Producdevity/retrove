@@ -1,5 +1,6 @@
 import { floatFromBits } from "../../ios/abi/scalars";
 import type { GuestArguments } from "../../ios/objc/host";
+import type { PathCanvas } from "./tracked-path";
 
 const DrawMode = { Fill: 0, EOFill: 1, Stroke: 2 } as const;
 const COLOR_MAXIMUM = 255;
@@ -11,8 +12,6 @@ const SEGMENT_POINTS = 2;
 const DASH_COUNT = 3;
 const ARC_TO_FLOATS = 5;
 const CURVE_FLOATS = 6;
-const HALF = 2;
-const FULL_TURN = Math.PI * HALF;
 /** CGContextAddLines and CGContextStrokeLineSegments take (context, points, count). */
 const Points = { Address: 1, Count: 2 } as const;
 const CAPS = ["butt", "round", "square"] as const;
@@ -50,14 +49,6 @@ const BLENDS: readonly GlobalCompositeOperation[] = [
 ];
 export type DrawingCanvas = Pick<
   CanvasRenderingContext2D,
-  | "beginPath"
-  | "moveTo"
-  | "lineTo"
-  | "rect"
-  | "ellipse"
-  | "arcTo"
-  | "bezierCurveTo"
-  | "quadraticCurveTo"
   | "rotate"
   | "setLineDash"
   | "fillStyle"
@@ -71,6 +62,7 @@ export type DrawingCanvas = Pick<
 >;
 export interface ContextDrawingHost {
   context(pointer: number): DrawingCanvas | null;
+  path(pointer: number): PathCanvas | null;
   bounds(pointer: number, x: number, y: number, width: number, height: number): void;
   draw(pointer: number, mode: number): void;
   floats(address: number, count: number): number[];
@@ -103,31 +95,21 @@ function shapeImports(host: ContextDrawingHost): Imports {
   const ellipse = (args: GuestArguments) => {
     const pointer = args(0),
       [x = 0, y = 0, width = 0, height = 0] = values(args, 1, RECT_FLOATS);
-    host
-      .context(pointer)
-      ?.ellipse(
-        x + width / HALF,
-        y + height / HALF,
-        Math.abs(width / HALF),
-        Math.abs(height / HALF),
-        0,
-        0,
-        FULL_TURN,
-      );
+    host.path(pointer)?.addEllipse(x, y, width, height);
     host.bounds(pointer, x, y, width, height);
   };
   const rect = (args: GuestArguments) => {
     const [x = 0, y = 0, width = 0, height = 0] = values(args, 1, RECT_FLOATS);
-    host.context(args(0))?.rect(x, y, width, height);
+    host.path(args(0))?.rect(x, y, width, height);
     host.bounds(args(0), x, y, width, height);
   };
   const shape = (args: GuestArguments, add: (args: GuestArguments) => void, mode: number) => {
-    host.context(args(0))?.beginPath();
+    host.path(args(0))?.beginPath();
     add(args);
     host.draw(args(0), mode);
   };
   const lines = (pointer: number, address: number, count: number, segments: boolean) => {
-    const canvas = host.context(pointer);
+    const canvas = host.path(pointer);
     if (!canvas || !address) return;
     const points = host.floats(address, count * POINT_FLOATS);
     for (let index = 0; index < count; index++) {
@@ -150,7 +132,7 @@ function shapeImports(host: ContextDrawingHost): Imports {
     },
     _CGContextAddLines: (args) => lines(args(0), args(Points.Address), args(Points.Count), false),
     _CGContextStrokeLineSegments: (args) => {
-      host.context(args(0))?.beginPath();
+      host.path(args(0))?.beginPath();
       lines(args(0), args(Points.Address), args(Points.Count), true);
       host.draw(args(0), DrawMode.Stroke);
     },
@@ -166,19 +148,19 @@ function curveImports(host: ContextDrawingHost): Imports {
   return {
     _CGContextAddArcToPoint: (args) => {
       const [x1 = 0, y1 = 0, x2 = 0, y2 = 0, radius = 0] = values(args, 1, ARC_TO_FLOATS);
-      host.context(args(0))?.arcTo(x1, y1, x2, y2, radius);
+      host.path(args(0))?.arcTo(x1, y1, x2, y2, radius);
       points(args(0), [x1, y1, x2, y2]);
     },
     _CGContextAddCurveToPoint: (args) => {
       const coordinates = values(args, 1, CURVE_FLOATS);
       const [c1x = 0, c1y = 0, c2x = 0, c2y = 0, x = 0, y = 0] = coordinates;
-      host.context(args(0))?.bezierCurveTo(c1x, c1y, c2x, c2y, x, y);
+      host.path(args(0))?.bezierCurveTo(c1x, c1y, c2x, c2y, x, y);
       points(args(0), coordinates);
     },
     _CGContextAddQuadCurveToPoint: (args) => {
       const coordinates = values(args, 1, RECT_FLOATS);
       const [cx = 0, cy = 0, x = 0, y = 0] = coordinates;
-      host.context(args(0))?.quadraticCurveTo(cx, cy, x, y);
+      host.path(args(0))?.quadraticCurveTo(cx, cy, x, y);
       points(args(0), coordinates);
     },
     _CGContextRotateCTM: (args) => host.context(args(0))?.rotate(floatFromBits(args(1))),

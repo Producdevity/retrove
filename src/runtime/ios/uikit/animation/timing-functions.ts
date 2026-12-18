@@ -1,4 +1,4 @@
-import { floatFromBits } from "../../abi/scalars";
+import { floatBits, floatFromBits, WORD_BYTES } from "../../abi/scalars";
 import type { FoundationHost } from "../../objc/host";
 
 export const TimingSymbols = {
@@ -46,8 +46,10 @@ export function ease([x1, y1, x2, y2]: Curve, progress: number): number {
 
 type TimingHost = Pick<
   FoundationHost,
-  "hostClass" | "method" | "alloc" | "destroy" | "autorelease" | "text"
+  "hostClass" | "method" | "alloc" | "destroy" | "autorelease" | "text" | "write"
 >;
+const POINT_COMPONENTS = 2;
+const CONTROL_POINTS = 4;
 /** CAMediaTimingFunction objects. Returns a lookup for their curves. */
 export function installTimingFunctions(host: TimingHost): (pointer: number) => Curve {
   host.hostClass(TIMING_CLASS, "NSObject");
@@ -71,6 +73,17 @@ export function installTimingFunctions(host: TimingHost): (pointer: number) => C
   host.method(TIMING_CLASS, false, "initWithControlPoints::::", (self, args) => {
     curves.set(self, points(args));
     return self;
+  });
+  host.method(TIMING_CLASS, false, "getControlPointAtIndex:values:", (self, args) => {
+    const [x1, y1, x2, y2] = curves.get(self) ?? LINEAR;
+    const points = [0, 0, x1, y1, x2, y2, 1, 1];
+    const index = args(0);
+    if (index >= CONTROL_POINTS || !args(1)) return;
+    for (let component = 0; component < POINT_COMPONENTS; component++)
+      host.write(
+        args(1) + component * WORD_BYTES,
+        floatBits(points[index * POINT_COMPONENTS + component] ?? 0),
+      );
   });
   host.method(TIMING_CLASS, false, "dealloc", (self) => {
     curves.delete(self);

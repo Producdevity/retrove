@@ -1,15 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
+import type { PathCanvas } from "./tracked-path";
 import { componentColor, contextDrawingImports, type DrawingCanvas } from "./context-drawing";
 
 const fakeCanvas = (overrides: Partial<DrawingCanvas>): DrawingCanvas => ({
-  beginPath: () => undefined,
-  moveTo: () => undefined,
-  lineTo: () => undefined,
-  rect: () => undefined,
-  ellipse: () => undefined,
-  arcTo: () => undefined,
-  bezierCurveTo: () => undefined,
-  quadraticCurveTo: () => undefined,
   rotate: () => undefined,
   setLineDash: () => undefined,
   fillStyle: "",
@@ -30,13 +23,23 @@ describe("context drawing", () => {
   });
   it("draws line segments as separate moves and strokes them", () => {
     const calls: string[] = [];
-    const canvas = fakeCanvas({
+    const canvas = fakeCanvas({});
+    const path: PathCanvas = {
       beginPath: () => void calls.push("begin"),
-      moveTo: (x: number, y: number) => void calls.push(`move ${x},${y}`),
-      lineTo: (x: number, y: number) => void calls.push(`line ${x},${y}`),
-    });
+      moveTo: (x, y) => void calls.push(`move ${x},${y}`),
+      lineTo: (x, y) => void calls.push(`line ${x},${y}`),
+      rect: () => undefined,
+      addEllipse: () => undefined,
+      arc: () => undefined,
+      arcTo: () => undefined,
+      bezierCurveTo: () => undefined,
+      quadraticCurveTo: () => undefined,
+      closePath: () => undefined,
+      clip: () => undefined,
+    };
     const imports = contextDrawingImports({
       context: () => canvas,
+      path: () => path,
       bounds: () => undefined,
       draw: (_pointer, mode) => void calls.push(`draw ${mode}`),
       floats: () => [0, 0, 1, 1, 2, 2, 3, 3],
@@ -49,6 +52,7 @@ describe("context drawing", () => {
     const canvas = fakeCanvas({});
     const imports = contextDrawingImports({
       context: () => canvas,
+      path: () => null,
       bounds: () => undefined,
       draw: () => undefined,
       floats: (_address, count) => [0.2, 1, 1, 1].slice(0, count),

@@ -1,6 +1,6 @@
 import { createRaster } from "./bitmap-context";
 import { createQuartzImage } from "./quartz-images";
-import type { QuartzObjects } from "./quartz-objects";
+import { contextObject, type QuartzObjects } from "./quartz-objects";
 
 export interface ImageContexts {
   /** Makes a new drawing surface current, sized in points. */
@@ -26,14 +26,7 @@ export function imageContexts(objects: QuartzObjects): ImageContexts {
       const canvas = createRaster(columns, rows);
       if (opaque) canvas.fillRect(0, 0, columns, rows);
       canvas.setTransform(scale, 0, 0, scale, 0, 0);
-      const pointer = objects.add({
-        kind: "context",
-        canvas,
-        saves: 0,
-        antialias: true,
-        bounds: null,
-        imageScale: scale,
-      });
+      const pointer = objects.add(contextObject(canvas, { imageScale: scale }));
       if (pointer) objects.push(pointer);
     },
     async end() {

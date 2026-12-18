@@ -1,7 +1,7 @@
 import { floatBits, WORD_BYTES } from "../../ios/abi/scalars";
 import { createRaster, drawRasterSurface, type RasterContext } from "./bitmap-context";
 import type { Imports } from "./context-calls";
-import { floatWords, type QuartzObjects } from "./quartz-objects";
+import { contextObject, floatWords, type QuartzObjects } from "./quartz-objects";
 import { QuartzTable, type TableMemory } from "./quartz-table";
 
 const Argument = { First: 0, Second: 1 } as const;
@@ -28,13 +28,7 @@ export function layerImports(
     if (!(columns > 0) || !(rows > 0)) return 0;
     const canvas = createRaster(columns, rows);
     canvas.setTransform(1, 0, 0, -1, 0, rows);
-    const context = objects.add({
-      kind: "context",
-      canvas,
-      saves: 0,
-      antialias: true,
-      bounds: null,
-    });
+    const context = objects.add(contextObject(canvas));
     return context ? layers.add({ context, canvas, width, height }) : 0;
   };
   const draw = (

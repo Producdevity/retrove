@@ -1,6 +1,7 @@
 import type { GuestArguments } from "../../ios/objc/host";
 import { addBounds, addDeviceBounds, deviceBounds, drawPath, fillRect } from "./context-raster";
 import { floatWords, type QuartzObjects } from "./quartz-objects";
+import { trackedPath } from "./tracked-path";
 
 export type Imports = Record<string, (args: GuestArguments) => unknown>;
 
@@ -29,12 +30,14 @@ export function contextCallImports(objects: QuartzObjects): Imports {
       if (!object) return;
       object.canvas.save();
       object.saves++;
+      object.clipStack.push(object.clip);
     },
     _CGContextRestoreGState: (a) => {
       const object = objects.context(a(Argument.Context));
       if (!object?.saves) return;
       object.canvas.restore();
       object.saves--;
+      object.clip = object.clipStack.pop() ?? null;
     },
     _CGContextScaleCTM: (a) => {
       const [x = 0, y = 0] = floatWords(a, Argument.First, Count.Scale);
@@ -46,15 +49,22 @@ export function contextCallImports(objects: QuartzObjects): Imports {
       const object = objects.context(a(Argument.Context));
       if (!object) return;
       const [x = 0, y = 0] = floatWords(a, Argument.First, Count.Point);
-      object.canvas.moveTo(x, y);
+      trackedPath(objects, a(Argument.Context))?.moveTo(x, y);
       addBounds(object, deviceBounds(object.canvas, x, y, 0, 0));
     },
-    _CGContextClosePath: (a) => objects.canvas(a(Argument.Context))?.closePath(),
+    _CGContextClosePath: (a) => trackedPath(objects, a(Argument.Context))?.closePath(),
     _CGContextAddArc: (a) => {
       const object = objects.context(a(Argument.Context));
       if (!object) return;
       const [x = 0, y = 0, radius = 0, from = 0, to = 0] = floatWords(a, Argument.First, Count.Arc);
-      object.canvas.arc(x, y, radius, from, to, Boolean(a(Argument.Clockwise)));
+      trackedPath(objects, a(Argument.Context))?.arc(
+        x,
+        y,
+        radius,
+        from,
+        to,
+        Boolean(a(Argument.Clockwise)),
+      );
       addDeviceBounds(
         objects,
         a(Argument.Context),

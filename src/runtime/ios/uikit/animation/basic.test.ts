@@ -2,7 +2,7 @@ import { expect, test } from "vite-plus/test";
 import { floatBits } from "../../abi/scalars";
 import type { HostMethod } from "../../objc/host";
 import { installBasicAnimations } from "./basic";
-import { AnimationSymbols } from "./layer-animations";
+import { AnimationSymbols } from "./animation-state";
 import type { PresentedLayer } from "./presentation";
 import { LINEAR } from "./timing-functions";
 
@@ -56,6 +56,8 @@ const setup = () => {
     isPicture: (pointer) => pointer === PICTURE_A || pointer === PICTURE_B,
     items: (pointer) => (pointer === PICTURES ? [PICTURE_A, PICTURE_B] : []),
     curve: () => LINEAR,
+    retainGraphics: () => undefined,
+    releaseGraphics: async () => undefined,
     now: () => now,
   });
   const call = async (name: string, self: number, ...args: number[]) =>
