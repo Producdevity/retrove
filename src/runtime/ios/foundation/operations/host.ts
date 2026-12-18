@@ -1,3 +1,4 @@
+import type { RaiseException } from "../exceptions";
 import type { FoundationHost, GuestArguments, HostResult } from "../../objc/host";
 export const OperationClass = {
   Base: "NSOperation",
@@ -9,6 +10,7 @@ export interface OperationHost extends FoundationHost {
   isKind(self: number, className: string): boolean;
   selector(pointer: number): string;
   returnType(self: number, selector: string): string;
+  raise: RaiseException;
   array(items: number[]): number;
   items(pointer: number): number[];
   worker(operation: number, task: () => Promise<void>, exited: () => Promise<void>): void;

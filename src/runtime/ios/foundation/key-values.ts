@@ -1,5 +1,6 @@
 import { doubleFromBigInt, doubleWords, floatBits, floatFromBits } from "../abi/scalars";
 import { Argument, type HostResult } from "../objc/host";
+import { ExceptionName } from "./exceptions";
 import { storeInstanceObject } from "../objc/outlets";
 import { readString } from "../../memory/guest-memory";
 import type { FoundationContext } from "./host/types";
@@ -23,7 +24,7 @@ function boxed(ctx: FoundationContext, result: HostResult, type: string): number
   if (type === "c") return ctx.h.number((result << CHAR_SHIFT) >> CHAR_SHIFT);
   return ctx.h.number("ILSCB".includes(type) ? result >>> 0 : result | 0);
 }
-async function property(ctx: FoundationContext, self: number, key: string): Promise<number> {
+async function property(ctx: FoundationContext, self: number, key: string): Promise<HostResult> {
   for (const selector of [key, `is${key.charAt(0).toUpperCase()}${key.slice(1)}`]) {
     const implementation = ctx.lookup(ctx.read(self), selector);
     if (!implementation) continue;
@@ -35,14 +36,16 @@ async function property(ctx: FoundationContext, self: number, key: string): Prom
       (!result || (result >= FIRST_OBJECT_ADDRESS && ctx.isKind(result, "NSObject")));
     return boxed(ctx, result, object ? "@" : "i");
   }
-  throw new Error(`NSUnknownKeyException: the object has no value for the key ${key}`);
+  return ctx.h.raise(
+    ExceptionName.UndefinedKey,
+    `[${ctx.h.description(self)} valueForUndefinedKey:]: this class is not key value coding-compliant for the key ${key}.`,
+  );
 }
 
 /** The argument words for a scalar setter of the encoded type. */
-function unboxed(ctx: FoundationContext, pointer: number, type: string): number[] {
+function unboxed(ctx: FoundationContext, pointer: number, type: string): number[] | undefined {
   const value = ctx.state.numbers.get(pointer);
-  if (value === undefined)
-    throw new Error("NSInvalidArgumentException: a scalar key needs a number value");
+  if (value === undefined) return undefined;
   if (type === "f") return [floatBits(Number(value))];
   if (type === "d") return doubleWords(Number(value));
   if (WIDE_TYPES.includes(type)) {
@@ -57,19 +60,27 @@ async function setProperty(
   self: number,
   key: string,
   value: number,
-): Promise<void> {
+): Promise<HostResult> {
   const selector = `set${key.charAt(0).toUpperCase()}${key.slice(1)}:`;
   if (ctx.lookup(ctx.read(self), selector)) {
     const type = ctx.argumentType(self, selector);
     if (type === undefined && ctx.state.numbers.has(value))
       throw new Error(`Key-value coding does not know the type of ${key}`);
     const args = OBJECT_TYPES.includes(type ?? "@") ? [value] : unboxed(ctx, value, type ?? "");
+    if (!args)
+      return ctx.h.raise(
+        ExceptionName.InvalidArgument,
+        `[${ctx.h.description(self)} setValue:forKey:]: could not set a non-number value for the scalar key ${key}`,
+      );
     await ctx.send(self, selector, args);
     return;
   }
   const host = { ...ctx, cString: (pointer: number) => readString(ctx.cpu, pointer) };
   if (!(await storeInstanceObject(host, self, key, value)))
-    throw new Error(`NSUnknownKeyException: the object has no key ${key}`);
+    return ctx.h.raise(
+      ExceptionName.UndefinedKey,
+      `[${ctx.h.description(self)} setValue:forUndefinedKey:]: this class is not key value coding-compliant for the key ${key}.`,
+    );
 }
 
 export function installKeyValues(ctx: FoundationContext): void {

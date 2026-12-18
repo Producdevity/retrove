@@ -28,6 +28,7 @@ export function installOperationService(ctx: FoundationContext) {
     string: ctx.string,
     write: ctx.write,
     send: ctx.send,
+    raise: ctx.h.raise,
     isKind: ctx.isKind,
     array: ctx.array,
     items: ctx.items,

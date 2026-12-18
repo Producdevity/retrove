@@ -1,4 +1,5 @@
 import { DataField, installDataFactories, installStringDataEncoding } from "../foundation/data";
+import { exceptionRaiser } from "../foundation/exceptions";
 import { StringEncoding } from "../foundation/text/encoding";
 import type { ClassRegistry } from "./class-registry";
 import type { GuestAccess } from "./guest-access";
@@ -112,6 +113,11 @@ function installFactories(host: DataHost, { createData, resizeData }: DataObject
   const { memory, registry, ownership } = host;
   const { read, write } = memory;
   installDataFactories({
+    raise: exceptionRaiser({
+      send: host.messenger.send,
+      string: host.strings.string,
+      classPointer: (name) => registry.names.get(name) ?? 0,
+    }),
     method: registry.method,
     alloc: ownership.alloc,
     autorelease: ownership.autorelease,
