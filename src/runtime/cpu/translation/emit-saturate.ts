@@ -30,7 +30,7 @@ function clamp(e: Emitter, value: number, result: number, range: Range, flag: nu
 }
 
 /** Q is sticky: it is only ever set from `flag` (0 or 1), never cleared. */
-function accumulateQ(e: Emitter, flag: number): void {
+export function accumulateQ(e: Emitter, flag: number): void {
   const { c, L } = e,
     offset = stateOffset(L, L.q);
   c.state().state().memory(Op.I32Load, offset).get(flag).op(Op.I32Or).memory(Op.I32Store, offset);
