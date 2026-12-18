@@ -1,4 +1,4 @@
-"""Bundle only the low-level routines used by the Darwin one-shot zlib API."""
+"""Bundle only the low-level routines used by the Darwin one-shot and gz zlib APIs."""
 import hashlib
 import posixpath
 import re
@@ -29,6 +29,6 @@ with tarfile.open(archive) as tar:
         module('package/lib/zlib/' + name + '.js')
     (vendor / 'pako-LICENSE.txt').write_bytes(tar.extractfile('package/LICENSE').read())
 parts.append('export const ZStream = pako_zstream, crc32 = pako_crc32;\n'
-             'export const {inflateInit2, inflate, inflateEnd} = pako_inflate;\n'
+             'export const {inflateInit2, inflate, inflateEnd, inflateReset} = pako_inflate;\n'
              'export const {deflateInit2, deflate, deflateEnd} = pako_deflate;\n')
 (vendor / 'pako-zlib.mjs').write_text('\n'.join(parts))

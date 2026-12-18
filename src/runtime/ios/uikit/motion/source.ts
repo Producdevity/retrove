@@ -18,6 +18,10 @@ export interface MotionSource {
 function finite(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
+/** Converts the browser's m/s^2 to CoreMotion's g, with CoreMotion's sign. */
+export function accelerationScale(convention: MotionConvention): number {
+  return (convention === MotionConvention.Apple ? 1 : -1) / GRAVITY_METERS_PER_SECOND_SQUARED;
+}
 export function acceleration(event: Event, convention: MotionConvention): Acceleration | undefined {
   if (!("accelerationIncludingGravity" in event)) return undefined;
   const value = event.accelerationIncludingGravity;
@@ -33,8 +37,7 @@ export function acceleration(event: Event, convention: MotionConvention): Accele
     !finite(event.timeStamp)
   )
     return undefined;
-  const scale =
-    (convention === MotionConvention.Apple ? 1 : -1) / GRAVITY_METERS_PER_SECOND_SQUARED;
+  const scale = accelerationScale(convention);
   return {
     x: value.x * scale,
     y: value.y * scale,
@@ -69,11 +72,11 @@ export class BrowserMotion implements MotionSource {
     return value;
   }
 }
-export function browserMotion(): MotionSource {
+export function browserConvention(): MotionConvention {
   // WebKit on Apple devices preserves CoreMotion's sign, opposite to the W3C convention.
   const apple = /iPhone|iPad|iPod|Macintosh/.test(globalThis.navigator?.userAgent ?? "");
-  return new BrowserMotion(
-    typeof window === "undefined" ? undefined : window,
-    apple ? MotionConvention.Apple : MotionConvention.Standard,
-  );
+  return apple ? MotionConvention.Apple : MotionConvention.Standard;
+}
+export function browserMotion(): MotionSource {
+  return new BrowserMotion(typeof window === "undefined" ? undefined : window, browserConvention());
 }

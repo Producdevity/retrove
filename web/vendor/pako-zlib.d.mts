@@ -25,3 +25,4 @@ export function deflateInit2(
 ): number;
 export function deflate(stream: ZStream, flush: number): number;
 export function deflateEnd(stream: ZStream): number;
+export function inflateReset(stream: ZStream): number;

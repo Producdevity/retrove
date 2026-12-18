@@ -5705,5 +5705,5 @@ return module.exports;
 })();
 
 export const ZStream = pako_zstream, crc32 = pako_crc32;
-export const {inflateInit2, inflate, inflateEnd} = pako_inflate;
+export const {inflateInit2, inflate, inflateEnd, inflateReset} = pako_inflate;
 export const {deflateInit2, deflate, deflateEnd} = pako_deflate;

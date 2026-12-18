@@ -8,6 +8,7 @@ export interface MerkleHash {
   digest(): Uint8Array;
   get(): number[];
   set(...words: number[]): void;
+  clone(): MerkleHash;
 }
 export interface Hasher {
   readonly blockLen: number;

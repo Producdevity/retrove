@@ -14,8 +14,15 @@ import tempfile
 from pathlib import Path
 
 DIGEST = "60dd315c07f616887caa029408308a018ace66e3d142726a97db164b3b8f69fb"
-SOURCES = "inflate inffast inftrees adler32 crc32 deflate trees zutil".split()
-EXPORTS = "inflateInit2_ inflate inflateEnd deflateInit2_ deflate deflateEnd".split()
+SOURCES = "inflate infback inffast inftrees adler32 crc32 deflate trees zutil".split()
+EXPORTS = """
+inflateInit_ inflateInit2_ inflate inflateEnd inflateReset inflateReset2 inflateSetDictionary
+inflateSync inflateSyncPoint inflateMark inflatePrime inflateGetHeader inflateCopy inflateUndermine
+inflateBackInit_ inflateBack inflateBackEnd
+deflateInit_ deflateInit2_ deflate deflateEnd deflateReset deflateSetDictionary deflateParams
+deflateTune deflateBound deflatePrime deflateSetHeader deflateCopy
+adler32 adler32_combine crc32_combine
+""".split()
 DEST = Path(__file__).resolve().parents[1] / "web/vendor"
 
 def build(archive, dest):

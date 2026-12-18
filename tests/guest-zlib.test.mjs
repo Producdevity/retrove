@@ -100,3 +100,124 @@ test('upstream ARM deflate uses callable default alloc/free and produces a stand
   assert.deepEqual(inflateSync(cpu.read(output, read32(cpu, stream+20))), plain);
   assert.equal(await call('_deflateEnd', stream), 0);
 });
+
+async function deflateWith(env, plain, setup) {
+  const {cpu, heap, call} = env;
+  const stream = heap.zero(56), input = heap.alloc(plain.length + 1), output = heap.alloc(4096);
+  cpu.write(input, plain);
+  assert.equal(await call('_deflateInit_', stream, 6, heap.string('1.2.5'), 56), 0);
+  await setup?.(stream);
+  write32(cpu, stream, input); write32(cpu, stream + 4, plain.length);
+  write32(cpu, stream + 12, output); write32(cpu, stream + 16, 4096);
+  assert.equal(await call('_deflate', stream, 4), 1);
+  const compressed = Buffer.from(cpu.read(output, read32(cpu, stream + 20)));
+  return {stream, compressed};
+}
+
+test('deflateInit_ and inflateInit_ check the version and structure size', async t => {
+  const env = await fixture(t), {heap, call} = env;
+  const stream = heap.zero(56), version = heap.string('1.2.5');
+  assert.equal(await call('_deflateInit_', stream, 6, version, 55), -6);
+  assert.equal(await call('_deflateInit_', stream, 6, heap.string('2.0'), 56), -6);
+  assert.equal(await call('_inflateInit_', stream, version, 54), -6);
+  assert.equal(await call('_inflateInit_', 0, version, 56), -2);
+  assert.equal(await call('_inflateInit_', stream, version, 56), 0);
+  assert.equal(await call('_inflateEnd', stream), 0);
+});
+
+test('dictionaries, resets and bounds work through the ARM zlib', async t => {
+  const env = await fixture(t), {cpu, heap, call} = env;
+  const plain = Buffer.from('dictionary words repeat: alpha beta gamma delta alpha beta gamma');
+  const dictionary = Buffer.from('alpha beta gamma delta'), dictionaryAt = heap.alloc(64);
+  cpu.write(dictionaryAt, dictionary);
+  const {stream: encoder, compressed} = await deflateWith(env, plain, async stream => {
+    assert.equal(await call('_deflateSetDictionary', stream, dictionaryAt, dictionary.length), 0);
+  });
+  assert.ok(await call('_deflateBound', encoder, plain.length) >= compressed.length);
+  assert.equal(await call('_deflateReset', encoder), 0);
+  assert.equal(await call('_deflateParams', encoder, 9, 1), 0);
+  assert.equal(await call('_deflateTune', encoder, 8, 16, 128, 256), 0);
+  assert.equal(await call('_deflateEnd', encoder), 0);
+  const decoder = heap.zero(56), input = heap.alloc(compressed.length), output = heap.alloc(256);
+  cpu.write(input, compressed);
+  assert.equal(await call('_inflateInit_', decoder, heap.string('1.2.5'), 56), 0);
+  write32(cpu, decoder, input); write32(cpu, decoder + 4, compressed.length);
+  write32(cpu, decoder + 12, output); write32(cpu, decoder + 16, 256);
+  assert.equal(await call('_inflate', decoder, 0), 2);
+  assert.equal(await call('_inflateSetDictionary', decoder, dictionaryAt, dictionary.length), 0);
+  assert.equal(await call('_inflate', decoder, 4), 1);
+  assert.deepEqual(Buffer.from(cpu.read(output, read32(cpu, decoder + 20))), plain);
+  assert.equal(await call('_inflateReset', decoder), 0);
+  assert.equal(read32(cpu, decoder + 20), 0);
+  assert.equal(await call('_inflateReset2', decoder, -15), 0);
+  assert.equal(await call('_inflateEnd', decoder), 0);
+});
+
+test('copying a stream, gzip headers, prime and mark behave like zlib', async t => {
+  const env = await fixture(t), {cpu, heap, call} = env;
+  const plain = Buffer.from('header test '.repeat(20)), name = heap.string('note.txt');
+  const header = heap.zero(52);
+  write32(cpu, header + 4, 0x12345678);
+  write32(cpu, header + 28, name);
+  const {stream, compressed} = await (async () => {
+    const input = heap.alloc(plain.length), output = heap.alloc(1024), stream = heap.zero(56);
+    cpu.write(input, plain);
+    assert.equal(await call('_deflateInit2_', stream, 6, 8, 31, 8, 0, heap.string('1.2.5'), 56), 0);
+    assert.equal(await call('_deflateSetHeader', stream, header), 0);
+    const copy = heap.zero(56);
+    assert.equal(await call('_deflateCopy', copy, stream), 0);
+    write32(cpu, copy, input); write32(cpu, copy + 4, plain.length);
+    write32(cpu, copy + 12, output); write32(cpu, copy + 16, 1024);
+    assert.equal(await call('_deflate', copy, 4), 1);
+    assert.equal(await call('_deflateEnd', copy), 0);
+    assert.equal(await call('_deflateEnd', stream), 0);
+    return {stream: copy, compressed: Buffer.from(cpu.read(output, read32(cpu, copy + 20)))};
+  })();
+  void stream;
+  const {gunzipSync} = await import('node:zlib');
+  assert.deepEqual(gunzipSync(compressed), plain);
+  assert.equal(compressed.subarray(10, 19).toString(), 'note.txt\0');
+  const decoder = heap.zero(56), result = heap.zero(52), names = heap.alloc(64);
+  write32(cpu, result + 28, names); write32(cpu, result + 32, 64);
+  const input = heap.alloc(compressed.length), output = heap.alloc(512);
+  cpu.write(input, compressed);
+  assert.equal(await call('_inflateInit2_', decoder, 31, heap.string('1.2.5'), 56), 0);
+  assert.equal(await call('_inflateGetHeader', decoder, result), 0);
+  write32(cpu, decoder, input); write32(cpu, decoder + 4, compressed.length);
+  write32(cpu, decoder + 12, output); write32(cpu, decoder + 16, 512);
+  const copy = heap.zero(56);
+  assert.equal(await call('_inflateCopy', copy, decoder), 0);
+  assert.equal(await call('_inflate', decoder, 4), 1);
+  assert.equal(read32(cpu, result + 4), 0x12345678);
+  assert.equal(read32(cpu, result + 48), 1);
+  assert.equal(Buffer.from(cpu.read(names, 9)).toString(), 'note.txt\0');
+  assert.equal(await call('_inflateSyncPoint', decoder), 0);
+  assert.equal(await call('_inflateEnd', decoder), 0);
+  assert.equal(await call('_inflateEnd', copy), 0);
+  assert.equal(await call('_inflatePrime', 0, 1, 1), -2);
+});
+
+test('checksum helpers match the reference values', async t => {
+  const env = await fixture(t), {cpu, heap, call} = env;
+  const left = Buffer.from('hello '), right = Buffer.from('world'), at = heap.alloc(64);
+  cpu.write(at, left);
+  const first = await call('_adler32', 1, at, left.length) >>> 0;
+  cpu.write(at, right);
+  const second = await call('_adler32', 1, at, right.length) >>> 0;
+  cpu.write(at, Buffer.concat([left, right]));
+  const whole = await call('_adler32', 1, at, left.length + right.length) >>> 0;
+  assert.equal(await call('_adler32', 1, 0, 0) >>> 0, 1);
+  assert.equal(await call('_adler32_combine', first, second, right.length) >>> 0, whole);
+  assert.equal(whole, 0x1a0b045d);
+  const {crc32} = await import('node:zlib');
+  const crcLeft = crc32(left), crcRight = crc32(right);
+  assert.equal(await call('_crc32_combine', crcLeft, crcRight, right.length) >>> 0, crc32(Buffer.concat([left, right])));
+});
+
+test('back-end inflate initialises and releases with a caller window', async t => {
+  const env = await fixture(t), {heap, call} = env;
+  const stream = heap.zero(56), window = heap.alloc(32768);
+  assert.equal(await call('_inflateBackInit_', stream, 15, window, heap.string('1.2.5'), 56), 0);
+  assert.equal(await call('_inflateBackEnd', stream), 0);
+  assert.equal(await call('_inflateBackInit_', stream, 15, window, heap.string('1.2.5'), 20), -6);
+});

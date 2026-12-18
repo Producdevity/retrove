@@ -19,6 +19,7 @@ import { MusicPlayerSymbols } from "../media/music-player";
 import { SecuritySymbols } from "../security/constants";
 import { AccountSymbols } from "../services/accounts";
 import { LocationSymbols } from "../services/core-location";
+import { MotionSymbols } from "../services/core-motion";
 import { EventSymbols } from "../services/event-kit";
 import { AdSymbols } from "../services/iad";
 import { UniformTypeSymbols } from "../services/uniform-types";
@@ -133,7 +134,13 @@ export function exportedStringNames(): Map<string, string> {
   add({ ...AnimationSymbols, ...TransitionSymbols, ...TimingSymbols, ...MusicPlayerSymbols });
   add(CoreAnimationSymbols);
   names.set("_NSXMLParserErrorDomain", XML_ERROR_DOMAIN);
-  add({ ...ExceptionSymbols, ...AdSymbols, ...LocationSymbols, ...UniformTypeSymbols });
+  add({
+    ...ExceptionSymbols,
+    ...AdSymbols,
+    ...LocationSymbols,
+    ...MotionSymbols,
+    ...UniformTypeSymbols,
+  });
   add({ ...AccountSymbols, ...EventSymbols });
   add(SecuritySymbols);
   add(KeyValueSymbols);
