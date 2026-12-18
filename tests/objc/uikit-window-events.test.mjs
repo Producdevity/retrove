@@ -72,5 +72,8 @@ test('an action sent to nil goes to the first responder and up the chain', async
   assert.equal(await x.send(application,'sendAction:to:from:forEvent:',x.sel('missing:'),0,child,0), 0);
   assert.equal(await x.send(child,'canPerformAction:withSender:',x.sel('poke:'),0), 1);
   assert.equal(await x.send(child,'canPerformAction:withSender:',x.sel('copy:'),0), 0);
+  assert.equal(await x.send(application,'sendAction:to:from:forEvent:',x.sel('copy:'),0,child,0), 0);
+  assert.equal(await x.send(child,'respondsToSelector:',x.sel('paste:')), 0);
+  await x.send(child,'motionBegan:withEvent:',1,0);
   assert.equal(await x.send(child,'targetForAction:withSender:',x.sel('poke:'),0), child);
 });

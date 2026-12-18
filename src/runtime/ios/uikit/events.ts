@@ -11,26 +11,12 @@ const WINDOW = "UIWindow";
 const UIEventTypeTouches = 0;
 const UIEventSubtypeNone = 0;
 const ACTION_ARGUMENTS_WITH_EVENT = 2;
-/** The editing and styling actions UIResponder declares and leaves to its subclasses. */
-const RESPONDER_ACTIONS = [
-  "cut:",
-  "copy:",
-  "paste:",
-  "delete:",
-  "select:",
-  "selectAll:",
-  "toggleBoldface:",
-  "toggleItalics:",
-  "toggleUnderline:",
-  "increaseSize:",
-  "decreaseSize:",
-  "makeTextWritingDirectionLeftToRight:",
-  "makeTextWritingDirectionRightToLeft:",
+/** Events UIResponder passes up the responder chain unless a subclass handles them. */
+const FORWARDED_EVENTS = [
   "motionBegan:withEvent:",
   "motionEnded:withEvent:",
   "motionCancelled:withEvent:",
   "remoteControlReceivedWithEvent:",
-  "reloadInputViews",
 ] as const;
 /** Properties a plain responder leaves nil: no input views, key commands, undo or input modes. */
 const NIL_PROPERTIES = [
@@ -99,7 +85,12 @@ export function installEvents(ctx: UiContext): void {
 
 function installResponderActions(ctx: UiContext): void {
   const { method, send, selectorName } = ctx;
-  for (const selector of RESPONDER_ACTIONS) method(RESPONDER, false, selector, () => undefined);
+  for (const selector of FORWARDED_EVENTS)
+    method(RESPONDER, false, selector, async (self, args) => {
+      const next = Number(await send(self, "nextResponder", [], true));
+      if (next) await send(next, selector, [args(Argument.First), args(Argument.Second)]);
+    });
+  method(RESPONDER, false, "reloadInputViews", () => undefined);
   for (const property of NIL_PROPERTIES) method(RESPONDER, false, property, () => 0);
   method(RESPONDER, true, "clearTextInputContextIdentifier:", () => undefined);
   method(RESPONDER, false, "canPerformAction:withSender:", async (self, args) => {
