@@ -1,6 +1,7 @@
 import { Argument, type FoundationHost } from "../../objc/host";
 import type { CharacterSet } from "../character-set";
 import type { CharacterSets } from "../character-set-host";
+import { addPercentEncoding } from "./percent-escapes";
 
 const STRING = "NSString";
 const NORMALIZATIONS = [
@@ -66,6 +67,9 @@ export function installStringEditing(host: EditingHost, sets: CharacterSets): vo
   );
   for (const [selector, form] of NORMALIZATIONS)
     method(STRING, false, selector, (self) => string(text(self).normalize(form)));
+  method(STRING, false, "stringByAddingPercentEncodingWithAllowedCharacters:", (self, args) =>
+    string(addPercentEncoding(text(self), sets.get(args(Argument.First)))),
+  );
   method(STRING, false, "stringByStandardizingPath", (self) =>
     string(standardizedPath(text(self))),
   );

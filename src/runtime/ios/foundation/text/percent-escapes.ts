@@ -48,3 +48,19 @@ export function replacePercentEscapes(value: string, encoding: number): string |
   }
   return pieces.join("");
 }
+/** UTF-8 percent escapes for every character `allowed` does not contain. */
+export function addPercentEncoding(
+  value: string,
+  allowed: { contains(character: string): boolean },
+): string {
+  const pieces: string[] = [];
+  for (const character of value) {
+    if (allowed.contains(character)) {
+      pieces.push(character);
+      continue;
+    }
+    for (const byte of new TextEncoder().encode(character))
+      pieces.push("%" + byte.toString(HEX_RADIX).padStart(HEX_DIGITS, "0").toUpperCase());
+  }
+  return pieces.join("");
+}

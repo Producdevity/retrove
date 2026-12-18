@@ -29,6 +29,12 @@ export function installEnumerators(ctx: FoundationContext): void {
     const found = lookupEnumerator(self);
     return found.list[found.at++] ?? 0;
   });
+  method("NSEnumerator", false, "allObjects", (self) => {
+    const found = lookupEnumerator(self);
+    const remaining = found.list.slice(found.at);
+    found.at = found.list.length;
+    return ctx.autorelease(ctx.array(remaining));
+  });
   method("NSEnumerator", false, "dealloc", async (self) => {
     const found = lookupEnumerator(self);
     enumerators.delete(self);

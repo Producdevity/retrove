@@ -1,4 +1,5 @@
 import type { FoundationHost } from "../../objc/host";
+import { StringEncoding } from "./encoding";
 import { addPercentEscapes, replacePercentEscapes } from "./percent-escapes";
 export function installPercentEscapes(
   host: Pick<FoundationHost, "method" | "text" | "string">,
@@ -11,4 +12,8 @@ export function installPercentEscapes(
       const value = transform(host.text(self), args(0));
       return value === null ? 0 : host.string(value);
     });
+  host.method("NSString", false, "stringByRemovingPercentEncoding", (self) => {
+    const value = replacePercentEscapes(host.text(self), StringEncoding.UTF8);
+    return value === null ? 0 : host.string(value);
+  });
 }

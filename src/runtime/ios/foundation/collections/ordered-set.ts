@@ -20,6 +20,20 @@ const ARRAY_METHODS = [
   "reverseObjectEnumerator",
   "countByEnumeratingWithState:objects:count:",
   "enumerateObjectsUsingBlock:",
+  "enumerateObjectsWithOptions:usingBlock:",
+  "enumerateObjectsAtIndexes:options:usingBlock:",
+  "indexOfObjectPassingTest:",
+  "indexOfObjectWithOptions:passingTest:",
+  "indexOfObjectAtIndexes:options:passingTest:",
+  "indexesOfObjectsPassingTest:",
+  "indexesOfObjectsWithOptions:passingTest:",
+  "indexesOfObjectsAtIndexes:options:passingTest:",
+  "indexOfObject:inSortedRange:options:usingComparator:",
+  "objectsAtIndexes:",
+  "getObjects:range:",
+  "firstObjectCommonWithArray:",
+  "sortedArrayWithOptions:usingComparator:",
+  "sortedArrayUsingDescriptors:",
   "sortedArrayUsingComparator:",
   "dealloc",
 ] as const;
@@ -30,6 +44,9 @@ const MUTABLE_ARRAY_METHODS = [
   "removeObjectsInArray:",
   "exchangeObjectAtIndex:withObjectAtIndex:",
   "sortUsingComparator:",
+  "sortUsingDescriptors:",
+  "sortWithOptions:usingComparator:",
+  "removeObjectsAtIndexes:",
 ] as const;
 
 export function installOrderedSets(ctx: FoundationContext): void {

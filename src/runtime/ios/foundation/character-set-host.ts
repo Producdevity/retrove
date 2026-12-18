@@ -1,6 +1,10 @@
 import { Argument, FoundationClass, type FoundationHost } from "../objc/host";
 import { CharacterSet, UNICODE_CHARACTER_LIMIT } from "./character-set";
 const MUTABLE_CHARACTER_SET = "NSMutableCharacterSet";
+const URL_USER_EXTRA = "!$&'()*+,-.;=_~";
+const URL_HOST_EXTRA = "!$&'()*+,-.:;=[]_~";
+const URL_PATH_EXTRA = "!$&'()*+,-./:=@_~";
+const URL_QUERY_EXTRA = "!$&'()*+,-./:;=?@_~";
 export interface CharacterSets {
   get(pointer: number): CharacterSet;
   create(set: CharacterSet): number;
@@ -42,6 +46,19 @@ function installFactories(host: FoundationHost, objects: CharacterSetObjects): v
     ["alphanumericCharacterSet", () => CharacterSet.alphanumeric()],
     ["letterCharacterSet", () => CharacterSet.letters()],
     ["punctuationCharacterSet", () => CharacterSet.punctuation()],
+    ["capitalizedLetterCharacterSet", () => CharacterSet.capitalized()],
+    ["lowercaseLetterCharacterSet", () => CharacterSet.lowercase()],
+    ["uppercaseLetterCharacterSet", () => CharacterSet.uppercase()],
+    ["symbolCharacterSet", () => CharacterSet.symbols()],
+    ["illegalCharacterSet", () => CharacterSet.illegal()],
+    ["nonBaseCharacterSet", () => CharacterSet.nonBase()],
+    ["decomposableCharacterSet", () => CharacterSet.decomposable()],
+    ["URLUserAllowedCharacterSet", () => CharacterSet.urlComponent(URL_USER_EXTRA)],
+    ["URLPasswordAllowedCharacterSet", () => CharacterSet.urlComponent(URL_USER_EXTRA)],
+    ["URLHostAllowedCharacterSet", () => CharacterSet.urlComponent(URL_HOST_EXTRA)],
+    ["URLPathAllowedCharacterSet", () => CharacterSet.urlComponent(URL_PATH_EXTRA)],
+    ["URLQueryAllowedCharacterSet", () => CharacterSet.urlComponent(URL_QUERY_EXTRA)],
+    ["URLFragmentAllowedCharacterSet", () => CharacterSet.urlComponent(URL_QUERY_EXTRA)],
   ] as const)
     host.method(FoundationClass.CharacterSet, true, selector, (self) =>
       host.autorelease(objects.create(make(), self)),
@@ -109,6 +126,12 @@ export function installCharacterSets(host: FoundationHost): CharacterSets {
       code < UNICODE_CHARACTER_LIMIT && objects.get(self).contains(String.fromCodePoint(code)),
     );
   });
+  host.method(FoundationClass.CharacterSet, false, "isSupersetOfSet:", (self, args) =>
+    Number(objects.get(self).isSupersetOf(objects.get(args(0)))),
+  );
+  host.method(FoundationClass.CharacterSet, false, "hasMemberInPlane:", (self, args) =>
+    Number(objects.get(self).hasMemberInPlane(args(0))),
+  );
   host.method(FoundationClass.CharacterSet, false, "invertedSet", (self) =>
     host.autorelease(objects.create(objects.get(self).inverted())),
   );

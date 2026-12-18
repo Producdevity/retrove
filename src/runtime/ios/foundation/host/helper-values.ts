@@ -1,5 +1,6 @@
 import { formatDarwin } from "../../libc/format";
 import { REFERENCE_DATE_UNIX_SECONDS } from "../dates";
+import { describeCollection, type Describer } from "../collections/descriptions";
 import { propertyValue } from "../property-lists";
 import { DataField, DEFAULT_LANGUAGE, HEX_RADIX, MILLISECONDS_PER_SECOND } from "./constants";
 import type { FoundationBase, Helpers } from "./types";
@@ -65,13 +66,19 @@ export function createValues(base: FoundationBase, core: Core): ValueHelpers {
     }
     return unbox(pointer);
   };
+  const describer: Describer = {
+    isKind,
+    items,
+    entries: core.entries,
+    text,
+    leaf: (pointer) => description(pointer),
+  };
   const description: Helpers["description"] = (pointer) => {
     if (state.numbers.has(pointer)) return numberText(pointer);
     if (isKind(pointer, "NSString")) return text(pointer);
     if (isKind(pointer, "NSURL")) return state.urls.get(pointer)?.href ?? "";
-    if (isKind(pointer, "NSDictionary") || isKind(pointer, "NSArray")) {
-      return JSON.stringify(unbox(pointer));
-    }
+    const collection = describeCollection(describer, pointer);
+    if (collection !== undefined) return collection;
     return `<NSObject: 0x${pointer.toString(HEX_RADIX)}>`;
   };
   const formatted: Helpers["formatted"] = (template, word) => {
