@@ -92,17 +92,17 @@ export function installAttributedStrings(host: UIKitHost): AttributedStrings {
 }
 
 interface Tools {
-  get(self: number): AttributedText;
-  flush(model: AttributedText): Promise<void>;
-  method(className: string, selector: string, body: HostMethod): void;
+  readonly get: (self: number) => AttributedText;
+  readonly flush: (model: AttributedText) => Promise<void>;
+  readonly method: (className: string, selector: string, body: HostMethod) => void;
 }
 interface ReaderTools extends Tools {
-  dictionary(attributes: Attributes): Promise<number>;
-  checked(model: AttributedText, location: number, length: number): void;
-  make(className: string, source?: AttributedText): number;
+  readonly dictionary: (attributes: Attributes) => Promise<number>;
+  readonly checked: (model: AttributedText, location: number, length: number) => void;
+  readonly make: (className: string, source?: AttributedText) => number;
 }
 interface ReadTools extends Tools {
-  readAttributes(dictionary: number): Promise<Attributes>;
+  readonly readAttributes: (dictionary: number) => Promise<Attributes>;
 }
 
 function installInitializers(host: UIKitHost, tools: ReadTools): void {

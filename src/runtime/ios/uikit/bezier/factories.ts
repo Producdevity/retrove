@@ -12,7 +12,7 @@ type Arguments = (index: number) => number;
 
 /** UIBezierPath class factories. */
 export function installFactories(state: BezierPaths): void {
-  const { method } = state.host;
+  const method = state.host.method.bind(state.host);
   const rect = (args: Arguments) => state.floats(args, RECT_FLOATS);
   const factory = (selector: string, segments: (args: Arguments) => Segment[]) =>
     method(BEZIER_PATH, true, selector, (cls, args) => state.make(cls, segments(args)));

@@ -10,7 +10,7 @@ const Dash = { Pattern: 0, Count: 1, Phase: 2 } as const;
 /** Fill, stroke and clip, replayed into the current drawing context. */
 export function installBezierDrawing(state: BezierPaths): void {
   const { host } = state;
-  const { method } = host;
+  const method = host.method.bind(host);
   const number = (self: number, name: string) => floatFromBits(state.values().get(self, name));
   const paint = (
     self: number,

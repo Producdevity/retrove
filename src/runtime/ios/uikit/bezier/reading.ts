@@ -19,7 +19,7 @@ const PROPERTIES = [
 /** Queries, the CGPath bridge and copying. */
 export function installReading(state: BezierPaths): void {
   const { host } = state;
-  const { method } = host;
+  const method = host.method.bind(host);
   const store = (destination: number, values: readonly number[]) =>
     values.forEach((value, index) =>
       host.write(destination + index * WORD_BYTES, floatBits(value)),

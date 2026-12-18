@@ -7,7 +7,7 @@ const BOOL_MASK = 0xff;
 
 /** Building and transforming a UIBezierPath. */
 export function installEditing(state: BezierPaths): void {
-  const { method } = state.host;
+  const method = state.host.method.bind(state.host);
   method(BEZIER_PATH, false, "moveToPoint:", (self, args) =>
     state.edit(self, (segments) => void segments.push({ op: "move", to: state.point(args) })),
   );
