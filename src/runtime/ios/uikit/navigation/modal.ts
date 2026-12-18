@@ -1,4 +1,5 @@
 import { Argument } from "../../objc/host";
+import { ExceptionName, GuestRaise } from "../../foundation/exceptions";
 import { objectResult } from "../host";
 import { NavigationClass, type ControllerTree, type NavigationHost } from "./host";
 
@@ -17,15 +18,29 @@ class ModalPresentation {
   async present(self: number, controller: number, animated: number): Promise<void> {
     const { host, tree } = this;
     if (!controller || tree.presented.has(self)) return;
+    if (tree.presenters.has(controller))
+      throw new GuestRaise(
+        ExceptionName.InvalidArgument,
+        "Application tried to present modally an active controller.",
+      );
     const window = host.keyWindow();
-    if (!window) throw new Error("Modal view controller presented without a key window.");
+    if (!window)
+      throw new GuestRaise(
+        ExceptionName.InternalInconsistency,
+        "Modal view controller presented without a key window.",
+      );
     tree.presented.set(self, host.retain(controller));
     tree.presenters.set(controller, self);
     const view = objectResult(await host.send(controller, "view"));
     host.setFrame(view, [...host.view(window).bounds]);
-    await this.#appearance(controller, "viewWillAppear:", animated);
-    await host.send(window, "addSubview:", [view]);
-    await this.#appearance(controller, "viewDidAppear:", animated);
+    tree.beingPresented.add(controller);
+    try {
+      await this.#appearance(controller, "viewWillAppear:", animated);
+      await host.send(window, "addSubview:", [view]);
+      await this.#appearance(controller, "viewDidAppear:", animated);
+    } finally {
+      tree.beingPresented.delete(controller);
+    }
   }
   async #dismiss(presenter: number, animated: number): Promise<void> {
     const { host, tree } = this;
@@ -33,11 +48,16 @@ class ModalPresentation {
     if (!controller) return;
     await this.#dismiss(controller, animated);
     const view = objectResult(await host.send(controller, "view"));
-    await this.#appearance(controller, "viewWillDisappear:", animated);
-    await host.send(view, "removeFromSuperview");
-    tree.presented.delete(presenter);
-    tree.presenters.delete(controller);
-    await this.#appearance(controller, "viewDidDisappear:", animated);
+    tree.beingDismissed.add(controller);
+    try {
+      await this.#appearance(controller, "viewWillDisappear:", animated);
+      await host.send(view, "removeFromSuperview");
+      tree.presented.delete(presenter);
+      tree.presenters.delete(controller);
+      await this.#appearance(controller, "viewDidDisappear:", animated);
+    } finally {
+      tree.beingDismissed.delete(controller);
+    }
     await host.release(controller);
   }
   /** A presented controller may dismiss itself; UIKit forwards that to its presenter. */

@@ -40,6 +40,7 @@ import type {
 } from "./runtime-types";
 import { installStringMethods } from "./string-methods";
 import { stringObjects } from "./string-objects";
+import { uikitFloatData } from "../uikit/data-constants";
 
 const EMPTY_CACHE_BYTES = 16;
 function resolveOptions(options: ObjcOptions): ResolvedOptions {
@@ -202,7 +203,7 @@ export function objcImports(
     foundation: frameworks.foundation,
     networkData: runLoop.networkData,
     blockClasses: core.root.blockClasses,
-    geometryConstants: cg.constants,
+    geometryConstants: new Map([...cg.constants, ...uikitFloatData(cpu, heap)]),
     emptyCache: assembled.emptyCache,
   });
   const funcs = runtimeFunctions({

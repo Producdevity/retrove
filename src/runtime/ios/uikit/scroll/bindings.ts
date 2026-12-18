@@ -2,6 +2,7 @@ import { floatBits, floatFromBits, GeometryField, WORD_BYTES } from "../../abi/s
 import { structureMethod } from "../host";
 import { SCROLL_CLASS, ScrollViews, type ScrollHost, type Point, type Insets } from "./state";
 import { ScrollInteraction } from "./interaction";
+import { installZoom } from "./zoom";
 const ScrollArgument = { AnimatedPoint: 2, AnimatedRect: 4 } as const;
 const INSET_FIELDS = 4;
 const MILLISECONDS_PER_SECOND = 1000;
@@ -81,7 +82,11 @@ function installGeometry(host: ScrollHost, views: ScrollViews): void {
     });
   }
 }
-function installProperties(host: ScrollHost, views: ScrollViews): void {
+function installProperties(
+  host: ScrollHost,
+  views: ScrollViews,
+  delegated: (self: number) => Promise<void>,
+): void {
   for (const [getter, setter, key] of [
     ["isScrollEnabled", "setScrollEnabled:", "enabled"],
     ["scrollsToTop", "setScrollsToTop:", "scrollsToTop"],
@@ -105,8 +110,9 @@ function installProperties(host: ScrollHost, views: ScrollViews): void {
       Number(views.get(self)[getter === "isDragging" ? "dragging" : "decelerating"]),
     );
   host.method(SCROLL_CLASS, false, "delegate", (self) => views.get(self).delegate);
-  host.method(SCROLL_CLASS, false, "setDelegate:", (self, args) => {
+  host.method(SCROLL_CLASS, false, "setDelegate:", async (self, args) => {
     views.get(self).delegate = args(0);
+    await delegated(self);
   });
   host.method(SCROLL_CLASS, false, "indicatorStyle", (self) => views.get(self).indicatorStyle);
   host.method(SCROLL_CLASS, false, "setIndicatorStyle:", (self, args) => {
@@ -139,12 +145,14 @@ export function installScrollViews(host: ScrollHost) {
       floatFromBits(args(GeometryField.Height)),
     ]);
   });
+  const zoom = installZoom(host, views);
   host.method(SCROLL_CLASS, false, "dealloc", async (self) => {
+    await zoom.dispose(self);
     views.states.delete(self);
     await host.deallocateView(self);
   });
   installGeometry(host, views);
-  installProperties(host, views);
+  installProperties(host, views, zoom.delegated);
   let previous = host.now();
   return {
     views,

@@ -46,20 +46,52 @@ export class ViewAppearance {
       await releaseFromHost(controller);
     }
   }
+  #subtree(view: number): number[] {
+    return [view, ...this.ctx.kit.data(view).children.flatMap((child) => this.#subtree(child))];
+  }
+  /** UIView's willMove/didMove callbacks around a change of superview or window. */
+  async #moving(
+    view: number,
+    superview: number,
+    window: number,
+    change: () => Promise<void>,
+  ): Promise<void> {
+    const { kit, send } = this.ctx;
+    const previous = kit.data(view).parent;
+    const entering = this.inWindow(view) ? this.ctx.state.window : 0;
+    const subtree = entering === window ? [] : this.#subtree(view);
+    const optional = (target: number, selector: string, args: number[]) =>
+      send(target, selector, args, true);
+    if (previous && previous !== superview) await optional(previous, "willRemoveSubview:", [view]);
+    await optional(view, "willMoveToSuperview:", [superview]);
+    for (const moving of subtree) await optional(moving, "willMoveToWindow:", [window]);
+    await change();
+    if (superview) await optional(superview, "didAddSubview:", [view]);
+    await optional(view, "didMoveToSuperview", []);
+    for (const moved of subtree) await optional(moved, "didMoveToWindow", []);
+  }
   async attach(
     parent: number,
     child: number,
     change = () => this.ctx.kit.attach(parent, child),
   ): Promise<void> {
-    if (child) await this.#change(child, this.inWindow(parent), change);
+    if (!child) return;
+    const window = this.inWindow(parent) ? this.ctx.state.window : 0;
+    await this.#moving(child, parent, window, () => this.#change(child, !!window, change));
   }
   async detach(view: number): Promise<void> {
     if (!this.ctx.kit.data(view).parent) return;
-    await this.#change(view, false, () => this.ctx.kit.detach(view));
+    await this.#moving(view, 0, 0, () =>
+      this.#change(view, false, () => this.ctx.kit.detach(view)),
+    );
     await this.ctx.releaseFromHost(view);
   }
-  makeKey(window: number): Promise<void> {
-    return this.#change(window, true, () => this.ctx.kit.key(window));
+  async makeKey(window: number): Promise<void> {
+    const { kit, send, state } = this.ctx;
+    const subviews = state.window === window ? [] : this.#subtree(window).slice(1);
+    for (const view of subviews) await send(view, "willMoveToWindow:", [window], true);
+    await this.#change(window, true, () => kit.key(window));
+    for (const view of subviews) await send(view, "didMoveToWindow", [], true);
   }
   forget(controller: number): void {
     this.#visible.delete(controller);

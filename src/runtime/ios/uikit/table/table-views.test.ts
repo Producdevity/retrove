@@ -93,6 +93,8 @@ function fixture() {
     now: () => 0,
     boundsChanged: () => {},
     isControl: () => false,
+    create: () => 0,
+    selector: () => 0,
   };
   const paths: IndexPaths = {
     create: (values) => {

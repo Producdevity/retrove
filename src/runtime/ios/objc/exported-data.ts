@@ -3,6 +3,7 @@ import type { CoreFoundation } from "../foundation/corefoundation";
 import { IOSPlatform } from "../platform";
 import { AddressBookProperties } from "../services/address-book";
 import { LocationAccuracy } from "../services/core-location";
+import { UIKIT_TIME_INTERVALS } from "../uikit/exported-symbols";
 import type { ObjcCore } from "./core";
 import { exportedStringNames } from "./exported-strings";
 import type { FoundationObjects } from "./late-bindings";
@@ -18,6 +19,7 @@ const BOOLEANS = new Map([
 ]);
 const DOUBLE_CONSTANTS = new Map<string, number>([
   ...Object.entries(LocationAccuracy),
+  ...Object.entries(UIKIT_TIME_INTERVALS),
   ["_kCFCoreFoundationVersionNumber", IOSPlatform.CoreFoundationVersion],
   ["_NSFoundationVersionNumber", IOSPlatform.FoundationVersion],
 ]);

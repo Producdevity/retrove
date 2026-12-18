@@ -11,20 +11,20 @@ interface AlbumHost extends Pick<ServiceHost, "later" | "send" | "error"> {
 
 /** The photo album, reported to apps as access the user denied. */
 export function photoAlbumFunctions(host: AlbumHost) {
+  /** Reports the denial to the completion selector, which takes the item, an error and a context. */
+  const deny = (a: GuestArguments): void => {
+    const item = a(Save.Image),
+      target = a(Save.Target),
+      context = a(Save.Context);
+    if (!target || !a(Save.Selector)) return;
+    const selector = host.selectorName(a(Save.Selector));
+    host.later(async () => {
+      await host.send(target, selector, [item, host.error(ACCESS_DENIED, ERROR_DOMAIN), context]);
+    });
+  };
   return {
-    _UIImageWriteToSavedPhotosAlbum: (a: GuestArguments): void => {
-      const image = a(Save.Image),
-        target = a(Save.Target),
-        context = a(Save.Context);
-      if (!target || !a(Save.Selector)) return;
-      const selector = host.selectorName(a(Save.Selector));
-      host.later(async () => {
-        await host.send(target, selector, [
-          image,
-          host.error(ACCESS_DENIED, ERROR_DOMAIN),
-          context,
-        ]);
-      });
-    },
+    _UIImageWriteToSavedPhotosAlbum: deny,
+    _UISaveVideoAtPathToSavedPhotosAlbum: deny,
+    _UIVideoAtPathIsCompatibleWithSavedPhotosAlbum: (): number => 0,
   };
 }

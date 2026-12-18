@@ -2,7 +2,7 @@ import type { Point, PointLike } from "../touch/view-data";
 import { contactCenter, type GestureTracker } from "./tracker";
 
 const MAX_TAP_SECONDS = 0.75;
-const MAX_INTERVAL_SECONDS = 0.35;
+export const MAX_INTERVAL_SECONDS = 0.35;
 const MAX_MOVEMENT = 45;
 
 interface Contact {

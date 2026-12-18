@@ -24,6 +24,7 @@ import type { installColors } from "../colors";
 import type { installControllerNibs } from "../nib/controllers";
 import type { ControllerTree } from "../navigation/host";
 import type { ViewAppearance } from "./appearance";
+import type { StoredValues } from "../stored-values";
 import type { Gestures } from "../gesture/gestures";
 import type { UIImages } from "../image/uikit-images";
 import type { ViewKit } from "./kit";
@@ -118,7 +119,16 @@ export interface TapRecord {
   time: number;
   point: PointLike;
 }
+/** A touch event on its way to the view that was hit, while sendEvent: carries it there. */
+export interface Delivery {
+  readonly window: number;
+  readonly target: number;
+  readonly selector: string;
+  /** The NSSet of touches that changed. */
+  readonly changed: number;
+}
 export interface TouchState {
+  readonly deliveries: Map<number, Delivery>;
   readonly views: Map<number, ViewData>;
   readonly controllerViews: Map<number, number>;
   readonly touches: Map<number, TouchRecord>;
@@ -139,6 +149,7 @@ export interface TouchState {
 }
 export function createTouchState(): TouchState {
   return {
+    deliveries: new Map(),
     views: new Map(),
     controllerViews: new Map(),
     touches: new Map(),
@@ -224,6 +235,8 @@ export interface TouchContext extends TouchBase {
 }
 export interface UiContext extends TouchContext {
   readonly helpers: UiHelpers;
+  /** Properties of views, controllers and screens that only remember what the app set. */
+  readonly stored: StoredValues;
   readonly deallocObject: (self: number) => Promise<void>;
   readonly deallocateView: (self: number) => Promise<void>;
 }

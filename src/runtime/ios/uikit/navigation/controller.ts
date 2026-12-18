@@ -1,3 +1,4 @@
+import { ExceptionName, GuestRaise } from "../../foundation/exceptions";
 import { Argument } from "../../objc/host";
 import { objectResult, type Rectangle } from "../host";
 import { NavigationBars } from "./bar";
@@ -16,6 +17,8 @@ interface Navigation {
   loaded: boolean;
   /** The controller whose view is on screen. */
   shown: number;
+  /** Controllers that have been on screen since they joined the stack. */
+  seen: Set<number>;
   delegate: number;
 }
 export interface NavigationControllerHost extends NavigationHost {
@@ -37,7 +40,15 @@ class NavigationControllers {
   state(self: number): Navigation {
     let value = this.navigations.get(self);
     if (!value) {
-      value = { stack: [], bar: 0, barHidden: false, loaded: false, shown: 0, delegate: 0 };
+      value = {
+        stack: [],
+        bar: 0,
+        barHidden: false,
+        loaded: false,
+        shown: 0,
+        seen: new Set(),
+        delegate: 0,
+      };
       this.navigations.set(self, value);
     }
     return value;
@@ -87,14 +98,20 @@ class NavigationControllers {
     const items = await Promise.all(navigation.stack.map((item) => this.navigationItem(item)));
     await this.bars.setItems(await this.bar(self), items);
     if (!navigation.loaded || navigation.shown === top) return this.layout(self);
-    const previous = navigation.shown;
+    const previous = navigation.shown,
+      leaving = previous && !navigation.stack.includes(previous),
+      arriving = top && !navigation.seen.has(top);
     if (previous) {
+      if (leaving) this.tree.movingFromParent.add(previous);
       await host.send(previous, "viewWillDisappear:", [animated], true);
       await host.send(objectResult(await host.send(previous, "view")), "removeFromSuperview");
       await host.send(previous, "viewDidDisappear:", [animated], true);
+      this.tree.movingFromParent.delete(previous);
     }
     navigation.shown = top;
     if (!top) return this.layout(self);
+    navigation.seen.add(top);
+    if (arriving) this.tree.movingToParent.add(top);
     const container = objectResult(await host.send(self, "view")),
       view = objectResult(await host.send(top, "view"));
     await host.send(top, "viewWillAppear:", [animated], true);
@@ -102,6 +119,7 @@ class NavigationControllers {
     await host.send(container, "addSubview:", [navigation.bar]);
     await this.layout(self);
     await host.send(top, "viewDidAppear:", [animated], true);
+    this.tree.movingToParent.delete(top);
   }
   async setStack(self: number, controllers: readonly number[], animated: number): Promise<void> {
     const navigation = this.state(self),
@@ -112,7 +130,10 @@ class NavigationControllers {
     });
     await this.show(self, animated);
     for (const controller of previous) {
-      if (!navigation.stack.includes(controller)) this.tree.containers.delete(controller);
+      if (!navigation.stack.includes(controller)) {
+        this.tree.containers.delete(controller);
+        navigation.seen.delete(controller);
+      }
       await this.host.release(controller);
     }
   }
@@ -165,9 +186,18 @@ function installStack(host: NavigationControllerHost, controllers: NavigationCon
       presented = controllers.tree.presented;
     return presented.get(self) ?? presented.get(top) ?? top;
   });
-  host.method(CLASS, false, "pushViewController:animated:", (self, args) =>
-    controllers.setStack(self, [...stack(self), args(Argument.First)], args(Argument.Second)),
-  );
+  host.method(CLASS, false, "pushViewController:animated:", (self, args) => {
+    if (stack(self).includes(args(Argument.First)))
+      throw new GuestRaise(
+        ExceptionName.InvalidArgument,
+        "Pushing the same view controller instance more than once is not supported.",
+      );
+    return controllers.setStack(
+      self,
+      [...stack(self), args(Argument.First)],
+      args(Argument.Second),
+    );
+  });
   host.method(
     CLASS,
     false,

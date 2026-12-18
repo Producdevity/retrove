@@ -34,8 +34,21 @@ export class ControllerTree {
   readonly presented = new Map<number, number>();
   /** Child controller to its navigation controller. */
   readonly containers = new Map<number, number>();
+  /** Child controller to the container controller it was added to. */
+  readonly parents = new Map<number, number>();
+  readonly children = new Map<number, number[]>();
+  /** The controllers whose appearance or removal is in progress, for isBeingPresented and kin. */
+  readonly beingPresented = new Set<number>();
+  readonly beingDismissed = new Set<number>();
+  readonly movingToParent = new Set<number>();
+  readonly movingFromParent = new Set<number>();
   parent(controller: number): number {
-    return this.containers.get(controller) ?? this.presenters.get(controller) ?? 0;
+    return (
+      this.containers.get(controller) ??
+      this.parents.get(controller) ??
+      this.presenters.get(controller) ??
+      0
+    );
   }
   /** The navigation controller holding `controller`, or `controller` when it is one. */
   navigation(controller: number, isNavigation: (pointer: number) => boolean): number {

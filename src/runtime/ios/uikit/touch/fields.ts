@@ -19,6 +19,8 @@ function installScrollers(ctx: UiContext, uiHost: TouchUiHost) {
     ...uiHost,
     parent: (pointer) => kit.data(pointer).parent,
     now: helpers.now,
+    create: (name) => ctx.alloc(classPointer(ctx.names, name)),
+    selector: ctx.selector,
     isControl: (pointer) => !!lookup(read(pointer), CONTROL_SELECTOR),
     local: (self, point) => {
       const value = geo.convertPoint(point, state.window, self);
