@@ -74,7 +74,7 @@ export function libmImports(): Record<string, MathImport> {
   both("nextafter", next, (a) => floatWord(nextafterf(f32(a, FIRST), f32(a, Word.Second))));
   funcs["_nexttoward"] = next;
   funcs["_nexttowardl"] = next;
-  funcs["_nexttowardf"] = (a) => floatWord(nextafterf(f32(a, FIRST), f64(a, Word.Third)));
+  funcs["_nexttowardf"] = (a) => floatWord(nextafterf(f32(a, FIRST), f64(a, Word.Second)));
   both(
     "scalbn",
     (a) => doubleWide(ldexp(f64(a, FIRST), a(Word.Third) | 0)),

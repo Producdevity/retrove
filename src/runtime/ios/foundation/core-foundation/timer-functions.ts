@@ -7,14 +7,14 @@ import { Argument, type CoreFoundationFunction, type CoreFoundationHost } from "
 const TARGET_CLASS = "__CFRunLoopTimerTarget";
 const TIMER_CLASS = "NSTimer";
 const FIRE = "fire:";
-/** Arguments of CFRunLoopTimerCreate and CFRunLoopTimerCreateWithHandler; doubles start on even registers. */
+/** Arguments of CFRunLoopTimerCreate and CFRunLoopTimerCreateWithHandler; the iOS ABI packs doubles without alignment. */
 const TimerArgument = {
-  FireDate: 2,
-  Interval: 4,
-  Order: 7,
-  Callout: 8,
-  Block: 8,
-  Context: 9,
+  FireDate: 1,
+  Interval: 3,
+  Order: 6,
+  Callout: 7,
+  Block: 7,
+  Context: 8,
 } as const;
 /** Word offsets in CFRunLoopTimerContext. */
 const Context = { Info: 1, Retain: 2, Release: 3 } as const;
@@ -165,7 +165,7 @@ export function timerFunctions(host: CoreFoundationHost): Record<string, CoreFou
     _CFRunLoopTimerSetTolerance: (a) => {
       const entry = state.targets.get(a(0));
       if (entry)
-        entry.tolerance = Math.max(doubleFromBits(a(Argument.Third), a(Argument.Fourth)), 0);
+        entry.tolerance = Math.max(doubleFromBits(a(Argument.Second), a(Argument.Third)), 0);
     },
     _CFRunLoopTimerGetNextFireDate: async (a) => {
       const date = tools.pointer(await host.send(a(0), "fireDate"));
@@ -173,7 +173,7 @@ export function timerFunctions(host: CoreFoundationHost): Record<string, CoreFou
     },
     _CFRunLoopTimerSetNextFireDate: async (a) => {
       await host.send(a(0), "setFireDate:", [
-        await tools.date(doubleFromBits(a(Argument.Third), a(Argument.Fourth))),
+        await tools.date(doubleFromBits(a(Argument.Second), a(Argument.Third))),
       ]);
     },
   };

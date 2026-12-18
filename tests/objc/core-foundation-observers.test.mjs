@@ -147,11 +147,11 @@ test('CFRunLoopPerformBlock runs the block once in the next turn of its mode', a
 test('CFRunLoopTimer tracks its modes, order, tolerance and repeat flag', async t => {
   const x = await setup(t), context = x.heap.zero(20);
   x.write(context + 4, 0x55);
-  const timer = await x.f('_CFRunLoopTimerCreate', 0, 0, ...doubleWords(Date.now() / 1000 - 978307200 + 30), ...doubleWords(2), 0, 3, FIRST, context);
+  const timer = await x.f('_CFRunLoopTimerCreate', 0, ...doubleWords(Date.now() / 1000 - 978307200 + 30), ...doubleWords(2), 0, 3, FIRST, context);
   assert.equal(await x.f('_CFRunLoopTimerDoesRepeat', timer), 1);
   assert.equal(await x.f('_CFRunLoopTimerGetOrder', timer), 3);
   assert.equal(doubleFromBigInt(await x.f('_CFRunLoopTimerGetTolerance', timer)), 0);
-  await x.f('_CFRunLoopTimerSetTolerance', timer, 0, ...doubleWords(0.25));
+  await x.f('_CFRunLoopTimerSetTolerance', timer, ...doubleWords(0.25));
   assert.equal(doubleFromBigInt(await x.f('_CFRunLoopTimerGetTolerance', timer)), 0.25);
   const out = x.heap.zero(20);
   await x.f('_CFRunLoopTimerGetContext', timer, out);
@@ -170,7 +170,7 @@ test('CFRunLoopTimer tracks its modes, order, tolerance and repeat flag', async 
 
 test('CFRunLoopTimerCreateWithHandler calls its block with the timer', async t => {
   const x = await setup(t), handler = x.block(TIMER_BLOCK);
-  const timer = await x.f('_CFRunLoopTimerCreateWithHandler', 0, 0, ...doubleWords(0), ...doubleWords(0), 0, 0, handler);
+  const timer = await x.f('_CFRunLoopTimerCreateWithHandler', 0, ...doubleWords(0), ...doubleWords(0), 0, 0, handler);
   assert.notEqual(timer, 0);
   assert.equal(await x.f('_CFRunLoopTimerDoesRepeat', timer), 0);
   await x.send(timer, 'fire');

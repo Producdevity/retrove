@@ -29,25 +29,25 @@ test('CFRunLoop lists its modes and reports the sources registered in them', asy
 test('CFRunLoopTimer fires its callout with the timer and info, then releases the info', async t => {
   const x = await setup(t), context = x.heap.zero(20);
   x.write(context + 4, INFO); x.write(context + 12, RELEASE);
-  const timer = await x.f('_CFRunLoopTimerCreate', 0, 0, ...doubleWords(0), ...doubleWords(0), 0, 0, CALLOUT, context);
+  const timer = await x.f('_CFRunLoopTimerCreate', 0, ...doubleWords(0), ...doubleWords(0), 0, 0, CALLOUT, context);
   assert.notEqual(timer, 0);
   assert.equal(await x.f('_CFRunLoopTimerIsValid', timer), 1);
   assert.equal(await x.f('_CFGetTypeID', timer), await x.f('_CFRunLoopTimerGetTypeID'));
   await x.send(timer, 'fire');
   assert.deepEqual(x.calls.filter(([pc]) => pc === CALLOUT).map(([, ...rest]) => rest.slice(0, 2)), [[timer, INFO]]);
   assert.equal(await x.f('_CFRunLoopTimerIsValid', timer), 0);
-  assert.equal(await x.f('_CFRunLoopTimerCreate', 0, 0, ...doubleWords(0), ...doubleWords(0), 0, 0, 0, 0), 0);
+  assert.equal(await x.f('_CFRunLoopTimerCreate', 0, ...doubleWords(0), ...doubleWords(0), 0, 0, 0, 0), 0);
 });
 
 test('CFRunLoopTimer repeats and reschedules from the interval and next fire date', async t => {
   const x = await setup(t), context = x.heap.zero(20);
-  const timer = await x.f('_CFRunLoopTimerCreate', 0, 0, ...doubleWords(0), ...doubleWords(2.5), 0, 0, CALLOUT, context);
+  const timer = await x.f('_CFRunLoopTimerCreate', 0, ...doubleWords(0), ...doubleWords(2.5), 0, 0, CALLOUT, context);
   assert.equal(doubleFromBigInt(await x.f('_CFRunLoopTimerGetInterval', timer)), 2.5);
   await x.send(timer, 'fire');
   await x.send(timer, 'fire');
   assert.equal(x.calls.filter(([pc]) => pc === CALLOUT).length, 2);
   assert.equal(await x.f('_CFRunLoopTimerIsValid', timer), 1);
-  await x.f('_CFRunLoopTimerSetNextFireDate', timer, 0, ...doubleWords(5));
+  await x.f('_CFRunLoopTimerSetNextFireDate', timer, ...doubleWords(5));
   const next = doubleFromBigInt(await x.f('_CFRunLoopTimerGetNextFireDate', timer));
   assert.ok(Math.abs(next - 5) < 1);
   await x.f('_CFRunLoopTimerInvalidate', timer);

@@ -6,7 +6,7 @@ const WIDE_BITS = 64;
 const DOUBLE_BYTES = 8;
 const bits = new DataView(new ArrayBuffer(DOUBLE_BYTES));
 
-/** The 64-bit argument starting at word i (the pair is aligned to an even register). */
+/** The 64-bit argument starting at word i; the iOS ABI does not align the pair to an even register. */
 export const u64 = (a: Argument, i: number): bigint =>
   BigInt(a(i) >>> 0) | (BigInt(a(i + 1) >>> 0) << HIGH_WORD);
 export const i64 = (a: Argument, i: number): bigint => BigInt.asIntN(WIDE_BITS, u64(a, i));

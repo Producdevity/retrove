@@ -113,7 +113,7 @@ describe("two- and three-argument libm", () => {
     expect(f("nextafter", 1, 2)).toBe(1 + 2 ** -23);
     expect(f("nextafter", 0, 1)).toBe(2 ** -149);
     expect(f("nextafter", -1, 0)).toBe(-1 + 2 ** -24);
-    expect(asFloat(run("nexttowardf", [...single(1), 0, ...double(2)]))).toBe(1 + 2 ** -23);
+    expect(asFloat(run("nexttowardf", [...single(1), ...double(2)]))).toBe(1 + 2 ** -23);
   });
 
   test("complex parts are read from consecutive argument slots", () => {
