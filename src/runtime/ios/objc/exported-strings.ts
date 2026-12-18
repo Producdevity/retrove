@@ -17,7 +17,7 @@ import { LocationSymbols } from "../services/core-location";
 import { EventSymbols } from "../services/event-kit";
 import { AdSymbols } from "../services/iad";
 import { UniformTypeSymbols } from "../services/uniform-types";
-import { AnimationSymbols } from "../uikit/animation/layer-animations";
+import { AnimationSymbols } from "../uikit/animation/animation-state";
 import { CoreAnimationSymbols } from "../uikit/animation/core-animation-symbols";
 import { TimingSymbols } from "../uikit/animation/timing-functions";
 import { TransitionSymbols } from "../uikit/animation/transitions";

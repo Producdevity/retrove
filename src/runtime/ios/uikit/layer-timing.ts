@@ -1,6 +1,6 @@
 import { doubleBits, doubleFromBits, floatBits, floatFromBits } from "../abi/scalars";
 import type { FoundationHost } from "../objc/host";
-import { AnimationSymbols } from "./animation/layer-animations";
+import { AnimationSymbols } from "./animation/animation-state";
 
 const CLASS = "CALayer";
 export interface LayerTiming {

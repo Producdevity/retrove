@@ -2,7 +2,7 @@ import { expect, test } from "vite-plus/test";
 import { floatBits } from "../../abi/scalars";
 import type { HostMethod } from "../../objc/host";
 import { installBasicAnimations } from "./basic";
-import { AnimationSymbols } from "./layer-animations";
+import { AnimationSymbols } from "./animation-state";
 import type { PresentedLayer } from "./presentation";
 import { LINEAR } from "./timing-functions";
 

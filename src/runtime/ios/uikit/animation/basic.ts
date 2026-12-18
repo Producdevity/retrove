@@ -1,5 +1,6 @@
 import { doubleBits, doubleFromBits, floatBits, floatFromBits } from "../../abi/scalars";
-import { AnimationSymbols, LayerAnimations, ObjectValue } from "./layer-animations";
+import { AnimationSymbols, ObjectValue } from "./animation-state";
+import { LayerAnimations } from "./layer-animations";
 import { installAnimationExtras, type ExtrasAnimationHost } from "./animation-extras";
 
 const AnimationClass = {

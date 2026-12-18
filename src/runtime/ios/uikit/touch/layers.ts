@@ -110,6 +110,7 @@ function installAnimations(
       now: helpers.now,
     }),
   );
+  services.basicAnimations.get().track = () => services.transactions.get().track();
   installTransitions(uiHost, services.basicAnimations.get());
 }
 
