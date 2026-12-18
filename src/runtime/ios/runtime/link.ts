@@ -13,6 +13,7 @@ import type { FrameworkLayer, GraphicsWords } from "./framework-imports";
 import type { ImportContext, SystemLayer } from "./guest-imports";
 import type { HostCalls } from "./host-calls";
 import { GATE_BYTES, GATES, RETURN, type HostFunction } from "./host-gates";
+import { importTarget } from "./import-target";
 import { hex, label } from "./snapshot";
 
 const ARM_GATE_LOOP = 0xeafffffe;
@@ -24,10 +25,6 @@ const STACK_SIZE = GuestLayout.StackTop - GuestLayout.StackBottom;
 const Register = { Ip: 12, Sp: 13 } as const;
 const BINDER_OFFSET = 4;
 const BINDER_FRAME = 8;
-/** Unmapped pages for unresolved eager imports, so a dereference faults at its first use. */
-const DEFERRED_BASE = 0x80000000;
-const DEFERRED_PAGE = 4096;
-const MAX_DEFERRED = 65536;
 const LISTED_UNSUPPORTED = 40;
 
 type Functions = Map<string, HostFunction | undefined>;
@@ -158,23 +155,9 @@ function importLookup(context: ImportContext, layers: Layers): ImportLookup {
 function loadImage(context: ImportContext, lookup: ImportLookup, memory: MachOMemory): LoadedImage {
   const { image, gates, report } = context,
     { deferred } = report.state;
-  return loadMachO(image, memory, (b: Binding) => {
-    const { address, host } = lookup.find(b.name);
-    if (address !== null && address !== undefined) return address;
-    if (!host && b.weak) return null;
-    // Lazy slots are callable. Unknown eager symbols may instead be data. Give
-    // each a unique unmapped page so a dereference faults at the first use.
-    if (!host && b.mode !== "lazy") {
-      let page = deferred.get(b.name);
-      if (page === undefined) {
-        if (deferred.size >= MAX_DEFERRED) throw Error("Too many unresolved eager imports");
-        page = DEFERRED_BASE + deferred.size * DEFERRED_PAGE;
-        deferred.set(b.name, page);
-      }
-      return page;
-    }
-    return gates.hostGate(b, host);
-  });
+  return loadMachO(image, memory, (b: Binding) =>
+    importTarget(b, { ...lookup.find(b.name), gate: gates.hostGate, deferred }),
+  );
 }
 
 /** Links the executable into guest memory and lays out the startup stack. */
