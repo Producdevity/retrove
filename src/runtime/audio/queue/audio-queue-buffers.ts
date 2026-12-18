@@ -10,6 +10,7 @@ import {
   FORMAT_BYTES,
 } from "./audio-queue-format";
 import { QueueStatus, recycled } from "./audio-queue-state";
+import { nextStartFrames } from "./audio-queue-timing";
 import type { AudioQueue } from "./audio-queue-state";
 
 export type QueueImport = (args: GuestArguments) => number | Promise<number>;
@@ -55,19 +56,45 @@ function allocate(context: QueueContext, args: GuestArguments, described: boolea
   return 0;
 }
 
-function enqueue(context: QueueContext, args: GuestArguments): number {
-  const queue = context.queues.get(args(0)),
-    pointer = args(1),
-    buffer = queue?.buffers.get(pointer);
+export interface Placement {
+  trimStart: number;
+  trimEnd: number;
+  /** Timeline frame the audio should begin at, when the caller names one. */
+  startFrame: number | undefined;
+  now: number | undefined;
+}
+const IMMEDIATE: Placement = { trimStart: 0, trimEnd: 0, startFrame: undefined, now: undefined };
+const MAX_PADDING_SECONDS = 60;
+
+/** Queues a buffer; the audio is decoded now, so Prime has nothing left to wait for. */
+export function enqueueBuffer(
+  context: QueueContext,
+  queue: AudioQueue | undefined,
+  pointer: number,
+  placement: Placement = IMMEDIATE,
+): number {
+  const buffer = queue?.buffers.get(pointer);
   if (!queue || !buffer) return QueueStatus.InvalidBuffer;
   if (queue.active.has(pointer)) return QueueStatus.AlreadyEnqueued;
   const length = read32(context.cpu, pointer + Header.Length);
   if (!length) return QueueStatus.EmptyBuffer;
   if (length > buffer.cap) return QueueStatus.Invalid;
-  const samples = decodeSamples(queue.f, context.cpu.read(buffer.data, length), queue.ima);
-  if (!samples?.length) return QueueStatus.Codec;
+  const decoded = decodeSamples(queue.f, context.cpu.read(buffer.data, length), queue.ima);
+  if (!decoded?.length) return QueueStatus.Codec;
+  const { channels } = queue.f,
+    kept = decoded.length / channels - placement.trimStart - placement.trimEnd;
+  if (kept <= 0) return QueueStatus.EmptyBuffer;
+  const next = nextStartFrames(queue, placement.now),
+    padding = placement.startFrame === undefined ? 0 : Math.round(placement.startFrame) - next;
+  const silence = Math.max(0, Math.min(padding, queue.f.rate * MAX_PADDING_SECONDS)),
+    samples = new Float32Array((silence + kept) * channels);
+  samples.set(
+    decoded.subarray(placement.trimStart * channels, (placement.trimStart + kept) * channels),
+    silence * channels,
+  );
   queue.items.push({ p: pointer, samples, pos: 0 });
   queue.active.add(pointer);
+  queue.clock.enqueued += silence + kept;
   return 0;
 }
 
@@ -129,7 +156,7 @@ export function bufferImports(context: QueueContext): Record<string, QueueImport
     _AudioQueueAllocateBuffer: (args) => allocate(context, args, false),
     _AudioQueueAllocateBufferWithPacketDescriptions: (args) => allocate(context, args, true),
     _AudioQueueSetOfflineRenderFormat: (args) => setOfflineFormat(context, args),
-    _AudioQueueEnqueueBuffer: (args) => enqueue(context, args),
+    _AudioQueueEnqueueBuffer: (args) => enqueueBuffer(context, queues.get(args(0)), args(1)),
     _AudioQueueFreeBuffer: (args) => {
       const queue = queues.get(args(0)),
         pointer = args(1);

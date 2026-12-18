@@ -1,6 +1,7 @@
 import type { IMA4Decoder } from "../codecs/ima4";
 import type { GuestCall } from "../guest-host";
 import type { PcmCodec, QueueFormat } from "./audio-queue-format";
+import type { QueueClock } from "./audio-queue-timing";
 
 export const QueueStatus = {
   Memory: -108,
@@ -53,6 +54,7 @@ export interface AudioQueue {
   stopping: boolean;
   disposing: boolean;
   time: number;
+  clock: QueueClock;
   output: GainNode | undefined;
   offline: { format: QueueFormat; codec: PcmCodec } | null;
   cookie: Uint8Array | undefined;
@@ -79,6 +81,13 @@ export function discard(queue: AudioQueue): void {
   queue.ended = [];
   queue.active.clear();
   queue.time = 0;
+}
+
+/** Empties the queue and returns the buffers it held, for their callbacks. */
+export function flushed(queue: AudioQueue): QueueItem[] {
+  const pending = [...queue.ended, ...queue.scheduled.values(), ...queue.items];
+  discard(queue);
+  return pending;
 }
 
 /** Web Audio sources cannot pause, so scheduled buffers return to the queue and replay on start. */

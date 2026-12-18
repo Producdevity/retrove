@@ -3,6 +3,7 @@ import { write32 } from "../../memory/guest-memory";
 import type { GuestArguments } from "../../ios/objc/host";
 import { IMA4Decoder } from "../codecs/ima4";
 import type { AudioContextSource, GuestCall, GuestHeap } from "../guest-host";
+import { controlImports } from "./audio-queue-control";
 import { bufferImports } from "./audio-queue-buffers";
 import type { QueueContext, QueueImport } from "./audio-queue-buffers";
 import {
@@ -13,6 +14,7 @@ import {
   queueFormat,
   validFormat,
 } from "./audio-queue-format";
+import { newClock, pauseClock, resetClock, startClock } from "./audio-queue-timing";
 import { notifyRunning, propertyImports } from "./audio-queue-properties";
 import { discard, QueueStatus, recycled, startNode, suspend } from "./audio-queue-state";
 import type { AudioQueue } from "./audio-queue-state";
@@ -51,6 +53,7 @@ function newOutput(context: QueueContext, args: GuestArguments, next: () => numb
     stopping: false,
     disposing: false,
     time: 0,
+    clock: newClock(),
     output: undefined,
     offline: null,
     cookie: undefined,
@@ -102,12 +105,14 @@ function transportImports(
       if (!queue.offline && (!current || current.state === "closed")) return QueueStatus.NoDevice;
       queue.started = true;
       queue.stopping = false;
+      startClock(queue, current?.currentTime ?? 0);
       return 0;
     }),
     _AudioQueueStop: withQueue((queue, args) => {
       if (args(1)) {
         discard(queue);
         queue.started = false;
+        resetClock(queue, undefined);
       } else {
         queue.stopping = true;
         if (!queue.active.size) queue.started = false;
@@ -115,6 +120,7 @@ function transportImports(
       return 0;
     }),
     _AudioQueuePause: withQueue((queue) => {
+      pauseClock(queue, audio()?.currentTime ?? 0);
       suspend(queue);
       return 0;
     }),
@@ -152,6 +158,7 @@ export function audioQueues(
   const funcs: Record<string, QueueImport> = {
     _AudioQueueNewOutput: (args) => newOutput(context, args, () => ++serial),
     ...bufferImports(context),
+    ...controlImports(context, audio),
     ...parameterImports(context),
     ...propertyImports(context),
     ...transportImports(context, audio, dispose),
@@ -159,7 +166,10 @@ export function audioQueues(
   async function service(queue: AudioQueue): Promise<void> {
     for (const item of queue.ended.splice(0)) await recycled(callGuest, queue, item);
     if (queue.disposing && !queue.active.size) return dispose(queue);
-    if (queue.stopping && !queue.active.size) queue.started = false;
+    if (queue.stopping && !queue.active.size && queue.started) {
+      queue.started = false;
+      resetClock(queue, undefined);
+    }
     await notifyRunning(callGuest, queue);
     if (!queue.started || queue.offline) return;
     const current = audio();
