@@ -8,11 +8,7 @@ interface EnumeratorState {
 }
 
 export function installEnumerators(ctx: FoundationContext): void {
-  const { method, hostClass, h, state, ipa, text } = ctx;
-  method("NSBundle", false, "infoDictionary", () => h.property(ipa.info));
-  method("NSBundle", false, "objectForInfoDictionaryKey:", (_, args) =>
-    h.property(ipa.info[text(args(0))]),
-  );
+  const { method, hostClass, h, state } = ctx;
   hostClass("NSEnumerator", "NSObject");
   const enumerators = new Map<number, EnumeratorState>();
   const lookupEnumerator = (self: number): EnumeratorState => {

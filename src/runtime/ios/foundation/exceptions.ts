@@ -39,7 +39,25 @@ export const ExceptionName = {
 export const ExceptionSymbols: Readonly<Record<string, string>> = Object.fromEntries(
   Object.values(ExceptionName).map((name) => [`_${name}`, name]),
 );
+/** Raises a guest-catchable exception; the result must be returned from the host method. */
+export type RaiseException = (name: string, reason: string) => Promise<HostResult>;
+export interface ExceptionRaiser {
+  send(self: number, selector: string, args: number[]): Promise<HostResult>;
+  string(value: string): number;
+  classPointer(name: string): number;
+}
 const CLASS = "NSException";
+const FORMAT_OBJECT = "%@";
+
+/** Builds a raiser that goes through +[NSException raise:format:], as guest code would. */
+export function exceptionRaiser(host: ExceptionRaiser): RaiseException {
+  return (name, reason) =>
+    host.send(host.classPointer(CLASS), "raise:format:", [
+      host.string(name),
+      host.string(FORMAT_OBJECT),
+      host.string(reason),
+    ]);
+}
 const HANDLER = "NSAssertionHandler";
 /** Argument positions of the file, line and description format in each failure handler. */
 const Assertion = {

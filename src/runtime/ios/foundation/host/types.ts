@@ -10,6 +10,7 @@ import type {
 import type { Diagnostic, IpaArchive } from "../../package/ipa";
 import { Late } from "../../late";
 import type { installDates } from "../dates";
+import type { RaiseException } from "../exceptions";
 import type { FastEnumeration } from "../fast-enumeration";
 import type { installDecimalNumbers } from "../decimal/bindings";
 import type { NumericValue } from "../numbers";
@@ -71,7 +72,7 @@ export interface FoundationParams {
   array: (values: number[], mutable?: boolean) => number;
   items: (pointer: number) => number[];
   threads?: ThreadService | undefined;
-  ipa: Pick<IpaArchive, "info" | "bundlePath">;
+  ipa: Pick<IpaArchive, "info" | "bundlePath" | "executablePath" | "has" | "read">;
   isKind: (pointer: number, className: string) => boolean;
   getDispatch: () => DispatchService | undefined;
   callBlock: (entry: number, args: number[]) => Promise<HostResult>;
@@ -137,6 +138,8 @@ export interface Helpers {
   readonly uuidString: (pointer: number) => string;
   readonly forgetUUID: (pointer: number) => void;
   readonly entries: (pointer: number) => [number, number][];
+  /** Raises a guest-catchable exception; return its result from the host method. */
+  readonly raise: RaiseException;
 }
 export interface FoundationContext extends FoundationBase {
   readonly h: Helpers;

@@ -1,5 +1,4 @@
 import { parsePlist } from "../../formats/plist/index";
-import { parseStat, STAT_BYTES } from "../libc/file-metadata";
 import { writeArchiveFile } from "./archives/file-writer";
 import { installDirectoryEnumerator } from "./directory-enumerator";
 import { ERROR_INSTANCE_BYTES, installErrors } from "./errors";
@@ -13,9 +12,12 @@ import { installMoveAndLinks } from "./files/manager-links";
 import { installFileStreams } from "./files/streams";
 import { installDirectoryMethods } from "./files/manager-directories";
 import { installItemMethods } from "./files/manager-items";
+import { installManagerExtras } from "./files/manager-extras";
 import { installPathMethods } from "./files/manager-paths";
+import { installManagerUrls } from "./files/manager-urls";
 import type { FileManagerHost, FileObjects } from "./files/types";
 import { installPropertyListFiles } from "./files/property-list-files";
+import { installUrlValues } from "./files/url-values";
 import { installVolume } from "./files/volume";
 import { installPropertyListSerialization } from "./property-list-serialization";
 import {
@@ -23,7 +25,6 @@ import {
   installStringFiles,
   installStringWrites,
 } from "./string-files";
-import { installUrlResources } from "./url-resources";
 
 export type { FileManagerHost, FileObjects } from "./files/types";
 const DATA_POINTER_OFFSET = 4;
@@ -48,7 +49,6 @@ function installFileManager(files: HostFiles): void {
 
 function installAttributes(files: HostFiles): void {
   const { host } = files;
-  const { cpu, heap } = host;
   installFileAttributes({
     ...host,
     error: files.makeError,
@@ -57,23 +57,7 @@ function installAttributes(files: HostFiles): void {
   installFileAttributeReader({
     ...host,
     error: files.makeError,
-    stat: async (path) => {
-      const scratch = heap.zero(STAT_BYTES),
-        pointer = heap.string(path);
-      try {
-        return (await files.invoke("_stat", pointer, scratch)) === 0
-          ? parseStat(cpu.read(scratch, STAT_BYTES))
-          : files.errno();
-      } finally {
-        heap.free(pointer);
-        heap.free(scratch);
-      }
-    },
-  });
-  installUrlResources({
-    ...host,
-    stat: async (path) => ((await files.stat(host.utf8(path), 0)) ? 0 : files.errno()),
-    error: files.makeError,
+    stat: (path) => files.status(path),
   });
 }
 
@@ -137,6 +121,7 @@ export function fileManager(host: FileManagerHost): FileObjects {
   installFileHandles(files);
   installFileStreams(files);
   installVolume(files);
+  installUrlValues(files);
   installDirectoryMethods(files);
   installDirectoryEnumerator({
     ...host,
@@ -146,6 +131,8 @@ export function fileManager(host: FileManagerHost): FileObjects {
   const contents = installFileReaders(files);
   installItemMethods(files);
   installMoveAndLinks(files);
+  installManagerExtras(files);
+  installManagerUrls(files);
   const writer = archiveWriter(files);
   installDataWrites(files, writer);
   return {

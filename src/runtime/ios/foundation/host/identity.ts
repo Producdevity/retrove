@@ -15,3 +15,7 @@ export function vendorIdentifierKey(ipa: FoundationParams["ipa"]): string {
 export function cloudStoreKey(ipa: FoundationParams["ipa"]): string {
   return preferenceDomain(ipa) + GuestStorageKey.CloudSuffix;
 }
+/** Where the persistent domain of a defaults suite is saved. */
+export function suitePreferencesKey(ipa: FoundationParams["ipa"], suite: string): string {
+  return preferenceDomain(ipa) + GuestStorageKey.SuiteInfix + suite;
+}

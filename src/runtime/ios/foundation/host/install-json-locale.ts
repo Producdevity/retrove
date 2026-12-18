@@ -1,5 +1,4 @@
 import { Argument } from "../../objc/host";
-import { localeComponent } from "../locale-components";
 import { ErrorField } from "../errors";
 import {
   ErrorDomain,
@@ -53,7 +52,13 @@ export function installNullAndJson(ctx: FoundationContext): void {
   });
 }
 
-export function installLocales(ctx: FoundationContext): void {
+export interface Locales {
+  /** The ICU identifier of an NSLocale; nil is the current locale. */
+  identifier: (pointer: number) => string;
+  current: () => number;
+}
+
+export function installLocales(ctx: FoundationContext): Locales {
   const { method, hostClass, h, string, text, alloc, autorelease } = ctx;
   hostClass("NSLocale", "NSObject");
   const identifier = () => h.primaryLanguage().replaceAll("-", "_");
@@ -77,10 +82,8 @@ export function installLocales(ctx: FoundationContext): void {
   for (const name of ["systemLocale", "autoupdatingCurrentLocale"]) {
     method("NSLocale", true, name, h.singleton("NSLocale"));
   }
-  method("NSLocale", false, "objectForKey:", (self, args) => {
-    const value = args(0)
-      ? localeComponent(localeIds.get(self) ?? identifier(), text(args(0)))
-      : undefined;
-    return value === undefined ? 0 : string(value);
-  });
+  return {
+    identifier: (pointer) => (pointer ? (localeIds.get(pointer) ?? identifier()) : identifier()),
+    current: h.singleton("NSLocale"),
+  };
 }

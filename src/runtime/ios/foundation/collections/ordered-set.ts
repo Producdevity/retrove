@@ -1,5 +1,6 @@
-import { Argument } from "../../objc/host";
+import { Argument, type HostResult } from "../../objc/host";
 import { callImplementation } from "../../objc/registrars";
+import { ExceptionName } from "../exceptions";
 import type { FoundationContext } from "../host/types";
 import { copies, positionOf } from "./members";
 
@@ -121,7 +122,11 @@ function installOrderedSetEdits(
     ctx.autorelease(ctx.alloc(cls)),
   );
   method(MUTABLE_ORDERED_SET, false, "addObject:", async (self, args) => {
-    if (!args(Argument.First)) throw new Error("Adding nil to NSMutableOrderedSet");
+    if (!args(Argument.First))
+      return ctx.h.raise(
+        ExceptionName.InvalidArgument,
+        "*** -[NSMutableOrderedSet addObject:]: object cannot be nil",
+      );
     await addAll(self, [args(Argument.First)]);
   });
   for (const selector of ["addObjectsFromArray:", "unionSet:", "unionOrderedSet:"])
@@ -130,14 +135,28 @@ function installOrderedSetEdits(
     });
   method(MUTABLE_ORDERED_SET, false, "insertObject:atIndex:", async (self, args) => {
     const [object, index] = [args(Argument.First), args(Argument.Second)];
-    if (!object || index > items(self).length)
-      throw new Error("Invalid NSMutableOrderedSet insertion");
+    if (!object)
+      return ctx.h.raise(
+        ExceptionName.InvalidArgument,
+        "*** -[NSMutableOrderedSet insertObject:atIndex:]: object cannot be nil",
+      );
+    if (index > items(self).length)
+      return ctx.h.raise(
+        ExceptionName.Range,
+        `*** -[NSMutableOrderedSet insertObject:atIndex:]: index ${index} beyond bounds for count ${items(self).length}`,
+      );
     if ((await positionOf(ctx, items(self), object)) < 0)
       items(self).splice(index, 0, ctx.retain(object));
   });
-  const replace = async (self: number, index: number, object: number): Promise<void> => {
+  const replace = async (self: number, index: number, object: number): Promise<HostResult> => {
     const members = items(self);
-    if (!object || index > members.length) throw new Error("Invalid NSMutableOrderedSet member");
+    if (!object || index > members.length)
+      return ctx.h.raise(
+        object ? ExceptionName.Range : ExceptionName.InvalidArgument,
+        object
+          ? `*** -[NSMutableOrderedSet replaceObjectAtIndex:withObject:]: index ${index} beyond bounds for count ${members.length}`
+          : "*** -[NSMutableOrderedSet replaceObjectAtIndex:withObject:]: object cannot be nil",
+      );
     const position = await positionOf(ctx, members, object);
     if (position >= 0 && position !== index) return;
     const [old] = members.splice(index, 1, ctx.retain(object));
@@ -153,7 +172,10 @@ function installOrderedSetEdits(
   method(MUTABLE_ORDERED_SET, false, "removeObjectsInRange:", async (self, args) => {
     const [start, count] = [args(Argument.First), args(Argument.Second)];
     if (start + count > items(self).length)
-      throw new Error("NSRangeException: range beyond NSMutableOrderedSet bounds");
+      return ctx.h.raise(
+        ExceptionName.Range,
+        `*** -[NSMutableOrderedSet removeObjectsInRange:]: range {${start}, ${count}} extends beyond bounds [0 .. ${items(self).length}]`,
+      );
     for (const object of items(self).splice(start, count)) await ctx.release(object);
   });
 }

@@ -2,8 +2,8 @@ import { readString } from "../../../memory/guest-memory";
 import type { HostFiles } from "./host-files";
 
 const SearchDirectory = { Library: 5, Documents: 9, Caches: 13, ApplicationSupport: 14 } as const;
-const USER_DOMAIN = 1;
-const DIRECTORIES = new Map<number, string>([
+export const USER_DOMAIN = 1;
+export const SEARCH_DIRECTORIES = new Map<number, string>([
   [SearchDirectory.Library, "/Library"],
   [SearchDirectory.Documents, "/Documents"],
   [SearchDirectory.Caches, "/Library/Caches"],
@@ -14,7 +14,7 @@ export function installPathMethods(files: HostFiles): void {
   const { host } = files;
   const { method, string } = host;
   method("NSFileManager", false, "URLsForDirectory:inDomains:", async (_, a) => {
-    const path = DIRECTORIES.get(a(0));
+    const path = SEARCH_DIRECTORIES.get(a(0));
     const urls =
       a(1) & USER_DOMAIN && path
         ? [await files.sendNumber(files.className("NSURL"), "fileURLWithPath:", [string(path)])]

@@ -10,7 +10,7 @@ test('NSData copies ranges out and refuses ranges past the end', async t => {
   assert.deepEqual([...x.cpu.read(await x.send(part, 'bytes'), await x.send(part, 'length'))], [2, 3, 4]);
   await x.send(data, 'getBytes:range:', out, 3, 2); assert.deepEqual([...x.cpu.read(out, 3)], [4, 5, 0]);
   await x.send(data, 'getBytes:length:', out, 99); assert.deepEqual([...x.cpu.read(out, 6)], [1, 2, 3, 4, 5, 0]);
-  await assert.rejects(async () => x.send(data, 'subdataWithRange:', 4, 2), /bounds/);
+  await assert.rejects(async () => x.send(data, 'subdataWithRange:', 4, 2), /NSRangeException.*exceeds data length/);
 });
 test('NSData without a copy uses the guest buffer and frees it only when it owns it', async t => {
   const x = await fixture(t), alloc = () => x.send(x.cls('NSData'), 'alloc');

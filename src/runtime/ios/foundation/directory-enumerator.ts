@@ -16,12 +16,26 @@ export interface DirectoryEnumeratorHost extends FoundationHost {
   list(path: string): Promise<readonly DirectoryEntry[] | undefined>;
 }
 
+/** NSDirectoryEnumerationOptions. */
+const Enumeration = { SkipsSubdirectoryDescendants: 1, SkipsHiddenFiles: 4 } as const;
+const HIDDEN_PREFIX = ".";
+const FILE_URL_CLASS = "NSURL";
+
 interface Walk {
   readonly root: string;
+  /** Yield file URLs instead of relative paths. */
+  readonly urls: boolean;
+  readonly options: number;
   /** Relative paths still to visit, deepest directory first. */
   readonly pending: DirectoryEntry[][];
   /** The directory most recently returned, until its contents are queued. */
   descend: string | undefined;
+}
+
+function visible(entries: readonly DirectoryEntry[], options: number): DirectoryEntry[] {
+  return options & Enumeration.SkipsHiddenFiles
+    ? entries.filter((entry) => !entry.name.startsWith(HIDDEN_PREFIX))
+    : [...entries];
 }
 
 function joined(parent: string, name: string): string {
@@ -34,21 +48,41 @@ export function installDirectoryEnumerator(host: DirectoryEnumeratorHost): void 
   const walks = new Map<number, Walk>();
   const relative = (entries: readonly DirectoryEntry[], parent: string) =>
     entries.map((entry) => ({ ...entry, name: joined(parent, entry.name) })).reverse();
-  host.method(MANAGER_CLASS, false, "enumeratorAtPath:", async (_, args) => {
-    const path = args(Argument.First);
+  const start = async (path: number, urls: boolean, options: number): Promise<number> => {
     const root = path ? host.text(path) : "";
     const entries = root ? await host.list(root) : undefined;
     if (!entries) return 0;
     const self = host.alloc(host.classNamed(DIRECTORY_ENUMERATOR_CLASS));
-    walks.set(self, { root, pending: [relative(entries, "")], descend: undefined });
+    walks.set(self, {
+      root,
+      urls,
+      options,
+      pending: [relative(visible(entries, options), "")],
+      descend: undefined,
+    });
     return host.autorelease(self);
-  });
+  };
+  host.method(MANAGER_CLASS, false, "enumeratorAtPath:", (_, args) =>
+    start(args(Argument.First), false, 0),
+  );
+  host.method(
+    MANAGER_CLASS,
+    false,
+    "enumeratorAtURL:includingPropertiesForKeys:options:errorHandler:",
+    async (_, args) => {
+      const url = args(Argument.First);
+      if (!url || !(await host.send(url, "isFileURL"))) return 0;
+      const path = await host.send(url, "path");
+      return typeof path === "number" ? start(path, true, args(Argument.Third)) : 0;
+    },
+  );
   host.method(DIRECTORY_ENUMERATOR_CLASS, false, "nextObject", async (self) => {
     const walk = walks.get(self);
     if (!walk) return 0;
     if (walk.descend !== undefined) {
       const children = await host.list(joined(walk.root, walk.descend));
-      if (children?.length) walk.pending.push(relative(children, walk.descend));
+      if (children?.length)
+        walk.pending.push(relative(visible(children, walk.options), walk.descend));
       walk.descend = undefined;
     }
     for (let level = walk.pending.at(-1); level; level = walk.pending.at(-1)) {
@@ -57,8 +91,13 @@ export function installDirectoryEnumerator(host: DirectoryEnumeratorHost): void 
         walk.pending.pop();
         continue;
       }
-      if (entry.directory) walk.descend = entry.name;
-      return host.autorelease(host.string(entry.name));
+      if (entry.directory && !(walk.options & Enumeration.SkipsSubdirectoryDescendants))
+        walk.descend = entry.name;
+      if (!walk.urls) return host.autorelease(host.string(entry.name));
+      return host.send(host.classNamed(FILE_URL_CLASS), "fileURLWithPath:isDirectory:", [
+        host.string(joined(walk.root, entry.name)),
+        Number(entry.directory),
+      ]);
     }
     return 0;
   });

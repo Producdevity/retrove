@@ -49,6 +49,7 @@ function fixture() {
     string: (value) => Number(value),
     write: () => {},
     selector: (value) => String(value),
+    raise: (name, reason) => Promise.reject(new Error(`${name}: ${reason}`)),
     returnType: (target, name) => types.get(`${target}:${name}`) ?? "@",
     array(values) {
       const id = next++;

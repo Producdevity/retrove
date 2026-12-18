@@ -1,6 +1,6 @@
 import { readString } from "../../../memory/guest-memory";
 import { Mode, Open } from "../../libc/files/constants";
-import { STAT_BYTES } from "../../libc/file-metadata";
+import { parseStat, STAT_BYTES, type FileStat } from "../../libc/file-metadata";
 import { ErrorField } from "../errors";
 import type { SystemValue } from "../../libc/system/types";
 import { classPointer } from "../core-foundation/types";
@@ -81,6 +81,20 @@ export class HostFiles {
         cpu.write(directory, Uint8Array.of(Number((type & Mode.TypeMask) === Mode.Directory)));
       return ok ? type : 0;
     } finally {
+      heap.free(scratch);
+    }
+  }
+  /** The file's status, or the errno from stat(2). */
+  async status(path: string): Promise<Required<FileStat> | number> {
+    const { heap, cpu } = this.host;
+    const scratch = heap.zero(STAT_BYTES);
+    const pointer = heap.string(path);
+    try {
+      return (await this.invoke("_stat", pointer, scratch)) === 0
+        ? parseStat(cpu.read(scratch, STAT_BYTES))
+        : this.errno();
+    } finally {
+      heap.free(pointer);
       heap.free(scratch);
     }
   }

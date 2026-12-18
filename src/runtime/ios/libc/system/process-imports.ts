@@ -3,6 +3,7 @@ import { Argument } from "../../objc/host";
 import { Errno } from "../files/errno";
 import { osAtomicImports, spinLockTry, spinLockUnlock } from "../os-atomics";
 import type { GuestArguments, HostWait } from "../../objc/host";
+import { GuestProcess } from "../../platform";
 import type { CallGuest, Finalizer, SystemCpu, SystemImport } from "./types";
 
 const MAX_SIGNAL = 31;
@@ -32,7 +33,7 @@ export function signalImports(
 ): Record<string, SystemImport> {
   const signals = new Map<number, number>();
   return {
-    _getpid: () => 1,
+    _getpid: () => GuestProcess.Identifier,
     _signal: (a) => {
       const number = a(0),
         handler = a(1);

@@ -10,7 +10,7 @@ import {
 } from "../threads/mutex";
 
 const SECONDS_TO_MILLISECONDS = 1000;
-interface LockHost extends FoundationHost, MutexMemory {
+export interface LockHost extends FoundationHost, MutexMemory {
   read(address: number): number;
   currentThread(): number;
   send(self: number, selector: string): Promise<HostResult>;
@@ -23,9 +23,19 @@ interface LockHost extends FoundationHost, MutexMemory {
     ) => number | MutexWait | Promise<number | MutexWait>,
   ): void;
 }
-function successful(result: number) {
+export function successful(result: number) {
   if (result !== 0) throw Error("Foundation lock operation failed: " + result);
   return 0;
+}
+/** The wall-clock millisecond at which an NSDate falls. */
+export async function deadlineOf(host: Pick<LockHost, "send">, date: number): Promise<number> {
+  const result = await host.send(date, "timeIntervalSince1970");
+  if (typeof result !== "bigint") throw Error("Invalid Foundation lock deadline");
+  const bits = new DataView(new ArrayBuffer(Float64Array.BYTES_PER_ELEMENT));
+  bits.setBigUint64(0, result, true);
+  const deadline = bits.getFloat64(0, true) * SECONDS_TO_MILLISECONDS;
+  if (!Number.isFinite(deadline)) throw Error("Invalid Foundation lock deadline");
+  return deadline;
 }
 export function installLocks(host: LockHost) {
   const mutexes = new GuestMutexes(host),
@@ -58,12 +68,7 @@ export function installLocks(host: LockHost) {
     );
     host.waitMethod(name, "lockBeforeDate:", async (self, args) => {
       const thread = host.currentThread();
-      const result = await host.send(args(Argument.First), "timeIntervalSince1970");
-      if (typeof result !== "bigint") throw Error("Invalid Foundation lock deadline");
-      const bits = new DataView(new ArrayBuffer(Float64Array.BYTES_PER_ELEMENT));
-      bits.setBigUint64(0, result, true);
-      const deadline = bits.getFloat64(0, true) * SECONDS_TO_MILLISECONDS;
-      if (!Number.isFinite(deadline)) throw Error("Invalid Foundation lock deadline");
+      const deadline = await deadlineOf(host, args(Argument.First));
       const wait = () => {
         const result = mutexes.take(self + WORD_BYTES, thread);
         if (result !== undefined) {

@@ -1,3 +1,4 @@
+import { exceptionRaiser } from "../exceptions";
 import { createCore } from "./core";
 import { createUrls } from "./helper-urls";
 import { createValues } from "./helper-values";
@@ -12,5 +13,10 @@ export function createHelpers(base: FoundationBase): Helpers {
     ...core,
     ...values,
     ...urls,
+    raise: exceptionRaiser({
+      send: base.send,
+      string: base.string,
+      classPointer: core.classPointer,
+    }),
   };
 }

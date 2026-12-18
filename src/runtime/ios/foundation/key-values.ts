@@ -1,5 +1,6 @@
 import { doubleFromBigInt, doubleWords, floatBits, floatFromBits } from "../abi/scalars";
 import { Argument, type HostResult } from "../objc/host";
+import { ExceptionName } from "./exceptions";
 import { instanceObjectOffset, storeInstanceObject } from "../objc/outlets";
 import { readString } from "../../memory/guest-memory";
 import { installKeyValueDefaults } from "./key-value-errors";
@@ -40,10 +41,9 @@ async function property(ctx: FoundationContext, self: number, key: string): Prom
 }
 
 /** The argument words for a scalar setter of the encoded type. */
-function unboxed(ctx: FoundationContext, pointer: number, type: string): number[] {
+function unboxed(ctx: FoundationContext, pointer: number, type: string): number[] | undefined {
   const value = ctx.state.numbers.get(pointer);
-  if (value === undefined)
-    throw new Error("NSInvalidArgumentException: a scalar key needs a number value");
+  if (value === undefined) return undefined;
   if (type === "f") return [floatBits(Number(value))];
   if (type === "d") return doubleWords(Number(value));
   if (WIDE_TYPES.includes(type)) {
@@ -67,6 +67,11 @@ async function setProperty(
     if (type === undefined && ctx.state.numbers.has(value))
       throw new Error(`Key-value coding does not know the type of ${key}`);
     const args = OBJECT_TYPES.includes(type ?? "@") ? [value] : unboxed(ctx, value, type ?? "");
+    if (!args)
+      return ctx.h.raise(
+        ExceptionName.InvalidArgument,
+        `[${ctx.h.description(self)} setValue:forKey:]: could not set a non-number value for the scalar key ${key}`,
+      );
     return ctx.send(self, selector, args);
   }
   const host = { ...ctx, cString: (pointer: number) => readString(ctx.cpu, pointer) };

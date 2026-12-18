@@ -1,4 +1,5 @@
 import { Argument } from "../../objc/host";
+import { ExceptionName } from "../exceptions";
 import { OperationClass, type OperationHost } from "./host";
 import { Operations } from "./state";
 import { OperationQueues } from "./queues";
@@ -70,8 +71,16 @@ function installOperationMethods(host: OperationHost, operations: Operations): v
   host.method(invocation, false, "main", (self) => operations.invoke(self));
   host.method(invocation, false, "result", (self) => {
     const operation = operations.get(self);
-    if (operation.state !== "finished") throw new Error("Invocation operation has not finished.");
-    if (operation.voidResult) throw new Error("NSInvocationOperationVoidResultException");
+    if (operation.state !== "finished")
+      return host.raise(
+        ExceptionName.InvalidArgument,
+        "*** -[NSInvocationOperation result]: operation has not finished",
+      );
+    if (operation.voidResult)
+      return host.raise(
+        "NSInvocationOperationVoidResultException",
+        "*** -[NSInvocationOperation result]: the invocation has a void return type",
+      );
     return host.autorelease(host.retain(operation.result));
   });
 }

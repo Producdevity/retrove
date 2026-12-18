@@ -1,10 +1,12 @@
 import { Argument, type FoundationHost, type GuestArguments } from "../objc/host";
+import { ExceptionName, type RaiseException } from "./exceptions";
 
 export const DataField = { Bytes: 4, Length: 8 } as const;
 interface DataHost extends Pick<FoundationHost, "method" | "alloc" | "autorelease"> {
   bytes(pointer: number): number;
   length(pointer: number): number;
   dataClass(): number;
+  raise: RaiseException;
   /** Uses the guest's own buffer, freeing it with the object when asked to. */
   adopt(source: number, length: number, pointer: number, free: boolean): number;
   create(source: number, length: number, pointer: number): number;
@@ -50,41 +52,57 @@ export function installDataFactories(host: DataHost): void {
   host.method(mutableClass, false, "increaseLengthBy:", (self, args) =>
     host.resize(self, host.length(self) + args(Argument.First)),
   );
-  const replace = (self: number, location: number, removed: number, bytes: Uint8Array): void => {
+  const replace = (self: number, location: number, removed: number, bytes: Uint8Array) => {
     const length = host.length(self),
       end = location + removed;
-    if (end > length) throw new Error("NSMutableData range outside bounds");
+    if (end > length)
+      return host.raise(
+        ExceptionName.Range,
+        `*** -[NSMutableData replaceBytesInRange:withBytes:]: range {${location}, ${removed}} exceeds data length ${length}`,
+      );
     const tail = host.read(host.bytes(self) + end, length - end).slice();
     host.resize(self, length - removed + bytes.length);
     host.write(self, location, bytes);
     host.write(self, location + bytes.length, tail);
+    return undefined;
   };
   host.method(mutableClass, false, "replaceBytesInRange:withBytes:", (self, args) => {
     const removed = args(Argument.Second);
-    replace(self, args(Argument.First), removed, host.read(args(Argument.Third), removed).slice());
+    return replace(
+      self,
+      args(Argument.First),
+      removed,
+      host.read(args(Argument.Third), removed).slice(),
+    );
   });
   host.method(mutableClass, false, "replaceBytesInRange:withBytes:length:", (self, args) => {
     const source = args(Argument.Third),
       length = args(Argument.Fourth);
     const bytes = source ? host.read(source, length).slice() : new Uint8Array(length);
-    replace(self, args(Argument.First), args(Argument.Second), bytes);
+    return replace(self, args(Argument.First), args(Argument.Second), bytes);
   });
 }
 
 function installDataRanges(host: DataHost): void {
   const dataClass = "NSData";
-  const range = (self: number, location: number, length: number): number => {
-    if (location + length > host.length(self)) throw new Error("NSData range outside bounds");
-    return host.bytes(self) + location;
-  };
+  const outside = (self: number, location: number, length: number) =>
+    location + length > host.length(self);
+  const fail = (selector: string, location: number, length: number, self: number) =>
+    host.raise(
+      ExceptionName.Range,
+      `*** -[NSData ${selector}]: range {${location}, ${length}} exceeds data length ${host.length(self)}`,
+    );
   host.method(dataClass, false, "subdataWithRange:", (self, args) => {
     const [location, length] = [args(Argument.First), args(Argument.Second)];
-    const source = range(self, location, length);
+    if (outside(self, location, length)) return fail("subdataWithRange:", location, length, self);
+    const source = host.bytes(self) + location;
     return host.autorelease(host.create(source, length, host.alloc(host.dataClass())));
   });
   host.method(dataClass, false, "getBytes:range:", (self, args) => {
     const [location, length] = [args(Argument.Second), args(Argument.Third)];
-    host.writeBytes(args(Argument.First), host.read(range(self, location, length), length));
+    if (outside(self, location, length)) return fail("getBytes:range:", location, length, self);
+    host.writeBytes(args(Argument.First), host.read(host.bytes(self) + location, length));
+    return undefined;
   });
   host.method(dataClass, false, "getBytes:length:", (self, args) => {
     const length = Math.min(args(Argument.Second), host.length(self));
