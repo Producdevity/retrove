@@ -1,4 +1,4 @@
-import { Argument } from "../../objc/host";
+import { Argument, type GuestArguments } from "../../objc/host";
 import { ExceptionName, GuestRaise } from "../exceptions";
 import type { FoundationContext } from "../host/types";
 import {
@@ -15,6 +15,7 @@ import {
 } from "./arithmetic";
 import { DecimalBehaviors, asScale } from "./behavior";
 import { MAXIMUM_MANTISSA as MANTISSA_MAXIMUM } from "./arithmetic";
+import { writeDecimal } from "./struct";
 import { decimal, parseDecimal, type DecimalValue } from "./value";
 
 const DECIMAL = "NSDecimalNumber";
@@ -136,7 +137,17 @@ class DecimalOperations {
     method(DECIMAL, true, "minimumDecimalNumber", bound(true));
   }
   private installComparison(): void {
-    const { method } = this.ctx;
+    const { method, structureMethod, read, write } = this.ctx;
+    structureMethod(
+      "NSNumber",
+      false,
+      "decimalValue",
+      Object.assign(
+        (self: number, _args: GuestArguments, destination: number) =>
+          writeDecimal({ read, write }, destination, this.operand(self, "decimalValue")),
+        { stret: true as const },
+      ),
+    );
     method(DECIMAL, false, "compare:", (self, args) => {
       const other = args(Argument.First);
       if (!other) throw new GuestRaise(ExceptionName.InvalidArgument, "compare: operand is nil");

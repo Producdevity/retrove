@@ -28,7 +28,7 @@ const absolute = (value: bigint): bigint => (value < ZERO ? -value : value);
 const pow10 = (exponent: number): bigint => TEN ** BigInt(exponent);
 
 /** Divides by 10^digits, rounding the quotient as `mode` says; `inexact` reports a discarded remainder. */
-function shift(
+export function shift(
   coefficient: bigint,
   digits: number,
   mode: number,

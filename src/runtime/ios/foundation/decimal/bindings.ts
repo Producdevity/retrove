@@ -1,5 +1,6 @@
 import type { FoundationHost, GuestArguments } from "../../objc/host";
 import type { NumericValue } from "../numbers";
+import { DECIMAL_WORDS, decimalFromWords } from "./struct";
 import { decimal, decimalInteger, decimalText, parseDecimal } from "./value";
 import type { DecimalValue } from "./value";
 const DECIMAL_CLASS = "NSDecimalNumber";
@@ -14,6 +15,36 @@ function mantissa(args: GuestArguments): DecimalValue | undefined {
   const value = BigInt(args(0) >>> 0) | (BigInt(args(1) >>> 0) << BigInt(Word.Bits));
   const exponent = Number(BigInt.asIntN(Word.Short, BigInt(args(MantissaArgument.Exponent))));
   return decimal(args(MantissaArgument.Negative) ? -value : value, exponent);
+}
+type Initialize = (pointer: number, value: DecimalValue | undefined) => number;
+/** The decimalNumberWith… factories and their init… counterparts. */
+function installInitializers(host: DecimalHost, initialize: Initialize): void {
+  const define = (
+    factory: boolean,
+    suffix: string,
+    read: (args: GuestArguments) => DecimalValue | undefined,
+  ) =>
+    host.method(
+      DECIMAL_CLASS,
+      factory,
+      (factory ? "decimalNumber" : "init") + suffix,
+      (receiver, args) => {
+        const pointer = initialize(factory ? host.alloc(receiver) : receiver, read(args));
+        return factory ? host.autorelease(pointer) : pointer;
+      },
+    );
+  for (const factory of [true, false]) {
+    for (const localized of [true, false])
+      define(factory, "WithString:" + (localized ? "locale:" : ""), (args) => {
+        if (localized && args(1))
+          throw new Error("NSDecimalNumber localized parsing is not implemented.");
+        return args(0) ? parseDecimal(host.text(args(0))) : undefined;
+      });
+    define(factory, "WithMantissa:exponent:isNegative:", mantissa);
+    define(factory, "WithDecimal:", (args) =>
+      decimalFromWords(Array.from({ length: DECIMAL_WORDS }, (_, index) => args(index))),
+    );
+  }
 }
 export function installDecimalNumbers(host: DecimalHost): {
   text(pointer: number): string | undefined;
@@ -31,28 +62,7 @@ export function installDecimalNumbers(host: DecimalHost): {
     host.set(pointer, Number(decimalText(value)));
     return pointer;
   };
-  for (const factory of [true, false]) {
-    for (const localized of [true, false]) {
-      const selector =
-        (factory ? "decimalNumber" : "init") + "WithString:" + (localized ? "locale:" : "");
-      host.method(DECIMAL_CLASS, factory, selector, (receiver, args) => {
-        if (localized && args(1))
-          throw new Error("NSDecimalNumber localized parsing is not implemented.");
-        const value = args(0) ? parseDecimal(host.text(args(0))) : undefined;
-        const pointer = initialize(factory ? host.alloc(receiver) : receiver, value);
-        return factory ? host.autorelease(pointer) : pointer;
-      });
-    }
-    host.method(
-      DECIMAL_CLASS,
-      factory,
-      (factory ? "decimalNumber" : "init") + "WithMantissa:exponent:isNegative:",
-      (receiver, args) => {
-        const pointer = initialize(factory ? host.alloc(receiver) : receiver, mantissa(args));
-        return factory ? host.autorelease(pointer) : pointer;
-      },
-    );
-  }
+  installInitializers(host, initialize);
   for (const [selector, value] of [
     ["zero", decimal(BigInt(0), 0)],
     ["one", decimal(BigInt(1), 0)],
