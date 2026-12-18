@@ -36,6 +36,22 @@ test('ordered sets drop duplicates and keep insertion order',async t=>{
  assert.equal(await x.send(set,'containsObject:',await str('b')),1);await x.send(set,'removeObjectAtIndex:',1);assert.deepEqual(await texts(set),['c','a']);
  const minus=await x.send(x.cls('NSMutableSet'),'setWithArray:',set);await x.send(minus,'minusSet:',await x.send(x.cls('NSSet'),'setWithArray:',await array([await str('c')])));assert.equal(await x.send(minus,'count'),1);
 });
+test('ordered sets intersect, subtract, reverse, sort ranges and move indexed members',async t=>{
+ const {x,block,str,array,texts,text}=await setup(t,async([,a,b],x)=>x.send(a,'compare:',b));
+ const make=async(...names)=>x.send(x.cls('NSMutableOrderedSet'),'orderedSetWithArray:',await array(await Promise.all(names.map(str))));
+ const set=await make('d','b','a','c'),other=await make('a','b','z');
+ assert.equal(await x.send(set,'intersectsOrderedSet:',other),1);assert.equal(await x.send(other,'isSubsetOfOrderedSet:',set),0);
+ assert.equal(await x.send(await make('a','b'),'isSubsetOfOrderedSet:',set),1);
+ assert.deepEqual(await texts(await x.send(set,'reversedOrderedSet')),['c','a','b','d']);
+ await x.send(set,'sortRange:options:usingComparator:',1,3,0,block);assert.deepEqual(await texts(set),['d','a','b','c']);
+ const indexes=await x.send(x.cls('NSMutableIndexSet'),'indexSet');await x.send(indexes,'addIndex:',0);await x.send(indexes,'addIndex:',2);
+ await x.send(set,'moveObjectsAtIndexes:toIndex:',indexes,2);assert.deepEqual(await texts(set),['a','c','d','b']);
+ await x.send(set,'minusOrderedSet:',other);assert.deepEqual(await texts(set),['c','d']);
+ await x.send(set,'intersectSet:',await x.send(x.cls('NSSet'),'setWithArray:',await array([await str('d')])));assert.deepEqual(await texts(set),['d']);
+ const ranged=await x.send(await x.send(x.cls('NSOrderedSet'),'alloc'),'initWithArray:range:copyItems:',await array([await str('p'),await str('q'),await str('r')]),1,2,1);
+ assert.deepEqual(await texts(ranged),['q','r']);
+ assert.equal(await text(await x.send(ranged,'description')),'{(\n    q,\n    r\n)}');
+});
 test('predicates compare key paths, text and lists',async t=>{
  const {x,str,array,texts,number}=await setup(t),item=async(name,age)=>{const map=await x.send(x.cls('NSMutableDictionary'),'dictionary');await x.send(map,'setObject:forKey:',await str(name),await str('name'));await x.send(map,'setObject:forKey:',await number(age),await str('age'));return map;};
  const people=await array([await item('Anna',30),await item('bob',20),await item('Carl',40)]);

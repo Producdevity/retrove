@@ -67,7 +67,8 @@ export function describeCollection(d: Describer, pointer: number, level = 0): st
       "}",
       ";",
     );
-  const members = d.isKind(pointer, "NSArray") || d.isKind(pointer, "NSSet");
+  const unordered = d.isKind(pointer, "NSSet") || d.isKind(pointer, "NSOrderedSet");
+  const members = unordered || d.isKind(pointer, "NSArray");
   if (!members) return undefined;
   const text = lines(
     d.items(pointer).map((member) => element(d, member, level + 1)),
@@ -75,5 +76,5 @@ export function describeCollection(d: Describer, pointer: number, level = 0): st
     ")",
     ",",
   );
-  return d.isKind(pointer, "NSSet") ? `{${text}}` : text;
+  return unordered ? `{${text}}` : text;
 }

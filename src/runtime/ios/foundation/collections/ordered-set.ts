@@ -3,6 +3,7 @@ import { callImplementation } from "../../objc/registrars";
 import { ExceptionName } from "../exceptions";
 import type { FoundationContext } from "../host/types";
 import { copies, positionOf } from "./members";
+import { installOrderedSetExtras } from "./ordered-set-extras";
 
 const ORDERED_SET = "NSOrderedSet";
 const MUTABLE_ORDERED_SET = "NSMutableOrderedSet";
@@ -110,6 +111,7 @@ export function installOrderedSets(ctx: FoundationContext): void {
       addAll(ctx.alloc(h.classPointer(cls)), items(self)),
     );
   installOrderedSetEdits(ctx, addAll);
+  installOrderedSetExtras(ctx, addAll);
 }
 
 function installOrderedSetEdits(
