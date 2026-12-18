@@ -135,6 +135,7 @@ function installFoundation(
     alloc: ownership.alloc,
     destroy: ownership.destroy,
     retain: ownership.retain,
+    lifetime: ownership,
     autorelease: ownership.autorelease,
     text: strings.text,
     string: strings.string,

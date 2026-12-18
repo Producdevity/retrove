@@ -1,10 +1,10 @@
 import { Argument, FoundationClass, type FoundationHost } from "../objc/host";
 import { CharacterSet, UNICODE_CHARACTER_LIMIT } from "./character-set";
 const MUTABLE_CHARACTER_SET = "NSMutableCharacterSet";
-const URL_USER_EXTRA = "!$&'()*+,-.;=_~";
-const URL_HOST_EXTRA = "!$&'()*+,-.:;=[]_~";
-const URL_PATH_EXTRA = "!$&'()*+,-./:=@_~";
-const URL_QUERY_EXTRA = "!$&'()*+,-./:;=?@_~";
+export const URL_USER_EXTRA = "!$&'()*+,-.;=_~";
+export const URL_HOST_EXTRA = "!$&'()*+,-.:;=[]_~";
+export const URL_PATH_EXTRA = "!$&'()*+,-./:=@_~";
+export const URL_QUERY_EXTRA = "!$&'()*+,-./:;=?@_~";
 export interface CharacterSets {
   get(pointer: number): CharacterSet;
   create(set: CharacterSet): number;

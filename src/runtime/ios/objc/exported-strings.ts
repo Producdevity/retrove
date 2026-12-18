@@ -34,6 +34,7 @@ import { CoreTextSymbols } from "../../graphics/core-text/symbols";
 import { ImageIoSymbols } from "../../graphics/core-graphics/image-io/symbols";
 import { TransitionSymbols } from "../uikit/animation/transitions";
 import { LayerGravitySymbols } from "../uikit/image/content-gravity";
+import { SERVICE_SELF_NAMED } from "../foundation/service-symbols";
 import { UIKIT_SELF_NAMED, UIKitSymbols } from "../uikit/exported-symbols";
 import { FontSymbols, TextAttributeSymbols, TextNotification } from "../uikit/text/symbols";
 
@@ -161,7 +162,8 @@ export function exportedStringNames(): Map<string, string> {
   for (const value of [...Object.values(LocaleKey), ...PreferencesSymbol])
     names.set(symbol(value), value);
   for (const [name, value] of Object.entries(BundleKey)) names.set(`_kCFBundle${name}Key`, value);
-  for (const name of [...SELF_NAMED, ...UIKIT_SELF_NAMED]) names.set(symbol(name), name);
+  for (const name of [...SELF_NAMED, ...UIKIT_SELF_NAMED, ...SERVICE_SELF_NAMED])
+    names.set(symbol(name), name);
   add(UIKitSymbols);
   for (const [name, value] of RENAMED) names.set(symbol(name), value);
   for (const name of GAME_SERVICES) names.set(symbol(name), name);

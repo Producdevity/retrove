@@ -18,8 +18,13 @@ function mantissa(args: GuestArguments): DecimalValue | undefined {
 export function installDecimalNumbers(host: DecimalHost): {
   text(pointer: number): string | undefined;
   forget(pointer: number): void;
+  /** The value of an NSDecimalNumber; undefined for NaN, or when the pointer is not a decimal. */
+  value(pointer: number): DecimalValue | undefined;
+  isDecimal(pointer: number): boolean;
+  /** A new autoreleased NSDecimalNumber; undefined stands for NaN. */
+  make(value: DecimalValue | undefined): number;
 } {
-  host.hostClass(DECIMAL_CLASS, "NSNumber");
+  const decimalClass = host.hostClass(DECIMAL_CLASS, "NSNumber");
   const values = new Map<number, DecimalValue | undefined>();
   const initialize = (pointer: number, value: DecimalValue | undefined): number => {
     values.set(pointer, value);
@@ -83,6 +88,9 @@ export function installDecimalNumbers(host: DecimalHost): {
       return bits === Word.LongLong ? narrowed : Number(narrowed);
     });
   return {
+    value: (pointer) => values.get(pointer),
+    isDecimal: (pointer) => values.has(pointer),
+    make: (value) => host.autorelease(initialize(host.alloc(decimalClass), value)),
     text: (pointer) => (values.has(pointer) ? decimalText(values.get(pointer)) : undefined),
     forget: (pointer) => {
       values.delete(pointer);
