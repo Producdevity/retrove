@@ -4,7 +4,7 @@ import { pureMathImports } from "../ios/libc/pure-math";
 import type { GuestArguments } from "../ios/objc/host";
 import { read32, readCStringBytes, write32, type GuestMemory } from "../memory/guest-memory";
 import { memoryMathImports } from "./cxx-math";
-import { CowStrings, EMPTY_REP_SYMBOL, gnuStringImports } from "./gnu-string";
+import { CowStrings, EMPTY_REP_SYMBOL, gnuStringImports, TERMINAL_SYMBOL } from "./gnu-string";
 import { gnuContainerImports } from "./gnu-tree";
 import type { GuestLandingPad } from "./landing-pad";
 import { randomShuffleImports } from "./random-shuffle";
@@ -108,6 +108,7 @@ export function cxxImports(
   const strings = new CowStrings({
     ...words,
     readBytes: (p, n) => cpu.read(p, n),
+    readCString: (p) => readCStringBytes(cpu, p),
     writeBytes: (p, bytes) => cpu.write(p, bytes),
     allocate: (n) => heap.alloc(n),
     free: (p) => heap.free(p),
@@ -118,6 +119,7 @@ export function cxxImports(
     },
   });
   data.set(EMPTY_REP_SYMBOL, strings.emptyRep);
+  data.set(TERMINAL_SYMBOL, strings.terminal);
   Object.assign(funcs, gnuContainerImports(words), gnuStringImports(strings));
   return { ...exceptions, funcs: Object.assign(funcs, exceptions?.funcs), data };
 }

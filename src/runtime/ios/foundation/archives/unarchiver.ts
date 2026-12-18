@@ -1,5 +1,6 @@
 import { Argument, type FoundationHost } from "../../objc/host";
 import { floatBits } from "../../abi/scalars";
+import { installSecureCoding } from "./secure-coding";
 import { archiveKey, ArchiveGraph, type ArchiveFields } from "./graph";
 
 const CODER = "NSCoder";
@@ -10,6 +11,7 @@ interface UnarchiverHost extends FoundationHost {
   contents(path: number): Promise<Uint8Array | undefined>;
   scalar(value: unknown): number;
   classNamed(name: string): number;
+  className(classPointer: number): string;
   hasClass(name: string): boolean;
   send(pointer: number, selector: string, args: number[]): Promise<number>;
   initializeBuiltin(
@@ -23,6 +25,7 @@ interface Decoder {
   graph: ArchiveGraph;
   contexts: ArchiveFields[];
   finished: boolean;
+  secure: boolean;
 }
 export function installUnarchiver(host: UnarchiverHost) {
   const decoders = new Map<number, Decoder>();
@@ -38,28 +41,8 @@ export function installUnarchiver(host: UnarchiverHost) {
     const name = archiveKey(host.text(key));
     return context && Object.hasOwn(context, name) ? context[name] : undefined;
   }
-  function initializeArchive(pointer: number, source: unknown) {
-    if (decoders.has(pointer)) throw Error("Keyed unarchiver initialized twice");
-    const contexts: ArchiveFields[] = [];
-    const graph = new ArchiveGraph(source, {
-      scalar: (value) => host.retain(host.scalar(value)),
-      allocate: (name) => host.alloc(host.classNamed(name)),
-      hasClass: (name) => host.hasClass(name),
-      release: (value) => host.release(value),
-      async initialize(object, name, fields) {
-        contexts.push(fields);
-        try {
-          const builtin = await host.initializeBuiltin(object, name, fields, graph);
-          return builtin ?? (await host.send(object, "initWithCoder:", [pointer]));
-        } finally {
-          contexts.pop();
-        }
-      },
-    });
-    contexts.push(graph.top);
-    decoders.set(pointer, { graph, contexts, finished: false });
-    return pointer;
-  }
+  const initializeArchive = (pointer: number, source: unknown) =>
+    beginArchive(host, decoders, pointer, source);
   async function root(bytes: Uint8Array | undefined) {
     if (!bytes) return 0;
     const coder = host.alloc(unarchiverClass);
@@ -88,6 +71,13 @@ export function installUnarchiver(host: UnarchiverHost) {
     state(self).graph.decode(field(self, args(Argument.First))),
   );
   installScalars(host, field);
+  installSecureCoding(host, {
+    className: UNARCHIVER,
+    get: (self) => decoders.get(self)?.secure ?? false,
+    set: (self, value) => {
+      state(self).secure = value;
+    },
+  });
   host.method(UNARCHIVER, false, "finishDecoding", (self) => {
     state(self).finished = true;
   });
@@ -151,4 +141,31 @@ function installScalars(host: UnarchiverHost, field: (pointer: number, key: numb
     bits.setFloat64(0, scalarNumber(field(self, args(Argument.First))), true);
     return bits.getBigUint64(0, true);
   });
+}
+function beginArchive(
+  host: UnarchiverHost,
+  decoders: Map<number, Decoder>,
+  pointer: number,
+  source: unknown,
+) {
+  if (decoders.has(pointer)) throw Error("Keyed unarchiver initialized twice");
+  const contexts: ArchiveFields[] = [];
+  const graph = new ArchiveGraph(source, {
+    scalar: (value) => host.retain(host.scalar(value)),
+    allocate: (name) => host.alloc(host.classNamed(name)),
+    hasClass: (name) => host.hasClass(name),
+    release: (value) => host.release(value),
+    async initialize(object, name, fields) {
+      contexts.push(fields);
+      try {
+        const builtin = await host.initializeBuiltin(object, name, fields, graph);
+        return builtin ?? (await host.send(object, "initWithCoder:", [pointer]));
+      } finally {
+        contexts.pop();
+      }
+    },
+  });
+  contexts.push(graph.top);
+  decoders.set(pointer, { graph, contexts, finished: false, secure: false });
+  return pointer;
 }

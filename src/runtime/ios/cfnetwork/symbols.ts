@@ -37,12 +37,14 @@ export const CFNetworkStrings: Readonly<Record<string, string>> = {
   _kCFStreamSSLLevel: "kCFStreamSSLLevel",
   _kCFStreamSSLValidatesCertificateChain: "kCFStreamSSLValidatesCertificateChain",
 };
+/** kCFStreamErrorDomainNetServices. */
+export const NET_SERVICES_ERROR_DOMAIN = 10;
 /** CFStreamError domains exported as SInt32 data. */
 export const CFNetworkIntegers: Readonly<Record<string, number>> = {
   _kCFStreamErrorDomainSSL: 3,
   _kCFStreamErrorDomainHTTP: 4,
   _kCFStreamErrorDomainSOCKS: 5,
-  _kCFStreamErrorDomainNetServices: 10,
+  _kCFStreamErrorDomainNetServices: NET_SERVICES_ERROR_DOMAIN,
   _kCFStreamErrorDomainMach: 11,
   _kCFStreamErrorDomainNetDB: 12,
   _kCFStreamErrorDomainSystemConfiguration: 17,

@@ -22,6 +22,7 @@ import { MediaPlayerSymbols } from "../media/player-symbols";
 import { SecuritySymbols } from "../security/constants";
 import { StoreKitSymbols } from "../storekit/constants";
 import { AccountSymbols } from "../services/accounts";
+import { AddressBookSymbols } from "../services/address-book";
 import { LocationSymbols } from "../services/core-location";
 import { MotionSymbols } from "../services/core-motion";
 import { EventSymbols } from "../services/event-kit";
@@ -148,7 +149,7 @@ export function exportedStringNames(): Map<string, string> {
     ...MotionSymbols,
     ...UniformTypeSymbols,
   });
-  add({ ...AccountSymbols, ...EventSymbols });
+  add({ ...AccountSymbols, ...AddressBookSymbols, ...EventSymbols });
   add(SecuritySymbols);
   add(MediaPlayerSymbols);
   add(StoreKitSymbols);

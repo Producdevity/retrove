@@ -15,7 +15,7 @@ import { installAudioPlayers } from "../media/audio-player";
 import { installMusicPlayer } from "../media/music-player";
 import { installAccelerometer } from "../uikit/motion/accelerometer";
 import type { ObjcCore } from "./core";
-import { standardHost } from "./core";
+import { isKind, standardHost } from "./core";
 import type { DisplayLinks } from "./display-links";
 import type { FoundationFrameworks } from "./foundation-frameworks";
 import { MAIN_THREAD } from "./object-ownership";
@@ -133,6 +133,28 @@ function installNetwork(
       ownedData: (bytes) => data.archivedData(bytes),
       ownedDictionary: (entries) => ownership.retain(objects.property(entries)),
       ownedArray: (values) => input.array([...values]),
+      ownedObjectDictionary: async (entries) => {
+        const dictionary = pointerResult(
+          await messenger.send(registry.names.get("NSMutableDictionary") ?? 0, "dictionary"),
+        );
+        for (const [key, value] of entries)
+          await messenger.send(dictionary, "setObject:forKey:", [value, strings.string(key)]);
+        return ownership.retain(dictionary);
+      },
+      dictionaryEntries: async (dictionary) => {
+        const keys = pointerResult(await messenger.send(dictionary, "allKeys")),
+          count = pointerResult(await messenger.send(keys, "count")),
+          entries: (readonly [number, number])[] = [];
+        for (let index = 0; index < count; index++) {
+          const key = pointerResult(await messenger.send(keys, "objectAtIndex:", [index]));
+          entries.push([
+            key,
+            pointerResult(await messenger.send(dictionary, "objectForKey:", [key])),
+          ]);
+        }
+        return entries;
+      },
+      isKind: (object, name) => isKind(core, object, name),
       ownedURL: async (address) =>
         ownership.retain(
           pointerResult(

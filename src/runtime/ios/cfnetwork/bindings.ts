@@ -4,6 +4,7 @@ import type { RunLoopSources } from "../foundation/run-loop-sources";
 import { authenticationFunctions } from "./authentication";
 import type { CFNetworkHost } from "./host";
 import { HttpMessage } from "./http-message";
+import { netServiceFunctions } from "./net-services";
 import { socketFunctions } from "./socket-functions";
 import { OfflineStreams } from "./streams";
 import { CFNetworkIntegers } from "./symbols";
@@ -157,6 +158,7 @@ export function installCFNetwork(
       ...streamFunctions(streams),
       ...socketFunctions(host, streams),
       ...proxyFunctions(host),
+      ...netServiceFunctions(host, sources),
     },
     data(name) {
       const value = CFNetworkIntegers[name];

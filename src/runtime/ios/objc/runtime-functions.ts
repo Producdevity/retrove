@@ -15,7 +15,7 @@ import { runtimeHandlerFunctions } from "./runtime-handlers";
 import { objectRuntimeFunctions } from "./object-runtime";
 import { ClassField } from "./class-registry";
 import type { ObjcCore } from "./core";
-import { standardHost } from "./core";
+import { isKind, standardHost } from "./core";
 import { DispatchMode } from "./messaging";
 import type { FoundationFrameworks } from "./foundation-frameworks";
 import { coreFoundationFunctions } from "./core-foundation-functions";
@@ -235,9 +235,12 @@ export function runtimeFunctions(parts: FunctionParts): GuestFunctions {
     }),
     ...rectDrawingFunctions({ coreGraphics: () => ownership.coreGraphics }),
     ...addressBookFunctions({
-      hostClass: registry.hostClass,
-      alloc: core.ownership.alloc,
-      emptyArray: () => frameworks.input.array([]),
+      ...standardHost(core),
+      send: async (pointer, selector, args) =>
+        pointerResult(await messenger.send(pointer, selector, args)),
+      array: (values) => ownership.retain(frameworks.input.array([...values])),
+      error: (code, domain) => frameworks.files.error(code, domain),
+      isKind: (pointer, name) => isKind(core, pointer, name),
     }),
     ...accessibilityFunctions(),
     ...photoAlbumFunctions({

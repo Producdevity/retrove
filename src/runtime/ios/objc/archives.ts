@@ -87,6 +87,7 @@ function installNibs(core: ObjcCore, frameworks: FoundationFrameworks): NibLoade
       if (!cls) throw new Error(`Unknown archived class ${name}`);
       return cls;
     },
+    className: (classPointer) => registry.classes.get(classPointer)?.name ?? "",
     hasClass: (name) => registry.names.has(name),
     send,
     scalar: (value) =>

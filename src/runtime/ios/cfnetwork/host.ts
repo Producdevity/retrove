@@ -12,6 +12,11 @@ export interface CFNetworkHost extends FoundationHost {
   ownedData(bytes: Uint8Array): number;
   ownedDictionary(entries: Readonly<Record<string, string>>): number;
   ownedArray(items: readonly number[]): number;
+  /** An NSDictionary of string keys to objects; the dictionary retains the objects. */
+  ownedObjectDictionary(entries: readonly (readonly [string, number])[]): Promise<number>;
+  /** Key and value pointers of an NSDictionary, in the dictionary's own order. */
+  dictionaryEntries(dictionary: number): Promise<readonly (readonly [number, number])[]>;
+  isKind(object: number, className: string): boolean;
   ownedURL(address: string): Promise<number>;
   urlString(url: number): Promise<string>;
   error(domain: string, code: number): number;
