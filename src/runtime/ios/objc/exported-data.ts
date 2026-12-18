@@ -15,6 +15,8 @@ import type { FoundationObjects } from "./late-bindings";
 import { SQLITE_VERSION } from "../../sqlite/engine";
 import { MINIMUM_INSTANCE_SIZE } from "./class-registry";
 import { BLOCK_KINDS } from "./root-object";
+import { CALLBACK_SYMBOLS } from "../foundation/pointer-tables/callbacks";
+import { corePointerTables } from "./pointer-tables";
 
 const EXCEPTION_TYPE_PREFIX = "_OBJC_EHTYPE_$_";
 const CLASS_SYMBOL = /^_OBJC_(CLASS|METACLASS)_\$_(.+)$/;
@@ -58,6 +60,7 @@ export function dataSymbolNames(): string[] {
     ...ARRAY_DATA.keys(),
     ...CORE_MEDIA_CONSTANTS.keys(),
     ...exportedStringNames().keys(),
+    ...CALLBACK_SYMBOLS,
     ...BLOCK_KINDS.map((kind) => `__NSConcrete${kind}Block`),
     CONSTANT_STRING_CLASS,
     ...EMPTY_CLASS_DATA,
@@ -194,6 +197,8 @@ export function dataResolver(
     if (constant !== undefined) return constant;
     if (name === CONSTANT_STRING_CLASS) return registry.names.get("NSConstantString") ?? null;
     if (EMPTY_CLASS_DATA.includes(name)) return sources.emptyCache;
+    const callbacks = corePointerTables(core, sources.array).resolve(name);
+    if (callbacks !== undefined) return callbacks;
     const match = CLASS_SYMBOL.exec(name);
     if (!match) return null;
     const [, kind, className = ""] = match;

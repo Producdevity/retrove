@@ -45,6 +45,8 @@ export function installCollectionEquality(host: EqualityHost): void {
     }
     return true;
   }
+  host.method(Collection.Array, false, "hash", (self) => host.items(self).length);
+  host.method(Collection.Dictionary, false, "hash", (self) => host.entries(self).length);
   for (const [type, selector] of [
     [Collection.Dictionary, "isEqualToDictionary:"],
     [Collection.Array, "isEqualToArray:"],

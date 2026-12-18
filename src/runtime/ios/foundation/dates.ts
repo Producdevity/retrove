@@ -1,3 +1,4 @@
+import { doubleHash } from "./content-hash";
 import { doubleBits, doubleFromBits } from "../abi/scalars";
 import { Argument, type FoundationHost, type GuestArguments } from "../objc/host";
 const DATE_CLASS = "NSDate";
@@ -89,6 +90,7 @@ function installComparisons(host: DateHost, get: (pointer: number) => number): v
       right = get(args(0));
     return left < right ? -1 : left > right ? 1 : 0;
   });
+  host.method(DATE_CLASS, false, "hash", (self) => doubleHash(get(self)));
   for (const name of ["isEqual:", "isEqualToDate:"])
     host.method(DATE_CLASS, false, name, (self, args) =>
       Number(host.isDate(args(0)) && get(self) === get(args(0))),

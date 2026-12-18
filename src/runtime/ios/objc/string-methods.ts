@@ -1,3 +1,4 @@
+import { stringHash } from "../foundation/content-hash";
 import type { FoundationObjects } from "./late-bindings";
 import { WORD_BYTES } from "../abi/scalars";
 import { installCStringConstructors } from "../foundation/c-strings";
@@ -142,6 +143,7 @@ function installStringQueries({ memory, registry, ownership, strings }: StringMe
   method(STRING, false, "description", (self) => self);
   method(STRING, false, "copy", ownership.retain);
   method(STRING, false, "copyWithZone:", ownership.retain);
+  method(STRING, false, "hash", (self) => stringHash(text(self)));
   method(STRING, false, "isEqualToString:", (self, args) =>
     Number(!!args(0) && text(self) === text(args(0))),
   );

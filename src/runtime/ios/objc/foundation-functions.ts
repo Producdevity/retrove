@@ -3,6 +3,7 @@ import { decimalFunctions } from "../foundation/decimal/functions";
 import type { ObjcCore } from "./core";
 import type { FoundationFrameworks } from "./foundation-frameworks";
 import { Argument, type GuestArguments } from "./host";
+import { corePointerTables } from "./pointer-tables";
 import type { GuestFunctions } from "./runtime-functions";
 
 const LOG_LIMIT = 512;
@@ -94,6 +95,7 @@ export function foundationFunctions(
     _NSFullUserName: () => string(FULL_USER_NAME),
     ...rangeFunctions(memory.write, string, (pointer) => strings.text(pointer)),
     ...decimalFunctions({ read: memory.read, write: memory.write, string, separator }),
+    ...corePointerTables(core, input.array).functions,
     _NSTemporaryDirectory: () => string("/tmp/"),
   };
 }
