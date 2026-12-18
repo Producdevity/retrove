@@ -28,6 +28,7 @@ import {
 import { textImports } from "./text";
 import { trackedPath } from "./tracked-path";
 import { clipImports } from "./context-clip";
+import { quartzTypeId, type QuartzType } from "../../ios/abi/type-ids";
 import { extraImports } from "./quartz-extras";
 
 export type { CoreGraphicsObjc, QuartzHeap };
@@ -46,6 +47,8 @@ export interface CoreGraphics {
   retainCount(pointer: number): number | undefined;
   equal(first: number, second: number): boolean | undefined;
   hash(pointer: number): number | undefined;
+  /** The CFTypeID of a Quartz object, undefined for foreign pointers. */
+  typeId(pointer: number): number | undefined;
   createImage(width: number, height: number, rgba: ArrayLike<number>): number;
   pixels(pointer: number): DecodedImage | null;
   retain(pointer: number): number;
@@ -182,6 +185,25 @@ function objectIdentity(objects: QuartzObjects): Pick<CoreGraphics, "equal" | "h
   };
 }
 
+const OBJECT_KIND_TYPES: Readonly<Record<string, QuartzType>> = {
+  context: "CGContext",
+  space: "CGColorSpace",
+  provider: "CGDataProvider",
+  image: "CGImage",
+};
+function quartzTypeOf(
+  objects: QuartzObjects,
+  tables: readonly (readonly [{ has(pointer: number): boolean }, QuartzType])[],
+): CoreGraphics["typeId"] {
+  return (pointer) => {
+    const type = objects.colors.has(pointer)
+      ? "CGColor"
+      : (tables.find(([table]) => table.has(pointer))?.[1] ??
+        OBJECT_KIND_TYPES[objects.objects.get(pointer)?.kind ?? ""]);
+    return type && quartzTypeId(type);
+  };
+}
+
 /** Quartz objects live independently of Objective-C objects and retain their backing storage. */
 export function coreGraphics(
   cpu: GuestMemory,
@@ -244,6 +266,11 @@ export function coreGraphics(
     owns: objects.owns.bind(objects),
     retainCount: objects.retainCount.bind(objects),
     ...objectIdentity(objects),
+    typeId: quartzTypeOf(objects, [
+      [layers.layers, "CGLayer"],
+      [paths.paths, "CGPath"],
+      [gradients.gradients, "CGGradient"],
+    ]),
     createImage: (width, height, rgba) => createQuartzImage(objects, width, height, rgba),
     pixels: (pointer) => quartzPixels(objects, pointer),
     retain: objects.retain.bind(objects),

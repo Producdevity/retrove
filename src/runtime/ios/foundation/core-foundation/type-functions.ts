@@ -1,0 +1,67 @@
+import {
+  CORE_FOUNDATION_TYPES,
+  NOT_A_TYPE,
+  coreFoundationTypeId,
+  typeIdName,
+  type CoreFoundationType,
+} from "../../abi/type-ids";
+import type { CoreFoundationFunction, CoreFoundationHost } from "./types";
+
+/** Classes that decide a CFTypeID, most specific first; a subclass must precede its parent. */
+const CLASS_TYPES: readonly (readonly [string, CoreFoundationType])[] = [
+  ["CFAllocator", "CFAllocator"],
+  ["CFBitVector", "CFBitVector"],
+  ["CFUUID", "CFUUID"],
+  ["NSString", "CFString"],
+  ["NSArray", "CFArray"],
+  ["NSDictionary", "CFDictionary"],
+  ["NSSet", "CFSet"],
+  ["NSData", "CFData"],
+  ["NSDate", "CFDate"],
+  ["NSURL", "CFURL"],
+  ["NSTimeZone", "CFTimeZone"],
+  ["NSLocale", "CFLocale"],
+  ["NSCalendar", "CFCalendar"],
+  ["NSNull", "CFNull"],
+  ["NSError", "CFError"],
+  ["NSCharacterSet", "CFCharacterSet"],
+  ["NSAttributedString", "CFAttributedString"],
+  ["NSRunLoop", "CFRunLoop"],
+  ["NSTimer", "CFRunLoopTimer"],
+  ["__CFRunLoopSource", "CFRunLoopSource"],
+  ["__CFRunLoopObserver", "CFRunLoopObserver"],
+  ["NSBundle", "CFBundle"],
+  ["NSDateFormatter", "CFDateFormatter"],
+  ["NSNumberFormatter", "CFNumberFormatter"],
+  ["NSInputStream", "CFReadStream"],
+  ["NSOutputStream", "CFWriteStream"],
+];
+const NUMBER_CLASS = "NSNumber";
+
+/** The CFTypeID of any object the guest can hold, or NOT_A_TYPE for pointers CoreFoundation does not know. */
+export function typeIdOf(host: CoreFoundationHost, pointer: number): number {
+  if (!pointer) return NOT_A_TYPE;
+  const quartz = host.quartzTypeId(pointer);
+  if (quartz !== undefined) return quartz;
+  if (host.isKind(pointer, NUMBER_CLASS))
+    return coreFoundationTypeId(
+      typeof host.foundation.unbox(pointer) === "boolean" ? "CFBoolean" : "CFNumber",
+    );
+  const match = CLASS_TYPES.find(([name]) => host.isKind(pointer, name));
+  return match ? coreFoundationTypeId(match[1]) : NOT_A_TYPE;
+}
+
+export function typeFunctions(host: CoreFoundationHost): Record<string, CoreFoundationFunction> {
+  const functions: Record<string, CoreFoundationFunction> = {
+    _CFGetTypeID: (a) => typeIdOf(host, a(0)),
+    _CFCopyDescription: (a) => host.makeString(host.foundation.description(a(0))),
+    _CFCopyTypeIDDescription: (a) => {
+      const name = typeIdName(a(0));
+      return name ? host.makeString(name) : 0;
+    },
+    _CFAutorelease: (a) => host.autorelease(a(0)),
+  };
+  for (const type of CORE_FOUNDATION_TYPES)
+    functions[`_${type}GetTypeID`] = () => coreFoundationTypeId(type);
+  return functions;
+}

@@ -2,7 +2,7 @@ import type { GuestMemory } from "../../../memory/guest-memory";
 import type { FoundationHost, GuestArguments, HostResult } from "../../objc/host";
 
 export type Pair = [key: number, value: number];
-export const Argument = { First: 0, Second: 1, Third: 2, Fourth: 3, Fifth: 4 } as const;
+export const Argument = { First: 0, Second: 1, Third: 2, Fourth: 3, Fifth: 4, Sixth: 5 } as const;
 /** Indices into the callbacks captured from CFArrayCallBacks and CFDictionary*CallBacks. */
 export const CallbackSlot = { Retain: 0, Release: 1, Description: 2, Equal: 3 } as const;
 
@@ -12,6 +12,16 @@ export interface FoundationBridge {
   readonly unbox: (pointer: number) => unknown;
   readonly get: (pointer: number, key: number) => number;
   readonly associated: (pointer: number, key: number, value: number) => Promise<void>;
+  /** The key and value pointers of a Foundation dictionary. */
+  readonly entries: (pointer: number) => Pair[];
+  /** The shared instance of a Foundation singleton class such as NSNull. */
+  readonly singleton: (className: string) => number;
+}
+export interface CoreFoundationHeap {
+  readonly alloc: (bytes: number) => number;
+  readonly free: (address: number) => void;
+  /** The size of a live block, or undefined for an address the heap did not hand out. */
+  readonly size: (address: number) => number | undefined;
 }
 export type CoreFoundationFunction = (a: GuestArguments) => HostResult | Promise<HostResult>;
 export interface CoreFoundationHost {
@@ -38,6 +48,13 @@ export interface CoreFoundationHost {
   readonly foundation: FoundationBridge;
   readonly items: (pointer: number) => number[];
   readonly getRunLoop: () => number;
+  readonly heap: CoreFoundationHeap;
+  readonly isKind: (pointer: number, className: string) => boolean;
+  /** A retained NSArray or NSMutableArray holding retained copies of the items. */
+  readonly array: (items: number[], mutable?: boolean) => number;
+  readonly retainCount: (pointer: number) => number | undefined;
+  /** The CFTypeID of a Quartz object, undefined for any other pointer. */
+  readonly quartzTypeId: (pointer: number) => number | undefined;
   readonly equal?: (left: number, right: number) => unknown;
   readonly hash?: (value: number) => unknown;
 }

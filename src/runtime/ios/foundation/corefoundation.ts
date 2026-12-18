@@ -1,3 +1,5 @@
+import { installAllocators } from "./core-foundation/allocator";
+import { typeFunctions } from "./core-foundation/type-functions";
 import { bitVectorFunctions } from "./bit-vectors";
 import { collectionFunctions } from "./core-foundation/collection-functions";
 import { Collections } from "./core-foundation/collections";
@@ -14,11 +16,10 @@ const MUTABLE_STRING_SIZE = 16;
 const UUID_SIZE = 20;
 
 export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
-  host.hostClass("CFMutableArray", "NSMutableArray");
-  host.hostClass("CFMutableDictionary", "NSMutableDictionary");
   host.hostClass("CFUUID", "NSObject", UUID_SIZE);
   host.hostClass("NSMutableString", "NSString", MUTABLE_STRING_SIZE);
-  const resolveData = dataSymbols(host);
+  const symbols = dataSymbols(host);
+  const allocators = installAllocators(host);
   const collections = new Collections(host);
   return {
     funcs: {
@@ -27,7 +28,9 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
         string: host.makeString,
         readBytes: (pointer, count) => host.cpu.read(pointer, count),
       }),
-      ...collectionFunctions(host, collections),
+      ...collectionFunctions(host, collections, symbols),
+      ...allocators.functions,
+      ...typeFunctions(host),
       _CFNumberGetValue: numberValue(host.cpu, host.foundation),
       _CFNumberGetType: numberType(host),
       _CFMakeCollectable: (a) => a(0),
@@ -37,7 +40,7 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
       ...percentFunctions(host),
       ...uuidFunctions(host),
     },
-    resolveData,
+    resolveData: (name) => symbols.resolve(name) ?? allocators.data(name),
     dictionaryEntries: (pointer) => collections.entries(pointer),
   };
 }

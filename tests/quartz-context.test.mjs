@@ -154,6 +154,17 @@ test('the Quartz type IDs are distinct and stable', () => {
   expect(call('_CGPathGetTypeID')).toBe(ids[7]);
 });
 
+test('every Quartz object reports the id of its GetTypeID function', () => {
+  const {call, cg, writeFloats} = quartzFixture();
+  const space = call('_CGColorSpaceCreateDeviceRGB');
+  const color = call('_CGColorCreate', space, writeFloats([1, 0, 0, 1]));
+  const path = call('_CGPathCreateMutable');
+  expect(cg.typeId(space)).toBe(call('_CGColorSpaceGetTypeID'));
+  expect(cg.typeId(color)).toBe(call('_CGColorGetTypeID'));
+  expect(cg.typeId(path)).toBe(call('_CGPathGetTypeID'));
+  expect(cg.typeId(0x7777)).toBeUndefined();
+});
+
 test('a gradient is created from a CFArray of CGColors with optional locations', () => {
   const cfArrays = new Map();
   const {call, writeFloats} = quartzFixture({cfArrays});

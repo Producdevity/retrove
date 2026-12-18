@@ -136,6 +136,7 @@ export function foundation(params: FoundationParams) {
     description: h.description,
     unbox: h.unbox,
     get: h.get,
+    singleton: (name: string) => h.singleton(name)(),
     dictionary: h.dictionary,
     number: h.number,
     associated: h.associated,

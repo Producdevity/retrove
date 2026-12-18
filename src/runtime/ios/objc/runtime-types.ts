@@ -23,7 +23,7 @@ export interface ClassRecord {
   readonly supported: boolean;
   readonly methods: MethodTable;
 }
-export type ObjcHeap = Pick<Heap, "alloc" | "free" | "zero" | "string">;
+export type ObjcHeap = Pick<Heap, "alloc" | "free" | "zero" | "string" | "live">;
 export interface GuestCall {
   (entry: number, args: number[]): Promise<number>;
   (entry: number, args: number[], wide: boolean): Promise<number | bigint>;
