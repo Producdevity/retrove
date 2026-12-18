@@ -1,6 +1,7 @@
 import { decodeThumbSync } from "./decode-exclusive";
 import { WordBits, align4, bit, field, flag, ror, signBit, signExtend } from "./bits";
 import { DataOp, Register, nop, unsupported, type Instruction, type Operand } from "./instruction";
+import { decodeThumbSaturate } from "./thumb-saturate";
 import { ThumbPipeline, data, immediate, wideData } from "./thumb-shared";
 
 const Field = {
@@ -122,7 +123,7 @@ export function decodeThumbImmediate(
       return { cond, kind: "extract", signed: op === Op.SignedExtract, rd, rn, lsb, width };
     }
     default:
-      return unsupported(cond);
+      return decodeThumbSaturate(h1, h2, cond) ?? unsupported(cond);
   }
 }
 

@@ -24,12 +24,13 @@ export type Registers = Readonly<Record<number, number>>;
 export interface Outcome {
   readonly registers: readonly number[];
   readonly ge: number;
+  readonly q: number;
   readonly pc: number;
 }
 
 const isEntry = (value: unknown): value is (pc: number) => number => typeof value === "function";
 
-/** Translates `words` as one function; the runner resets the registers and GE before each call. */
+/** Translates `words` as one function; the runner resets the registers, GE and Q before each call. */
 export async function machine(words: readonly number[], thumb: boolean) {
   const bytes = new DataView(new ArrayBuffer(WordBytes * words.length));
   words.forEach((word, k) => bytes.setUint32(WordBytes * k, word, true));
@@ -68,15 +69,17 @@ export async function machine(words: readonly number[], thumb: boolean) {
   const exported = instance.exports[entry.exportName];
   if (!isEntry(exported)) throw new Error("Missing export");
   const register = (n: number) => layout.registers + WordBytes * n;
-  return (registers: Registers, ge = 0): Outcome => {
+  return (registers: Registers, ge = 0, q = 0): Outcome => {
     for (let n = 0; n < RegisterCount; n++) view.setUint32(register(n), registers[n] ?? 0, true);
     view.setUint32(register(LinkRegister), ReturnAddress, true);
     view.setUint32(layout.ge, ge, true);
+    view.setUint32(layout.q, q, true);
     view.setInt32(layout.budget, BudgetWords, true);
     const pc = exported(entry.start) >>> 0;
     return {
       registers: Array.from({ length: RegisterCount }, (_, n) => view.getUint32(register(n), true)),
       ge: view.getUint32(layout.ge, true),
+      q: view.getUint32(layout.q, true),
       pc,
     };
   };

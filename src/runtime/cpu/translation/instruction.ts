@@ -47,6 +47,9 @@ export type ParallelForm = "add16" | "asx" | "sax" | "sub16" | "add8" | "sub8";
 /** Plain forms set GE; saturating forms clamp each lane; halving forms keep bits [width:1] of each result. */
 export type ParallelMode = "plain" | "saturate" | "halve";
 
+/** QADD, QSUB, QDADD (rm + saturated 2 * rn) and QDSUB (rm - saturated 2 * rn); each sets Q on saturation. */
+export type SaturatingOp = "add" | "sub" | "dadd" | "dsub";
+
 type DataInstruction = {
   readonly kind: "data";
   readonly op: number;
@@ -150,6 +153,31 @@ type BitInstruction =
       readonly rn: number;
       readonly rm: number;
       readonly ra?: number;
+    }
+  | {
+      /** SSAT or USAT: `rn` shifted by LSL or ASR `amount`, saturated to `width` bits; sets Q on saturation. */
+      readonly kind: "saturate";
+      readonly signed: boolean;
+      readonly width: number;
+      readonly rd: number;
+      readonly rn: number;
+      readonly asr: boolean;
+      readonly amount: number;
+    }
+  | {
+      /** SSAT16 or USAT16: both signed halves of `rn` saturated to `width` bits; sets Q on saturation. */
+      readonly kind: "saturate16";
+      readonly signed: boolean;
+      readonly width: number;
+      readonly rd: number;
+      readonly rn: number;
+    }
+  | {
+      readonly kind: "qarith";
+      readonly op: SaturatingOp;
+      readonly rd: number;
+      readonly rn: number;
+      readonly rm: number;
     }
   | { readonly kind: "movw" | "movt"; readonly rd: number; readonly value: number }
   | { readonly kind: "clz"; readonly rd: number; readonly rm: number }

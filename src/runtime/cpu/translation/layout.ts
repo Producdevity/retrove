@@ -31,6 +31,8 @@ export interface StateLayout {
   readonly exclusiveValue: number;
   /** GE[3:0] of the parallel add/subtract instructions, one bit per lane; CPSR bits 19:16. */
   readonly ge: number;
+  /** Q (sticky saturation) flag of the saturating instructions, 0 or 1; CPSR bit 27. */
+  readonly q: number;
   readonly vfp: number;
   readonly scratch: number;
   /** Host address of guest address 0. */
@@ -60,6 +62,7 @@ const Offset = {
   ExclusiveAddress: 144,
   ExclusiveValue: 152,
   Ge: 160,
+  Q: 164,
   Vfp: 256,
   Scratch: 512,
 } as const;
@@ -125,6 +128,7 @@ const ADDRESS_FIELDS = [
   "exclusiveAddress",
   "exclusiveValue",
   "ge",
+  "q",
   "vfp",
   "scratch",
 ] as const satisfies readonly (keyof StateLayout)[];
@@ -164,6 +168,7 @@ export function stateLayout(
     exclusiveAddress: base + Offset.ExclusiveAddress,
     exclusiveValue: base + Offset.ExclusiveValue,
     ge: base + Offset.Ge,
+    q: base + Offset.Q,
     vfp: base + Offset.Vfp,
     scratch: base + Offset.Scratch,
     arena: memory.arena,
