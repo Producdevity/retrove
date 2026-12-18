@@ -42,54 +42,47 @@ class CharacterSetObjects implements CharacterSets {
     this.host.destroy(pointer);
   }
 }
+/** Registered on both classes so a mutable receiver yields a mutable set. */
 function installFactories(
   host: FoundationHost,
   objects: CharacterSetObjects,
   data: CharacterSetData,
 ): void {
-  for (const [selector, make] of [
-    ["decimalDigitCharacterSet", () => CharacterSet.decimal()],
-    ["whitespaceCharacterSet", () => CharacterSet.whitespace()],
-    ["whitespaceAndNewlineCharacterSet", () => CharacterSet.whitespaceAndNewline()],
-    ["newlineCharacterSet", () => CharacterSet.newline()],
-    ["controlCharacterSet", () => CharacterSet.control()],
-    ["alphanumericCharacterSet", () => CharacterSet.alphanumeric()],
-    ["letterCharacterSet", () => CharacterSet.letters()],
-    ["punctuationCharacterSet", () => CharacterSet.punctuation()],
-    ["capitalizedLetterCharacterSet", () => CharacterSet.capitalized()],
-    ["lowercaseLetterCharacterSet", () => CharacterSet.lowercase()],
-    ["uppercaseLetterCharacterSet", () => CharacterSet.uppercase()],
-    ["symbolCharacterSet", () => CharacterSet.symbols()],
-    ["illegalCharacterSet", () => CharacterSet.illegal()],
-    ["nonBaseCharacterSet", () => CharacterSet.nonBase()],
-    ["decomposableCharacterSet", () => CharacterSet.decomposable()],
-    ["URLUserAllowedCharacterSet", () => CharacterSet.urlComponent(URL_USER_EXTRA)],
-    ["URLPasswordAllowedCharacterSet", () => CharacterSet.urlComponent(URL_USER_EXTRA)],
-    ["URLHostAllowedCharacterSet", () => CharacterSet.urlComponent(URL_HOST_EXTRA)],
-    ["URLPathAllowedCharacterSet", () => CharacterSet.urlComponent(URL_PATH_EXTRA)],
-    ["URLQueryAllowedCharacterSet", () => CharacterSet.urlComponent(URL_QUERY_EXTRA)],
-    ["URLFragmentAllowedCharacterSet", () => CharacterSet.urlComponent(URL_QUERY_EXTRA)],
-  ] as const)
-    host.method(FoundationClass.CharacterSet, true, selector, (self) =>
-      host.autorelease(objects.create(make(), self)),
-    );
-  host.method(
-    FoundationClass.CharacterSet,
-    true,
-    "characterSetWithCharactersInString:",
-    (self, args) =>
+  for (const cls of [FoundationClass.CharacterSet, MUTABLE_CHARACTER_SET]) {
+    for (const [selector, make] of [
+      ["decimalDigitCharacterSet", () => CharacterSet.decimal()],
+      ["whitespaceCharacterSet", () => CharacterSet.whitespace()],
+      ["whitespaceAndNewlineCharacterSet", () => CharacterSet.whitespaceAndNewline()],
+      ["newlineCharacterSet", () => CharacterSet.newline()],
+      ["controlCharacterSet", () => CharacterSet.control()],
+      ["alphanumericCharacterSet", () => CharacterSet.alphanumeric()],
+      ["letterCharacterSet", () => CharacterSet.letters()],
+      ["punctuationCharacterSet", () => CharacterSet.punctuation()],
+      ["capitalizedLetterCharacterSet", () => CharacterSet.capitalized()],
+      ["lowercaseLetterCharacterSet", () => CharacterSet.lowercase()],
+      ["uppercaseLetterCharacterSet", () => CharacterSet.uppercase()],
+      ["symbolCharacterSet", () => CharacterSet.symbols()],
+      ["illegalCharacterSet", () => CharacterSet.illegal()],
+      ["nonBaseCharacterSet", () => CharacterSet.nonBase()],
+      ["decomposableCharacterSet", () => CharacterSet.decomposable()],
+      ["URLUserAllowedCharacterSet", () => CharacterSet.urlComponent(URL_USER_EXTRA)],
+      ["URLPasswordAllowedCharacterSet", () => CharacterSet.urlComponent(URL_USER_EXTRA)],
+      ["URLHostAllowedCharacterSet", () => CharacterSet.urlComponent(URL_HOST_EXTRA)],
+      ["URLPathAllowedCharacterSet", () => CharacterSet.urlComponent(URL_PATH_EXTRA)],
+      ["URLQueryAllowedCharacterSet", () => CharacterSet.urlComponent(URL_QUERY_EXTRA)],
+      ["URLFragmentAllowedCharacterSet", () => CharacterSet.urlComponent(URL_QUERY_EXTRA)],
+    ] as const)
+      host.method(cls, true, selector, (self) => host.autorelease(objects.create(make(), self)));
+    host.method(cls, true, "characterSetWithCharactersInString:", (self, args) =>
       host.autorelease(objects.create(CharacterSet.characters(host.text(args(0))), self)),
-  );
-  host.method(
-    FoundationClass.CharacterSet,
-    true,
-    "characterSetWithBitmapRepresentation:",
-    (self, args) =>
+    );
+    host.method(cls, true, "characterSetWithBitmapRepresentation:", (self, args) =>
       host.autorelease(objects.create(CharacterSet.fromBitmap(data.bytes(args(0))), self)),
-  );
-  host.method(FoundationClass.CharacterSet, true, "characterSetWithRange:", (self, args) =>
-    host.autorelease(objects.create(CharacterSet.range(args(0), args(1)), self)),
-  );
+    );
+    host.method(cls, true, "characterSetWithRange:", (self, args) =>
+      host.autorelease(objects.create(CharacterSet.range(args(0), args(1)), self)),
+    );
+  }
 }
 function installMutableMethods(host: FoundationHost, objects: CharacterSetObjects): void {
   for (const remove of [false, true]) {

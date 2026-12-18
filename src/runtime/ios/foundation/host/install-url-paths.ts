@@ -1,4 +1,5 @@
-import { Argument } from "../../objc/host";
+import { readString } from "../../../memory/guest-memory";
+import { Argument, type GuestArguments } from "../../objc/host";
 import { pathWithComponents } from "../paths";
 import type { FoundationContext } from "./types";
 
@@ -74,6 +75,9 @@ export function installFileUrlPaths(ctx: FoundationContext, urlOf: (self: number
     urlOf(self).protocol === "file:" ? make(new URL(urlOf(self))) : 0,
   );
   method(URL_CLASS, false, "isFileReferenceURL", () => 0);
+  method(URL_CLASS, false, "fileReferenceURL", (self) =>
+    urlOf(self).protocol === "file:" ? make(new URL(urlOf(self))) : 0,
+  );
   method(URL_CLASS, false, "parameterString", () => 0);
   installUrlInitializers(ctx, urlOf);
 }
@@ -96,6 +100,30 @@ function installUrlInitializers(ctx: FoundationContext, urlOf: (self: number) =>
     );
     return self;
   });
+  const representationURL = (args: GuestArguments): URL => {
+    const path = readString(ctx.cpu, args(Argument.First));
+    const base = state.urls.get(args(Argument.Third));
+    const resolved =
+      !base || path.startsWith("/")
+        ? path
+        : `${decodeURIComponent(withoutSlash(base.pathname))}/${path}`;
+    return h.fileURL(resolved + (args(Argument.Second) ? "/" : ""));
+  };
+  method(
+    URL_CLASS,
+    true,
+    "fileURLWithFileSystemRepresentation:isDirectory:relativeToURL:",
+    (cls, args) => h.url(representationURL(args), cls),
+  );
+  method(
+    URL_CLASS,
+    false,
+    "initFileURLWithFileSystemRepresentation:isDirectory:relativeToURL:",
+    (self, args) => {
+      state.urls.set(self, representationURL(args));
+      return self;
+    },
+  );
   method(URL_CLASS, false, "initWithString:relativeToURL:", (self, args) => {
     const value = text(args(Argument.First));
     const base = state.urls.get(args(Argument.Second));

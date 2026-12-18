@@ -1,3 +1,5 @@
+import { Argument } from "../../objc/host";
+import { BYTES_PER_WORD } from "./constants";
 import { StringEncoding } from "../text/encoding";
 import { standardizedPath } from "../text/string-editing";
 import type { FoundationContext } from "./types";
@@ -44,6 +46,13 @@ export function installStringExtras(ctx: FoundationContext): void {
   method(STRING, false, "initWithFormat:locale:", (self, args) =>
     ctx.send(self, "initWithString:", [
       string(h.formatted(args(0), (index) => args(index + LOCALE_SKIP))),
+    ]),
+  );
+  method(STRING, false, "initWithFormat:locale:arguments:", (self, args) =>
+    ctx.send(self, "initWithString:", [
+      string(
+        h.formatted(args(0), (index) => ctx.read(args(Argument.Third) + index * BYTES_PER_WORD)),
+      ),
     ]),
   );
   method(STRING, false, "stringByExpandingTildeInPath", (self) => {

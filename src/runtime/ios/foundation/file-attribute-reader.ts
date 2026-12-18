@@ -8,6 +8,9 @@ const FileType = {
   Link: 0o120000,
 } as const;
 const PERMISSION_BITS = 0o7777;
+/** The iOS sandbox user and group every guest file belongs to. */
+const OWNER_NAME = "mobile";
+const OWNER_ID = 501;
 const ERROR_DOMAIN = "NSPOSIXErrorDomain";
 const TYPE_NAMES = new Map<number, string>([
   [FileType.Directory, "NSFileTypeDirectory"],
@@ -31,6 +34,10 @@ export function fileAttributes(stat: Required<FileStat>): Record<string, unknown
     NSFileModificationDate: new Date(stat.modified),
     NSFileCreationDate: new Date(stat.created),
     NSFilePosixPermissions: stat.mode & PERMISSION_BITS,
+    NSFileOwnerAccountName: OWNER_NAME,
+    NSFileGroupOwnerAccountName: OWNER_NAME,
+    NSFileOwnerAccountID: OWNER_ID,
+    NSFileGroupOwnerAccountID: OWNER_ID,
     NSFileReferenceCount: stat.links,
     NSFileSystemNumber: stat.device,
     NSFileSystemFileNumber: stat.inode,
@@ -60,4 +67,15 @@ export function installFileAttributeReader(host: ReaderHost): void {
   field("fileCreationDate", "NSFileCreationDate", "self");
   field("fileType", "NSFileType", "self");
   field("filePosixPermissions", "NSFilePosixPermissions", "unsignedLongValue");
+  field("fileOwnerAccountName", "NSFileOwnerAccountName", "self");
+  field("fileGroupOwnerAccountName", "NSFileGroupOwnerAccountName", "self");
+  field("fileOwnerAccountID", "NSFileOwnerAccountID", "unsignedIntegerValue");
+  field("fileGroupOwnerAccountID", "NSFileGroupOwnerAccountID", "unsignedIntegerValue");
+  field("fileSystemNumber", "NSFileSystemNumber", "integerValue");
+  field("fileSystemFileNumber", "NSFileSystemFileNumber", "unsignedLongLongValue");
+  field("fileExtensionHidden", "NSFileExtensionHidden", "boolValue");
+  field("fileIsAppendOnly", "NSFileAppendOnly", "boolValue");
+  field("fileIsImmutable", "NSFileImmutable", "boolValue");
+  field("fileHFSCreatorCode", "NSFileHFSCreatorCode", "unsignedLongValue");
+  field("fileHFSTypeCode", "NSFileHFSTypeCode", "unsignedLongValue");
 }

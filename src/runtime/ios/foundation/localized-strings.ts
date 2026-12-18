@@ -27,7 +27,7 @@ function encoding(bytes: Uint8Array): string {
   return "utf-8";
 }
 
-function literal(token: string): string {
+export function stringLiteral(token: string): string {
   if (!token.startsWith('"')) return token;
   return token
     .slice(1, -1)
@@ -65,7 +65,7 @@ export function parseStringsTable(bytes: Uint8Array): StringTable {
       values[index + Entry.End] !== ";"
     )
       throw Error("Malformed .strings table");
-    table.set(literal(key), literal(value));
+    table.set(stringLiteral(key), stringLiteral(value));
   }
   return table;
 }

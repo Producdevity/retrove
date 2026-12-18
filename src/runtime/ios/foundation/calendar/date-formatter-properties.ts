@@ -62,7 +62,20 @@ export function installFormatterProperties(
       ? host.unixSeconds(args(Argument.First))
       : undefined;
   });
-  host.method(CLASS, false, "gregorianStartDate", () => host.createDate(GREGORIAN_START));
+  host.method(CLASS, false, "gregorianStartDate", (self) =>
+    host.createDate(get(self).gregorianStart ?? GREGORIAN_START),
+  );
+  host.method(CLASS, false, "setGregorianStartDate:", (self, args) => {
+    get(self).gregorianStart = args(Argument.First)
+      ? host.unixSeconds(args(Argument.First))
+      : undefined;
+  });
+  host.method(CLASS, false, "generatesCalendarDates", (self) =>
+    Number(get(self).generatesCalendarDates),
+  );
+  host.method(CLASS, false, "setGeneratesCalendarDates:", (self, args) => {
+    get(self).generatesCalendarDates = args(Argument.First) !== 0;
+  });
   installSymbols(host, get);
   host.method(CLASS, false, "dealloc", async (self) => {
     const state = get(self);

@@ -3,6 +3,7 @@ import { fileAttributes } from "../file-attribute-reader";
 import { ErrorDomain } from "../host/constants";
 import { stringLastPathComponent } from "../paths";
 import type { HostFiles } from "./host-files";
+import { TemporaryValues } from "./url-temporary-values";
 
 const URL_CLASS = "NSURL";
 const Key = {
@@ -41,6 +42,7 @@ export function installUrlValues(files: HostFiles): void {
     (await host.send(url, "isFileURL"))
       ? host.text(await files.sendNumber(url, "path"))
       : undefined;
+  const temporary = new TemporaryValues(host);
   const fail = (output: number, code: number, domain: string): number => {
     if (output) host.write(output, files.makeError(code, domain));
     return 0;
@@ -83,8 +85,18 @@ export function installUrlValues(files: HostFiles): void {
     const key = host.text(args(Argument.Second));
     const found = await lookup(self, args(Argument.Third));
     if (!found) return 0;
-    host.write(args(Argument.First), found.has(key) ? host.property(found.get(key)) : 0);
+    const path = await pathOf(self);
+    const stored = path === undefined ? undefined : temporary.get(path, key);
+    host.write(
+      args(Argument.First),
+      stored ?? (found.has(key) ? host.property(found.get(key)) : 0),
+    );
     return 1;
+  });
+  method(URL_CLASS, false, "setTemporaryResourceValue:forKey:", async (self, args) => {
+    const path = await pathOf(self);
+    if (path !== undefined)
+      await temporary.set(path, host.text(args(Argument.Second)), args(Argument.First));
   });
   method(URL_CLASS, false, "resourceValuesForKeys:error:", async (self, args) => {
     const found = await lookup(self, args(Argument.Second));
