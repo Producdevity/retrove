@@ -29,6 +29,8 @@ export interface DrawableGeometry {
 export interface Geometry {
   toParent: (view: ViewData, point: PointLike) => Point;
   fromParent: (view: ViewData, point: PointLike) => Point;
+  /** A frame given in the superview's space, in the space UIKit stores it; differs only for a turned root view. */
+  frameFromParent: (view: ViewData, rect: Rect) => Rect;
   convertPoint: (point: PointLike, from: number, to: number) => Point;
   displayBounds: (window: number) => Rect;
   displayPoint: (point: PointLike, from: number, window: number) => Point;
@@ -186,10 +188,21 @@ export function createGeometry(base: TouchBase, kit: ViewKit): Geometry {
       toDisplay: ([x, y]) => displayPoint([bx + x, by + y], owner, state.window),
     };
   };
+  const frameFromParent: Geometry["frameFromParent"] = (view, [x, y, width, height]) => {
+    const [left, top] = root(view, [x, y], true);
+    const [right, bottom] = root(view, [x + width, y + height], true);
+    return [
+      Math.min(left, right),
+      Math.min(top, bottom),
+      Math.abs(right - left),
+      Math.abs(bottom - top),
+    ];
+  };
   const clip: Geometry["clip"] = (self) =>
     viewClip({ view: data, convert: convertShown }, self, state.window);
   return {
     ...transforms,
+    frameFromParent,
     convertPoint,
     displayBounds,
     displayPoint,

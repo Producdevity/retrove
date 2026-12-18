@@ -72,7 +72,7 @@ export function installFrameMethods(ctx: UiContext, layout: (view: number) => Pr
   const { data, setFrame } = kit;
   method(VIEW_CLASS, false, "initWithFrame:", (self, args) => setFrame(self, readRectangle(args)));
   method(VIEW_CLASS, false, "setFrame:", (self, args) => {
-    setFrame(self, readRectangle(args));
+    setFrame(self, geo.frameFromParent(data(self), readRectangle(args)));
   });
   method(VIEW_CLASS, false, "setBounds:", (self, args) => {
     const view = data(self);

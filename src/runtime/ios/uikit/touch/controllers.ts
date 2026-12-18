@@ -1,5 +1,6 @@
 import { GeometryField } from "../../abi/scalars";
 import { installControllerNibs } from "../nib/controllers";
+import { isLandscape } from "../screen";
 import type { UiContext } from "./context";
 import { classPointer } from "./context";
 import { POINTER_PHASES } from "./phases";
@@ -82,7 +83,14 @@ export function installControllerViews(ctx: UiContext): void {
   });
 }
 
-/** Shows the root controller's view in the window; a controller whose loadView sets no view stays empty. */
+/** Before iOS 8 a landscape interface keeps the window portrait and turns its root view. */
+function turnsToLandscape(ctx: UiContext, window: readonly number[]): boolean {
+  const [, , width = 0, height = 0] = window;
+  return width < height && isLandscape(ctx.getOrientation());
+}
+
+/** Shows the root controller's view in the window; a controller whose loadView sets no view stays empty.
+ * A landscape interface gives a portrait root view landscape bounds, as UIKit's rotation does. */
 export async function attachRootView(ctx: UiContext, window: number): Promise<void> {
   const { kit, send } = ctx;
   const bounds = kit.data(window).bounds;
@@ -90,9 +98,10 @@ export async function attachRootView(ctx: UiContext, window: number): Promise<vo
   if (!controller) return;
   const root = Number(await send(controller, "view"));
   if (!root || kit.data(root).parent === window) return;
-  if (!kit.data(root).bounds[GeometryField.Width]) {
-    kit.setFrame(root, bounds[GeometryField.Width] ? bounds : kit.bounds());
-  }
+  const [, , width, height] = kit.data(root).bounds;
+  if (!width) kit.setFrame(root, bounds[GeometryField.Width] ? bounds : kit.bounds());
+  else if (turnsToLandscape(ctx, bounds) && width < height)
+    kit.setFrame(root, [0, 0, height, width]);
   await ctx.services.appearance.get().attach(window, root);
 }
 
