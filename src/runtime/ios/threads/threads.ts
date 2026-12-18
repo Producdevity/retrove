@@ -65,6 +65,8 @@ export interface GuestThreads {
   onExit(handler: ExitHandler): void;
   /** Whether `id` names the main thread or a thread the guest created that is not yet joined. */
   exists(id: number): boolean;
+  /** Whether a guest-created thread is still running. */
+  running(): boolean;
   /** The current thread's top SjLj function context. */
   unwindTop: number;
   readonly stackBottom: number;
@@ -96,6 +98,7 @@ export function threadImports(
     },
     idle: (promise) => (remote ? remote.idle(promise, service.service) : promise),
     exists: (id) => table.exists(id),
+    running: () => table.running,
     spawnDetached: (pc, args, onExit) => table.spawn(pc, args, { detached: true }, onExit),
     onExit(handler) {
       exits.add(handler);

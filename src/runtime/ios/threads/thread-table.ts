@@ -77,6 +77,10 @@ export class ThreadTable {
   exists(id: number): boolean {
     return id === MAIN_THREAD || this.workers.has(id);
   }
+  /** Whether a guest-created thread is still running and may yet post work to the main thread. */
+  get running(): boolean {
+    return this.workers.size > 0;
+  }
   /** Whether the guest ever created a thread; Darwin never resets this. */
   get threaded(): boolean {
     return this.#nextId > MAIN_THREAD + 1;

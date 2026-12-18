@@ -9,6 +9,8 @@ const WORD_ALIGNMENT = WORD_BYTES - 1;
 const DWORD_BYTES = 8;
 const BYTE_BITS = 8;
 const DWORD_ALIGNMENT = DWORD_BYTES - 1;
+const HEX = 16;
+const hex = (address: number): string => "0x" + (address >>> 0).toString(HEX);
 /** Atomic guest word operations; values are unsigned 32-bit and `old` values are returned. */
 export interface GuestAtomics {
   compareExchange32(address: number, expected: number, replacement: number): number;
@@ -77,14 +79,18 @@ export class GuestMappings implements GuestAtomics {
   write(address: number, bytes: Uint8Array): void {
     guestRange(address, bytes.length);
     if (!this.tier.pages.write(address, bytes))
-      throw new Error("Guest memory write failed: Invalid memory write (unmapped)");
+      throw new Error(
+        `Guest memory write failed: Invalid memory write (unmapped) at ${hex(address)}`,
+      );
     if (!this.#dataOnly(address, bytes.length)) this.tier.invalidate(address, bytes.length);
   }
   read(address: number, length: number): Uint8Array {
     guestRange(address, length);
     const bytes = new Uint8Array(length);
     if (!this.tier.pages.read(address, bytes))
-      throw new Error("Guest memory read failed: Invalid memory read (unmapped)");
+      throw new Error(
+        `Guest memory read failed: Invalid memory read (unmapped) at ${hex(address)}`,
+      );
     return bytes;
   }
   /** Runs an `Atomics` operation on an aligned guest word, so it holds against other guest threads. */
@@ -125,7 +131,9 @@ export class GuestMappings implements GuestAtomics {
   read32(address: number): number {
     const word = this.tier.pages.word(guestRange(address, WORD_BYTES));
     if (word === undefined)
-      throw new Error("Guest memory read failed: Invalid memory read (unmapped)");
+      throw new Error(
+        `Guest memory read failed: Invalid memory read (unmapped) at ${hex(address)}`,
+      );
     return word >>> 0;
   }
 }

@@ -12,6 +12,7 @@ import { darwinAlgorithms } from "./darwin-algorithms";
 import { darwinSystem } from "./darwin-system";
 import { fenvData } from "./fenv";
 import { TASK } from "./mach-imports";
+import { PAGE_BYTES } from "./darwin-memory";
 import { dynamicLoaderImports, type LoaderImage } from "./dynamic-loader";
 import { fileImports, type FileImports } from "./files";
 import type { BundleArchive, DiagnosticSink } from "./files/types";
@@ -106,6 +107,9 @@ function installData(cpu: SystemCpu, heap: Heap, data: Map<string, number>): voi
   const guard = crypto.getRandomValues(new Uint32Array(1));
   guestWord(cpu, heap, data, "___stack_chk_guard", (guard[0] ?? 0) & STACK_GUARD_MASK);
   guestWord(cpu, heap, data, "_mach_task_self_", TASK);
+  guestWord(cpu, heap, data, "_vm_page_size", PAGE_BYTES);
+  guestWord(cpu, heap, data, "_vm_page_mask", PAGE_BYTES - 1);
+  guestWord(cpu, heap, data, "_vm_page_shift", Math.log2(PAGE_BYTES));
   data.set("__DefaultRuneLocale", defaultRuneLocale(cpu, heap));
   for (const [name, address] of staticData(cpu, heap)) data.set(name, address);
 }

@@ -113,6 +113,10 @@ test("thread identity reports the main stack, names, cancel state and concurrenc
   expect(call("_pthread_from_mach_thread_np", self)).toBe(self);
   expect(call("_pthread_from_mach_thread_np", 99)).toBe(0);
   expect(threads.exists(99)).toBe(false);
+  expect(threads.running()).toBe(false);
+  const spawned = threads.spawnDetached(0x1000, []);
+  expect(threads.exists(spawned)).toBe(true);
+  expect(threads.running()).toBe(true);
   expect(call("_pthread_setname_np", heap.string("render"))).toBe(0);
   expect(call("_pthread_getname_np", self, buffer, 128)).toBe(0);
   expect(cpu.read(buffer, 7)).toEqual(new TextEncoder().encode("render\0"));

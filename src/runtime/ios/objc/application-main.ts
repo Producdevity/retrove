@@ -57,6 +57,7 @@ function hasEventSource({ core, frameworks, displays, runLoop }: MainLoopParts):
   return (
     input.hasWindow() ||
     input.hasAlerts() ||
+    !!core.guest.threads?.running?.() ||
     !!core.late.bindings.dispatch?.hasPendingMain?.() ||
     !!runLoop.scheduler.pending() ||
     !!objects.pending() ||

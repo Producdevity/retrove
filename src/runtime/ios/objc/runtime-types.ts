@@ -34,6 +34,7 @@ export interface GuestThreads {
   readonly onExit?: (listener: (thread: number) => Promise<void>) => void;
   readonly idle: (work: Promise<number>) => Promise<number>;
   readonly spawnDetached: (entry: number, args: number[], exited: () => Promise<void>) => number;
+  readonly running?: () => boolean;
 }
 export interface HostBinding {
   readonly name: string;
