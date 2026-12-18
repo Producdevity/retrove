@@ -1,5 +1,6 @@
 import { ByteBits, WordBits, field, flag } from "./bits";
 import { ArmBit, ArmField } from "./decode-fields";
+import { decodeArmParallel } from "./decode-parallel";
 import {
   Register,
   unsupported,
@@ -41,10 +42,12 @@ const ReverseForms: Partial<Record<number, ReverseForm>> = {
   0x06ff0f30: "bits",
 };
 
-/** ARMv6/v7 media instructions: extends, multiply-high, bitfields, divide and byte reversal. */
+/** ARMv6/v7 media instructions: parallel add/subtract, SEL, extends, multiply-high, bitfields, divide and byte reversal. */
 export function decodeMedia(w: number, cond: number): Instruction {
   const rd = field(w, ArmField.Rd),
     rm = field(w, ArmField.Rm);
+  const parallel = decodeArmParallel(w, cond);
+  if (parallel) return parallel;
   if ((w & Encoding.ExtendMask) === Encoding.Extend) {
     const form = ExtendForms[field(w, ArmField.MediaOp)],
       rn = field(w, ArmField.Rn);

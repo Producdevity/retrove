@@ -1,3 +1,4 @@
+import { GeBits, geFromCpsr, geToCpsr } from "../translation/guest-ge";
 import type { StateLayout } from "../translation/layout";
 
 const WORD_BYTES = 4;
@@ -6,7 +7,7 @@ const FLAG_TOP_BIT = 31;
 const PC = 15;
 /** Core, flag and VFP registers occupy the first 512 bytes of the state block. */
 const STATE_SPAN = 512;
-const Cpsr = { User: 0x10, Thumb: 0x20, NonFlags: 0x0fffffff } as const;
+const Cpsr = { User: 0x10, Thumb: 0x20, NonFlags: GeBits.CpsrBase } as const;
 /** Apple's ARMv7 runtime starts scalar floating point in RunFast mode (default NaN, flush to zero). */
 const FPSCR_RUN_FAST = 0x0300_0000;
 
@@ -44,12 +45,14 @@ export class GuestState {
   }
   get cpsr(): number {
     const thumb = this.pc & 1 ? Cpsr.Thumb : 0;
-    return ((this.#cpsrBase & ~Cpsr.Thumb) | thumb | this.#flags(this.layout().flags)) >>> 0;
+    const ge = geToCpsr(this.view().getUint32(this.layout().ge, true));
+    return ((this.#cpsrBase & ~Cpsr.Thumb) | thumb | ge | this.#flags(this.layout().flags)) >>> 0;
   }
   set cpsr(value: number) {
     const view = this.view(),
       flags = this.layout().flags;
     this.#cpsrBase = value & Cpsr.NonFlags;
+    view.setUint32(this.layout().ge, geFromCpsr(value), true);
     for (let flag = 0; flag < FLAG_COUNT; flag++)
       view.setUint32(flags + WORD_BYTES * flag, (value >>> (FLAG_TOP_BIT - flag)) & 1, true);
     this.pc = ((this.pc & ~1) | (value & Cpsr.Thumb ? 1 : 0)) >>> 0;

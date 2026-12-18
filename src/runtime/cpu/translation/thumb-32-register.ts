@@ -10,6 +10,7 @@ import {
   type TransferSize,
 } from "./instruction";
 import { decodeThumbMultiply } from "./thumb-32-multiply";
+import { decodeThumbParallel } from "./thumb-parallel";
 import { decodeThumbCoprocessor } from "./thumb-coprocessor";
 import { data, transfer } from "./thumb-shared";
 
@@ -146,6 +147,8 @@ function dataRegister(h1: number, h2: number, cond: number): Instruction {
       ? { cond, kind: "extend", signed: form.signed, form: form.form, rd, rm, rotate, ...added }
       : unsupported(cond);
   }
+  const parallel = decodeThumbParallel(h1, h2, cond);
+  if (parallel) return parallel;
   if ((op1 & Data.Group) === Data.Misc && (op2 & Data.Group) === Data.Misc) {
     const form = MiscForms[((op1 & Data.Low) << Data.OpShift) | (op2 & Data.Low)];
     if (form === "clz") return { cond, kind: "clz", rd, rm };

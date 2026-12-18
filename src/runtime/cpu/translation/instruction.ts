@@ -42,6 +42,11 @@ export type TransferSize = (typeof AccessBytes)[keyof typeof AccessBytes];
 export const ExclusiveBytes = { ...AccessBytes, Double: 8 } as const;
 export type ExclusiveSize = (typeof ExclusiveBytes)[keyof typeof ExclusiveBytes];
 
+/** Parallel add/subtract on halfword or byte lanes; ASX and SAX exchange the halfwords of rm. */
+export type ParallelForm = "add16" | "asx" | "sax" | "sub16" | "add8" | "sub8";
+/** Plain forms set GE; saturating forms clamp each lane; halving forms keep bits [width:1] of each result. */
+export type ParallelMode = "plain" | "saturate" | "halve";
+
 type DataInstruction = {
   readonly kind: "data";
   readonly op: number;
@@ -127,6 +132,24 @@ type BitInstruction =
       readonly rn: number;
       readonly lsb: number;
       readonly width: number;
+    }
+  | {
+      readonly kind: "parallel";
+      readonly form: ParallelForm;
+      readonly mode: ParallelMode;
+      readonly signed: boolean;
+      readonly rd: number;
+      readonly rn: number;
+      readonly rm: number;
+    }
+  | { readonly kind: "sel"; readonly rd: number; readonly rn: number; readonly rm: number }
+  | {
+      /** USAD8, or USADA8 when `ra` is present. */
+      readonly kind: "usad8";
+      readonly rd: number;
+      readonly rn: number;
+      readonly rm: number;
+      readonly ra?: number;
     }
   | { readonly kind: "movw" | "movt"; readonly rd: number; readonly value: number }
   | { readonly kind: "clz"; readonly rd: number; readonly rm: number }
