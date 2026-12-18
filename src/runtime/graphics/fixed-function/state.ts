@@ -43,6 +43,7 @@ export class FixedState {
   alphaFunction: number = AlphaFunction.Always;
   alphaReference = 0;
   logicOp: number = LogicOp.Copy;
+  shadeModel: number = GL.Smooth;
   texture(unit = this.matrices.textureUnit) {
     const value = this.textures[unit];
     if (!value) throw new Error("Invalid ES 1 texture unit.");
@@ -72,6 +73,7 @@ export class FixedState {
       pointSizeArray: this.enabledArrays.has(Attribute.PointSize),
       pointSprite: points.drawing && this.capabilities.has(points.sprite),
       lighting: lightingDraw(this.lighting, this.capabilities),
+      shadeModel: this.shadeModel,
       fog: {
         mode: this.capabilities.has(GL.Fog) ? this.fog.mode : 0,
         density: this.fog.density,

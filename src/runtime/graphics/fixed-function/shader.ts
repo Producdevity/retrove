@@ -4,6 +4,8 @@ import { fogShader, type FogDraw } from "./fog";
 import { clipShader } from "./clip-planes";
 import type { Vector4 } from "./matrix";
 import { pointShader, type PointDraw } from "./point";
+import { GL } from "./host";
+import { toGlsl300, type ShaderPair } from "./glsl300";
 import { lightingKey, lightingShader, type LightingDraw } from "./lighting-shader";
 /** Attribute slots: texture units follow colour, then the normal, then OES point sizes. */
 export const Attribute = {
@@ -28,6 +30,8 @@ export interface FixedDrawState {
   readonly pointSprite: boolean;
   readonly fog: FogDraw;
   readonly lighting: LightingDraw | null;
+  /** GL_SMOOTH or GL_FLAT; flat needs GLSL ES 3.00 flat varyings. */
+  readonly shadeModel: number;
 }
 /** Whether a stage samples at gl_PointCoord instead of its texture coordinates. */
 function replacesCoordinates(state: FixedDrawState, stage: TextureStage): boolean {
@@ -40,6 +44,7 @@ export function programKey(state: FixedDrawState): string {
     state.point.attenuated,
     state.clipPlanes.length,
     state.fog.mode,
+    state.shadeModel,
     lightingKey(state.lighting),
     ...state.textures.map((stage) =>
       stage.enabled
@@ -53,7 +58,11 @@ export function programKey(state: FixedDrawState): string {
     ),
   ]);
 }
-export function shaderSource(state: FixedDrawState): { vertex: string; fragment: string } {
+export function shaderSource(state: FixedDrawState): ShaderPair {
+  const source = smoothSource(state);
+  return state.shadeModel === GL.Flat ? toGlsl300(source) : source;
+}
+function smoothSource(state: FixedDrawState): ShaderPair {
   const active = state.textures.flatMap((stage, unit) => (stage.enabled ? [{ stage, unit }] : []));
   const fog = fogShader(state.fog.mode),
     lighting = lightingShader(state.lighting);

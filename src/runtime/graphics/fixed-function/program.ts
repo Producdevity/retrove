@@ -1,3 +1,4 @@
+import { drawnShadeModel, flatShadingSupported } from "./shade-model";
 import { aliasedPointRange, pointLimits } from "./point";
 import { LightingUniforms } from "./lighting-shader";
 import { Attribute, programKey, shaderSource, type FixedDrawState } from "./shader";
@@ -66,10 +67,16 @@ function link(gl: Context, state: FixedDrawState) {
 export class FixedPrograms {
   private readonly cache = new Map<string, ReturnType<typeof link>>();
   private readonly pointRange: [number, number];
+  readonly flatShading: boolean;
   constructor(private readonly gl: Context) {
+    this.flatShading = flatShadingSupported(gl);
     this.pointRange = aliasedPointRange(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE));
   }
-  apply(state: FixedDrawState): void {
+  apply(requested: FixedDrawState): void {
+    const state = {
+      ...requested,
+      shadeModel: drawnShadeModel(requested.shadeModel, this.flatShading),
+    };
     const key = programKey(state),
       gl = this.gl;
     let entry = this.cache.get(key);

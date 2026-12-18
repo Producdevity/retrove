@@ -72,7 +72,7 @@ export function fixedParameter(
     case Parameter.LogicOpMode:
       return state.logicOp;
     case Parameter.ShadeModel:
-      return GL.Smooth;
+      return state.shadeModel;
     case Parameter.AlphaFunction:
       return state.alphaFunction;
     case Parameter.AlphaReference:

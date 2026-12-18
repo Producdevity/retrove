@@ -48,6 +48,7 @@ export const GL = {
   Normalize: 0x0ba1,
   RescaleNormal: 0x803a,
   ColorMaterial: 0x0b57,
+  Flat: 0x1d00,
   Smooth: 0x1d01,
   Version: 0x1f02,
   Extensions: 0x1f03,

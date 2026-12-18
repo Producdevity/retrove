@@ -12,6 +12,7 @@ import { isFixedCapability } from "./capabilities";
 import { installClipPlanes } from "./clip-planes";
 import { installLightQueries } from "./light-queries";
 import { installLogicOp, LogicOpWarnings } from "./logic-op";
+import { installShadeModel, ShadeModelWarnings } from "./shade-model";
 import { installPoints } from "./point";
 import { installPointerQueries } from "./pointer-queries";
 import { installTextureCoordinates } from "./texture-coordinates";
@@ -58,23 +59,9 @@ function installBindings(
   installPoints(bridge, () => current().point);
   installClipPlanes(bridge, current);
   installLogicOp(bridge, current);
+  installShadeModel(bridge, current);
 }
-export function installFixedFunction(host: FixedHost): () => void {
-  const bridge = new GraphicsBridge(host),
-    states = new Map<number, FixedState>(),
-    formats = new Map<number, number>(),
-    logicOps = new LogicOpWarnings(host.diagnostic);
-  let programs: FixedPrograms | undefined;
-  const current = (): FixedState => {
-    const id = host.currentContext();
-    let state = states.get(id);
-    if (!state) {
-      state = new FixedState();
-      states.set(id, state);
-    }
-    return state;
-  };
-  installBindings(bridge, current, formats);
+function installEnables(bridge: GraphicsBridge, current: () => FixedState): void {
   for (const [name, enabled] of [
     ["Enable", true],
     ["Disable", false],
@@ -100,6 +87,25 @@ export function installFixedFunction(host: FixedHost): () => void {
     if (isFixedCapability(cap)) return Number(state.capabilities.has(cap));
     return bridge.call("IsEnabled", [cap]);
   });
+}
+export function installFixedFunction(host: FixedHost): () => void {
+  const bridge = new GraphicsBridge(host),
+    states = new Map<number, FixedState>(),
+    formats = new Map<number, number>(),
+    logicOps = new LogicOpWarnings(host.diagnostic),
+    shadeModels = new ShadeModelWarnings(host.diagnostic);
+  let programs: FixedPrograms | undefined;
+  const current = (): FixedState => {
+    const id = host.currentContext();
+    let state = states.get(id);
+    if (!state) {
+      state = new FixedState();
+      states.set(id, state);
+    }
+    return state;
+  };
+  installBindings(bridge, current, formats);
+  installEnables(bridge, current);
   const setAlpha = (comparison: number, reference: number): void => {
     if (!Object.values(AlphaFunction).some((value) => value === comparison)) {
       host.error(GL.InvalidEnum);
@@ -120,6 +126,7 @@ export function installFixedFunction(host: FixedHost): () => void {
       if (!prepareArrays(bridge, state)) return undefined;
       logicOps.check(state);
       programs ??= new FixedPrograms(host.gl());
+      shadeModels.check(state.shadeModel, programs.flatShading);
       programs.apply(
         state.drawState(formats, GL.AlphaTest, {
           drawing: args(0) === GL.Points,

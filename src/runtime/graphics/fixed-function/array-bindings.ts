@@ -125,9 +125,6 @@ export function installArrays(bridge: GraphicsBridge, current: () => FixedState)
       current().normal = [decode(args(0)), decode(args(1)), decode(args(Component.Z))];
     });
   }
-  bridge.register("ShadeModel", (args) => {
-    if (args(0) !== GL.Smooth) throw new Error("ES 1 flat shading is not implemented.");
-  });
 }
 export function prepareArrays(bridge: GraphicsBridge, state: FixedState): boolean {
   if (!state.enabledArrays.has(Attribute.Position)) return false;
