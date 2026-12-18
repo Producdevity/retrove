@@ -6,6 +6,7 @@ import { backtraceImports } from "./backtrace";
 import { calendarImports } from "./calendar";
 import { commonLibcImports } from "./common-imports";
 import type { SymbolResolver } from "./dl-imports";
+import { commonCryptoData } from "../crypto/data";
 import { libcData } from "./libc-data";
 import { darwinAlgorithms } from "./darwin-algorithms";
 import { darwinSystem } from "./darwin-system";
@@ -16,6 +17,8 @@ import { fileImports, type FileImports } from "./files";
 import type { BundleArchive, DiagnosticSink } from "./files/types";
 import type { ScanFiles } from "./scan";
 import { guestZlibStreams, type HostGate } from "./guest-zlib";
+import { gzipImports } from "./gzip";
+import { zlibInfoImports } from "./zlib-info";
 import { LoopbackSocket } from "./loopback-network";
 import { networkImports, type DescriptorTable } from "./network";
 import { scanImports } from "./scan";
@@ -125,6 +128,7 @@ function staticData(cpu: SystemCpu, heap: Heap): ReadonlyMap<string, number> {
   return new Map([
     ...libcData(cpu, heap),
     ...fenvData(cpu, heap),
+    ...commonCryptoData(cpu, heap),
     ["_in6addr_any", heap.zero(IPV6_BYTES)],
     ["_in6addr_loopback", loopback],
   ]);
@@ -189,6 +193,8 @@ export function systemImports(
     ...byteImports(cpu),
     ...stringImports(cpu, errno),
     ...guestZlibStreams(cpu, heap, hostGate),
+    ...zlibInfoImports(heap),
+    ...gzipImports(cpu, heap, errno, files),
     ...stringBlockImports(cpu, heap),
     ...posixImports({ cpu, heap, errno, callGuest, threadID, threadExists, ...posixFiles }),
     ...locale,

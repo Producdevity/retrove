@@ -9,16 +9,48 @@ const VERSION_FIRST_CHAR = 49;
 /** z_stream from Darwin ARM32 stores zalloc, zfree and opaque at these offsets. */
 const ZStreamField = { Alloc: 32, Free: 36, Opaque: 40 } as const;
 const Argument = { Stream: 0, Count: 1, Size: 2 } as const;
-const INFLATE_VERSION_ARGUMENT = 2;
-const DEFLATE_VERSION_ARGUMENT = 6;
-const FunctionNames = [
-  "inflateInit2_",
-  "deflateInit2_",
+/** Functions that start a stream: the argument holding the version string, then the struct size. */
+const InitVersionArgument = {
+  inflateInit_: 1,
+  inflateInit2_: 2,
+  deflateInit_: 2,
+  deflateInit2_: 6,
+  inflateBackInit_: 3,
+} as const;
+/** Entry points of the guest zlib that need no host-side preparation. */
+const DirectFunctions = [
   "inflate",
   "deflate",
   "inflateEnd",
   "deflateEnd",
+  "inflateReset",
+  "inflateReset2",
+  "inflateSetDictionary",
+  "inflateSync",
+  "inflateSyncPoint",
+  "inflateMark",
+  "inflatePrime",
+  "inflateGetHeader",
+  "inflateCopy",
+  "inflateUndermine",
+  "inflateBack",
+  "inflateBackEnd",
+  "deflateReset",
+  "deflateSetDictionary",
+  "deflateParams",
+  "deflateTune",
+  "deflateBound",
+  "deflatePrime",
+  "deflateSetHeader",
+  "deflateCopy",
+  "adler32",
+  "adler32_combine",
+  "crc32_combine",
 ] as const;
+const FunctionNames: readonly string[] = [...Object.keys(InitVersionArgument), ...DirectFunctions];
+function isInitFunction(name: string): name is keyof typeof InitVersionArgument {
+  return name in InitVersionArgument;
+}
 
 export interface ZlibCpu extends GuestMemory {
   protect(address: number, size: number, permissions: number): void;
@@ -74,9 +106,8 @@ export function guestZlibStreams(
   for (const name of FunctionNames) {
     funcs[`_${name}`] = async (a) => {
       const entries = await (installed ??= install());
-      if (name === "inflateInit2_" || name === "deflateInit2_") {
-        const version =
-          name === "inflateInit2_" ? INFLATE_VERSION_ARGUMENT : DEFLATE_VERSION_ARGUMENT;
+      if (isInitFunction(name)) {
+        const version = InitVersionArgument[name];
         if (
           !a(version) ||
           a(version + 1) !== Z_STREAM_BYTES ||

@@ -1,6 +1,8 @@
 import type { GuestArguments } from "../objc/host";
 const CHUNK_BYTES = 65_536;
 const Algorithms = {
+  _CC_MD2: "md2",
+  _CC_MD4: "md4",
   _CC_MD5: "md5",
   _CC_SHA1: "sha1",
   _CC_SHA224: "sha224",

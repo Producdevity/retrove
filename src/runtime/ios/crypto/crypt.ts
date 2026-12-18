@@ -1,16 +1,8 @@
 import type { GuestArguments } from "../objc/host";
-export const CryptoStatus = {
-  Success: 0,
-  Parameter: -4300,
-  BufferTooSmall: -4301,
-  Memory: -4302,
-  Alignment: -4303,
-  Decode: -4304,
-  Unimplemented: -4305,
-} as const;
-const Operation = { Encrypt: 0, Decrypt: 1 } as const;
-const Algorithm = { AES: 0 } as const;
-const Option = { PKCS7: 1 } as const;
+import { createCryptor, modeFor, Option } from "./ciphers/cryptor";
+import { CryptoStatus } from "./status";
+
+export { CryptoStatus };
 const Argument = {
   Operation: 0,
   Algorithm: 1,
@@ -24,73 +16,57 @@ const Argument = {
   Capacity: 9,
   Moved: 10,
 } as const;
-const AES_BLOCK_BYTES = 16;
-const KeySize = { AES128: 16, AES192: 24, AES256: 32 } as const;
-const KEY_BYTES: ReadonlySet<number> = new Set(Object.values(KeySize));
 const MAX_CRYPTO_BYTES = 268_435_456;
 interface CryptoHost {
   read(pointer: number, bytes: number): Uint8Array;
   write(pointer: number, bytes: Uint8Array): void;
   writeWord(pointer: number, value: number): void;
 }
-export function crypt(host: CryptoHost, subtle: SubtleCrypto = globalThis.crypto.subtle) {
-  return async (args: GuestArguments): Promise<number> => {
+
+/** CCCrypt: one-shot create, update, final and release. */
+export function crypt(host: CryptoHost) {
+  return (args: GuestArguments): number => {
     const operation = args(Argument.Operation),
       algorithm = args(Argument.Algorithm),
-      options = args(Argument.Options);
-    const keyPointer = args(Argument.Key),
+      options = args(Argument.Options),
+      keyPointer = args(Argument.Key),
       keyLength = args(Argument.KeyLength),
-      ivPointer = args(Argument.IV);
-    const inputPointer = args(Argument.Input),
+      ivPointer = args(Argument.IV),
+      inputPointer = args(Argument.Input),
       length = args(Argument.InputLength),
       output = args(Argument.Output),
       capacity = args(Argument.Capacity),
       moved = args(Argument.Moved);
-    if (
-      !keyPointer ||
-      !output ||
-      (!inputPointer && length) ||
-      !KEY_BYTES.has(keyLength) ||
-      (operation !== Operation.Encrypt && operation !== Operation.Decrypt)
-    )
-      return CryptoStatus.Parameter;
+    if (!keyPointer || !output || (!inputPointer && length)) return CryptoStatus.Parameter;
     if (moved) host.writeWord(moved, 0);
-    if (algorithm !== Algorithm.AES || options !== Option.PKCS7) return CryptoStatus.Unimplemented;
     if (length > MAX_CRYPTO_BYTES) return CryptoStatus.Memory;
-    if (operation === Operation.Decrypt && (!length || length % AES_BLOCK_BYTES))
-      return CryptoStatus.Alignment;
-    const required =
-      operation === Operation.Encrypt
-        ? (Math.floor(length / AES_BLOCK_BYTES) + 1) * AES_BLOCK_BYTES
-        : length;
-    if (capacity < required) {
-      if (moved) host.writeWord(moved, required);
-      return CryptoStatus.BufferTooSmall;
-    }
-    const key = Uint8Array.from(host.read(keyPointer, keyLength)),
-      input = Uint8Array.from(length ? host.read(inputPointer, length) : []);
-    const iv = ivPointer
-      ? Uint8Array.from(host.read(ivPointer, AES_BLOCK_BYTES))
-      : new Uint8Array(AES_BLOCK_BYTES);
+    const key = Uint8Array.from(host.read(keyPointer, keyLength));
     try {
-      const imported = await subtle.importKey("raw", key, { name: "AES-CBC" }, false, [
-        "encrypt",
-        "decrypt",
-      ]);
-      const result =
-        operation === Operation.Encrypt
-          ? await subtle.encrypt({ name: "AES-CBC", iv }, imported, input)
-          : await subtle.decrypt({ name: "AES-CBC", iv }, imported, input);
-      const bytes = new Uint8Array(result);
-      host.write(output, bytes);
-      if (moved) host.writeWord(moved, bytes.length);
+      const cryptor = createCryptor({
+        operation,
+        mode: modeFor(algorithm, options),
+        algorithm,
+        padded: Boolean(options & Option.PKCS7),
+        key,
+        iv: (bytes) => (ivPointer ? Uint8Array.from(host.read(ivPointer, bytes)) : undefined),
+      });
+      if (typeof cryptor === "number") return cryptor;
+      const required = cryptor.transform.outputLength(length, true);
+      if (capacity < required) {
+        if (moved) host.writeWord(moved, required);
+        return CryptoStatus.BufferTooSmall;
+      }
+      const body = cryptor.transform.update(
+        Uint8Array.from(length ? host.read(inputPointer, length) : []),
+      );
+      const closing = cryptor.transform.peekFinal();
+      if (closing.status) return closing.status;
+      const result = new Uint8Array(body.length + closing.output.length);
+      result.set(body);
+      result.set(closing.output, body.length);
+      host.write(output, result);
+      if (moved) host.writeWord(moved, result.length);
       return CryptoStatus.Success;
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "NotSupportedError")
-        return CryptoStatus.Unimplemented;
-      if (error instanceof DOMException && error.name === "OperationError")
-        return CryptoStatus.Decode;
-      throw error;
     } finally {
       key.fill(0);
     }

@@ -81,3 +81,22 @@ test('zlib CRC supports incremental updates, null buffers, and a stable little-e
   assert.equal(read32(cpu, table + 4), 0x77073096);
   assert.equal(read32(cpu, table + 255 * 4), 0x2d02ef8d);
 });
+
+test('compress2 honours the requested level and rejects an invalid one', async () => {
+  const {call, bytes, cpu} = guest();
+  const plain = Buffer.from('level test data '.repeat(400));
+  bytes.set(plain, SRC);
+  async function compress2(level) {
+    write32(cpu, LENGTH, 16384);
+    const result = await call('_compress2', DEST, LENGTH, SRC, plain.length, level);
+    return {result, data: Buffer.from(bytes.slice(DEST, DEST + read32(cpu, LENGTH)))};
+  }
+  const stored = await compress2(0), best = await compress2(9);
+  assert.equal(stored.result, 0);
+  assert.equal(best.result, 0);
+  assert.deepEqual(inflateSync(stored.data), plain);
+  assert.deepEqual(inflateSync(best.data), plain);
+  assert.ok(stored.data.length > best.data.length);
+  assert.equal((await compress2(-1)).result, 0);
+  assert.equal((await compress2(10)).result, -2);
+});

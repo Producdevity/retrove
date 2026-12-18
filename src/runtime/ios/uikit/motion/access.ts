@@ -10,6 +10,10 @@ function requester(): (() => Promise<unknown>) | undefined {
     return result;
   };
 }
+/** True where the browser gates motion data behind a permission prompt, as iOS WebKit does. */
+export function motionPermissionSupported(): boolean {
+  return Boolean(requester());
+}
 export function motionAccessRequired(): boolean {
   return !granted && Boolean(requester());
 }

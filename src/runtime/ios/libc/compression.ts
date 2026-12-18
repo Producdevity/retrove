@@ -28,7 +28,7 @@ const Z_DEFAULT_STRATEGY = 0;
 const CHUNK = 65_536;
 const YIELD_INTERVAL_MS = 16;
 const WORD_BYTES = 4;
-const Argument = { Dest: 0, Length: 1, Source: 2, SourceSize: 3 } as const;
+const Argument = { Dest: 0, Length: 1, Source: 2, SourceSize: 3, Level: 4 } as const;
 const Crc = { Initial: 0, Source: 1, Length: 2 } as const;
 
 interface Transfer {
@@ -93,6 +93,7 @@ async function transform(
   signal: AbortSignal | undefined,
   arg: GuestArguments,
   compressing: boolean,
+  level = Z_DEFAULT_COMPRESSION,
 ): Promise<number> {
   const dest = arg(Argument.Dest),
     lengthPtr = arg(Argument.Length),
@@ -107,7 +108,7 @@ async function transform(
   const init = compressing
     ? deflateInit2(
         stream,
-        Z_DEFAULT_COMPRESSION,
+        level,
         Z_DEFLATED,
         MAX_WINDOW_BITS,
         DEFAULT_MEM_LEVEL,
@@ -157,12 +158,13 @@ export function compressionImports(
   heap: Pick<Heap, "alloc">,
   signal?: AbortSignal,
 ): Record<
-  "_compress" | "_uncompress" | "_crc32" | "_get_crc_table",
+  "_compress" | "_compress2" | "_uncompress" | "_crc32" | "_get_crc_table",
   (arg: GuestArguments) => number | Promise<number>
 > {
   let tableAddress = 0;
   return {
     _compress: (arg) => transform(cpu, signal, arg, true),
+    _compress2: (arg) => transform(cpu, signal, arg, true, arg(Argument.Level) | 0),
     _uncompress: (arg) => transform(cpu, signal, arg, false),
     _crc32: (arg) => checksum(cpu, signal, arg),
     _get_crc_table: () => {
