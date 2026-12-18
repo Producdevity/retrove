@@ -12,7 +12,8 @@ export interface FixedHost {
   string(value: string): number;
   error(code: number): void;
 }
-export const RenderingAPI = { OpenGLES1: 1, OpenGLES2: 2 } as const;
+/** kEAGLRenderingAPI values; the emulated A6 has no OpenGL ES 3.0. */
+export const RenderingAPI = { OpenGLES1: 1, OpenGLES2: 2, OpenGLES3: 3 } as const;
 export const GL = {
   InvalidEnum: 0x0500,
   InvalidValue: 0x0501,

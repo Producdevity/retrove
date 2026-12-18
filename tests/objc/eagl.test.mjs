@@ -22,6 +22,12 @@ test('EAGL preserves the requested API and current-context lifetime for ES1 and 
 });
 
 
+test('EAGL refuses OpenGL ES 3.0 like the A6 it reports, and frees the context',async t=>{
+ const x=await fixture(t),object=await x.send(x.cls('EAGLContext'),'alloc');
+ assert.equal(await x.send(object,'initWithAPI:',3),0);
+ assert.equal(x.heap.live.has(object),false);
+});
+
 test('legacy and animated status-bar setters share the application orientation',async t=>{
  const x=await fixture(t),application=await x.send(x.cls('UIApplication'),'new');
  await x.send(application,'setStatusBarOrientation:',3);assert.equal(await x.send(application,'statusBarOrientation'),3);

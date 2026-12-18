@@ -109,7 +109,11 @@ export function installEAGLContexts(core: ObjcCore, host: EAGLHost): EAGLContext
   });
   installDrawableMethods(core, host, currentContext);
   installObjectProperties(core);
-  const initContext = (self: number, api: number, sharegroup: number): number => {
+  const initContext = async (self: number, api: number, sharegroup: number): Promise<number> => {
+    if (api === RenderingAPI.OpenGLES3) {
+      await ownership.releaseFromHost(self);
+      return 0;
+    }
     if (api !== RenderingAPI.OpenGLES1 && api !== RenderingAPI.OpenGLES2)
       throw new Error("Unsupported EAGL rendering API");
     contextAPIs.set(self, api);
