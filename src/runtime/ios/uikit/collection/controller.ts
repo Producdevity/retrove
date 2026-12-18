@@ -1,4 +1,5 @@
 import { floatBits } from "../../abi/scalars";
+import { callImplementation } from "../../objc/registrars";
 import { Argument, type HostMethod } from "../../objc/host";
 import { objectResult } from "../host";
 import { classPointer, type UiContext } from "../touch/context";
@@ -15,6 +16,11 @@ export function installCollectionControllers(ctx: UiContext): void {
   method("initWithCollectionViewLayout:", async (self, args) => {
     await stored.hold(self, LAYOUT, args(Argument.First));
     return objectResult(await send(self, "initWithNibName:bundle:", [0, 0]));
+  });
+  const inherited = ctx.lookup(classPointer(ctx.names, CollectionClass.Controller), "dealloc");
+  method("dealloc", async (self, args) => {
+    await stored.dispose(self);
+    return callImplementation(inherited, self, args);
   });
   method("collectionViewLayout", async (self) => {
     const view = ctx.state.controllerViews.get(self);
