@@ -1008,8 +1008,8 @@
     },
     "NSFileHandle": {
       "parent": "NSObject",
-      "instance": "availableData closeFile dealloc fileDescriptor offsetInFile readDataOfLength: readDataToEndOfFile seekToEndOfFile seekToFileOffset: synchronizeFile writeData:",
-      "class": "fileHandleForReadingAtPath: fileHandleForUpdatingAtPath: fileHandleForWritingAtPath:"
+      "instance": "availableData closeFile dealloc fileDescriptor initWithFileDescriptor: initWithFileDescriptor:closeOnDealloc: offsetInFile readDataOfLength: readDataToEndOfFile seekToEndOfFile seekToFileOffset: synchronizeFile truncateFileAtOffset: writeData:",
+      "class": "fileHandleForReadingAtPath: fileHandleForReadingFromURL:error: fileHandleForUpdatingAtPath: fileHandleForUpdatingURL:error: fileHandleForWritingAtPath: fileHandleForWritingToURL:error: fileHandleWithNullDevice fileHandleWithStandardError fileHandleWithStandardInput fileHandleWithStandardOutput"
     },
     "NSFileManager": {
       "parent": "NSObject",

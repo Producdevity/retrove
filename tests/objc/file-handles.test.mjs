@@ -75,6 +75,27 @@ test('NSFileHandle writes every byte at the file position, and is nil for a miss
   assert.deepEqual([...x.stored.get('/Documents/save')], [1,2,20,21,22,23,24,8]);
   assert.equal(await x.send(x.cls('NSFileHandle'), 'fileHandleForReadingAtPath:', await x.string('/Documents/none')), 0);
 });
+test('NSFileHandle shares standard and null handles, adopts descriptors and opens file URLs', async t => {
+  const x = await files(t), cls = x.cls('NSFileHandle');
+  const output = await x.send(cls, 'fileHandleWithStandardOutput');
+  assert.equal(await x.send(cls, 'fileHandleWithStandardOutput'), output);
+  assert.equal(await x.send(output, 'fileDescriptor'), 1);
+  const empty = await x.send(cls, 'fileHandleWithNullDevice');
+  assert.equal(await x.send(await x.send(empty, 'readDataToEndOfFile'), 'length'), 0);
+  await x.send(empty, 'writeData:', await x.send(x.cls('NSData'), 'data'));
+  const url = path => x.send(x.cls('NSURL'), 'fileURLWithPath:', path);
+  const error = x.heap.zero(4);
+  const handle = await x.send(cls, 'fileHandleForReadingFromURL:error:', await url(await x.string('/Documents/save')), error);
+  assert.equal(await x.send(await x.send(handle, 'readDataOfLength:', 4), 'length'), 4);
+  assert.equal(await x.send(cls, 'fileHandleForReadingFromURL:error:', await url(await x.string('/Documents/none')), error), 0);
+  assert.equal(await x.send(x.read(error), 'code'), 260);
+  const descriptor = [...x.open.keys()][0];
+  const adopted = await x.send(await x.send(cls, 'alloc'), 'initWithFileDescriptor:closeOnDealloc:', descriptor, 0);
+  await x.send(adopted, 'closeFile');
+  assert.ok(x.open.has(descriptor));
+  await x.send(handle, 'closeFile');
+  assert.equal(x.open.size, 0);
+});
 test('NSFileManager reports volume space that fits a signed 32-bit number, and no iCloud container', async t => {
   const x = await files(t), manager = await x.send(x.cls('NSFileManager'), 'defaultManager'), error = x.heap.zero(4);
   const space = await x.send(manager, 'attributesOfFileSystemForPath:error:', await x.string('/Documents/save'), error);
