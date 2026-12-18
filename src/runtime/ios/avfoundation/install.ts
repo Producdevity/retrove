@@ -1,4 +1,5 @@
 import { installAssets } from "./asset";
+import { installAssetExtras } from "./asset-extras";
 import { installCapture } from "./capture";
 import { avHost } from "./host";
 import type { AvPlatform } from "./host";
@@ -19,6 +20,7 @@ export function installAvFoundation(platform: AvPlatform): AvFoundation {
   const host = avHost(platform);
   const registry = new AvRegistry();
   installAssets(host, registry);
+  installAssetExtras(host, registry);
   installItems(host, registry);
   installPlayers(host, registry);
   installQueuePlayers(host, registry);

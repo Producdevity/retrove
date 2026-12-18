@@ -13,7 +13,7 @@ import { installTracks } from "./track";
 const PREFERRED_RATE = 1;
 const PREFERRED_VOLUME = 1;
 
-const loaded = async (state: AssetState): Promise<AssetInfo | undefined> =>
+export const loaded = async (state: AssetState): Promise<AssetInfo | undefined> =>
   state.source.load().catch(() => undefined);
 
 /** Creates the AVURLAsset an app, or a player item made from a URL, plays. */
@@ -26,14 +26,18 @@ export function createAsset(host: AvHost, registry: AvRegistry, self: number, ur
   return self;
 }
 
-async function trackObjects(host: AvHost, registry: AvRegistry, self: number): Promise<number[]> {
+export async function trackObjects(
+  host: AvHost,
+  registry: AvRegistry,
+  self: number,
+): Promise<number[]> {
   const state = registry.asset(self);
   const info = await loaded(state);
   if (!info) return [];
   if (state.tracks.length === 0) {
     for (const track of info.tracks) {
       const pointer = host.alloc(host.classNamed(AvClass.Track));
-      registry.tracks.set(pointer, { asset: self, info: track });
+      registry.tracks.set(pointer, { asset: self, info: track, segments: [] });
       state.tracks.push(pointer);
     }
   }

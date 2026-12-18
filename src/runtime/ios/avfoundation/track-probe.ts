@@ -1,3 +1,15 @@
+/** The 2D part of a track's display matrix, as CGAffineTransform orders it. */
+export interface TrackTransform {
+  readonly a: number;
+  readonly b: number;
+  readonly c: number;
+  readonly d: number;
+  readonly tx: number;
+  readonly ty: number;
+}
+export const IDENTITY_TRANSFORM: TrackTransform = { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
+export const UNDETERMINED_LANGUAGE = "und";
+
 export interface TrackInfo {
   readonly id: number;
   /** The QuickTime handler type: "vide", "soun" and so on. */
@@ -10,6 +22,11 @@ export interface TrackInfo {
   readonly duration: number;
   /** Frames per second of a video track, from its sample table. */
   readonly frameRate: number;
+  readonly transform: TrackTransform;
+  /** Bytes of sample data the sample table lists; 0 when it does not say. */
+  readonly dataBytes: number;
+  /** ISO 639-2/T code of the media language. */
+  readonly language: string;
 }
 
 const HEADER_BYTES = 8;
@@ -24,12 +41,27 @@ const WORD_BYTES = 4;
 const ENTRY_BYTES = 8;
 /** Field offsets from the start of a box body, by box version. */
 const TKHD = [
-  { id: 12, width: 76, height: 80 },
-  { id: 20, width: 88, height: 92 },
+  { id: 12, matrix: 40, width: 76, height: 80 },
+  { id: 20, matrix: 52, width: 88, height: 92 },
 ] as const;
 const MDHD_TIMESCALE = { short: 12, wide: 20 } as const;
+const MDHD_LANGUAGE = { short: 20, wide: 32 } as const;
+/** Offsets of the entries of a display matrix; the others hold the projection. */
+const Matrix = { A: 0, B: 4, C: 12, D: 16, Tx: 24, Ty: 28 } as const;
+const LANGUAGE_CHARACTERS = 3;
+const LANGUAGE_BITS = 5;
+const LANGUAGE_MASK = 0x1f;
+const LANGUAGE_BASE = 0x60;
 const TYPE_LENGTH = 4;
-const Offset = { HdlrType: 8, SttsCount: 4, SttsEntries: 8, FlagsMask: 0xffffff } as const;
+const Offset = {
+  HdlrType: 8,
+  SttsCount: 4,
+  SttsEntries: 8,
+  StszSize: 4,
+  StszCount: 8,
+  StszEntries: 12,
+  FlagsMask: 0xffffff,
+} as const;
 
 interface Box {
   readonly type: string;
@@ -65,10 +97,24 @@ function wide(view: DataView, at: number): number {
   return view.getUint32(at) * WIDE_RADIX + view.getUint32(at + WORD_BYTES);
 }
 
+function parseTransform(view: DataView, at: number): TrackTransform {
+  const entry = (offset: number) => view.getInt32(at + offset) / FIXED_POINT_ONE;
+  const transform = {
+    a: entry(Matrix.A),
+    b: entry(Matrix.B),
+    c: entry(Matrix.C),
+    d: entry(Matrix.D),
+    tx: entry(Matrix.Tx),
+    ty: entry(Matrix.Ty),
+  };
+  const empty = !transform.a && !transform.b && !transform.c && !transform.d;
+  return empty ? IDENTITY_TRANSFORM : transform;
+}
+
 function parseHeader(
   view: DataView,
   box: Box,
-): Pick<TrackInfo, "id" | "enabled" | "width" | "height"> {
+): Pick<TrackInfo, "id" | "enabled" | "width" | "height" | "transform"> {
   const layout = TKHD[view.getUint8(box.start) === 1 ? 1 : 0];
   const flags = view.getUint32(box.start) & Offset.FlagsMask;
   return {
@@ -76,7 +122,35 @@ function parseHeader(
     enabled: (flags & TKHD_ENABLED) !== 0,
     width: view.getUint32(box.start + layout.width) / FIXED_POINT_ONE,
     height: view.getUint32(box.start + layout.height) / FIXED_POINT_ONE,
+    transform: parseTransform(view, box.start + layout.matrix),
   };
+}
+
+function parseLanguage(view: DataView, mdhd: Box, version: number): string {
+  const packed = view.getUint16(mdhd.start + MDHD_LANGUAGE[version === 1 ? "wide" : "short"]);
+  const characters = Array.from({ length: LANGUAGE_CHARACTERS }, (_, index) => {
+    const shift = LANGUAGE_BITS * (LANGUAGE_CHARACTERS - 1 - index);
+    return ((packed >> shift) & LANGUAGE_MASK) + LANGUAGE_BASE;
+  });
+  const language = String.fromCharCode(...characters);
+  return packed === 0 || !/^[a-z]+$/.test(language) ? UNDETERMINED_LANGUAGE : language;
+}
+
+function dataBytes(view: DataView, media: Box): number {
+  const minf = child(view, media, "minf");
+  const stbl = minf && child(view, minf, "stbl");
+  const stsz = stbl && child(view, stbl, "stsz");
+  if (!stsz) return 0;
+  const size = view.getUint32(stsz.start + Offset.StszSize);
+  const count = view.getUint32(stsz.start + Offset.StszCount);
+  if (size > 0) return size * count;
+  let total = 0;
+  for (let index = 0; index < count; index++) {
+    const at = stsz.start + Offset.StszEntries + index * WORD_BYTES;
+    if (at + WORD_BYTES > stsz.end) break;
+    total += view.getUint32(at);
+  }
+  return total;
 }
 
 function frameRate(view: DataView, media: Box, seconds: number): number {
@@ -112,6 +186,8 @@ function parseTrack(view: DataView, trak: Box): TrackInfo | undefined {
     timescale,
     duration,
     frameRate: mediaType === "vide" ? frameRate(view, mdia, duration) : 0,
+    dataBytes: dataBytes(view, mdia),
+    language: parseLanguage(view, mdhd, version),
   };
 }
 

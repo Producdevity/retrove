@@ -4,6 +4,7 @@ import { AvClass, MediaType } from "./constants";
 import type { AvHost } from "./host";
 import { INVALID_TIME, secondsTime, writeSize, writeTimeRange } from "./time";
 import type { AvRegistry, TrackState } from "./state";
+import { installTrackExtras } from "./track-extras";
 
 const PREFERRED_VOLUME = 1;
 
@@ -50,8 +51,11 @@ export function installTracks(host: AvHost, registry: AvRegistry): void {
       );
     }),
   );
-  host.method(AvClass.Track, false, "dealloc", (self) => {
+  installTrackExtras(host, registry);
+  host.method(AvClass.Track, false, "dealloc", async (self) => {
+    const state = registry.tracks.get(self);
     registry.tracks.delete(self);
+    for (const segment of state?.segments ?? []) await host.release(segment);
     host.destroy(self);
   });
 }

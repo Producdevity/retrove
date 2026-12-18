@@ -1,4 +1,4 @@
-import { ActionAtItemEnd, ItemStatus, PlayerStatus } from "./constants";
+import { ActionAtItemEnd, ItemStatus, PLAYER_FLAGS, PlayerStatus } from "./constants";
 import type { AvHost } from "./host";
 import type { ItemChange, ItemMedia } from "./item-media";
 import { TimeObservers } from "./observers";
@@ -22,6 +22,12 @@ export class PlayerControl {
   action: number;
   readonly observers = new TimeObservers(() => this.media?.seconds ?? 0);
   readonly registrations = new Map<number, Registration>();
+  /** Stored properties apps set, by key. */
+  readonly flags = new Map<string, boolean>(PLAYER_FLAGS.map(({ key, initial }) => [key, initial]));
+  /** Retained objects apps stored on the player, by key. */
+  readonly objects = new Map<string, number>();
+  /** Ends each preroll that has not finished, with whether it did. */
+  readonly prerolls = new Set<(finished: boolean) => void>();
   readonly #listeners = new Set<() => void>();
   /** The rate to play at once the current item can. */
   #wanted = 0;
@@ -95,6 +101,9 @@ export class PlayerControl {
 
   async close(): Promise<void> {
     this.#unbind?.();
+    for (const finish of [...this.prerolls]) finish(false);
+    for (const object of this.objects.values()) await this.host.release(object);
+    this.objects.clear();
     this.observers.close();
     this.#listeners.clear();
     for (const { block } of this.registrations.values()) await this.host.releaseBlock(block);
