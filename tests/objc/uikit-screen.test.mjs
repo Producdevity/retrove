@@ -1,0 +1,30 @@
+import {test} from 'vite-plus/test';
+import assert from 'node:assert/strict';
+import {fixture} from './fixture.mjs';
+import {guestValues} from './guest-values.mjs';
+import {floatBits, floatFromBits} from '../../src/runtime/ios/abi/scalars.ts';
+
+test('the screen reports its one display mode and keeps stored settings', async t => {
+  const x = await fixture(t), v = guestValues(x);
+  const screen = await x.send(x.cls('UIScreen'),'mainScreen');
+  const modes = await v.list(await x.send(screen,'availableModes'));
+  assert.equal(modes.length, 1);
+  assert.equal(await x.send(screen,'currentMode'), modes[0]);
+  assert.equal(await x.send(screen,'preferredMode'), modes[0]);
+  const size = x.heap.zero(8);
+  await x.f('_objc_msgSend_stret', size, modes[0], x.sel('size'));
+  const scale = floatFromBits(await x.send(screen,'scale'));
+  const bounds = x.heap.zero(16);
+  await x.f('_objc_msgSend_stret', bounds, screen, x.sel('bounds'));
+  assert.deepEqual([0,4].map(o => floatFromBits(x.read(size + o))), [8,12].map(o => floatFromBits(x.read(bounds + o)) * scale));
+  assert.equal(await x.send(modes[0],'pixelAspectRatio'), floatBits(1));
+  await x.send(screen,'setCurrentMode:',modes[0]);
+  assert.equal(await x.send(screen,'currentMode'), modes[0]);
+  assert.equal(await x.send(screen,'mirroredScreen'), 0);
+  assert.equal(await x.send(screen,'wantsSoftwareDimming'), 0);
+  await x.send(screen,'setWantsSoftwareDimming:',1);
+  assert.equal(await x.send(screen,'wantsSoftwareDimming'), 1);
+  assert.equal(await x.send(screen,'brightness'), floatBits(0.5));
+  await x.send(screen,'setBrightness:',floatBits(3));
+  assert.equal(await x.send(screen,'brightness'), floatBits(1));
+});

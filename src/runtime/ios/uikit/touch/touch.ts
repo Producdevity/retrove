@@ -5,7 +5,7 @@ import { createViewKit } from "./kit";
 import { createGeometry } from "./geometry";
 import { createHelpers } from "./helpers";
 import { ViewAppearance } from "./appearance";
-import { installGestures } from "../gesture/gestures";
+import { installGestures } from "../gesture/bindings";
 import type { UIImages } from "../image/uikit-images";
 import { installImages } from "./images";
 import { describeScene } from "./scene";
@@ -27,6 +27,7 @@ import { createPointerEvents } from "./pointer-events";
 import { installUiColors } from "./ui-colors";
 import { createControlHost, createUiHost } from "./ui-host";
 import { createLayout, createViewDeallocation, installViewMethods } from "./views";
+import { installScreenModes } from "../screen/modes";
 import { installControlWidgets, installPrimaryWidgets } from "./widgets";
 import { withAnimation } from "./animation-scope";
 
@@ -113,6 +114,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
   installLayers(ctx, uiHost);
   const layout = createLayout(ctx);
   installViewMethods(ctx, layout);
+  installScreenModes(ctx);
   installUiColors(ctx, uiHost);
   installApplicationMethods(ctx);
   installControllerViews(ctx);

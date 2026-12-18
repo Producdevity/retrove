@@ -212,6 +212,21 @@ export function createDispatcher(ctx: UiContext, hit: HitTest, layout: Layout) {
   const begin = createStarter(ctx, hit);
   const finish = createFinisher(ctx);
   const frame = createFrame(ctx, layout);
+  const beginHeld = async (now: number): Promise<void> => {
+    for (const self of await services.gestures.get().tick(now)) {
+      for (const [id, touch] of state.active) {
+        if (touch.claimed || !touch.recognizers.includes(self)) continue;
+        touch.claimed = true;
+        const cancel: PointerSample = {
+          id,
+          type: PointerPhase.Cancel,
+          point: touch.point,
+          time: now,
+        };
+        await sample(touch, cancel, ...POINTER_PHASES[PointerPhase.Cancel]);
+      }
+    }
+  };
   const pump = async (): Promise<void> => {
     await frame();
     for (const event of state.queue.takeTurn()) {
@@ -237,6 +252,7 @@ export function createDispatcher(ctx: UiContext, hit: HitTest, layout: Layout) {
       }
     }
     services.transactions.get().flush();
+    await beginHeld(ctx.helpers.now() / MILLISECONDS_PER_SECOND);
     for (const touch of state.active.values()) {
       const elapsed = ctx.helpers.now() / MILLISECONDS_PER_SECOND - touch.down.time;
       if (touch.deferred && elapsed * MILLISECONDS_PER_SECOND >= ScrollTiming.Delay) {
