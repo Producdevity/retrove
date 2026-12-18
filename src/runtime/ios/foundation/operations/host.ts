@@ -3,6 +3,7 @@ import type { FoundationHost, GuestArguments, HostResult } from "../../objc/host
 export const OperationClass = {
   Base: "NSOperation",
   Invocation: "NSInvocationOperation",
+  Block: "NSBlockOperation",
   Queue: "NSOperationQueue",
 } as const;
 export interface OperationHost extends FoundationHost {
@@ -11,6 +12,12 @@ export interface OperationHost extends FoundationHost {
   selector(pointer: number): string;
   returnType(self: number, selector: string): string;
   raise: RaiseException;
+  /** Copies, releases and calls guest blocks that take no arguments. */
+  blocks: {
+    copy(block: number): Promise<number>;
+    release(block: number): Promise<void>;
+    call(block: number): Promise<unknown>;
+  };
   array(items: number[]): number;
   items(pointer: number): number[];
   worker(operation: number, task: () => Promise<void>, exited: () => Promise<void>): void;

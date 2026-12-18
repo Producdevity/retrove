@@ -22,6 +22,8 @@ function fixture() {
     (self: number, args: GuestArguments) => Promise<{ wait(): number | undefined }>
   >();
   const retain = vi.fn((value: number) => value);
+  const called: number[] = [],
+    copied = new Set<number>();
   const release = vi.fn((_value: number) => Promise.resolve());
   const host: OperationHost = {
     hostClass(name, parent) {
@@ -50,6 +52,18 @@ function fixture() {
     write: () => {},
     selector: (value) => String(value),
     raise: (name, reason) => Promise.reject(new Error(`${name}: ${reason}`)),
+    blocks: {
+      copy: async (block) => {
+        copied.add(block);
+        return block;
+      },
+      release: async (block) => {
+        copied.delete(block);
+      },
+      call: async (block) => {
+        called.push(block);
+      },
+    },
     returnType: (target, name) => types.get(`${target}:${name}`) ?? "@",
     array(values) {
       const id = next++;
@@ -97,7 +111,20 @@ function fixture() {
       }
     }
   };
-  return { host, operations, make, jobs, flush, types, destroyed, waits, retain, release };
+  return {
+    host,
+    operations,
+    make,
+    jobs,
+    flush,
+    types,
+    destroyed,
+    waits,
+    retain,
+    release,
+    called,
+    copied,
+  };
 }
 test("cancelled operations finish without invoking main; starting a finished operation is harmless", async () => {
   const x = fixture(),
@@ -190,4 +217,38 @@ test("invocation operations preserve arguments and object results without retain
   await x.host.send(other, "start");
   expect(x.retain).not.toHaveBeenCalledWith(456);
   await expect(x.host.send(other, "result")).rejects.toThrow("VoidResultException");
+});
+test("block operations run every execution block, then the completion block once", async () => {
+  const x = fixture();
+  const operation = x.make("NSBlockOperation");
+  await x.host.send(operation, "init");
+  await x.host.send(operation, "addExecutionBlock:", [7001]);
+  await x.host.send(operation, "addExecutionBlock:", [7002]);
+  await x.host.send(operation, "setCompletionBlock:", [7003]);
+  await x.host.send(operation, "start");
+  expect(x.called).toEqual([7001, 7002, 7003]);
+  expect(await x.host.send(operation, "completionBlock")).toBe(0);
+  await expect(x.host.send(operation, "addExecutionBlock:", [7004])).rejects.toThrow(
+    "executing or finished",
+  );
+  await x.host.send(operation, "dealloc");
+  expect(x.copied.size).toBe(0);
+});
+test("addOperationWithBlock: and addOperations:waitUntilFinished: queue block operations", async () => {
+  const x = fixture(),
+    queue = x.make("NSOperationQueue"),
+    other = x.make("NSOperation");
+  await x.host.send(queue, "addOperationWithBlock:", [8001]);
+  const add = x.waits.get("NSOperationQueue:addOperations:waitUntilFinished:");
+  if (!add) throw new Error("missing wait method");
+  const list = x.host.array([other]);
+  const waiting = await add(queue, (index) => [list, 1][index] ?? 0);
+  expect(waiting.wait()).toBeUndefined();
+  await x.flush();
+  expect(waiting.wait()).toBe(0);
+  expect(x.called).toEqual([8001]);
+  const name = x.make("NSObject");
+  x.host.method("NSObject", false, "copy", (self) => self);
+  await x.host.send(queue, "setName:", [name]);
+  expect(await x.host.send(queue, "name")).toBe(name);
 });

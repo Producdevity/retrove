@@ -7,6 +7,7 @@ interface Queue {
   readonly main: boolean;
   maximum: number;
   suspended: boolean;
+  name: number;
 }
 export class OperationQueues {
   private readonly queues = new Map<number, Queue>();
@@ -26,6 +27,7 @@ export class OperationQueues {
         main: true,
         maximum: 1,
         suspended: false,
+        name: 0,
       });
     }
     return this.mainPointer;
@@ -39,6 +41,7 @@ export class OperationQueues {
         main: false,
         maximum: DEFAULT_CONCURRENCY,
         suspended: false,
+        name: 0,
       };
       this.queues.set(self, state);
     }
@@ -127,6 +130,7 @@ export class OperationQueues {
     if (state.pending.length || state.active.size)
       throw new Error("Cannot deallocate a queue with unfinished operations.");
     this.queues.delete(self);
+    await this.host.release(state.name);
     this.host.destroy(self);
   }
 }

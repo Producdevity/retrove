@@ -2,6 +2,7 @@ import { readString } from "../../../memory/guest-memory";
 import { installRequestHeaders } from "../http-headers";
 import { installOperations } from "../operations/bindings";
 import { installRequestOptions } from "../url-request";
+import { BLOCK_INVOKE_OFFSET } from "./constants";
 import type { FoundationContext } from "./types";
 import { Late } from "./types";
 
@@ -14,6 +15,11 @@ const BODY_PROPERTIES = [
 
 export function installOperationService(ctx: FoundationContext) {
   const { cpu, method, threads, hostGate } = ctx;
+  const dispatch = () => {
+    const service = ctx.getDispatch();
+    if (!service) throw new Error("Dispatch services are unavailable");
+    return service;
+  };
   const tasks = new Map<number, () => Promise<void>>();
   let gate: number | undefined;
   return installOperations({
@@ -29,6 +35,13 @@ export function installOperationService(ctx: FoundationContext) {
     write: ctx.write,
     send: ctx.send,
     raise: ctx.h.raise,
+    blocks: {
+      copy: (block) => dispatch().copy(block),
+      release: async (block) => {
+        await dispatch().release(block);
+      },
+      call: (block) => ctx.callBlock(ctx.read(block + BLOCK_INVOKE_OFFSET), [block]),
+    },
     isKind: ctx.isKind,
     array: ctx.array,
     items: ctx.items,

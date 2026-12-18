@@ -826,6 +826,11 @@
       "instance": "copy copyWithZone:",
       "class": ""
     },
+    "NSBlockOperation": {
+      "parent": "NSOperation",
+      "instance": "addExecutionBlock: executionBlocks main",
+      "class": "blockOperationWithBlock:"
+    },
     "NSBundle": {
       "parent": "NSObject",
       "instance": "URLForAuxiliaryExecutable: URLForResource:withExtension: URLForResource:withExtension:subdirectory: URLForResource:withExtension:subdirectory:localization: URLsForResourcesWithExtension:subdirectory: URLsForResourcesWithExtension:subdirectory:localization: appStoreReceiptURL builtInPlugInsPath builtInPlugInsURL bundleIdentifier bundlePath bundleURL classNamed: developmentLocalization executableArchitectures executablePath executableURL infoDictionary initWithPath: initWithURL: isLoaded load loadAndReturnError: loadNibNamed:owner:options: localizations localizedInfoDictionary localizedStringForKey:value:table: objectForInfoDictionaryKey: pathForAuxiliaryExecutable: pathForResource:ofType: pathForResource:ofType:inDirectory: pathForResource:ofType:inDirectory:forLocalization: pathsForResourcesOfType:inDirectory: pathsForResourcesOfType:inDirectory:forLocalization: preferredLocalizations preflightAndReturnError: principalClass privateFrameworksPath privateFrameworksURL resourcePath resourceURL sharedFrameworksPath sharedFrameworksURL sharedSupportPath sharedSupportURL unload",
@@ -1168,12 +1173,12 @@
     },
     "NSOperation": {
       "parent": "NSObject",
-      "instance": "addDependency: cancel dealloc dependencies init isAsynchronous isCancelled isConcurrent isExecuting isFinished isReady main queuePriority removeDependency: setQueuePriority: start waitUntilFinished",
+      "instance": "addDependency: cancel completionBlock dealloc dependencies init isAsynchronous isCancelled isConcurrent isExecuting isFinished isReady main name queuePriority removeDependency: setCompletionBlock: setName: setQueuePriority: start waitUntilFinished",
       "class": ""
     },
     "NSOperationQueue": {
       "parent": "NSObject",
-      "instance": "addOperation: cancelAllOperations dealloc init isSuspended maxConcurrentOperationCount operationCount operations setMaxConcurrentOperationCount: setSuspended: waitUntilAllOperationsAreFinished",
+      "instance": "addOperation: addOperationWithBlock: addOperations:waitUntilFinished: cancelAllOperations dealloc init isSuspended maxConcurrentOperationCount name operationCount operations setMaxConcurrentOperationCount: setName: setSuspended: waitUntilAllOperationsAreFinished",
       "class": "mainQueue"
     },
     "NSOrderedSet": {

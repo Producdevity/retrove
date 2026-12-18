@@ -12,6 +12,9 @@ interface Operation {
   invocation?: Invocation;
   result: number;
   voidResult?: boolean;
+  completion: number;
+  name: number;
+  readonly blocks: number[];
 }
 export class Operations {
   private readonly states = new Map<number, Operation>();
@@ -25,6 +28,9 @@ export class Operations {
         priority: 0,
         dependencies: new Set(),
         result: 0,
+        completion: 0,
+        name: 0,
+        blocks: [],
       };
       this.states.set(self, operation);
     }
@@ -61,6 +67,16 @@ export class Operations {
         state.state = "finished";
       }
     } else state.state = "finished";
+    await this.complete(self);
+  }
+  /** Runs the completion block once, after the operation finishes; iOS clears it afterwards. */
+  async complete(self: number): Promise<void> {
+    const state = this.get(self),
+      block = state.completion;
+    if (!block) return;
+    state.completion = 0;
+    await this.host.blocks.call(block);
+    await this.host.blocks.release(block);
   }
   async initializeInvocation(
     self: number,
@@ -96,7 +112,10 @@ export class Operations {
   }
   async changed(self: number): Promise<void> {
     const state = this.states.get(self);
-    if (state && (await this.host.send(self, "isFinished"))) state.state = "finished";
+    if (state && state.state !== "finished" && (await this.host.send(self, "isFinished"))) {
+      state.state = "finished";
+      await this.complete(self);
+    }
   }
   async destroy(self: number): Promise<void> {
     const state = this.states.get(self);
@@ -108,6 +127,9 @@ export class Operations {
         await this.host.release(state.invocation.argument);
       }
       await this.host.release(state.result);
+      await this.host.release(state.name);
+      for (const block of [...state.blocks, state.completion])
+        if (block) await this.host.blocks.release(block);
     }
     this.host.destroy(self);
   }

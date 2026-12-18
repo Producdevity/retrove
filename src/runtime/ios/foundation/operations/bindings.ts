@@ -3,6 +3,7 @@ import { ExceptionName } from "../exceptions";
 import { OperationClass, type OperationHost } from "./host";
 import { Operations } from "./state";
 import { OperationQueues } from "./queues";
+import { installBlockOperations } from "./block-operations";
 export function installOperations(host: OperationHost) {
   host.hostClass(OperationClass.Base, "NSObject");
   host.hostClass(OperationClass.Invocation, OperationClass.Base);
@@ -11,6 +12,7 @@ export function installOperations(host: OperationHost) {
     queues = new OperationQueues(host, queueClass);
   installOperationMethods(host, operations);
   installQueueMethods(host, queues);
+  installBlockOperations(host, operations, queues);
   return {
     main: () => queues.main(),
     pending: () => queues.pending(),
