@@ -1,16 +1,31 @@
 import { CharacterSet, decimalValue } from "./character-set";
+import {
+  hexFloat,
+  hexLongLong,
+  signedLongLong,
+  unsignedLongLong,
+  type Parser,
+} from "./wide-numbers";
 const INT32_MAX = 0x7fffffff;
 const INT32_MIN_MAGNITUDE = 0x80000000;
 const DECIMAL_RADIX = 10;
 const HEX_RADIX = 16;
 const UINT32_MAX = 0xffffffff;
 const HEX_PREFIX_LENGTH = 2;
-const DECIMAL_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/u;
+export const PLAIN_SEPARATOR = ".";
+const escaped = (text: string) => text.replaceAll(/[$()*+.?[\\\]^{|}]/gu, String.raw`\$&`);
+const numberPattern = (separator: string) =>
+  new RegExp(
+    `^[+-]?(?:\\d+(?:${escaped(separator)})?\\d*|${escaped(separator)}\\d+)(?:[eE][+-]?\\d+)?`,
+    "u",
+  );
 
 export class TextScanner {
   private position = 0;
   skipped = CharacterSet.whitespaceAndNewline();
   caseSensitive = false;
+  #separator = PLAIN_SEPARATOR;
+  #pattern = numberPattern(PLAIN_SEPARATOR);
   constructor(readonly source: string) {}
   get location(): number {
     return this.position;
@@ -43,12 +58,37 @@ export class TextScanner {
     return negative ? -magnitude : magnitude;
   }
 
-  decimal(): number | null {
+  /** The character that separates the fraction in numbers read as floating point. */
+  set decimalSeparator(value: string) {
+    this.#separator = value;
+    this.#pattern = numberPattern(value);
+  }
+
+  /** A floating point literal, consumed, with its separator written as ".". */
+  decimalText(): string | null {
     const start = this.skip(this.position);
-    const match = DECIMAL_NUMBER.exec(this.source.slice(start));
+    const match = this.#pattern.exec(this.source.slice(start));
     if (!match) return null;
     this.position = start + match[0].length;
-    return Number(match[0]);
+    return match[0].replace(this.#separator, PLAIN_SEPARATOR);
+  }
+
+  decimal(): number | null {
+    const text = this.decimalText();
+    return text === null ? null : Number(text);
+  }
+
+  longLong(): bigint | null {
+    return this.take(signedLongLong);
+  }
+  unsignedLongLong(): bigint | null {
+    return this.take(unsignedLongLong);
+  }
+  hexLongLong(): bigint | null {
+    return this.take(hexLongLong);
+  }
+  hexFloat(): number | null {
+    return this.take(hexFloat);
   }
 
   hexInteger(): number | null {
@@ -94,6 +134,12 @@ export class TextScanner {
     return this.source.slice(start, end);
   }
 
+  private take<T>(parse: Parser<T>): T | null {
+    const result = parse(this.source, this.skip(this.position), (at) => this.skip(at));
+    if (!result) return null;
+    this.position = result.end;
+    return result.value;
+  }
   private matches(at: number, value: string): boolean {
     const candidate = this.source.slice(at, at + value.length);
     return this.caseSensitive

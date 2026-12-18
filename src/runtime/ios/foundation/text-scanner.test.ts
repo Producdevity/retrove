@@ -71,3 +71,60 @@ for (const [source, value, location] of [
     expect(scanner.hexInteger()).toBe(value);
     expect(scanner.location).toBe(location);
   });
+
+// Results captured from Apple's NSScanner through an independent Objective-C executable.
+const wideCases = [
+  { source: "123", signed: 123n, unsigned: 123n, hex: 0x123n, location: 3 },
+  { source: "-5", signed: -5n, unsigned: null, hex: null, location: 2 },
+  { source: "- 5", signed: -5n, unsigned: null, hex: null, location: 3 },
+  { source: "+7", signed: 7n, unsigned: 7n, hex: null, location: 2 },
+  { source: "0x1F", signed: 0n, unsigned: 0n, hex: 0x1fn, location: 4 },
+  { source: "abc", signed: null, unsigned: null, hex: 0xabcn, location: 3 },
+  {
+    source: "9223372036854775808",
+    signed: 2n ** 63n - 1n,
+    unsigned: 2n ** 63n,
+    hex: 2n ** 64n - 1n,
+    location: 19,
+  },
+  {
+    source: "-99999999999999999999",
+    signed: -(2n ** 63n),
+    unsigned: null,
+    hex: null,
+    location: 21,
+  },
+] as const;
+for (const native of wideCases) {
+  test(`matches Foundation 64-bit scanning for ${JSON.stringify(native.source)}`, () => {
+    const scan = (read: (scanner: TextScanner) => bigint | null) => {
+      const scanner = new TextScanner(native.source);
+      return { value: read(scanner), location: scanner.location };
+    };
+    expect(scan((scanner) => scanner.longLong()).value).toBe(native.signed);
+    expect(scan((scanner) => scanner.unsignedLongLong()).value).toBe(native.unsigned);
+    const hex = scan((scanner) => scanner.hexLongLong());
+    expect(hex.value).toBe(native.hex);
+    if (native.hex !== null) expect(hex.location).toBe(native.location);
+  });
+}
+
+test("hexadecimal floats need a 0x prefix and a digit before the point", () => {
+  const scan = (source: string) => {
+    const scanner = new TextScanner(source);
+    return { value: scanner.hexFloat(), location: scanner.location };
+  };
+  expect(scan("-0x1.8p-1")).toEqual({ value: -0.75, location: 9 });
+  expect(scan("0xAp")).toEqual({ value: 10, location: 3 });
+  expect(scan("0x1.fffp+4x")).toEqual({ value: 31.99609375, location: 10 });
+  for (const source of ["1p3", "ff", "0x.8", "inf"])
+    expect(scan(source)).toEqual({ value: null, location: 0 });
+});
+
+test("a decimal separator replaces the point in floating point scans", () => {
+  const scanner = new TextScanner("1,5.5");
+  scanner.decimalSeparator = ",";
+  expect(scanner.decimal()).toBe(1.5);
+  expect(scanner.location).toBe(3);
+  expect(scanner.decimal()).toBeNull();
+});

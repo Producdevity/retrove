@@ -3,13 +3,11 @@ import { decimalFunctions } from "../foundation/decimal/functions";
 import type { ObjcCore } from "./core";
 import type { FoundationFrameworks } from "./foundation-frameworks";
 import { Argument, type GuestArguments } from "./host";
+import { decimalSeparator } from "./locale-separator";
 import { corePointerTables } from "./pointer-tables";
 import type { GuestFunctions } from "./runtime-functions";
 
 const LOG_LIMIT = 512;
-const LOCALE_SEPARATOR_KEY = "kCFLocaleDecimalSeparatorKey";
-const DICTIONARY_SEPARATOR_KEY = "NSDecimalSeparator";
-const PLAIN_SEPARATOR = ".";
 const WORD_BYTES = 4;
 const USER_NAME = "mobile";
 const FULL_USER_NAME = "Mobile User";
@@ -42,17 +40,10 @@ export function foundationFunctions(
   core: ObjcCore,
   frameworks: FoundationFrameworks,
 ): GuestFunctions {
-  const { memory, ownership, strings, data, options, messenger, registry } = core;
+  const { memory, ownership, strings, data, options } = core;
   const { foundation: objects, input } = frameworks;
   const { string } = strings;
-  const separator = async (locale: number): Promise<string> => {
-    const isLocale = await messenger.send(locale, "isKindOfClass:", [
-      registry.names.get("NSLocale") ?? 0,
-    ]);
-    const key = string(isLocale ? LOCALE_SEPARATOR_KEY : DICTIONARY_SEPARATOR_KEY);
-    const value = await messenger.send(locale, "objectForKey:", [key]);
-    return typeof value === "number" && value ? strings.text(value) : PLAIN_SEPARATOR;
-  };
+  const separator = decimalSeparator(core);
   return {
     _NSLog: (a: GuestArguments) => {
       const message = objects.formatted(a(Argument.First), (index) => a(index + 1));

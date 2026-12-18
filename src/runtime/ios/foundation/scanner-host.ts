@@ -6,17 +6,26 @@ import {
   type CharacterSetData,
   type CharacterSets,
 } from "./character-set-host";
-import { TextScanner } from "./text-scanner";
+import type { DecimalMemory } from "./decimal/struct";
+import { installWideScans } from "./scanner-wide";
+import { PLAIN_SEPARATOR, TextScanner } from "./text-scanner";
 
-interface ScannerState {
+export interface ScannerState {
   readonly scanner: TextScanner;
   readonly source: number;
   skipped: number;
+  locale: number;
+}
+export interface ScannerHost extends FoundationHost, DecimalMemory {
+  /** The decimal separator of an NSLocale. */
+  separator(locale: number): Promise<string>;
+  /** The autoreleased NSLocale of the user. */
+  currentLocale(): Promise<number>;
 }
 class ScannerObjects {
   private readonly states = new Map<number, ScannerState>();
   constructor(
-    private readonly host: FoundationHost,
+    private readonly host: ScannerHost,
     private readonly characters: CharacterSets,
   ) {}
   get(self: number): ScannerState {
@@ -31,9 +40,10 @@ class ScannerObjects {
     if (previous) {
       await this.host.release(previous.source);
       await this.host.release(previous.skipped);
+      await this.host.release(previous.locale);
     }
     const skipped = this.characters.create(CharacterSet.whitespaceAndNewline());
-    this.states.set(self, { scanner, source, skipped });
+    this.states.set(self, { scanner, source, skipped, locale: 0 });
     return self;
   }
   async setSkipped(self: number, pointer: number): Promise<void> {
@@ -45,12 +55,20 @@ class ScannerObjects {
     state.scanner.skipped = set;
     await this.host.release(previous);
   }
+  async setLocale(self: number, locale: number): Promise<void> {
+    const state = this.get(self);
+    const previous = state.locale;
+    state.locale = this.host.retain(locale);
+    state.scanner.decimalSeparator = locale ? await this.host.separator(locale) : PLAIN_SEPARATOR;
+    await this.host.release(previous);
+  }
   async destroy(self: number): Promise<void> {
     const state = this.states.get(self);
     this.states.delete(self);
     if (state) {
       await this.host.release(state.source);
       await this.host.release(state.skipped);
+      await this.host.release(state.locale);
     }
     this.host.destroy(self);
   }
@@ -123,13 +141,18 @@ function installScanMethods(
   );
 }
 
-export function installScanners(host: FoundationHost, data: CharacterSetData): CharacterSets {
+export function installScanners(host: ScannerHost, data: CharacterSetData): CharacterSets {
   const sets = installCharacterSets(host, data);
   const objects = new ScannerObjects(host, sets);
   const classPointer = host.hostClass(FoundationClass.Scanner, FoundationClass.Object);
   host.method(FoundationClass.Scanner, true, "scannerWithString:", async (_self, args) =>
     host.autorelease(await objects.initialize(host.alloc(classPointer), args(Argument.First))),
   );
+  host.method(FoundationClass.Scanner, true, "localizedScannerWithString:", async (_self, args) => {
+    const scanner = await objects.initialize(host.alloc(classPointer), args(Argument.First));
+    await objects.setLocale(scanner, await host.currentLocale());
+    return host.autorelease(scanner);
+  });
   host.method(FoundationClass.Scanner, false, "initWithString:", (self, args) =>
     objects.initialize(self, args(Argument.First)),
   );
@@ -161,9 +184,12 @@ export function installScanners(host: FoundationHost, data: CharacterSetData): C
   host.method(FoundationClass.Scanner, false, "setCharactersToBeSkipped:", (self, args) =>
     objects.setSkipped(self, args(Argument.First)),
   );
-  // Numbers are always scanned with "." as the decimal separator, as without a locale.
-  host.method(FoundationClass.Scanner, false, "setLocale:", () => undefined);
+  host.method(FoundationClass.Scanner, false, "locale", (self) => objects.get(self).locale);
+  host.method(FoundationClass.Scanner, false, "setLocale:", (self, args) =>
+    objects.setLocale(self, args(Argument.First)),
+  );
   host.method(FoundationClass.Scanner, false, "dealloc", (self) => objects.destroy(self));
   installScanMethods(host, objects, sets);
+  installWideScans(host, (self) => objects.get(self));
   return sets;
 }

@@ -20,7 +20,8 @@ export function decimal(coefficient: bigint, exponent: number): DecimalValue | u
     throw new RangeError("NSDecimalNumber mantissa exceeds supported precision.");
   return { coefficient, exponent };
 }
-export function parseDecimal(input: string): DecimalValue | undefined {
+/** With `truncate`, digits beyond the 128-bit mantissa are dropped instead of raising. */
+export function parseDecimal(input: string, truncate = false): DecimalValue | undefined {
   if (input.length > MAXIMUM_INPUT)
     throw new RangeError("NSDecimalNumber input exceeds allocation limit.");
   const match =
@@ -30,8 +31,13 @@ export function parseDecimal(input: string): DecimalValue | undefined {
   const groups = match?.groups;
   if (!groups) return undefined;
   const fraction = groups.fraction ?? groups.leadingFraction ?? "";
-  const coefficient = BigInt((groups.sign === "-" ? "-" : "") + (groups.whole ?? "0") + fraction);
-  return decimal(coefficient, Number(groups.exponent ?? 0) - fraction.length);
+  let coefficient = BigInt((groups.sign === "-" ? "-" : "") + (groups.whole ?? "0") + fraction);
+  let exponent = Number(groups.exponent ?? 0) - fraction.length;
+  while (truncate && (coefficient > MANTISSA_MAXIMUM || coefficient < -MANTISSA_MAXIMUM)) {
+    coefficient /= DECIMAL_BASE;
+    exponent++;
+  }
+  return decimal(coefficient, exponent);
 }
 export function decimalText(value: DecimalValue | undefined): string {
   if (!value) return "NaN";

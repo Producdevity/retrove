@@ -3,15 +3,17 @@ import { Argument } from "../../objc/host";
 import { DataField } from "../data";
 import { ErrorDomain } from "../host/constants";
 import type { HostFiles } from "./host-files";
+import { installStreamFactories } from "./stream-factories";
+import type { Sink } from "./stream-sinks";
 
 const STREAM = "NSStream";
-const INPUT = "NSInputStream";
-const OUTPUT = "NSOutputStream";
+export const INPUT = "NSInputStream";
+export const OUTPUT = "NSOutputStream";
 const DELIVER = "retrove_deliverStreamEvent";
 const FAILED = -1;
-const APPEND = Open.WriteOnly | Open.Create | Open.Append;
-const TRUNCATE = Open.WriteOnly | Open.Create | Open.Truncate;
 const FILE_PERMISSIONS = 0o644;
+const OUT_OF_MEMORY = 12;
+const MEMORY_KEY = "NSStreamDataWrittenToMemoryStreamKey";
 /** NSStreamStatus. */
 const Status = { NotOpen: 0, Open: 2, AtEnd: 5, Closed: 6, Error: 7 } as const;
 /** NSStreamEvent. */
@@ -23,6 +25,7 @@ interface StreamState {
   readonly path: number;
   readonly flags: number;
   readonly data: number;
+  readonly sink: Sink | undefined;
   descriptor: number;
   offset: number;
   errno: number;
@@ -33,7 +36,7 @@ interface StreamState {
 }
 
 /** NSInputStream and NSOutputStream over files, and input streams over NSData. */
-class Streams {
+export class Streams {
   readonly #states = new Map<number, StreamState>();
   #deliver = 0;
   constructor(private readonly files: HostFiles) {}
@@ -43,13 +46,17 @@ class Streams {
     if (!state) throw new Error("NSStream is not initialized.");
     return state;
   }
-  initialize(self: number, source: { path?: number; data?: number; flags?: number }): number {
+  initialize(
+    self: number,
+    source: { path?: number; data?: number; flags?: number; sink?: Sink },
+  ): number {
     const { retain } = this.files.host;
     this.#states.set(self, {
       status: Status.NotOpen,
       writes: source.flags !== undefined,
       path: retain(source.path ?? 0),
       data: retain(source.data ?? 0),
+      sink: source.sink,
       flags: source.flags ?? Open.ReadOnly,
       descriptor: FAILED,
       offset: 0,
@@ -106,10 +113,47 @@ class Streams {
   async write(self: number, buffer: number, length: number): Promise<number> {
     const state = this.get(self);
     if (state.status !== Status.Open || !state.writes) return FAILED;
-    const count = await this.files.invoke("_write", state.descriptor, buffer, length);
-    if (count < 0) return this.fail(state);
+    if (!length) {
+      state.status = Status.AtEnd;
+      await this.queue(self);
+      return 0;
+    }
+    const count = state.sink
+      ? this.store(state, state.sink, buffer, length)
+      : await this.files.invoke("_write", state.descriptor, buffer, length);
+    if (count < 0) return state.sink ? FAILED : this.fail(state);
     await this.queue(self);
     return count;
+  }
+  private store(state: StreamState, sink: Sink, buffer: number, length: number): number {
+    if (sink.write(this.files.host.cpu.read(buffer, length).slice())) return length;
+    state.errno = OUT_OF_MEMORY;
+    state.status = Status.Error;
+    return FAILED;
+  }
+  hasSpace(self: number): boolean {
+    const state = this.get(self);
+    return state.status === Status.Open && !state.sink?.full;
+  }
+  /** An autoreleased snapshot of the bytes a memory stream holds, or 0 for any other property. */
+  property(self: number, key: number): number {
+    const { host } = this.files;
+    const bytes =
+      key && host.text(key) === MEMORY_KEY ? this.get(self).sink?.contents() : undefined;
+    if (!bytes) return 0;
+    const pointer = host.heap.alloc(Math.max(1, bytes.length));
+    try {
+      host.cpu.write(pointer, bytes);
+      return host.autorelease(host.dataFrom(pointer, bytes.length));
+    } finally {
+      host.heap.free(pointer);
+    }
+  }
+  /** The path of a file URL as an NSString, or 0 for any other URL. */
+  async filePath(url: number): Promise<number> {
+    const { host } = this.files;
+    if (!url || !(await host.send(url, "isFileURL"))) return 0;
+    return this.files.sendNumber(url, "path");
   }
   setScheduled(self: number, scheduled: boolean): Promise<void> {
     this.get(self).scheduled = scheduled;
@@ -167,37 +211,22 @@ export function installFileStreams(files: HostFiles): void {
   host.hostClass(INPUT, STREAM);
   host.hostClass(OUTPUT, STREAM);
   installStreamLifecycle(files, streams);
-  for (const [initializer, factory, key] of [
-    ["initWithFileAtPath:", "inputStreamWithFileAtPath:", "path"],
-    ["initWithData:", "inputStreamWithData:", "data"],
-  ] as const) {
-    method(INPUT, false, initializer, (self, args) =>
-      streams.initialize(self, { [key]: args(Argument.First) }),
-    );
-    method(INPUT, true, factory, (cls, args) =>
-      host.autorelease(streams.initialize(host.alloc(cls), { [key]: args(Argument.First) })),
-    );
-  }
-  const output = (self: number, path: number, append: number) =>
-    streams.initialize(self, { path, flags: append ? APPEND : TRUNCATE });
-  method(OUTPUT, false, "initToFileAtPath:append:", (self, args) =>
-    output(self, args(Argument.First), args(Argument.Second)),
-  );
-  method(OUTPUT, true, "outputStreamToFileAtPath:append:", (cls, args) =>
-    host.autorelease(output(host.alloc(cls), args(Argument.First), args(Argument.Second))),
-  );
+  installStreamFactories(files, streams);
   method(INPUT, false, "read:maxLength:", (self, args) =>
     streams.read(self, args(Argument.First), args(Argument.Second)),
   );
+  // Streams are read through a private copy, so no internal buffer can be lent out.
+  method(INPUT, false, "getBuffer:length:", (_self, args) => {
+    if (args(Argument.Second)) host.write(args(Argument.Second), 0);
+    return 0;
+  });
   method(OUTPUT, false, "write:maxLength:", (self, args) =>
     streams.write(self, args(Argument.First), args(Argument.Second)),
   );
   method(INPUT, false, "hasBytesAvailable", (self) =>
     Number(streams.get(self).status === Status.Open),
   );
-  method(OUTPUT, false, "hasSpaceAvailable", (self) =>
-    Number(streams.get(self).status === Status.Open),
-  );
+  method(OUTPUT, false, "hasSpaceAvailable", (self) => Number(streams.hasSpace(self)));
 }
 
 function installStreamLifecycle(files: HostFiles, streams: Streams): void {
@@ -215,7 +244,9 @@ function installStreamLifecycle(files: HostFiles, streams: Streams): void {
   });
   method(STREAM, false, "scheduleInRunLoop:forMode:", (self) => streams.setScheduled(self, true));
   method(STREAM, false, "removeFromRunLoop:forMode:", (self) => streams.setScheduled(self, false));
-  method(STREAM, false, "propertyForKey:", () => 0);
+  method(STREAM, false, "propertyForKey:", (self, args) =>
+    streams.property(self, args(Argument.First)),
+  );
   method(STREAM, false, "setProperty:forKey:", () => 0);
   method(STREAM, false, DELIVER, (self) => streams.deliver(self));
   method(STREAM, false, "dealloc", (self) => streams.destroy(self));
