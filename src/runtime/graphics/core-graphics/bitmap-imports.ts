@@ -4,6 +4,8 @@ import type { GuestArguments } from "../../ios/objc/host";
 import { BitmapContext, drawRasterImage } from "./bitmap-context";
 import type { BitmapMemory, RasterContext, RasterImage } from "./bitmap-context";
 import { BITMAP_COMPONENT_BITS, bitmapLayout } from "./bitmap-format";
+import type { ReleaseCallback } from "./quartz-types";
+import { tintedMask } from "./image-masks";
 import { ImageComponents, type ImageMetadata } from "./image-metadata";
 const BITS_PER_BYTE = 8;
 const BitmapArgument = {
@@ -14,22 +16,25 @@ const BitmapArgument = {
   Stride: 4,
   Space: 5,
   Info: 6,
+  Release: 7,
+  ReleaseInfo: 8,
 } as const;
 const DrawArgument = { Context: 0, X: 1, Y: 2, Width: 3, Height: 4, Image: 5 } as const;
 const Interpolation = { Default: 0, None: 1, Low: 2, High: 3, Medium: 4 } as const;
 interface DrawingContext {
   canvas: RasterContext;
   bitmap?: BitmapContext;
+  interpolation: number;
 }
 interface BitmapHost extends BitmapMemory {
   allocate(length: number): number;
   components(space: number): number | undefined;
-  create(bitmap: BitmapContext): number;
+  create(bitmap: BitmapContext, release?: ReleaseCallback): number;
   context(pointer: number): DrawingContext | undefined;
   image(pointer: number): RasterImage | undefined;
   snapshot(bitmap: BitmapContext): number;
 }
-function createBitmap(host: BitmapHost, args: GuestArguments): number {
+function createBitmap(host: BitmapHost, args: GuestArguments, withRelease: boolean): number {
   const space = args(BitmapArgument.Space),
     components = space ? host.components(space) : 0;
   if (components === undefined) return 0;
@@ -47,7 +52,11 @@ function createBitmap(host: BitmapHost, args: GuestArguments): number {
   if (!data) return 0;
   try {
     const bitmap = new BitmapContext(layout, data, !supplied, space, host);
-    const pointer = host.create(bitmap);
+    const callback = withRelease ? args(BitmapArgument.Release) : 0;
+    const pointer = host.create(
+      bitmap,
+      callback ? { callback, info: args(BitmapArgument.ReleaseInfo) } : undefined,
+    );
     if (!pointer) bitmap.close();
     return pointer;
   } catch (error) {
@@ -82,7 +91,8 @@ export function bitmapImports(
 ): Record<string, (args: GuestArguments) => number | void> {
   return {
     ...bitmapReaders(host),
-    _CGBitmapContextCreate: (a) => createBitmap(host, a),
+    _CGBitmapContextCreate: (a) => createBitmap(host, a, false),
+    _CGBitmapContextCreateWithData: (a) => createBitmap(host, a, true),
     _CGBitmapContextCreateImage: (a) => {
       const bitmap = host.context(a(0))?.bitmap;
       if (!bitmap) return 0;
@@ -111,7 +121,7 @@ export function bitmapImports(
       context.bitmap?.refresh();
       drawRasterImage(
         context.canvas,
-        image,
+        image.isMask ? tintedMask(context.canvas.fillStyle, image) : image,
         floatFromBits(a(DrawArgument.X)),
         floatFromBits(a(DrawArgument.Y)),
         floatFromBits(a(DrawArgument.Width)),
@@ -120,17 +130,19 @@ export function bitmapImports(
       context.bitmap?.commit();
     },
     _CGContextSetInterpolationQuality: (a) => {
-      const canvas = host.context(a(0))?.canvas,
+      const context = host.context(a(0)),
         quality = a(1);
-      if (!canvas || !Object.values<number>(Interpolation).includes(quality)) return;
-      canvas.imageSmoothingEnabled = quality !== Interpolation.None;
-      canvas.imageSmoothingQuality =
+      if (!context || !Object.values<number>(Interpolation).includes(quality)) return;
+      context.interpolation = quality;
+      context.canvas.imageSmoothingEnabled = quality !== Interpolation.None;
+      context.canvas.imageSmoothingQuality =
         quality === Interpolation.High
           ? "high"
           : quality === Interpolation.Medium
             ? "medium"
             : "low";
     },
+    _CGContextGetInterpolationQuality: (a) => host.context(a(0))?.interpolation ?? 0,
   };
 }
 export function bitmapImageMetadata(bitmap: BitmapContext): ImageMetadata & { components: number } {

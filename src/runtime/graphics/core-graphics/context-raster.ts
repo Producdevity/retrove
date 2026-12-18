@@ -154,6 +154,7 @@ export function drawPath(object: ContextObject, mode: number): void {
     else rasterize(canvas, object.bounds, (x, y) => canvas.isPointInStroke(x, y), true);
   }
   canvas.beginPath();
+  object.path = [];
   object.bounds = null;
   object.bitmap?.commit();
 }

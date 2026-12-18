@@ -45,6 +45,7 @@ const SELF_NAMED = [
   "UIImagePickerControllerReferenceURL",
   "UIScreenDidConnectNotification",
   "UIScreenDidDisconnectNotification",
+  "kCGColorSpaceExtendedRange",
   "NSPOSIXErrorDomain",
   "NSCocoaErrorDomain",
   "NSMachErrorDomain",

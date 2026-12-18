@@ -1,78 +1,27 @@
-import { floatFromBits, WORD_BYTES } from "../../ios/abi/scalars";
-import type { GuestArguments } from "../../ios/objc/host";
+import { WORD_BYTES } from "../../ios/abi/scalars";
 import type { GuestMemory } from "../../memory/guest-memory";
-import type { BitmapContext, RasterContext } from "./bitmap-context";
 import { Colors } from "./colors/model";
-import type { ImageMetadata } from "./image-metadata";
+import {
+  contextObject,
+  type ContextObject,
+  type CoreGraphicsObjc,
+  type HandleTable,
+  type ImageObject,
+  type NewObject,
+  type ProviderObject,
+  type QuartzHeap,
+  type QuartzObject,
+  type SpaceObject,
+} from "./quartz-types";
+import type { RasterContext } from "./bitmap-context";
+
+export { contextObject, floatWords } from "./quartz-types";
+export type * from "./quartz-types";
 
 const HANDLE_BYTES = 4;
 const RGB_CHANNELS = 3;
 const COLOR_MAXIMUM = 255;
 const ALPHA_CHANNEL = 3;
-
-export type Bounds = [number, number, number, number];
-export interface QuartzHeap {
-  zero(size: number): number;
-  free(pointer: number): void;
-}
-export interface CoreGraphicsObjc {
-  currentThreadId?(): number;
-  readonly funcs: {
-    _CFDataGetBytePtr(args: GuestArguments): number;
-    _CFDataGetLength(args: GuestArguments): number;
-  };
-  retainObject(pointer: number): unknown;
-  releaseObject(pointer: number): unknown;
-  stringText(pointer: number): string;
-}
-/** Reference-counted tables the object table consults before its own entries. */
-export interface HandleTable {
-  has(pointer: number): boolean;
-  retain(pointer: number): number;
-  release(pointer: number): Promise<void> | void;
-  refs(pointer: number): number | undefined;
-}
-export interface ContextObject {
-  readonly kind: "context";
-  refs: number;
-  canvas: RasterContext;
-  saves: number;
-  antialias: boolean;
-  bounds: Bounds | null;
-  bitmap?: BitmapContext;
-  /** Pixels per point of a UIGraphicsBeginImageContext context. */
-  imageScale?: number;
-}
-export interface SpaceObject {
-  readonly kind: "space";
-  refs: number;
-  components: number;
-}
-export interface ProviderObject {
-  readonly kind: "provider";
-  refs: number;
-  data: number;
-}
-/** Where a provider-backed image's pixels come from until they are decoded. */
-export interface ImageSource {
-  readonly provider: number;
-  readonly components: number;
-  readonly decode: number[] | undefined;
-  readonly little: boolean;
-}
-export interface ImageObject extends ImageMetadata {
-  readonly kind: "image";
-  refs: number;
-  source?: ImageSource;
-  rgba?: Uint8ClampedArray;
-}
-export type QuartzObject = ContextObject | SpaceObject | ProviderObject | ImageObject;
-type Without<T> = T extends unknown ? Omit<T, "refs"> : never;
-export type NewObject = Without<QuartzObject>;
-
-export function floatWords(args: GuestArguments, first: number, count: number): number[] {
-  return Array.from({ length: count }, (_, index) => floatFromBits(args(first + index)));
-}
 
 /** Quartz objects live independently of Objective-C objects and retain their backing storage. */
 export class QuartzObjects {
@@ -81,6 +30,7 @@ export class QuartzObjects {
   readonly tables: HandleTable[] = [];
   readonly colors: Colors;
   forgetContext: (pointer: number) => void = () => {};
+  callGuest: ((target: number, args: number[]) => Promise<number>) | undefined;
 
   constructor(
     readonly cpu: GuestMemory,
@@ -133,10 +83,20 @@ export class QuartzObjects {
     const view = new DataView(this.cpu.read(pointer, count * WORD_BYTES).slice().buffer);
     return Array.from({ length: count }, (_, index) => view.getFloat32(index * WORD_BYTES, true));
   }
-  /** Bytes behind a CFData-backed provider. */
+  providerSize(pointer: number): number {
+    const provider = this.provider(pointer);
+    if (!provider) return 0;
+    if (provider.bytes) return provider.bytes.length;
+    if (provider.memory) return provider.memory.size;
+    return this.objc.funcs._CFDataGetLength(() => provider.data);
+  }
+  /** Bytes behind a provider of any kind. */
   providerBytes(pointer: number): Uint8Array | undefined {
     const provider = this.provider(pointer);
     if (!provider) return undefined;
+    if (provider.bytes) return provider.bytes;
+    if (provider.memory)
+      return this.cpu.read(provider.memory.address, provider.memory.size).slice();
     const { funcs } = this.objc;
     return this.cpu
       .read(
@@ -165,15 +125,37 @@ export class QuartzObjects {
     if (object.kind === "context") {
       this.forgetContext(pointer);
       if (object.bitmap) {
+        const { data } = object.bitmap;
         object.bitmap.close();
         await this.release(object.bitmap.space);
+        if (object.release)
+          await this.callGuest?.(object.release.callback, [object.release.info, data]);
       }
     }
-    if (object.kind === "provider") await this.objc.releaseObject(object.data);
+    if (object.kind === "provider") await this.releaseProvider(object);
     if (object.kind === "image") {
       if (object.source) await this.release(object.source.provider);
+      if (object.dataProvider) await this.release(object.dataProvider);
       await this.release(object.space);
     }
+  }
+  /** The RGBA values of the CGColors in a CFArray; undefined for anything else. */
+  colorArray(array: number): (readonly number[])[] | undefined {
+    if (!array) return undefined;
+    const { funcs } = this.objc;
+    const count = funcs._CFArrayGetCount(() => array);
+    const colors: (readonly number[])[] = [];
+    for (let index = 0; index < count; index++) {
+      const color = this.colors.rgba(funcs._CFArrayGetValueAtIndex((i) => [array, index][i] ?? 0));
+      if (!color) return undefined;
+      colors.push(color);
+    }
+    return colors;
+  }
+  private async releaseProvider({ data, memory }: ProviderObject): Promise<void> {
+    if (data) await this.objc.releaseObject(data);
+    if (memory?.release)
+      await this.callGuest?.(memory.release, [memory.info, memory.address, memory.size]);
   }
   retainCount(pointer: number): number | undefined {
     return (
@@ -205,13 +187,7 @@ export class QuartzObjects {
   async withContext<T>(canvas: RasterContext, callback: () => Promise<T> | T): Promise<T> {
     const id = this.thread();
     const stack = this.stacks.get(id) ?? [];
-    const pointer = this.add({
-      kind: "context",
-      canvas,
-      saves: 0,
-      antialias: true,
-      bounds: null,
-    });
+    const pointer = this.add(contextObject(canvas));
     if (!pointer) throw Error("Unable to allocate a Quartz drawing context");
     this.stacks.set(id, stack);
     stack.push(pointer);

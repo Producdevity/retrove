@@ -90,12 +90,9 @@ export function quartzPixels(objects: QuartzObjects, pointer: number): DecodedIm
   const image = objects.image(pointer);
   if (!image) return null;
   if (!image.rgba && image.source) {
-    const provider = objects.provider(image.source.provider);
-    if (!provider) throw new Error("Quartz image provider was released");
-    const data = provider.data;
-    const address = objects.objc.funcs._CFDataGetBytePtr(() => data);
-    const length = image.stride * (image.height - 1) + image.width * image.bytes;
-    image.rgba = decodeRgba(image, image.source, objects.cpu.read(address, length));
+    const bytes = objects.providerBytes(image.source.provider);
+    if (!bytes) throw new Error("Quartz image provider was released");
+    image.rgba = decodeRgba(image, image.source, bytes);
   }
   return hasPixels(image) ? image : null;
 }
@@ -186,9 +183,8 @@ export function imageFromProvider(objects: QuartzObjects, a: GuestArguments): nu
     interpolate: Boolean(a(Argument.Interpolate)),
   };
   if (!source || !components || !supportedLayout(metadata, components, info, order)) return 0;
-  const { funcs } = objects.objc;
   const needed = metadata.stride * (metadata.height - 1) + metadata.width * metadata.bytes;
-  if (needed > funcs._CFDataGetLength(() => source.data)) return 0;
+  if (needed > objects.providerSize(provider)) return 0;
   const decodePointer = a(Argument.Decode);
   const decode = decodePointer ? readDecode(objects, decodePointer, components) : undefined;
   const pointer = objects.add({

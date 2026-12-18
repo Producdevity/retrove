@@ -15,6 +15,16 @@ const Scale = { X: 1, Y: 2 } as const;
 const UI_WINDOW_LEVEL_STATUS_BAR = 1000;
 const UI_WINDOW_LEVEL_ALERT = 2000;
 const NULL_RECT = [Infinity, Infinity, 0, 0] as const;
+const FLOAT_MAXIMUM = 3.4028234663852886e38;
+const INFINITE_RECT = [
+  -FLOAT_MAXIMUM / HALF,
+  -FLOAT_MAXIMUM / HALF,
+  FLOAT_MAXIMUM,
+  FLOAT_MAXIMUM,
+] as const;
+/** CGRectEdge: the side the slice is cut from. */
+const Edge = { MinX: 0, MinY: 1, MaxX: 2, MaxY: 3 } as const;
+const Divide = { Rect: 0, Slice: 4, Remainder: 5, Amount: 6, Edge: 7 } as const;
 export interface GeometryHost {
   write(address: number, bytes: Uint8Array): void;
 }
@@ -89,6 +99,66 @@ function rectPairImports(store: Store): Record<string, GeometryImport> {
   };
 }
 
+/** Two (float, float) pairs passed one after the other. */
+const pairsEqual = (a: GuestArguments) =>
+  decode(a(0)) === decode(a(POINT_FLOATS)) && decode(a(1)) === decode(a(POINT_FLOATS + 1));
+
+function rectExtraImports(store: Store): Record<string, GeometryImport> {
+  return {
+    _CGPointEqualToPoint: (a) => Number(pairsEqual(a)),
+    _CGSizeEqualToSize: (a) => Number(pairsEqual(a)),
+    _CGRectIsInfinite: (a) =>
+      Number(decode(a(Rect.Width)) === FLOAT_MAXIMUM && decode(a(Rect.Height)) === FLOAT_MAXIMUM),
+    _CGRectStandardize: (a) => {
+      const { x, y, width, height } = rect(a, 1);
+      return store(a(0), [
+        Math.min(x, x + width),
+        Math.min(y, y + height),
+        Math.abs(width),
+        Math.abs(height),
+      ]);
+    },
+    _CGRectDivide: (a) => {
+      const [left, top, right, bottom] = edges(a, Divide.Rect);
+      const amount = Math.max(0, decode(a(Divide.Amount))),
+        edge = a(Divide.Edge);
+      const whole = [left, top, right - left, bottom - top];
+      if (isNull([left, top, right, bottom])) {
+        store(a(Divide.Slice), NULL_RECT);
+        store(a(Divide.Remainder), NULL_RECT);
+        return 0;
+      }
+      const horizontal = edge === Edge.MinX || edge === Edge.MaxX;
+      const length = Math.min(amount, horizontal ? right - left : bottom - top);
+      const [slice, remainder] =
+        edge === Edge.MinX
+          ? [
+              [left, top, length, bottom - top],
+              [left + length, top, right - left - length, bottom - top],
+            ]
+          : edge === Edge.MaxX
+            ? [
+                [right - length, top, length, bottom - top],
+                [left, top, right - left - length, bottom - top],
+              ]
+            : edge === Edge.MinY
+              ? [
+                  [left, top, right - left, length],
+                  [left, top + length, right - left, bottom - top - length],
+                ]
+              : edge === Edge.MaxY
+                ? [
+                    [left, bottom - length, right - left, length],
+                    [left, top, right - left, bottom - top - length],
+                  ]
+                : [NULL_RECT, whole];
+      store(a(Divide.Slice), slice ?? NULL_RECT);
+      store(a(Divide.Remainder), remainder ?? whole);
+      return 0;
+    },
+  };
+}
+
 function rectImports(store: Store): Record<string, GeometryImport> {
   return {
     _CGRectIsNull: (a) => Number(decode(a(0)) === Infinity || decode(a(1)) === Infinity),
@@ -156,6 +226,7 @@ export function geometry(cpu: GeometryHost, heap: GeometryHeap) {
     ["_CGRectZero", [0, 0, 0, 0]],
     ["_CGSizeZero", [0, 0]],
     ["_CGRectNull", NULL_RECT],
+    ["_CGRectInfinite", INFINITE_RECT],
     ["_CGAffineTransformIdentity", [1, 0, 0, 1, 0, 0]],
     ["_CATransform3DIdentity", IDENTITY3D],
     ["_UIWindowLevelStatusBar", [UI_WINDOW_LEVEL_STATUS_BAR]],
@@ -167,6 +238,7 @@ export function geometry(cpu: GeometryHost, heap: GeometryHeap) {
     ...affineImports(store),
     ...transform3DImports(store),
     ...rectImports(store),
+    ...rectExtraImports(store),
     ...rectPairImports(store),
     _CGAffineTransformScale: (a) => {
       const [xx = 0, xy = 0, yx = 0, yy = 0, tx = 0, ty = 0] = floats(a, TRANSFORM_FLOATS, 1),

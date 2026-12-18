@@ -19,14 +19,24 @@ import { objectImports } from "./object-imports";
 import { pathImports } from "./path-imports";
 import { cgPathImports } from "./paths";
 import { createQuartzImage, quartzPixels, type DecodedImage } from "./quartz-images";
-import { QuartzObjects, type CoreGraphicsObjc, type QuartzHeap } from "./quartz-objects";
+import {
+  contextObject,
+  QuartzObjects,
+  type CoreGraphicsObjc,
+  type QuartzHeap,
+} from "./quartz-objects";
 import { textImports } from "./text";
+import { trackedPath } from "./tracked-path";
+import { clipImports } from "./context-clip";
+import { extraImports } from "./quartz-extras";
 
 export type { CoreGraphicsObjc, QuartzHeap };
 export interface CoreGraphicsOptions {
   readonly readFile?: (path: string) => Promise<Uint8Array | undefined>;
   /** The path of a file NSURL, or null for other URLs. */
   readonly urlPath?: (url: number) => Promise<string | null>;
+  /** Calls a guest function with word arguments and resolves with its return value. */
+  readonly callGuest?: (target: number, args: number[]) => Promise<number>;
 }
 export interface CoreGraphics {
   readonly funcs: Imports;
@@ -84,15 +94,17 @@ function drawingImports(objects: QuartzObjects): Imports {
     }),
     ...drawingStateImports({ context, rgba: (pointer) => objects.colors.rgba(pointer) }),
     ...colorSpaceImports({ components: spaceComponents }),
+    ...clipImports(objects),
     ...contextDrawingImports({
       context,
+      path: (pointer) => trackedPath(objects, pointer),
       bounds,
       draw,
       floats: (pointer, count) => objects.floats(pointer, count),
       spaceComponents,
     }),
     ...pathImports({
-      context,
+      path: (pointer) => trackedPath(objects, pointer),
       reset: (pointer) => {
         const object = objects.context(pointer);
         if (object) object.bounds = null;
@@ -111,15 +123,10 @@ function bitmapHostImports(objects: QuartzObjects): Imports {
     allocate: (length) => heap.zero(length),
     free: (pointer) => heap.free(pointer),
     components: (pointer) => objects.space(pointer)?.components,
-    create: (bitmap) => {
-      const pointer = objects.add({
-        kind: "context",
-        canvas: bitmap.canvas,
-        bitmap,
-        saves: 0,
-        antialias: true,
-        bounds: null,
-      });
+    create: (bitmap, release) => {
+      const pointer = objects.add(
+        contextObject(bitmap.canvas, release ? { bitmap, release } : { bitmap }),
+      );
       if (pointer) objects.retain(bitmap.space);
       return pointer;
     },
@@ -160,29 +167,49 @@ function imageFiles(
   return { ...files, imports: { ...files.imports, ...images } };
 }
 
+/** Equality and hashing for Quartz objects and colors, undefined for foreign pointers. */
+function objectIdentity(objects: QuartzObjects): Pick<CoreGraphics, "equal" | "hash"> {
+  return {
+    equal: (first, second) => {
+      if (objects.colors.has(first) || objects.colors.has(second))
+        return objects.colors.equal(first, second);
+      return objects.owns(first) || objects.owns(second) ? first === second : undefined;
+    },
+    hash: (pointer) => {
+      if (objects.colors.has(pointer)) return objects.colors.hash(pointer);
+      return objects.owns(pointer) ? pointer : undefined;
+    },
+  };
+}
+
 /** Quartz objects live independently of Objective-C objects and retain their backing storage. */
 export function coreGraphics(
   cpu: GuestMemory,
   heap: QuartzHeap,
   objc: CoreGraphicsObjc,
-  { readFile = async () => undefined, urlPath = async () => null }: CoreGraphicsOptions = {},
+  {
+    readFile = async () => undefined,
+    urlPath = async () => null,
+    callGuest,
+  }: CoreGraphicsOptions = {},
 ): CoreGraphics {
   const objects = new QuartzObjects(cpu, heap, objc);
+  objects.callGuest = callGuest;
   const memory = { allocate: (size: number) => heap.zero(size), free: (p: number) => heap.free(p) };
-  const floats = (pointer: number, count: number) => objects.floats(pointer, count);
+  const floats = objects.floats.bind(objects);
   const paint = (pointer: number, draw: (canvas: RasterContext) => void) =>
     objects.paint(pointer, draw);
   const paths = cgPathImports({
     ...memory,
     floats,
-    context: (pointer) => objects.canvas(pointer),
-    bounds: (pointer, x, y, width, height) =>
-      addDeviceBounds(objects, pointer, x, y, width, height),
+    context: (pointer) => trackedPath(objects, pointer),
+    bounds: (...box) => addDeviceBounds(objects, ...box),
   });
   const gradients = gradientImports({
     ...memory,
     floats,
     spaceComponents: (pointer) => objects.space(pointer)?.components,
+    colors: (array) => objects.colorArray(array),
     paint,
   });
   const files = imageFiles(objects, readFile, urlPath);
@@ -199,6 +226,7 @@ export function coreGraphics(
   objects.forgetContext = (pointer) => void text.forget(pointer);
   const funcs: Imports = {
     ...paths.imports,
+    ...extraImports(objects, cpu, memory, paths.paths, files),
     ...files.imports,
     ...layers.imports,
     ...text.imports,
@@ -206,28 +234,20 @@ export function coreGraphics(
     ...drawingImports(objects),
     ...bitmapHostImports(objects),
     ...objectImports(objects),
-    ...imageMetadataImports({ image: (pointer) => objects.image(pointer) }),
+    ...imageMetadataImports({ image: objects.image.bind(objects) }),
     ...contextCallImports(objects),
   };
   return {
     funcs,
     data: new Map(),
     colors: objects.colors,
-    owns: (pointer) => objects.owns(pointer),
-    retainCount: (pointer) => objects.retainCount(pointer),
-    equal: (first, second) => {
-      if (objects.colors.has(first) || objects.colors.has(second))
-        return objects.colors.equal(first, second);
-      return objects.owns(first) || objects.owns(second) ? first === second : undefined;
-    },
-    hash: (pointer) => {
-      if (objects.colors.has(pointer)) return objects.colors.hash(pointer);
-      return objects.owns(pointer) ? pointer : undefined;
-    },
+    owns: objects.owns.bind(objects),
+    retainCount: objects.retainCount.bind(objects),
+    ...objectIdentity(objects),
     createImage: (width, height, rgba) => createQuartzImage(objects, width, height, rgba),
     pixels: (pointer) => quartzPixels(objects, pointer),
-    retain: (pointer) => objects.retain(pointer),
-    release: (pointer) => objects.release(pointer),
+    retain: objects.retain.bind(objects),
+    release: objects.release.bind(objects),
     setColor: (channels, fill, stroke) => objects.setColor(channels, fill, stroke),
     withContext: (canvas, callback) => objects.withContext(canvas, callback),
     drawCurrent: (draw) => objects.drawCurrent(draw),

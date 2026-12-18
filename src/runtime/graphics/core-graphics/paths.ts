@@ -1,9 +1,10 @@
 import { floatFromBits } from "../../ios/abi/scalars";
 import type { GuestArguments } from "../../ios/objc/host";
 import { pathContains } from "./path-hit";
+import { ellipse, rectangle } from "./path-shapes";
 import { QuartzTable, type TableMemory } from "./quartz-table";
 
-type Point = readonly [number, number];
+export type Point = readonly [number, number];
 export type Segment =
   | { readonly op: "move" | "line"; readonly to: Point }
   | { readonly op: "arcTo"; readonly from: Point; readonly to: Point; readonly radius: number }
@@ -29,12 +30,12 @@ const Contains = { EvenOdd: 4 } as const;
 const TRANSFORM_FLOATS = 6;
 /** Float arguments after (path, transform) for each CGPath call. */
 const Floats = { Point: 2, Quad: 4, Rect: 4, ArcTo: 5, Curve: 6 } as const;
-const HALF = 2;
-/** Control-point distance for a quarter-circle cubic Bézier. */
-const KAPPA = 0.5522847498;
 
 type Transform = (point: Point) => Point;
-function transform(host: PathHost, pointer: number): { map: Transform; scale: number } {
+export function transform(
+  host: Pick<PathHost, "floats">,
+  pointer: number,
+): { map: Transform; scale: number } {
   if (!pointer) return { map: (point) => point, scale: 1 };
   const [a = 1, b = 0, c = 0, d = 1, tx = 0, ty = 0] = host.floats(pointer, TRANSFORM_FLOATS);
   return {
@@ -42,32 +43,7 @@ function transform(host: PathHost, pointer: number): { map: Transform; scale: nu
     scale: Math.sqrt(Math.abs(a * d - b * c)),
   };
 }
-function ellipse([x, y, width, height]: readonly number[]): Segment[] {
-  const rx = (width ?? 0) / HALF,
-    ry = (height ?? 0) / HALF,
-    cx = (x ?? 0) + rx,
-    cy = (y ?? 0) + ry;
-  const kx = rx * KAPPA,
-    ky = ry * KAPPA;
-  return [
-    { op: "move", to: [cx + rx, cy] },
-    { op: "curve", first: [cx + rx, cy + ky], second: [cx + kx, cy + ry], to: [cx, cy + ry] },
-    { op: "curve", first: [cx - kx, cy + ry], second: [cx - rx, cy + ky], to: [cx - rx, cy] },
-    { op: "curve", first: [cx - rx, cy - ky], second: [cx - kx, cy - ry], to: [cx, cy - ry] },
-    { op: "curve", first: [cx + kx, cy - ry], second: [cx + rx, cy - ky], to: [cx + rx, cy] },
-    { op: "close" },
-  ];
-}
-function rectangle([x = 0, y = 0, width = 0, height = 0]: readonly number[]): Segment[] {
-  return [
-    { op: "move", to: [x, y] },
-    { op: "line", to: [x + width, y] },
-    { op: "line", to: [x + width, y + height] },
-    { op: "line", to: [x, y + height] },
-    { op: "close" },
-  ];
-}
-function mapped(segment: Segment, map: Transform, scale: number): Segment {
+export function mapped(segment: Segment, map: Transform, scale: number): Segment {
   switch (segment.op) {
     case "close":
       return segment;

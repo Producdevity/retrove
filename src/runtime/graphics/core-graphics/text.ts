@@ -17,6 +17,7 @@ type TextCanvas = Pick<
   | "restore"
   | "translate"
   | "scale"
+  | "transform"
   | "textBaseline"
   | "textAlign"
 >;
@@ -26,6 +27,8 @@ interface TextState {
   mode: number;
   x: number;
   y: number;
+  /** The a, b, c, d of the text matrix; its translation is the text position. */
+  matrix: [number, number, number, number];
 }
 interface TextHost extends TableMemory {
   readBytes(pointer: number, length: number): Uint8Array;
@@ -39,6 +42,7 @@ interface TextHost extends TableMemory {
 const TextMode = { Fill: 0, Stroke: 1, FillStroke: 2, Invisible: 3 } as const;
 const Glyphs = { Context: 0, X: 1, Y: 2, Address: 3, Count: 4 } as const;
 const GLYPH_BYTES = 2;
+const TEXT_MATRIX_FLOATS = 6;
 const DEFAULT_FONT_SIZE = 12;
 const REPLACEMENT = 0xfffd;
 
@@ -73,6 +77,7 @@ function showGlyphs(
       const width = canvas.measureText(value).width;
       // Quartz text space is y-up with an identity text matrix; canvas glyphs are y-down.
       canvas.translate(text.x, text.y);
+      canvas.transform(...text.matrix, 0, 0);
       canvas.scale(1, -1);
       if (text.mode === TextMode.Fill || text.mode === TextMode.FillStroke)
         canvas.fillText(value, 0, 0);
@@ -93,7 +98,10 @@ export function textImports(host: TextHost) {
   const state = (context: number): TextState => {
     let value = states.get(context);
     if (!value)
-      states.set(context, (value = { font: 0, size: DEFAULT_FONT_SIZE, mode: 0, x: 0, y: 0 }));
+      states.set(
+        context,
+        (value = { font: 0, size: DEFAULT_FONT_SIZE, mode: 0, x: 0, y: 0, matrix: [1, 0, 0, 1] }),
+      );
     return value;
   };
   const show = (args: GuestArguments) => showGlyphs(host, state(args(Glyphs.Context)), fonts, args);
@@ -131,6 +139,24 @@ export function textImports(host: TextHost) {
       const text = states.get(args(1));
       host.writeWord(args(0), floatBits(text?.x ?? 0));
       host.writeWord(args(0) + WORD_BYTES, floatBits(text?.y ?? 0));
+    },
+    _CGContextGetTextMatrix: (args: GuestArguments) => {
+      const text = state(args(1));
+      const values = [...text.matrix, text.x, text.y];
+      values.forEach((value, index) =>
+        host.writeWord(args(0) + index * WORD_BYTES, floatBits(value)),
+      );
+      return args(0);
+    },
+    _CGContextSetTextMatrix: (args: GuestArguments) => {
+      const text = state(args(0));
+      const [a = 1, b = 0, c = 0, d = 1, tx = 0, ty = 0] = Array.from(
+        { length: TEXT_MATRIX_FLOATS },
+        (_, index) => floatFromBits(args(1 + index)),
+      );
+      text.matrix = [a, b, c, d];
+      text.x = tx;
+      text.y = ty;
     },
     _CGContextShowGlyphsAtPoint: show,
   };

@@ -7,6 +7,8 @@ export interface RasterImage {
   width: number;
   height: number;
   rgba: Uint8ClampedArray;
+  /** An image mask paints the fill color through its alpha channel. */
+  isMask?: boolean;
 }
 export interface BitmapMemory {
   read(pointer: number, length: number): Uint8Array;
