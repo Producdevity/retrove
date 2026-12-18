@@ -2,6 +2,7 @@ import { read32, readString, write32, type GuestMemory } from "../../memory/gues
 import { WORD_BYTES } from "../abi/scalars";
 import { Errno } from "./bsd-errno";
 import type { GuestHeap, GuestImport } from "./guest-imports";
+import { calendarTextImports } from "./calendar-text";
 import { formatTime } from "./strftime";
 
 const TM_BYTES = 44;
@@ -135,11 +136,32 @@ export function calendarImports(
     }
     return pack(read32(cpu, a(Time.Seconds)) | 0, out, local);
   }
+  function normalize(pointer: number, local: boolean): number {
+    const field = (index: number): number => read32(cpu, pointer + index * WORD_BYTES) | 0;
+    const date = new Date(0);
+    const [year, month, day] = [field(Tm.Year) + TM_YEAR_BASE, field(Tm.Month), field(Tm.Day)];
+    const [hours, minutes, secs] = [field(Tm.Hours), field(Tm.Minutes), field(Tm.Seconds)];
+    if (local) {
+      date.setFullYear(year, month, day);
+      date.setHours(hours, minutes, secs, 0);
+    } else {
+      date.setUTCFullYear(year, month, day);
+      date.setUTCHours(hours, minutes, secs, 0);
+    }
+    const seconds = date.valueOf() / MS_PER_SECOND;
+    if (!Number.isInteger(seconds) || seconds < INT32_MIN || seconds > INT32_MAX) {
+      write32(cpu, errno, Errno.Overflow);
+      return -1;
+    }
+    pack(seconds, pointer, local);
+    return seconds;
+  }
   const doubles = new DataView(new ArrayBuffer(Float64Array.BYTES_PER_ELEMENT));
   // clock() is process CPU time, which a busy game spends almost entirely running: wall time
   // matches iOS. Guest CPU time alone ran games that time with clock() at half speed or worse.
   const started = performance.now();
   return {
+    ...calendarTextImports({ cpu, heap, pack, shared: () => structs.shared(), normalize }),
     _clock: () => Math.floor((performance.now() - started) * CLOCKS_PER_MILLISECOND) >>> 0,
     _difftime: (a) => {
       doubles.setFloat64(0, (a(0) | 0) - (a(1) | 0), true);
@@ -148,20 +170,7 @@ export function calendarImports(
     _gmtime: (a) => convert(a, false, false),
     _localtime: (a) => convert(a, true, false),
     _localtime_r: (a) => convert(a, true, true),
-    _mktime: (a) => {
-      const pointer = a(0),
-        field = (index: number): number => read32(cpu, pointer + index * WORD_BYTES) | 0;
-      const date = new Date(0);
-      date.setFullYear(field(Tm.Year) + TM_YEAR_BASE, field(Tm.Month), field(Tm.Day));
-      date.setHours(field(Tm.Hours), field(Tm.Minutes), field(Tm.Seconds), 0);
-      const seconds = date.valueOf() / MS_PER_SECOND;
-      if (!Number.isInteger(seconds) || seconds < INT32_MIN || seconds > INT32_MAX) {
-        write32(cpu, errno, Errno.Overflow);
-        return -1;
-      }
-      pack(seconds, pointer, true);
-      return seconds;
-    },
+    _mktime: (a) => normalize(a(0), true),
     _strftime: (a) => {
       const text = formatTime(cpu, a(Strftime.Time), readString(cpu, a(Strftime.Format)));
       const bytes = encoder.encode(text + "\0");

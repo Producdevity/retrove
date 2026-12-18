@@ -188,6 +188,12 @@ export async function closeDescriptor(fs: FileSystem, fd: number): Promise<numbe
     return 0;
   }
   const file = fs.fdFor(fd);
+  if (file.shares) {
+    file.shares--;
+    fs.fds.delete(fd);
+    if (fd < FIRST_FILE_DESCRIPTOR) fs.closedStandard.add(fd);
+    return 0;
+  }
   if (file.device) await file.device.close();
   if (file.asset && --file.asset.references === 0 && file.bundle)
     fs.largeAssets.delete(file.bundle);

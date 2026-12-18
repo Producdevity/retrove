@@ -1,4 +1,5 @@
 import type { GuestHeap } from "../ios/libc/guest-imports";
+import { libmMemoryImports } from "../ios/libc/libm-memory";
 import { pureMathImports } from "../ios/libc/pure-math";
 import type { GuestArguments } from "../ios/objc/host";
 import { read32, readCStringBytes, write32, type GuestMemory } from "../memory/guest-memory";
@@ -96,7 +97,10 @@ export function cxxImports(
     memoryMathImports(cpu),
     randomShuffleImports(currentThread),
   );
+  const libm = libmMemoryImports(cpu, heap);
+  Object.assign(funcs, libm.funcs);
   const data = exceptions?.data ?? new Map<string, number>();
+  for (const [name, address] of libm.data) data.set(name, address);
   const words = {
     read: (p: number) => read32(cpu, p),
     write: (p: number, x: number) => write32(cpu, p, x),

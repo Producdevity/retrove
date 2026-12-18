@@ -97,6 +97,10 @@ export function formatImports(
   _log?: (message: string) => void,
 ) {
   const format = (template: number, words: Words) => formatDarwin(cpu, template, words);
+  const descriptorWrite = async (fd: number, template: number, words: Words): Promise<number> => {
+    const bytes = asciiBytes(format(template, words));
+    return (await files.writeBytes(fd, bytes)) === bytes.length ? bytes.length : -1;
+  };
   return {
     ...bufferImports(cpu),
     ...allocatingImports(cpu, heap, errno),
@@ -120,6 +124,8 @@ export function formatImports(
         heap.free(ptr);
       }
     },
+    _dprintf: (a: GuestArguments) => descriptorWrite(a(0), a(1), (i) => a(Slot.Plain + i)),
+    _vdprintf: (a: GuestArguments) => descriptorWrite(a(0), a(1), variadicList(cpu, a(Slot.Plain))),
     _fprintf: async (a: GuestArguments): Promise<number> => {
       const stream = a(0),
         s = format(a(1), (i) => a(Slot.Plain + i));

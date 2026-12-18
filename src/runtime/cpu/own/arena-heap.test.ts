@@ -76,6 +76,11 @@ test.each([false, true])(
       atomics.store32(Guest.Data + 4, 7);
       expect([cpu.read32(Guest.Data), cpu.read32(Guest.Data + 4)]).toEqual([0x10, 7]);
       expect(() => atomics.add32(Guest.Data + 2, 1)).toThrow(RangeError);
+      const pair = (Guest.Data + 8) | 0;
+      expect(atomics.compareExchange64(pair, 0n, 0xffff_ffff_0000_0001n)).toBe(0n);
+      expect(atomics.compareExchange64(pair, 0n, 5n)).toBe(0xffff_ffff_0000_0001n);
+      expect([cpu.read32(pair), cpu.read32(pair + 4)]).toEqual([1, 0xffff_ffff]);
+      expect(() => atomics.compareExchange64(pair + 4, 0n, 1n)).toThrow(RangeError);
     } finally {
       cpu.close();
     }

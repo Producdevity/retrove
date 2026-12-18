@@ -187,6 +187,11 @@ export function linkGuest(context: ImportContext, layers: Layers) {
   };
   mapGates(context, layers.calls);
   const lookup = importLookup(context, layers);
+  layers.system.sys.symbols.resolve = (name) => {
+    const { address, host } = lookup.find(name);
+    if (address !== null && address !== undefined) return address;
+    return host ? gates.hostGate({ name, library: "Retrove" }, host) : undefined;
+  };
   const load = loadImage(context, lookup, memory);
   state.parts.remoteGraphics?.publishGates(gates.stubs);
   // Host kernels replace hot guest routines for the interpreter; translated code runs the

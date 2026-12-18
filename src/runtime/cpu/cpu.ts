@@ -40,6 +40,7 @@ export interface GuestCPU {
   compareExchange32?(address: number, expected: number, replacement: number): number;
   add32?(address: number, delta: number): number;
   store32?(address: number, value: number): void;
+  compareExchange64?(address: number, expected: bigint, replacement: bigint): bigint;
   getReg(index: number): number;
   setReg(index: number, value: number): void;
   run(

@@ -64,6 +64,8 @@ export function ownCpuObject(budget: ExecutionBudget, options: OwnCpuOptions) {
       own.atomics.compareExchange32(address, expected, replacement),
     add32: (address: number, delta: number) => own.atomics.add32(address, delta),
     store32: (address: number, value: number) => own.atomics.store32(address, value),
+    compareExchange64: (address: number, expected: bigint, replacement: bigint) =>
+      own.atomics.compareExchange64(address, expected, replacement),
     getReg: (register: number) => own.getReg(register),
     setReg: (register: number, value: number) => own.setReg(register, value),
     branch: (target: number) => own.branch(target),

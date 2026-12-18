@@ -5,6 +5,7 @@ import type { GuestHeap, GuestImport } from "../guest-imports";
 import { FIRST_FILE_DESCRIPTOR, Open } from "./constants";
 import { closeDirectory, directoryImports } from "./directory-imports";
 import { descriptorImports } from "./descriptor-imports";
+import { duplicateImports } from "./duplicate-imports";
 import { FileError } from "./errno";
 import { FileSystem } from "./file-system";
 import { setMetadata } from "./namespace";
@@ -93,6 +94,7 @@ export function fileImports(
   if (data) installStandardStreams(fs, data);
   const funcs: Record<string, GuestImport> = {
     ...descriptorImports(fs),
+    ...duplicateImports(fs),
     ...directoryImports(fs),
     ...streamLifecycleImports(fs),
     ...streamIoImports(fs),

@@ -12,6 +12,7 @@ export const Errno = {
   Invalid: 22,
   TooBig: 27,
   NoSpace: 28,
+  TooManyFiles: 24,
   IllegalSeek: 29,
   ReadOnly: 30,
   Range: 34,

@@ -4,8 +4,8 @@ import {systemImports} from '../src/runtime/ios/libc/libsystem.ts';
 import {Heap, read32, write32} from '../src/runtime/memory/guest-memory.ts';
 import {stringImports} from '../src/runtime/ios/libc/strings.ts';
 
-function pageFixture() {
-  const bytes = new Uint8Array(4096), base = 0x10000000;
+function pageFixture(size = 4096) {
+  const bytes = new Uint8Array(size), base = 0x10000000;
   const cpu = {
     map() {},
     read(address, size) {
@@ -52,7 +52,7 @@ test('ARM Darwin wide strings compare signed 32-bit wchar_t and return guest poi
 });
 
 test('default rune locale layout, CF wall clock, Mach waits and OSAtomic follow the native interfaces', () => {
-  const {cpu, heap} = pageFixture();
+  const {cpu, heap} = pageFixture(0x10000);
   const {funcs, data} = systemImports(cpu, heap, {info: {}, bundlePath: 'Game.app'}, () => {});
   const call = (name, ...args) => funcs[name](i => args[i]);
   const locale = data.get('__DefaultRuneLocale');
@@ -75,7 +75,7 @@ test('default rune locale layout, CF wall clock, Mach waits and OSAtomic follow 
 });
 
 test('aligned Darwin allocations remain freeable and their alignment padding is reused', () => {
-  const {heap, cpu} = pageFixture();
+  const {heap, cpu} = pageFixture(0x10000);
   const {funcs} = systemImports(cpu, heap, {info: {}, bundlePath: 'Game.app'}, () => {});
   const out = heap.zero(4), before = heap.next;
   const alloc = (align, bytes) => funcs._posix_memalign(i => [out, align, bytes][i]);

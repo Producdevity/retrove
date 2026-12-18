@@ -1,7 +1,8 @@
 import { write32, type GuestMemory } from "../../../memory/guest-memory";
-import { add32, compareExchange32 } from "../../../memory/guest-atomics";
 import { Argument } from "../../objc/host";
 import { Errno } from "../files/errno";
+import { osAtomicImports, spinLockTry, spinLockUnlock } from "../os-atomics";
+import type { GuestArguments, HostWait } from "../../objc/host";
 import type { CallGuest, Finalizer, SystemCpu, SystemImport } from "./types";
 
 const MAX_SIGNAL = 31;
@@ -109,11 +110,17 @@ export function lifecycleImports(
 }
 
 export function atomicImports(cpu: SystemCpu): Record<string, SystemImport> {
-  const compareSwap: SystemImport = (a) =>
-    Number(compareExchange32(cpu, a(Argument.Third), a(0), a(1)) === a(0) >>> 0);
+  const lock = (a: GuestArguments): number | HostWait => {
+    const address = a(0),
+      poll = (): number | undefined => (spinLockTry(cpu, address) ? 0 : undefined);
+    return poll() ?? { wait: poll };
+  };
   return {
-    _OSAtomicAdd32Barrier: (a) => add32(cpu, a(1), a(0)),
-    _OSAtomicCompareAndSwap32Barrier: compareSwap,
-    _OSAtomicCompareAndSwapPtrBarrier: compareSwap,
+    ...osAtomicImports(cpu),
+    _OSSpinLockLock: lock,
+    _OSSpinLockTry: (a) => Number(spinLockTry(cpu, a(0))),
+    _OSSpinLockUnlock: (a) => {
+      spinLockUnlock(cpu, a(0));
+    },
   };
 }

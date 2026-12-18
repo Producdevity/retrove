@@ -35,6 +35,7 @@ export class GuestPages {
   #view: DataView;
   #bytes: Uint8Array;
   #words: Int32Array;
+  #dwords: BigInt64Array;
   constructor(
     heap: HostHeap,
     memory: WebAssembly.Memory,
@@ -53,6 +54,7 @@ export class GuestPages {
     this.#bytes = new Uint8Array(memory.buffer);
     this.#view = new DataView(memory.buffer);
     this.#words = new Int32Array(memory.buffer);
+    this.#dwords = new BigInt64Array(memory.buffer);
     // A shared buffer never detaches, so views taken now must already cover the whole arena.
     if (this.shared && this.#bytes.length < this.arena + this.region.bytes)
       throw new Error("Shared guest memory does not cover the arena.");
@@ -63,6 +65,7 @@ export class GuestPages {
     this.#bytes = new Uint8Array(this.#memory.buffer);
     this.#view = new DataView(this.#memory.buffer);
     this.#words = new Int32Array(this.#memory.buffer);
+    this.#dwords = new BigInt64Array(this.#memory.buffer);
   }
   /** Mask translated code applies to guest addresses; the span is a power of two. */
   get mask(): number {
@@ -93,6 +96,11 @@ export class GuestPages {
   get words(): Int32Array {
     this.#current();
     return this.#words;
+  }
+  /** Doubleword view for `Atomics`; index a host address divided by eight. */
+  get dwords(): BigInt64Array {
+    this.#current();
+    return this.#dwords;
   }
   get regions(): Iterable<number> {
     return this.#regions.keys();

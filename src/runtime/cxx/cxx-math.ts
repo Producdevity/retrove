@@ -1,5 +1,6 @@
 import type { GuestArguments } from "../ios/objc/host";
 import { doubleWide, f32, floatWord } from "../ios/libc/pure-math";
+import { ldexp } from "../ios/libc/libm-exact";
 import { write32, type GuestMemory } from "../memory/guest-memory";
 
 const HIGH_WORD = 32n;
@@ -14,11 +15,6 @@ const HALF_EXPONENT = 1022;
 const HALF_EXPONENT_FIELD = 1022n;
 /** Scales subnormals into the normal range before reading their exponent. */
 const SUBNORMAL_SCALE = 54;
-const MAX_EXPONENT = 1023;
-const MIN_EXPONENT = -1022;
-/** ldexp steps through intermediate scales so 2**n never overflows or underflows on its own. */
-const SCALE_DOWN = -969;
-const EXPONENT_CLAMP = 2200;
 const RADIX = 2;
 const Arg = { First: 0, Second: 1, Third: 2 } as const;
 /** A double argument takes two words; the next argument follows them. */
@@ -46,7 +42,7 @@ export function memoryMathImports(cpu: GuestMemory): Record<string, MathImport> 
     ["_modff", f32, floatWord, (p: number, n: number) => write32(cpu, p, floatWord(n)), 1],
   ] as const;
   for (const [name, readValue, encode, sink, at] of modf) {
-    funcs[name] = (a) => {
+    const run: MathImport = (a) => {
       const n = readValue(a, 0),
         whole = Math.trunc(n);
       sink(a(at), whole);
@@ -54,6 +50,9 @@ export function memoryMathImports(cpu: GuestMemory): Record<string, MathImport> 
       if (n === whole) fraction = n < 0 || Object.is(n, -0) ? -0 : 0;
       return encode(fraction);
     };
+    funcs[name] = run;
+    // long double is double on 32-bit iOS.
+    if (name === "_modf") funcs["_modfl"] = run;
   }
   const split = (input: number, exponent: number): number => {
     let value = input,
@@ -77,9 +76,13 @@ export function memoryMathImports(cpu: GuestMemory): Record<string, MathImport> 
     write32(cpu, exponent, exp);
     return value;
   };
-  funcs["_frexp"] = (a) => doubleWide(split(f64(a, 0), a(AFTER_DOUBLE)));
+  const frexp: MathImport = (a) => doubleWide(split(f64(a, 0), a(AFTER_DOUBLE)));
+  const ldexpDouble: MathImport = (a) => doubleWide(ldexp(f64(a, 0), a(AFTER_DOUBLE) | 0));
+  funcs["_frexp"] = frexp;
+  funcs["_frexpl"] = frexp;
+  funcs["_ldexp"] = ldexpDouble;
+  funcs["_ldexpl"] = ldexpDouble;
   funcs["_frexpf"] = (a) => floatWord(split(f32(a, 0), a(Arg.Second)));
-  funcs["_ldexp"] = (a) => doubleWide(ldexp(f64(a, 0), a(AFTER_DOUBLE) | 0));
   funcs["_ldexpf"] = (a) => floatWord(ldexp(f32(a, 0), a(Arg.Second) | 0));
   funcs["___sincos_stret"] = (a) => {
     const n = f64(a, Arg.Second);
@@ -94,28 +97,4 @@ export function memoryMathImports(cpu: GuestMemory): Record<string, MathImport> 
     return a(Arg.First);
   };
   return funcs;
-}
-
-function ldexp(value: number, exponent: number): number {
-  let x = value,
-    n = exponent;
-  if (!Number.isFinite(x) || x === 0) return x;
-  n = Math.max(-EXPONENT_CLAMP, Math.min(EXPONENT_CLAMP, n));
-  if (n > MAX_EXPONENT) {
-    x *= RADIX ** MAX_EXPONENT;
-    n -= MAX_EXPONENT;
-    if (n > MAX_EXPONENT) {
-      x *= RADIX ** MAX_EXPONENT;
-      n -= MAX_EXPONENT;
-    }
-  }
-  if (n < MIN_EXPONENT) {
-    x *= RADIX ** SCALE_DOWN;
-    n -= SCALE_DOWN;
-    if (n < MIN_EXPONENT) {
-      x *= RADIX ** SCALE_DOWN;
-      n -= SCALE_DOWN;
-    }
-  }
-  return x * RADIX ** n;
 }

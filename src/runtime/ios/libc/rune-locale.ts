@@ -16,7 +16,7 @@ const Ascii = {
   CaseOffset: 32,
   HexLetterBase: 87,
 } as const;
-const RuneFlag = {
+export const RuneFlag = {
   Alpha: 0x100,
   Control: 0x200,
   Digit: 0x400,

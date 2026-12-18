@@ -48,6 +48,8 @@ export interface OpenFile {
   data?: Uint8Array;
   inode?: number;
   device?: DescriptorDevice;
+  /** Extra descriptors (dup, dup2) sharing this open file. */
+  shares?: number;
   closeOnExec?: boolean;
   nonblocking?: boolean;
 }

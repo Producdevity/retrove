@@ -4,6 +4,9 @@ import { write32, type GuestMemory, type Heap } from "../../memory/guest-memory"
 import type { BacktraceImage } from "./backtrace";
 import { backtraceImports } from "./backtrace";
 import { calendarImports } from "./calendar";
+import { commonLibcImports } from "./common-imports";
+import type { SymbolResolver } from "./dl-imports";
+import { libcData } from "./libc-data";
 import { darwinAlgorithms } from "./darwin-algorithms";
 import { TASK, darwinSystem } from "./darwin-system";
 import { dynamicLoaderImports, type LoaderImage } from "./dynamic-loader";
@@ -33,6 +36,7 @@ export interface SystemImports {
   readonly data: Map<string, number>;
   readonly funcs: Record<string, SystemImport>;
   readonly finalizers: Finalizer[];
+  readonly symbols: SymbolResolver;
   readonly setMetadata: FileImports["setMetadata"];
   readonly closeFiles: FileImports["closeFiles"];
 }
@@ -109,12 +113,14 @@ export function systemImports(
   guestWord(cpu, heap, data, "_mach_task_self_", TASK);
   data.set("__DefaultRuneLocale", defaultRuneLocale(cpu, heap));
   data.set("_in6addr_any", heap.zero(IPV6_BYTES));
+  for (const [name, address] of libcData(cpu, heap)) data.set(name, address);
   const loopback = heap.zero(IPV6_BYTES);
   cpu.write(loopback + IPV6_BYTES - 1, Uint8Array.of(1));
   data.set("_in6addr_loopback", loopback);
   const locale = localeImports(cpu, heap);
   const files = fileImports(cpu, ipa, heap, errno, log, undefined, diagnostic, missingAsset, data);
   const finalizers: Finalizer[] = [];
+  const symbols: SymbolResolver = { resolve: undefined };
   const ownFiles: Record<string, GuestImport> = files;
   const formatFiles = {
     writeBytes: (fd: number, bytes: Uint8Array) => files.writeBytes(fd, bytes),
@@ -144,6 +150,7 @@ export function systemImports(
     ...atomicImports(cpu),
     ...timeImports(cpu),
     ...lifecycleImports(threadID, finalizers, cpu),
+    ...commonLibcImports(cpu, heap, errno, finalizers, symbols),
     ...formatImports(cpu, heap, errno, formatFiles, log),
     ...ownFiles,
   };
@@ -155,6 +162,7 @@ export function systemImports(
     data,
     funcs,
     finalizers,
+    symbols,
     setMetadata: (...args) => files.setMetadata(...args),
     closeFiles: () => files.closeFiles(),
   };
