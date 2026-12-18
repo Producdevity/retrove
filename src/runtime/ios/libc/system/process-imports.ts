@@ -1,73 +1,8 @@
-import { write32, type GuestMemory } from "../../../memory/guest-memory";
+import type { GuestMemory } from "../../../memory/guest-memory";
 import { Argument } from "../../objc/host";
-import { Errno } from "../files/errno";
 import { osAtomicImports, spinLockTry, spinLockUnlock } from "../os-atomics";
 import type { GuestArguments, HostWait } from "../../objc/host";
-import { GuestProcess } from "../../platform";
-import type { CallGuest, Finalizer, SystemCpu, SystemImport } from "./types";
-
-const MAX_SIGNAL = 31;
-const Signal = {
-  Kill: 9,
-  Stop: 17,
-  Urgent: 16,
-  Continue: 19,
-  Child: 20,
-  WindowChange: 28,
-  Info: 29,
-} as const;
-const DEFAULT_IGNORED_SIGNALS: readonly number[] = [
-  Signal.Urgent,
-  Signal.Continue,
-  Signal.Child,
-  Signal.WindowChange,
-  Signal.Info,
-];
-const SIGNAL_ERROR = 0xffffffff;
-const SIGNAL_IGNORE = 1;
-
-export function signalImports(
-  cpu: GuestMemory,
-  errno: number,
-  callGuest: CallGuest,
-): Record<string, SystemImport> {
-  const signals = new Map<number, number>();
-  return {
-    _getpid: () => GuestProcess.Identifier,
-    _signal: (a) => {
-      const number = a(0),
-        handler = a(1);
-      if (
-        !number ||
-        number > MAX_SIGNAL ||
-        number === Signal.Kill ||
-        number === Signal.Stop ||
-        handler === SIGNAL_ERROR
-      ) {
-        write32(cpu, errno, Errno.Invalid);
-        return SIGNAL_ERROR;
-      }
-      const previous = signals.get(number) ?? 0;
-      signals.set(number, handler);
-      return previous;
-    },
-    _raise: async (a) => {
-      const number = a(0),
-        handler = signals.get(number) ?? 0;
-      if (!number || number > MAX_SIGNAL) {
-        write32(cpu, errno, Errno.Invalid);
-        return -1;
-      }
-      if (handler === SIGNAL_IGNORE || (!handler && DEFAULT_IGNORED_SIGNALS.includes(number)))
-        return 0;
-      if (handler) {
-        await callGuest(handler, [number]);
-        return 0;
-      }
-      throw Error(`Guest received Darwin signal ${number}`);
-    },
-  };
-}
+import type { Finalizer, SystemCpu, SystemImport } from "./types";
 
 export function lifecycleImports(
   threadID: () => number,

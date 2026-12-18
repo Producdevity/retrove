@@ -26,6 +26,13 @@ const MAX_START_ARGUMENTS = 4;
 export interface SpawnOptions {
   readonly size?: number;
   readonly detached?: boolean;
+  /** Lowest address of a guest-supplied stack of `size` bytes. */
+  readonly stackAddress?: number;
+}
+export interface StackBounds {
+  /** Highest address of the stack, where it starts to grow down. */
+  readonly top: number;
+  readonly bytes: number;
 }
 
 /** The main thread, the threads the guest created and the one whose registers the CPU holds. */
@@ -70,6 +77,16 @@ export class ThreadTable {
   exists(id: number): boolean {
     return id === MAIN_THREAD || this.workers.has(id);
   }
+  /** Whether the guest ever created a thread; Darwin never resets this. */
+  get threaded(): boolean {
+    return this.#nextId > MAIN_THREAD + 1;
+  }
+  stackBounds(id: number): StackBounds | undefined {
+    if (id === MAIN_THREAD)
+      return { top: GuestLayout.StackTop, bytes: GuestLayout.StackTop - GuestLayout.StackBottom };
+    const thread = this.workers.get(id);
+    return thread && { top: thread.sp + STACK_TOP_RESERVE, bytes: thread.stackBytes };
+  }
   keyTable(thread: GuestThread): number {
     return read32(this.cpu, thread.pointer + SelfOffset.Keys);
   }
@@ -90,12 +107,13 @@ export class ThreadTable {
   ): number {
     if (!pc || args.length > MAX_START_ARGUMENTS) return 0;
     const size = options.size || DEFAULT_STACK_BYTES;
-    const stack = this.heap.zero(size);
+    const ownsStack = options.stackAddress === undefined;
+    const stack = options.stackAddress ?? this.heap.zero(size);
     if (!stack) return 0;
     const id = this.#nextId++,
       pointer = this.#threadPointer(id);
     if (!pointer) {
-      this.heap.free(stack);
+      if (ownsStack) this.heap.free(stack);
       return 0;
     }
     const thread: SpawnedThread = {
@@ -106,6 +124,8 @@ export class ThreadTable {
       stack,
       stackBottom: stack,
       sp: stack + size - STACK_TOP_RESERVE,
+      stackBytes: size,
+      ownsStack,
       tls: new Map(),
       running: false,
       done: false,
@@ -127,7 +147,7 @@ export class ThreadTable {
   /** Frees the thread's registers, stack and thread block. */
   release(thread: SpawnedThread): void {
     if (thread.state !== undefined) this.cpu.freeState(thread.state);
-    if (thread.stack) this.heap.free(thread.stack);
+    if (thread.stack && thread.ownsStack) this.heap.free(thread.stack);
     if (thread.pointer) {
       this.heap.free(this.keyTable(thread));
       this.heap.free(thread.pointer - Block.Self);

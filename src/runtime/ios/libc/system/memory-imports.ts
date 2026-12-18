@@ -22,7 +22,7 @@ function compareBytes(left: Uint8Array, right: Uint8Array, count: number): numbe
   return 0;
 }
 
-function resize(cpu: GuestMemory, heap: Heap, address: number, size: number): number {
+export function resize(cpu: GuestMemory, heap: Heap, address: number, size: number): number {
   if (!address) return heap.alloc(size);
   const old = heap.live.get(address);
   if (old === undefined) throw new Error("Invalid guest realloc");

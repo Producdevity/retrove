@@ -1,7 +1,12 @@
 import { read32, write32 } from "../../memory/guest-memory";
 import type { GuestArguments } from "../objc/host";
-import { DEFAULT_PRIORITY, type ThreadAttributes, ThreadPolicy } from "./attributes";
-import { TLS_KEYS, type ThreadTable } from "./thread-table";
+import {
+  DEFAULT_PRIORITY,
+  type ThreadAttributes,
+  type ThreadOptions,
+  ThreadPolicy,
+} from "./attributes";
+import { TLS_KEYS, type SpawnOptions, type ThreadTable } from "./thread-table";
 import {
   asWait,
   MAIN_THREAD,
@@ -18,6 +23,11 @@ interface Schedule {
 }
 const isPolicy = (value: number): boolean =>
   Object.values(ThreadPolicy).some((policy) => policy === value);
+const spawnOptions = ({ size, detached, stackTop }: ThreadOptions): SpawnOptions => ({
+  size,
+  detached,
+  ...(stackTop ? { stackAddress: stackTop - size } : {}),
+});
 
 /** pthread attributes and scheduling parameters. */
 export function attributeImports(cpu: ThreadCpu, table: ThreadTable, attrs: ThreadAttributes) {
@@ -55,7 +65,8 @@ export function lifecycleImports(cpu: ThreadCpu, table: ThreadTable, attrs: Thre
   const create = (a: GuestArguments): number => {
     const [out, attr, pc, arg] = [a(0), a(1), a(Arg.Third), a(Arg.Fourth)];
     if (!out || !pc || (attr && !attrs.has(attr))) return ThreadError.Invalid;
-    const id = table.spawn(pc, [arg], attrs.get(attr) || {});
+    const options = attrs.get(attr);
+    const id = table.spawn(pc, [arg], options ? spawnOptions(options) : {});
     if (!id) return ThreadError.Again;
     write32(cpu, out, id);
     return 0;
@@ -86,7 +97,6 @@ export function lifecycleImports(cpu: ThreadCpu, table: ThreadTable, attrs: Thre
       write32(cpu, a(1) + WORD_BYTES, 0);
       return 0;
     },
-    _pthread_setname_np: () => 0,
     _pthread_exit: (a: GuestArguments) => ({ threadExit: a(0) }),
     _pthread_detach: (a: GuestArguments) => {
       const thread = table.workers.get(a(0));

@@ -5,6 +5,7 @@ import type { Heap } from "../../memory/guest-memory";
 
 /** pthread and Mach return codes the thread imports report. */
 export const ThreadError = {
+  Permission: 1,
   NoSuchThread: 3,
   Deadlock: 11,
   Busy: 16,
@@ -12,6 +13,8 @@ export const ThreadError = {
   Again: 35,
   TimedOut: 60,
 } as const;
+/** PTHREAD_PROCESS_SHARED and PTHREAD_PROCESS_PRIVATE. */
+export const ProcessShared = { Shared: 1, Private: 2 } as const;
 export const KernReturn = { InvalidArgument: 4, Terminated: 37 } as const;
 export const MAIN_THREAD = 1;
 
@@ -69,6 +72,10 @@ export interface SpawnedThread extends GuestThread {
   readonly args: readonly number[];
   stack: number;
   readonly sp: number;
+  /** Bytes of the stack, whether Retrove allocated it or the guest supplied it. */
+  readonly stackBytes: number;
+  /** False when the guest passed its own stack through pthread_attr_setstack. */
+  readonly ownsStack: boolean;
   running: boolean;
   done: boolean;
   detached: boolean;

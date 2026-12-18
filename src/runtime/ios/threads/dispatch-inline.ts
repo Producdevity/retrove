@@ -49,6 +49,8 @@ export class InlineCalls {
       const sp = cpu.getReg(Register.Stack),
         link = read32(cpu, sp);
       finish(read32(cpu, sp + WORD_BYTES));
+      // The inline callers return void or an int that is 0 on success (pthread_once).
+      cpu.setReg(Register.Argument, 0);
       cpu.setReg(Register.Stack, sp + FRAME_BYTES);
       cpu.setReg(Register.Link, link);
       return { jump: link };

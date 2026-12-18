@@ -9,8 +9,8 @@ const MODULUS = 2147483647;
 const ZERO_SEED_REPLACEMENT = 123459876;
 const HEAP_ARITY = 2;
 const MINIMUM_SORT_COUNT = 2;
-const PATTERN_BYTES = 16;
 const PATTERN_CHUNK = 65536;
+const PATTERN_SIZES = { Word: 4, Double: 8, Quad: 16 } as const;
 const Sort = { Base: 0, Count: 1, Width: 2, Compare: 3 } as const;
 const Search = { Key: 0, Base: 1, Count: 2, Width: 3, Compare: 4 } as const;
 const Division = { Dividend: 0, Divisor: 1, Remainder: 2 } as const;
@@ -18,17 +18,19 @@ const Pattern = { Destination: 0, Source: 1, Length: 2 } as const;
 
 type CallGuest = (target: number, args: number[]) => Promise<number>;
 
-async function heapSort(
+export type Comparison = (left: number, right: number) => Promise<number>;
+
+/** Heap sort over `count` elements of `width` bytes at `base`; `compare` receives element addresses. */
+export async function heapSort(
   cpu: GuestMemory,
-  callGuest: CallGuest,
+  compare: Comparison,
   base: number,
   count: number,
   width: number,
-  compare: number,
 ): Promise<void> {
   const ptr = (index: number): number => base + index * width;
   const before = async (left: number, right: number): Promise<number> =>
-    (await callGuest(compare, [ptr(left), ptr(right)])) | 0;
+    (await compare(ptr(left), ptr(right))) | 0;
   function swap(left: number, right: number): void {
     const bytes = cpu.read(ptr(left), width).slice();
     move(cpu, ptr(left), ptr(right), width);
@@ -49,6 +51,26 @@ async function heapSort(
     swap(0, end);
     await down(0, end);
   }
+}
+
+/** memset_pattern4, 8 and 16: repeat the pattern over the buffer, truncating the last copy. */
+function patternImports(cpu: GuestMemory): Record<string, GuestImport> {
+  return Object.fromEntries(
+    Object.values(PATTERN_SIZES).map((size): [string, GuestImport] => [
+      `_memset_pattern${size}`,
+      (a) => {
+        const address = a(Pattern.Destination),
+          length = a(Pattern.Length);
+        if (!length) return;
+        const pattern = cpu.read(a(Pattern.Source), size).slice(),
+          buffer = new Uint8Array(Math.min(PATTERN_CHUNK, length));
+        for (let i = 0; i < buffer.length; i += size)
+          buffer.set(pattern.subarray(0, Math.min(size, buffer.length - i)), i);
+        for (let i = 0; i < length; i += buffer.length)
+          cpu.write(address + i, buffer.subarray(0, Math.min(buffer.length, length - i)));
+      },
+    ]),
+  );
 }
 
 export function darwinAlgorithms(
@@ -95,7 +117,7 @@ export function darwinAlgorithms(
       if (count < MINIMUM_SORT_COUNT || !width) return;
       if (base + count * width > ADDRESS_SPACE)
         throw new Error("Guest qsort array size overflows its address space");
-      await heapSort(cpu, callGuest, base, count, width, compare);
+      await heapSort(cpu, (left, right) => callGuest(compare, [left, right]), base, count, width);
     },
     _srand: (a) => {
       seed = a(0);
@@ -104,16 +126,6 @@ export function darwinAlgorithms(
       seed = ((seed || ZERO_SEED_REPLACEMENT) * MULTIPLIER) % MODULUS;
       return seed;
     },
-    _memset_pattern16: (a) => {
-      const address = a(Pattern.Destination),
-        length = a(Pattern.Length);
-      if (!length) return;
-      const pattern = cpu.read(a(Pattern.Source), PATTERN_BYTES).slice(),
-        buffer = new Uint8Array(Math.min(PATTERN_CHUNK, length));
-      for (let i = 0; i < buffer.length; i += PATTERN_BYTES)
-        buffer.set(pattern.subarray(0, Math.min(PATTERN_BYTES, buffer.length - i)), i);
-      for (let i = 0; i < length; i += buffer.length)
-        cpu.write(address + i, buffer.subarray(0, Math.min(buffer.length, length - i)));
-    },
+    ...patternImports(cpu),
   };
 }

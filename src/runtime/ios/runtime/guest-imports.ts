@@ -64,6 +64,7 @@ export function systemLayer(context: ImportContext) {
     hostGate,
     nested,
     image,
+    (id) => threads.exists(id),
   );
   const cxx = cxxImports(cpu, heap, threads.funcs._pthread_self, {
     threads,

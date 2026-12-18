@@ -11,6 +11,7 @@ import { DispatchScheduler, type SchedulerThreads } from "./dispatch-scheduler";
 import { stateImports } from "./dispatch-state-imports";
 import { sourceImports } from "./dispatch-source-imports";
 import { Submissions } from "./dispatch-submit-imports";
+import { pthreadOnceImports } from "./pthread-once";
 
 export type { DispatchCpu } from "./dispatch-context";
 export type { DispatchHeap } from "./dispatch-objects";
@@ -37,10 +38,8 @@ function createDispatch(
     lifetime = new DispatchLifetime(table, nested, (block) => blocks.release(block)),
     scheduler = new DispatchScheduler(table, threads, nested, lifetime),
     context = { cpu, objects: table, scheduler, lifetime, blocks, nested };
-  const submissions = new Submissions(
-    context,
-    new InlineCalls(context, () => threads.stackBottom, hostGate),
-  );
+  const inline = new InlineCalls(context, () => threads.stackBottom, hostGate);
+  const submissions = new Submissions(context, inline);
   const source = sourceImports(context),
     object = objectImports(context, source.sources);
   const funcs: Record<string, GuestImport> = {
@@ -55,6 +54,7 @@ function createDispatch(
     },
     __Block_object_dispose: (a) => blocks.field(a(Dispose.Value), a(Dispose.Flags), true),
     ...submissions.imports(),
+    ...pthreadOnceImports(cpu, inline),
     ...groupImports(context),
     ...object.funcs,
     ...stateImports(context),

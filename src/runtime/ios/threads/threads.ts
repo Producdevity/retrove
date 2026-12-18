@@ -1,8 +1,10 @@
 import type { WorkerThreads } from "../../cpu/worker/worker-host";
 import { ThreadAttributes } from "./attributes";
 import { CooperativeScheduler, type SchedulerTurns } from "./cooperative-scheduler";
+import { attributeAccessImports } from "./pthread-attribute-imports";
 import { attributeImports, keyImports, lifecycleImports } from "./pthread-imports";
 import { RemoteService } from "./remote-service";
+import { RwlockAttributes, rwlockImports } from "./rwlock";
 import { Scheduling } from "./scheduling";
 import {
   conditionImports,
@@ -11,8 +13,10 @@ import {
   semaphoreImports,
   sleepImports,
 } from "./sync-imports";
+import { SyncAttributes } from "./sync-attributes";
 import { threadFunctions } from "./thread-code";
 import { ThreadExits, type ExitHandler } from "./thread-exit";
+import { identityImports } from "./thread-identity-imports";
 import { ThreadTable } from "./thread-table";
 import type { NestedCall, Step, ThreadCpu, ThreadHeap } from "./thread-types";
 
@@ -24,13 +28,21 @@ export interface ThreadOptions {
 }
 function threadImportFunctions(cpu: ThreadCpu, table: ThreadTable) {
   const attrs = new ThreadAttributes(),
-    mutexes = guestMutexes(cpu);
+    mutexes = guestMutexes(cpu),
+    syncAttributes = new SyncAttributes(),
+    rwlockAttributes = new RwlockAttributes();
   return {
     ...attributeImports(cpu, table, attrs),
+    ...attributeAccessImports(cpu, attrs),
     ...lifecycleImports(cpu, table, attrs),
+    ...identityImports(cpu, table),
     ...keyImports(cpu, table),
-    ...mutexImports(table, mutexes),
-    ...conditionImports(cpu, table, mutexes),
+    ...mutexImports(table, mutexes, syncAttributes),
+    ...syncAttributes.mutexImports(cpu),
+    ...syncAttributes.conditionImports(cpu),
+    ...conditionImports(cpu, table, mutexes, syncAttributes),
+    ...rwlockImports(cpu, table, rwlockAttributes),
+    ...rwlockAttributes.imports(cpu),
     ...semaphoreImports(cpu),
     ...sleepImports(cpu),
   };
@@ -51,6 +63,8 @@ export interface GuestThreads {
   idle<T>(promise: Promise<T>): Promise<T>;
   spawnDetached(pc: number, args: readonly number[], onExit?: (value: number) => unknown): number;
   onExit(handler: ExitHandler): void;
+  /** Whether `id` names the main thread or a thread the guest created that is not yet joined. */
+  exists(id: number): boolean;
   /** The current thread's top SjLj function context. */
   unwindTop: number;
   readonly stackBottom: number;
@@ -81,6 +95,7 @@ export function threadImports(
       service.connected = { step, nested };
     },
     idle: (promise) => (remote ? remote.idle(promise, service.service) : promise),
+    exists: (id) => table.exists(id),
     spawnDetached: (pc, args, onExit) => table.spawn(pc, args, { detached: true }, onExit),
     onExit(handler) {
       exits.add(handler);

@@ -1,6 +1,10 @@
 export const Errno = {
   NotPermitted: 1,
   NoEntry: 2,
+  NoSuchProcess: 3,
+  NoChild: 10,
+  Access: 13,
+  Exists: 17,
   BadDescriptor: 9,
   NoMemory: 12,
   BadAddress: 14,
@@ -27,5 +31,6 @@ export const Errno = {
   NameTooLong: 63,
   HostUnreachable: 65,
   Overflow: 84,
+  NotImplemented: 78,
   IllegalSequence: 92,
 } as const;

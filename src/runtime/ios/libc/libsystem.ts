@@ -8,7 +8,9 @@ import { commonLibcImports } from "./common-imports";
 import type { SymbolResolver } from "./dl-imports";
 import { libcData } from "./libc-data";
 import { darwinAlgorithms } from "./darwin-algorithms";
-import { TASK, darwinSystem } from "./darwin-system";
+import { darwinSystem } from "./darwin-system";
+import { fenvData } from "./fenv";
+import { TASK } from "./mach-imports";
 import { dynamicLoaderImports, type LoaderImage } from "./dynamic-loader";
 import { fileImports, type FileImports } from "./files";
 import type { BundleArchive, DiagnosticSink } from "./files/types";
@@ -21,7 +23,8 @@ import { virtualMemoryImports } from "./vm";
 import { allocationImports, byteImports, stringBlockImports } from "./system/memory-imports";
 import { errorImports } from "./system/error-imports";
 import { localeImports } from "./system/locale-imports";
-import { atomicImports, lifecycleImports, signalImports } from "./system/process-imports";
+import { atomicImports, lifecycleImports } from "./system/process-imports";
+import { posixImports } from "./system/posix-imports";
 import { timeImports } from "./system/time-imports";
 import type { CallGuest, Finalizer, SystemCpu, SystemImport } from "./system/types";
 import type { GuestArguments } from "../objc/host";
@@ -94,6 +97,17 @@ function executableName(ipa: BundleArchive): string | undefined {
 }
 
 /** The libSystem C runtime imports one guest app resolves against. */
+function staticData(cpu: SystemCpu, heap: Heap): ReadonlyMap<string, number> {
+  const loopback = heap.zero(IPV6_BYTES);
+  cpu.write(loopback + IPV6_BYTES - 1, Uint8Array.of(1));
+  return new Map([
+    ...libcData(cpu, heap),
+    ...fenvData(cpu, heap),
+    ["_in6addr_any", heap.zero(IPV6_BYTES)],
+    ["_in6addr_loopback", loopback],
+  ]);
+}
+
 export function systemImports(
   cpu: SystemCpu,
   heap: Heap,
@@ -105,6 +119,7 @@ export function systemImports(
   hostGate: HostGate,
   callGuest: CallGuest,
   image?: BacktraceImage & LoaderImage,
+  threadExists: (id: number) => boolean = (id) => id === threadID(),
 ): SystemImports {
   const data = new Map<string, number>();
   const errno = heap.zero(Uint32Array.BYTES_PER_ELEMENT);
@@ -112,11 +127,7 @@ export function systemImports(
   guestWord(cpu, heap, data, "___stack_chk_guard", (guard[0] ?? 0) & STACK_GUARD_MASK);
   guestWord(cpu, heap, data, "_mach_task_self_", TASK);
   data.set("__DefaultRuneLocale", defaultRuneLocale(cpu, heap));
-  data.set("_in6addr_any", heap.zero(IPV6_BYTES));
-  for (const [name, address] of libcData(cpu, heap)) data.set(name, address);
-  const loopback = heap.zero(IPV6_BYTES);
-  cpu.write(loopback + IPV6_BYTES - 1, Uint8Array.of(1));
-  data.set("_in6addr_loopback", loopback);
+  for (const [name, address] of staticData(cpu, heap)) data.set(name, address);
   const locale = localeImports(cpu, heap);
   const files = fileImports(cpu, ipa, heap, errno, log, undefined, diagnostic, missingAsset, data);
   const finalizers: Finalizer[] = [];
@@ -145,7 +156,16 @@ export function systemImports(
     ...stringImports(cpu, errno),
     ...guestZlibStreams(cpu, heap, hostGate),
     ...stringBlockImports(cpu, heap),
-    ...signalImports(cpu, errno, callGuest),
+    ...posixImports({
+      cpu,
+      heap,
+      errno,
+      callGuest,
+      threadID,
+      threadExists,
+      descriptorExists: (fd) => files.descriptors.exists(fd),
+      programName: executableName(ipa) ?? "",
+    }),
     ...locale,
     ...atomicImports(cpu),
     ...timeImports(cpu),

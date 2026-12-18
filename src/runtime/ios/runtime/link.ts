@@ -3,6 +3,7 @@ import { guestErrorCheck } from "../../graphics/guest-error-check";
 import { GuestLayout } from "../../memory/guest-layout";
 import { read32, write32 } from "../../memory/guest-memory";
 import { vfpBuiltins } from "../compiler-rt/vfp";
+import { fenvFunctions } from "../libc/fenv";
 import { guestLibc } from "../libc/guest-libc";
 import type { Binding } from "../macho/fixups";
 import { loadMachO, prepareStartup, type LoadedImage, type MachOMemory } from "../macho/load";
@@ -78,6 +79,7 @@ function nativeLeaves(context: ImportContext, funcs: Functions, words: GraphicsW
     divide: libSystem("___umodsi3"),
   });
   const vfp = vfpBuiltins(cpu, heap);
+  const fenv = fenvFunctions(cpu, heap);
   const mutexes = guestMutexFunctions(cpu, heap, {
     budget: cpu.budget,
     lock: libSystem("_pthread_mutex_lock"),
@@ -105,7 +107,7 @@ function nativeLeaves(context: ImportContext, funcs: Functions, words: GraphicsW
           bindTexture: gl("_glBindTexture"),
         })
       : new Map<string, number>();
-  return { libc, vfp, mutexes, bindings, errorCheck };
+  return { libc, vfp, fenv, mutexes, bindings, errorCheck };
 }
 
 /** What an import name binds to: guest-visible data or code, a host function, or nothing. */
@@ -128,6 +130,7 @@ function importLookup(context: ImportContext, layers: Layers): ImportLookup {
     native.libc,
     native.bindings,
     native.vfp,
+    native.fenv,
     native.mutexes,
     threads.nativeFunctions,
   ];

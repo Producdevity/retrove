@@ -9,7 +9,12 @@ test("Darwin thread attributes retain FMOD realtime priorities without rejecting
   expect(attributes.stackSize(address, 8192)).toBe(0);
   for (const priority of [0, 31, 63, 90, 94, 99, -1, 0x7fffffff]) {
     expect(attributes.priority(address, priority)).toBe(0);
-    expect(attributes.get(address)).toEqual({ size: 8192, detached: true, policy: 4, priority });
+    expect(attributes.get(address)).toMatchObject({
+      size: 8192,
+      detached: true,
+      policy: 4,
+      priority,
+    });
   }
 });
 test("invalid attribute updates preserve state and destroyed handles cannot create threads", () => {

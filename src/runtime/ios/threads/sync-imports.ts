@@ -2,6 +2,7 @@ import { compareExchange32, store32 } from "../../memory/guest-atomics";
 import { read32, write32 } from "../../memory/guest-memory";
 import type { GuestArguments } from "../objc/host";
 import { GuestMutexes, MutexType } from "./mutex";
+import type { SyncAttributes } from "./sync-attributes";
 import type { ThreadTable } from "./thread-table";
 import { asWait, KernReturn, ThreadError, type ThreadCpu } from "./thread-types";
 
@@ -28,23 +29,15 @@ export function guestMutexes(cpu: ThreadCpu): GuestMutexes {
   });
 }
 
-/** pthread mutexes and their attributes. */
-export function mutexImports(table: ThreadTable, mutexes: GuestMutexes) {
-  const mutexAttrs = new Map<number, number>();
+/** pthread mutexes; attributes come from `attributes`. */
+export function mutexImports(
+  table: ThreadTable,
+  mutexes: GuestMutexes,
+  attributes: SyncAttributes,
+) {
   return {
-    _pthread_mutexattr_init: (a: GuestArguments) => {
-      mutexAttrs.set(a(0), 0);
-      return 0;
-    },
-    _pthread_mutexattr_settype: (a: GuestArguments) => {
-      if (!mutexAttrs.has(a(0)) || a(1) > MutexType.Recursive) return ThreadError.Invalid;
-      mutexAttrs.set(a(0), a(1));
-      return 0;
-    },
-    _pthread_mutexattr_destroy: (a: GuestArguments) =>
-      mutexAttrs.delete(a(0)) ? 0 : ThreadError.Invalid,
     _pthread_mutex_init: (a: GuestArguments) => {
-      const type = a(1) ? mutexAttrs.get(a(1)) : 0;
+      const type = a(1) ? attributes.mutexType(a(1)) : MutexType.Normal;
       if (type === undefined) return ThreadError.Invalid;
       return mutexes.initialize(a(0), type);
     },
@@ -56,7 +49,12 @@ export function mutexImports(table: ThreadTable, mutexes: GuestMutexes) {
 }
 
 /** pthread condition variables over the guest mutexes. */
-export function conditionImports(cpu: ThreadCpu, table: ThreadTable, mutexes: GuestMutexes) {
+export function conditionImports(
+  cpu: ThreadCpu,
+  table: ThreadTable,
+  mutexes: GuestMutexes,
+  attributes: SyncAttributes,
+) {
   const conditions = new Map<number, Waiter[]>();
   const cond = (p: number): Waiter[] => {
     let waiters = conditions.get(p);
@@ -87,6 +85,7 @@ export function conditionImports(cpu: ThreadCpu, table: ThreadTable, mutexes: Gu
   };
   return {
     _pthread_cond_init: (a: GuestArguments) => {
+      if (a(1) && !attributes.hasCondition(a(1))) return ThreadError.Invalid;
       conditions.set(a(0), []);
       return 0;
     },
