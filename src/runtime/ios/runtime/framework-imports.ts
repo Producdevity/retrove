@@ -121,6 +121,7 @@ export function frameworkLayer(
     urlPath: (url) => objc.fileURLPath(url),
   });
   objc.attachCoreGraphics(cg);
+  system.audio.bindSessionObjects(objc.audioSessionObjects);
   const sounds = systemSounds(cpu, ipa, audioContext, (url) => objc.fileURLPath(url), nested);
   resources.sounds = sounds;
   const io = audioFileIO(context, sys.funcs, objc);

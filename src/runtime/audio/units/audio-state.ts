@@ -4,6 +4,7 @@ import type { WorkletStream } from "../worklet-stream";
 import type { AudioContextSource, GuestCall, GuestHeap } from "../guest-host";
 import type { GuestArguments } from "../../ios/objc/host";
 import { tag } from "../files/audio-file-format";
+import type { SessionObjects } from "./session-model";
 import type { OutputFormat } from "./audio-stream";
 
 export const AudioStatus = {
@@ -26,6 +27,7 @@ export const SessionStatus = {
   BadProperty: tag("pty?"),
   BadSize: tag("!siz"),
   BadCategory: tag("!cat"),
+  NotActive: tag("!act"),
 } as const;
 
 export type AudioImport = (args: GuestArguments) => number | Promise<number>;
@@ -61,8 +63,11 @@ export interface Session {
   rate: number;
   duration: number;
   category: number;
-  mix: number;
-  duck: number;
+  mode: number;
+  /** AVAudioSessionCategoryOptions of the category. */
+  options: number;
+  /** Whether an end-of-interruption listener is running, when its type can be read. */
+  resuming: boolean;
   interruptionCallback: number;
   ref: number;
 }
@@ -75,6 +80,8 @@ export interface AudioRuntime {
   session: Session;
   rendering: boolean;
   context: AudioContext | undefined;
+  /** The Core Foundation values the session returns, once the Objective-C runtime exists. */
+  objects: SessionObjects | undefined;
 }
 
 export function stopSources(unit: OutputUnit): void {

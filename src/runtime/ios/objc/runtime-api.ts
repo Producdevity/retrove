@@ -1,4 +1,6 @@
 import type { CoreGraphics } from "../../graphics/core-graphics/coregraphics";
+import { HARDWARE_OUTPUT, RouteKey } from "../../audio/units/session-model";
+import type { SessionObjects } from "../../audio/units/session-model";
 import { isKind } from "./core";
 import type { GuestFunctions } from "./runtime-functions";
 import type { ImageLoader } from "./image-loader";
@@ -49,6 +51,22 @@ export function runtimeApi(runtime: Runtime, exports: RuntimeExports) {
         ]),
       );
     },
+    audioSessionObjects: {
+      string: (text) => strings.makeString(text),
+      emptyArray: () => input.array([]),
+      route: () => {
+        const output = objects.dictionary(registry.names.get("NSDictionary") ?? 0, [
+          [strings.string(RouteKey.Type), strings.string(HARDWARE_OUTPUT)],
+        ]);
+        return objects.dictionary(registry.names.get("NSDictionary") ?? 0, [
+          [strings.string(RouteKey.Inputs), ownership.autorelease(input.array([]))],
+          [
+            strings.string(RouteKey.Outputs),
+            ownership.autorelease(input.array([ownership.autorelease(output)])),
+          ],
+        ]);
+      },
+    } satisfies SessionObjects,
     async audioSessionNotification(notification: string, key: string, value: number) {
       const info = this.audioReasonDictionary(key, value);
       const center = await send(registry.names.get("NSNotificationCenter") ?? 0, "defaultCenter");

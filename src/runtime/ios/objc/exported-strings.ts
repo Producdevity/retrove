@@ -9,6 +9,7 @@ import { LocaleSymbols } from "../foundation/locale-components";
 import { CookieProperty } from "../foundation/networking/cookies";
 import { AuthenticationMethod, ProtectionSpaceType } from "../foundation/networking/credentials";
 import { XML_ERROR_DOMAIN } from "../foundation/xml/types";
+import { AudioSessionSymbols } from "../media/audio-session-symbols";
 import { MovieNotification, MovieUserInfo } from "../media/movie-playback";
 import { MusicPlayerSymbols } from "../media/music-player";
 import { SecuritySymbols } from "../security/constants";
@@ -62,8 +63,6 @@ const RENAMED = [
   ["kEAGLColorFormatRGBA8", "RGBA8"],
   ["kEAGLDrawablePropertyColorFormat", "EAGLDrawablePropertyColorFormat"],
   ["kEAGLDrawablePropertyRetainedBacking", "EAGLDrawablePropertyRetainedBacking"],
-  ["AVAudioSessionInterruptionTypeKey", "AVAudioSessionInterruptionTypeKey"],
-  ["AVAudioSessionRouteChangeReasonKey", "AVAudioSessionRouteChangeReasonKey"],
 ] as const;
 const GAME_SERVICES = [
   "GCControllerDidConnectNotification",
@@ -127,6 +126,7 @@ export function exportedStringNames(): Map<string, string> {
   add({ ...ExceptionSymbols, ...AdSymbols, ...LocationSymbols, ...UniformTypeSymbols });
   add({ ...AccountSymbols, ...EventSymbols });
   add(SecuritySymbols);
+  add(AudioSessionSymbols);
   add(LocaleSymbols);
   add(CFNetworkStrings);
   for (const [name, value] of Object.entries(BundleKey)) names.set(`_kCFBundle${name}Key`, value);
@@ -135,12 +135,7 @@ export function exportedStringNames(): Map<string, string> {
   for (const name of GAME_SERVICES) names.set(symbol(name), name);
   for (const name of FILES_AND_METADATA) names.set(symbol(name), name);
   for (const [name, value] of ATTRIBUTES) names.set(symbol(name), value);
-  for (const name of [
-    ...Object.values(MovieNotification),
-    ...Object.values(MovieUserInfo),
-    "AVAudioSessionInterruptionTypeKey",
-    "AVAudioSessionRouteChangeReasonKey",
-  ])
+  for (const name of [...Object.values(MovieNotification), ...Object.values(MovieUserInfo)])
     names.set(symbol(name), name);
   return names;
 }

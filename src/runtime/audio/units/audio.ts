@@ -6,7 +6,9 @@ import { tag } from "../files/audio-file-format";
 import { OutputLead } from "../stream-output";
 import { preloadStreamWorklet } from "../worklet-stream";
 import { pumpUnits, WORK_HEADER_BYTES } from "./audio-render";
-import { audioSession, newSession, setSessionActive } from "./audio-session";
+import { audioSession } from "./audio-session";
+import { newSession } from "./session-control";
+import type { SessionObjects } from "./session-model";
 import { AudioStatus, release, stopSources, withUnit } from "./audio-state";
 import type { AudioImport, AudioRuntime, OutputUnit } from "./audio-state";
 import { defaultStream, parseStream, RIOC } from "./audio-stream";
@@ -166,6 +168,7 @@ export function audioImports(
     session: newSession(),
     rendering: false,
     context: undefined,
+    objects: undefined,
   };
   const metrics = new AudioMetrics(),
     session = audioSession(runtime);
@@ -179,7 +182,11 @@ export function audioImports(
       for (const unit of runtime.units.values()) release(runtime, unit);
       runtime.units.clear();
     },
-    setSessionActive: (enabled: boolean) => setSessionActive(runtime, enabled),
+    session: session.control,
+    bindSessionObjects(objects: SessionObjects): void {
+      runtime.objects = objects;
+    },
+    setSessionActive: (enabled: boolean) => session.control.setActive(enabled),
     snapshot: () => ({
       context: runtime.context?.state,
       ready: runtime.session.ready,

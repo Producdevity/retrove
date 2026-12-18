@@ -4,6 +4,7 @@ import type { Drawable, DrawableGeometry } from "../../graphics/drawable";
 import type { GraphicsContext } from "../../graphics/gl-parameters";
 import type { FileSystemServices } from "../foundation/files/types";
 import type { Diagnostic } from "../package/ipa";
+import type { SessionControl } from "../../audio/units/session-control";
 import type { Heap } from "../../memory/guest-memory";
 import type { GuestArguments, HostMethod, HostResult, StructureMethod } from "./host";
 
@@ -66,7 +67,7 @@ export interface ObjcOptions {
   needsMovieResume?: (needed: boolean) => void;
   threads?: GuestThreads;
   sys?: FileSystemServices;
-  audio?: { setSessionActive(active: boolean): number };
+  audio?: { readonly session: SessionControl };
   audioOutput?: () => AudioContext | null;
   hostGate?: HostGate;
   cxx?: ObjcExceptionRuntime;

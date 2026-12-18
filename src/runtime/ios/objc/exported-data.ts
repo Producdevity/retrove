@@ -62,14 +62,14 @@ function slots(core: ObjcCore) {
     return slot;
   };
 }
-/** Exported NSString constants live for the lifetime of the guest. */
-function exportedStrings(core: ObjcCore) {
-  const { memory, registry, ownership, strings } = core;
-  const names = exportedStringNames(),
+const internedStrings = new WeakMap<ObjcCore, (constant: string) => number>();
+/** The guest word holding each NSString constant, created once per text. */
+function internedSlots(core: ObjcCore): (constant: string) => number {
+  const existing = internedStrings.get(core);
+  if (existing) return existing;
+  const { memory, registry, ownership, strings } = core,
     addresses = new Map<string, number>();
-  return (name: string): number | undefined => {
-    const constant = names.get(name);
-    if (!constant) return undefined;
+  const intern = (constant: string): number => {
     let address = addresses.get(constant);
     if (address === undefined) {
       const instance = strings.makeString(
@@ -82,6 +82,21 @@ function exportedStrings(core: ObjcCore) {
       addresses.set(constant, address);
     }
     return address;
+  };
+  internedStrings.set(core, intern);
+  return intern;
+}
+/** The immortal NSString an exported constant of this text holds. */
+export function constantString(core: ObjcCore, text: string): number {
+  return core.memory.read(internedSlots(core)(text));
+}
+/** Exported NSString constants live for the lifetime of the guest. */
+function exportedStrings(core: ObjcCore) {
+  const names = exportedStringNames(),
+    intern = internedSlots(core);
+  return (name: string): number | undefined => {
+    const constant = names.get(name);
+    return constant ? intern(constant) : undefined;
   };
 }
 /** Values for the scalar constants Foundation, CoreFoundation and CoreLocation export. */
