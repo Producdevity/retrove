@@ -1,5 +1,12 @@
 import { readString, write32 } from "../../../memory/guest-memory";
-import { Open, STANDARD_STREAM_SYMBOLS, Standard, Stream, WORD_BYTES } from "./constants";
+import {
+  BYTE_MASK,
+  Open,
+  STANDARD_STREAM_SYMBOLS,
+  Standard,
+  Stream,
+  WORD_BYTES,
+} from "./constants";
 import { Errno, FileError, raise } from "./errno";
 import type { FileSystem } from "./file-system";
 import { closeDescriptor, immediate, readDescriptor, writeDescriptor } from "./transfer";
@@ -37,6 +44,7 @@ export function installStandardStreams(fs: FileSystem, data: Map<string, number>
     };
     fs.streams.set(pointer, stream);
     setStreamStatus(fs, pointer, stream);
+    if (fd === Standard.Input) fs.stdin = pointer;
     write32(fs.cpu, slot, pointer);
     data.set(symbol, slot);
   }
@@ -117,5 +125,40 @@ export async function writeBytes(fs: FileSystem, fd: number, bytes: Uint8Array):
     throw error;
   } finally {
     fs.heap.free(pointer);
+  }
+}
+
+/** Reads one byte, or -1 at end of file; a failed read leaves the stream's error flag set. */
+export async function readCharacter(fs: FileSystem, pointer: number): Promise<number> {
+  const stream = fs.streamFor(pointer);
+  const scratch = pointer + Stream.Scratch;
+  try {
+    if (await streamRead(fs, stream, scratch, 1)) return fs.cpu.read(scratch, 1)[0] ?? 0;
+    stream.eof = true;
+  } catch (error) {
+    stream.error = true;
+    throw error;
+  } finally {
+    setStreamStatus(fs, pointer, stream);
+  }
+  return -1;
+}
+
+/** Writes one byte; returns it, or -1 when the write fell short. */
+export async function writeCharacter(
+  fs: FileSystem,
+  pointer: number,
+  character: number,
+): Promise<number> {
+  const stream = fs.streamFor(pointer),
+    ch = character & BYTE_MASK;
+  fs.cpu.write(pointer + Stream.Scratch, Uint8Array.of(ch));
+  try {
+    const written = immediate(await writeDescriptor(fs, stream.fd, pointer + Stream.Scratch, 1));
+    return written === 1 ? ch : -1;
+  } catch (error) {
+    stream.error = true;
+    setStreamStatus(fs, pointer, stream);
+    throw error;
   }
 }

@@ -7,7 +7,7 @@ import { errorText } from "./system/errno-text";
 const SYS_NERR = 107;
 const JULY = 6;
 const SECONDS_PER_MINUTE = 60;
-const SIGNALS: readonly (readonly [string, string])[] = [
+export const SIGNALS: readonly (readonly [string, string])[] = [
   ["", "Signal 0"],
   ["hup", "Hangup"],
   ["int", "Interrupt"],
@@ -50,7 +50,7 @@ interface Zone {
   readonly daylightName: string;
 }
 
-function localZone(now: Date): Zone {
+export function localZone(now: Date): Zone {
   const january = new Date(now.getFullYear(), 0, 1),
     july = new Date(now.getFullYear(), JULY, 1);
   const standard = january.getTimezoneOffset() >= july.getTimezoneOffset() ? january : july,

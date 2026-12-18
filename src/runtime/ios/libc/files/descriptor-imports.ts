@@ -12,7 +12,7 @@ import {
 import { Errno, raise } from "./errno";
 import type { FileSystem } from "./file-system";
 import { openFile } from "./open";
-import { descriptorStat, pathStat } from "./stat";
+import { descriptorStat, writeStat } from "./stat";
 import { closeDescriptor, readDescriptor, seekDescriptor, writeDescriptor } from "./transfer";
 
 function descriptorPath(
@@ -79,15 +79,8 @@ export function descriptorImports(fs: FileSystem): Record<string, GuestImport> {
       FAILED_OFFSET,
     ),
     _fcntl: checked((a) => fcntl(fs, a)),
-    _stat: checked(
-      async (a) => {
-        if (!a(0) || !a(1)) raise(Errno.Fault);
-        fs.cpu.write(a(1), statBytes(await pathStat(fs, fs.locate(a(0)))));
-        return 0;
-      },
-      -1,
-      "stat",
-    ),
+    _stat: checked((a) => writeStat(fs, a(0), a(1)), -1, "stat"),
+    _lstat: checked((a) => writeStat(fs, a(0), a(1)), -1, "lstat"),
     _fstat: checked(async (a) => {
       if (!a(1)) raise(Errno.Fault);
       fs.cpu.write(a(1), statBytes(await descriptorStat(fs, a(0))));

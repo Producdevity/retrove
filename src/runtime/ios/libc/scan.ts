@@ -2,6 +2,7 @@ import { read32, readCStringBytes, readString, type GuestMemory } from "../../me
 import { WORD_BYTES } from "../abi/scalars";
 import type { GuestArguments } from "../objc/host";
 import { byteString } from "./byte-string";
+import { variadicList } from "./format-imports";
 import type { GuestHeap, GuestImport } from "./guest-imports";
 import { scanFloat, scanInteger, writeInteger, writeText, type Target } from "./scan-conversions";
 import { parseScanset } from "./scanset";
@@ -22,6 +23,7 @@ export interface ScanFiles {
   _ftell(a: GuestArguments): Promise<number>;
   _fread(a: GuestArguments): Promise<number>;
   _fseek(a: GuestArguments): Promise<unknown>;
+  stdin(): number;
 }
 
 const STOP = Symbol("stop");
@@ -163,14 +165,41 @@ export function scanImports(
   heap: GuestHeap,
   files: ScanFiles,
 ): Record<string, GuestImport> {
+  const scanText = (input: number, format: number, word: (i: number) => number): number =>
+    scanDarwin(cpu, byteString(readCStringBytes(cpu, input)), readString(cpu, format), word).count;
+  const scanStream = async (
+    file: number,
+    template: number,
+    word: (i: number) => number,
+  ): Promise<number> => {
+    const format = readString(cpu, template),
+      start = await files._ftell(() => file);
+    if (start < 0) return -1;
+    const buffer = heap.alloc(FILE_CHUNK);
+    if (!buffer) return -1;
+    let text = "";
+    try {
+      for (;;) {
+        const readArguments = [buffer, 1, FILE_CHUNK, file];
+        const count = await files._fread((i) => readArguments[i] ?? 0);
+        text += String.fromCharCode(...cpu.read(buffer, count));
+        const result = scanDarwin(cpu, text, format, word);
+        if (count < FILE_CHUNK || result.used < text.length) {
+          if (result.used < text.length) {
+            const seekArguments = [file, start + result.used, SEEK_SET];
+            await files._fseek((i) => seekArguments[i] ?? 0);
+          }
+          return result.count;
+        }
+      }
+    } finally {
+      heap.free(buffer);
+    }
+  };
   return {
-    _sscanf: (a) =>
-      scanDarwin(
-        cpu,
-        byteString(readCStringBytes(cpu, a(Sscanf.Input))),
-        readString(cpu, a(Sscanf.Format)),
-        (i) => a(Sscanf.Arguments + i),
-      ).count,
+    _sscanf: (a) => scanText(a(Sscanf.Input), a(Sscanf.Format), (i) => a(Sscanf.Arguments + i)),
+    _vsscanf: (a) =>
+      scanText(a(Sscanf.Input), a(Sscanf.Format), variadicList(cpu, a(Sscanf.Arguments))),
     _swscanf: (a) =>
       scanDarwin(
         cpu,
@@ -179,32 +208,10 @@ export function scanImports(
         (i) => a(Sscanf.Arguments + i),
         true,
       ).count,
-    _fscanf: async (a) => {
-      const file = a(Fscanf.File),
-        format = readString(cpu, a(Fscanf.Format)),
-        word = (i: number): number => a(Fscanf.Arguments + i),
-        start = await files._ftell(() => file);
-      if (start < 0) return -1;
-      const buffer = heap.alloc(FILE_CHUNK);
-      if (!buffer) return -1;
-      let text = "";
-      try {
-        for (;;) {
-          const readArguments = [buffer, 1, FILE_CHUNK, file];
-          const count = await files._fread((i) => readArguments[i] ?? 0);
-          text += String.fromCharCode(...cpu.read(buffer, count));
-          const result = scanDarwin(cpu, text, format, word);
-          if (count < FILE_CHUNK || result.used < text.length) {
-            if (result.used < text.length) {
-              const seekArguments = [file, start + result.used, SEEK_SET];
-              await files._fseek((i) => seekArguments[i] ?? 0);
-            }
-            return result.count;
-          }
-        }
-      } finally {
-        heap.free(buffer);
-      }
-    },
+    _fscanf: (a) => scanStream(a(Fscanf.File), a(Fscanf.Format), (i) => a(Fscanf.Arguments + i)),
+    _vfscanf: (a) =>
+      scanStream(a(Fscanf.File), a(Fscanf.Format), variadicList(cpu, a(Fscanf.Arguments))),
+    _scanf: (a) => scanStream(files.stdin(), a(0), (i) => a(1 + i)),
+    _vscanf: (a) => scanStream(files.stdin(), a(0), variadicList(cpu, a(1))),
   };
 }

@@ -17,6 +17,7 @@ import type {
   BundleArchive,
   DiagnosticSink,
   DirectoryStream,
+  FileLock,
   GuestStream,
   LargeAsset,
   Located,
@@ -49,9 +50,12 @@ export class FileSystem {
   readonly directoryStreams = new Map<number, DirectoryStream>();
   readonly largeAssets = new Map<string, LargeAsset>();
   readonly closedStandard = new Set<number>();
+  readonly locks = new Map<OpenFile, FileLock>();
   readonly blocks = new BundleBlocks((delta) => gauges.add(Gauge.FileCacheBytes, delta));
   readonly bundleDirectory: string;
   currentDirectory: string;
+  /** The `stdin` FILE, once the standard streams exist. */
+  stdin = 0;
   #nextDescriptor = FIRST_FILE_DESCRIPTOR;
   temporaryName = 0;
   #bundleDirectories: BundleDirectories | undefined;
@@ -131,13 +135,12 @@ export class FileSystem {
     };
   }
 
+  resolve(path: string): Located {
+    return resolvePath(path, this.ipa, this.currentDirectory, this.bundleDirectory);
+  }
+
   locate(address: number): Located {
-    return resolvePath(
-      readString(this.cpu, address),
-      this.ipa,
-      this.currentDirectory,
-      this.bundleDirectory,
-    );
+    return this.resolve(readString(this.cpu, address));
   }
 
   writable(address: number): string {

@@ -13,7 +13,7 @@ const Slot = { Third: 2, Fixed: 3, Plain: 2, Checked: 4, CheckedLimit: 5 } as co
 
 type Words = (index: number) => number;
 
-function variadicList(cpu: GuestMemory, ap: number): Words {
+export function variadicList(cpu: GuestMemory, ap: number): Words {
   return (i) => read32(cpu, ap + i * WORD_BYTES);
 }
 
@@ -101,6 +101,21 @@ export function formatImports(
     const bytes = asciiBytes(format(template, words));
     return (await files.writeBytes(fd, bytes)) === bytes.length ? bytes.length : -1;
   };
+  const streamWrite = async (stream: number, text: string): Promise<number> => {
+    if (!text.length) return 0;
+    const ptr = heap.alloc(text.length);
+    if (!ptr) {
+      write32(cpu, errno, Errno.NoMemory);
+      return -1;
+    }
+    try {
+      cpu.write(ptr, asciiBytes(text));
+      const argv = [ptr, ELEMENT_BYTES, text.length, stream];
+      return (await files._fwrite((i) => argv[i] ?? 0)) === text.length ? text.length : -1;
+    } finally {
+      heap.free(ptr);
+    }
+  };
   return {
     ...bufferImports(cpu),
     ...allocatingImports(cpu, heap, errno),
@@ -126,22 +141,14 @@ export function formatImports(
     },
     _dprintf: (a: GuestArguments) => descriptorWrite(a(0), a(1), (i) => a(Slot.Plain + i)),
     _vdprintf: (a: GuestArguments) => descriptorWrite(a(0), a(1), variadicList(cpu, a(Slot.Plain))),
-    _fprintf: async (a: GuestArguments): Promise<number> => {
-      const stream = a(0),
-        s = format(a(1), (i) => a(Slot.Plain + i));
-      if (!s.length) return 0;
-      const ptr = heap.alloc(s.length);
-      if (!ptr) {
-        write32(cpu, errno, Errno.NoMemory);
-        return -1;
-      }
-      try {
-        cpu.write(ptr, asciiBytes(s));
-        const argv = [ptr, ELEMENT_BYTES, s.length, stream];
-        return (await files._fwrite((i) => argv[i] ?? 0)) === s.length ? s.length : -1;
-      } finally {
-        heap.free(ptr);
-      }
-    },
+    _fprintf: (a: GuestArguments) =>
+      streamWrite(
+        a(0),
+        format(a(1), (i) => a(Slot.Plain + i)),
+      ),
+    _vfprintf: (a: GuestArguments) =>
+      streamWrite(a(0), format(a(1), variadicList(cpu, a(Slot.Plain)))),
+    _vprintf: async (a: GuestArguments) =>
+      files.writeBytes(STDOUT, asciiBytes(format(a(0), variadicList(cpu, a(1))))),
   };
 }

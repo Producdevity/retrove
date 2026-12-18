@@ -36,6 +36,7 @@ const Dirent = {
 } as const;
 const DirentType = { Directory: 4, Regular: 8 } as const;
 export const DIRENT_BYTES = 1048;
+export const DIRENT_NAME_OFFSET = Dirent.Name;
 export type Inode = bigint | number;
 export interface FileStat {
   readonly device: number;

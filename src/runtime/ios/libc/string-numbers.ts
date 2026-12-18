@@ -1,5 +1,6 @@
 import { readCStringBytes, write32, type GuestMemory } from "../../memory/guest-memory";
 import { Errno } from "./bsd-errno";
+import { floatWord } from "./float-words";
 import { asciiLower } from "./rune-locale";
 
 const ZERO = 0n;
@@ -13,6 +14,8 @@ const MIN_EXPONENT = -1075;
 const MIN_UNIT = -1074;
 const MIN_NORMAL_EXPONENT = -1022;
 const MANTISSA_BITS = 52;
+const SINGLE_MIN_EXPONENT = -126;
+const SINGLE_MIN_NORMAL = BINARY ** SINGLE_MIN_EXPONENT;
 const Char = {
   Tab: 9,
   CarriageReturn: 13,
@@ -205,5 +208,17 @@ export class StringNumbers {
     } else if (end) write32(this.cpu, end, source);
     this.bits.setFloat64(0, value, true);
     return this.bits.getBigUint64(0, true);
+  }
+
+  /** strtof: the double parse rounded to binary32, with ERANGE on overflow, underflow and subnormals. */
+  single(source: number, end: number): number {
+    this.bits.setBigUint64(0, this.real(source, end), true);
+    const wide = this.bits.getFloat64(0, true),
+      narrow = Math.fround(wide);
+    const outOfRange =
+      Number.isFinite(wide) &&
+      (!Number.isFinite(narrow) || (wide !== 0 && Math.abs(narrow) < SINGLE_MIN_NORMAL));
+    if (outOfRange) write32(this.cpu, this.errno, Errno.OutOfRange);
+    return floatWord(narrow);
   }
 }

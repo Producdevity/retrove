@@ -47,14 +47,19 @@ function currentDirectory(fs: FileSystem, buffer: number, capacity: number): num
   return destination;
 }
 
-function readEntry(fs: FileSystem, handle: number): number {
+/** The next dirent record of a directory stream, advancing it; undefined at the end. */
+export function nextRecord(fs: FileSystem, handle: number): Uint8Array | undefined {
   const directory = fs.directoryStreams.get(handle);
   if (!directory) raise(Errno.BadDescriptor);
   const entry = directory.entries[directory.position];
-  if (!entry) return 0;
+  if (!entry) return undefined;
   directory.position++;
-  const record = direntBytes(entry, directory.position);
-  if (!record) raise(Errno.NameTooLong);
+  return direntBytes(entry, directory.position) ?? raise(Errno.NameTooLong);
+}
+
+function readEntry(fs: FileSystem, handle: number): number {
+  const record = nextRecord(fs, handle);
+  if (!record) return 0;
   fs.cpu.write(handle + DIRENT_HANDLE_HEADER, record);
   return handle + DIRENT_HANDLE_HEADER;
 }
@@ -65,10 +70,11 @@ export function directoryImports(fs: FileSystem): Record<string, GuestImport> {
     _opendir: checked(
       async (a) => {
         if (!a(0)) raise(Errno.Fault);
-        const entries = await directoryEntries(fs, fs.locate(a(0)));
+        const located = fs.locate(a(0));
+        const entries = await directoryEntries(fs, located);
         const handle = fs.heap.zero(DIRENT_HANDLE_HEADER + DIRENT_BYTES);
         if (!handle) raise(Errno.NoMemory);
-        fs.directoryStreams.set(handle, { entries, position: 0 });
+        fs.directoryStreams.set(handle, { entries, located, position: 0 });
         return handle;
       },
       0,

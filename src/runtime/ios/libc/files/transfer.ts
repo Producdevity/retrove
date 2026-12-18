@@ -44,36 +44,33 @@ async function readBundle(
   fs: FileSystem,
   file: OpenFile,
   bundle: string,
+  offset: number,
   pointer: number,
   n: number,
 ): Promise<number> {
-  if (file.asset) {
-    const count = await readAsset(fs, file.asset, file.offset, pointer, n);
-    file.offset += count;
-    return count;
-  }
+  if (file.asset) return readAsset(fs, file.asset, offset, pointer, n);
   if (!file.data) {
     file.data = await fs.ipa.read(bundle);
     gauges.add(Gauge.FileCacheBytes, file.data.length);
   }
-  const bytes = file.data.subarray(file.offset, file.offset + n);
+  const bytes = file.data.subarray(offset, offset + n);
   if (bytes.length) fs.cpu.write(pointer, bytes);
-  file.offset += bytes.length;
   return bytes.length;
 }
 
 async function readSave(
   fs: FileSystem,
   file: OpenFile,
+  offset: number,
   pointer: number,
   n: number,
 ): Promise<number> {
   const id = savedInode(file);
-  const amount = await fs.run("readonly", async ({ inodes, chunks }) => {
+  return fs.run("readonly", async ({ inodes, chunks }) => {
     const size = (await storedInode(inodes, id)).size ?? 0;
-    const total = Math.max(0, Math.min(size - file.offset, n));
+    const total = Math.max(0, Math.min(size - offset, n));
     for (let done = 0; done < total;) {
-      const pos = file.offset + done,
+      const pos = offset + done,
         local = pos % CHUNK_BYTES;
       const count = Math.min(CHUNK_BYTES - local, total - done);
       const block = await chunks.get([id, Math.floor(pos / CHUNK_BYTES)]);
@@ -85,8 +82,21 @@ async function readSave(
     }
     return total;
   });
-  file.offset += amount;
-  return amount;
+}
+
+/** Reads from a bundle or saved file at an explicit offset, leaving its position alone. */
+export async function readAt(
+  fs: FileSystem,
+  file: OpenFile,
+  offset: number,
+  pointer: number,
+  n: number,
+): Promise<number> {
+  if (file.mode === Open.WriteOnly) raise(Errno.BadDescriptor);
+  if (file.directory) raise(Errno.IsDirectory);
+  if (!n) return 0;
+  if (file.bundle) return readBundle(fs, file, file.bundle, offset, pointer, n);
+  return readSave(fs, file, offset, pointer, n);
 }
 
 export async function readDescriptor(
@@ -98,22 +108,24 @@ export async function readDescriptor(
   if (fd === Standard.Input && !fs.fds.has(fd) && !fs.closedStandard.has(Standard.Input)) return 0;
   const file = fs.fdFor(fd);
   if (file.device) return file.device.read(pointer, n);
-  if (file.mode === Open.WriteOnly) raise(Errno.BadDescriptor);
-  if (!n) return 0;
-  if (file.bundle) return readBundle(fs, file, file.bundle, pointer, n);
-  return readSave(fs, file, pointer, n);
+  const count = await readAt(fs, file, file.offset, pointer, n);
+  file.offset += count;
+  return count;
 }
 
-async function writeSave(
+/** Writes a saved file at an offset, or at its end when none is given, and returns the end position. */
+export async function writeAt(
   fs: FileSystem,
   file: OpenFile,
+  offset: number | undefined,
   pointer: number,
   n: number,
 ): Promise<number> {
+  if (!file.mode) raise(Errno.BadDescriptor);
   const id = savedInode(file);
-  const end = await fs.run("readwrite", async ({ inodes, chunks }) => {
+  return fs.run("readwrite", async ({ inodes, chunks }) => {
     const node = await storedInode(inodes, id);
-    const start = file.append ? (node.size ?? 0) : file.offset;
+    const start = offset ?? node.size ?? 0;
     if (!Number.isSafeInteger(start + n)) raise(Errno.TooBig);
     for (let done = 0; done < n;) {
       const pos = start + done,
@@ -134,8 +146,6 @@ async function writeSave(
     await inodes.put(id, node);
     return start + n;
   });
-  file.offset = end;
-  return n;
 }
 
 export async function writeDescriptor(
@@ -156,7 +166,8 @@ export async function writeDescriptor(
   if (file.device) return file.device.write(pointer, n);
   if (!file.mode) raise(Errno.BadDescriptor);
   if (!n) return 0;
-  return writeSave(fs, file, pointer, n);
+  file.offset = await writeAt(fs, file, file.append ? undefined : file.offset, pointer, n);
+  return n;
 }
 
 export async function seekDescriptor(
@@ -168,7 +179,10 @@ export async function seekDescriptor(
   if (fd < FIRST_FILE_DESCRIPTOR && !fs.fds.has(fd)) raise(Errno.IllegalSeek);
   const file = fs.fdFor(fd);
   if (origin > Whence.End) raise(Errno.Invalid);
-  if (file.device) raise(Errno.IllegalSeek);
+  if (file.device) {
+    if (!file.device.seek) raise(Errno.IllegalSeek);
+    return file.device.seek(distance, origin);
+  }
   const start =
     origin === Whence.End
       ? ((await descriptorStat(fs, fd)).size ?? 0)
@@ -194,6 +208,7 @@ export async function closeDescriptor(fs: FileSystem, fd: number): Promise<numbe
     if (fd < FIRST_FILE_DESCRIPTOR) fs.closedStandard.add(fd);
     return 0;
   }
+  fs.locks.delete(file);
   if (file.device) await file.device.close();
   if (file.asset && --file.asset.references === 0 && file.bundle)
     fs.largeAssets.delete(file.bundle);

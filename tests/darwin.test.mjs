@@ -143,6 +143,9 @@ test('Darwin calendar exposes time_t32 and tm offsets plus C-locale strftime',as
   assert.equal(read32(cpu,time+20),100);assert.equal(read32(cpu,time+24),6);
   assert.equal(f._strftime(args(out,100,heap.string('%F %T %a %z'),time)),29);
   assert.equal(readString(cpu,out),'2000-01-01 00:00:00 Sat +0000');
+  const own=heap.zero(44);
+  assert.equal(f._gmtime_r(args(p,own)),own);
+  assert.deepEqual([read32(cpu,own+20),read32(cpu,own+24),read32(cpu,own+28)],[100,6,0]);
 });
 
 test('ARMv7 backtrace walks the r7 chain and returns one freeable symbol buffer',async()=>{

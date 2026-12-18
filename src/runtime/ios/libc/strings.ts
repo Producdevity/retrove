@@ -21,6 +21,7 @@ const Format = {
   UnsignedLongLong: { bits: 64, signed: false },
 } as const;
 const Arg = { Third: 2, Fourth: 3 } as const;
+const DECIMAL_BASE = 10;
 
 function memsetPattern(cpu: GuestMemory): StringImport {
   return (a) => {
@@ -130,7 +131,14 @@ function numberImports(
     _strtoul: (a) => Number(integer(a, Width.Narrow, Format.UnsignedLong)),
     _strtoull: (a) => integer(a, Width.Narrow, Format.UnsignedLongLong),
     _wcstoul: (a) => Number(integer(a, Width.Wide, Format.UnsignedLong)),
+    _strtoimax: (a) => integer(a, Width.Narrow, Format.LongLong),
+    _strtoq: (a) => integer(a, Width.Narrow, Format.LongLong),
+    _strtoumax: (a) => integer(a, Width.Narrow, Format.UnsignedLongLong),
+    _strtouq: (a) => integer(a, Width.Narrow, Format.UnsignedLongLong),
+    _atoll: (a) => numbers.integer(a(0), 0, DECIMAL_BASE, Width.Narrow, Format.LongLong),
     _strtod: (a) => numbers.real(a(0), a(1)),
+    _strtold: (a) => numbers.real(a(0), a(1)),
+    _strtof: (a) => numbers.single(a(0), a(1)),
     _atof: (a) => numbers.real(a(0), 0),
   };
 }
