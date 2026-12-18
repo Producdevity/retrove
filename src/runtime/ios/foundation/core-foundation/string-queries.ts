@@ -20,13 +20,15 @@ const ASCII_ONLY = /^[\p{ASCII}]*$/u;
 const LEADING_DOUBLE = /^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/u;
 const RANGE_ERROR = "CFRange outside string";
 const BYTE_ORDER_MARK = Uint8Array.of(BYTE_MASK, BYTE_ORDER_SECOND);
-const SUPPORTED_ENCODINGS: readonly number[] = [
+export const SUPPORTED_ENCODINGS: readonly number[] = [
   CFEncoding.ASCII,
   CFEncoding.UTF8,
   CFEncoding.ISOLatin1,
   CFEncoding.Unicode,
   CFEncoding.UTF16BE,
   CFEncoding.UTF16LE,
+  CFEncoding.MacRoman,
+  CFEncoding.WindowsLatin1,
 ];
 type Arguments = (index: number) => number;
 

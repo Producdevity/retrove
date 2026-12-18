@@ -3,6 +3,11 @@ const PLANE_SIZE = 0x10000;
 const SURROGATE_START = 0xd800;
 const SURROGATE_END = 0xdfff;
 const DECIMAL_RADIX = 10;
+const PLANE_BITMAP_BYTES = 8192;
+const BITS_PER_BYTE = 8;
+const PLANE_COUNT = UNICODE_CHARACTER_LIMIT / PLANE_SIZE;
+const PLANE_BITS = 16;
+const BITS_PER_BYTE_SHIFT = 3;
 const DECIMAL_ZEROES = "0٠۰߀०০੦૦୦௦౦೦൦෦๐໐༠၀႐០᠐᥆᧐᪀᪐᭐᮰᱀᱐꘠꣐꤀꧐꧰꩐꯰０";
 
 export function decimalValue(character: string): number | undefined {
@@ -118,6 +123,46 @@ export class CharacterSet {
       if (code < SURROGATE_START || code > SURROGATE_END)
         if (this.contains(String.fromCodePoint(code))) return true;
     return false;
+  }
+  /** Plane 0 as a bitmap, then each other populated plane as its number and bitmap. */
+  bitmapRepresentation(): Uint8Array {
+    const chunks: Uint8Array[] = [];
+    for (let plane = 0; plane < PLANE_COUNT; plane++) {
+      const bitmap = new Uint8Array(PLANE_BITMAP_BYTES);
+      let populated = false;
+      for (let offset = 0; offset < PLANE_SIZE; offset++) {
+        const code = plane * PLANE_SIZE + offset;
+        if (code >= SURROGATE_START && code <= SURROGATE_END) continue;
+        if (!this.contains(String.fromCodePoint(code))) continue;
+        const index = offset >> BITS_PER_BYTE_SHIFT;
+        bitmap[index] = (bitmap[index] ?? 0) | (1 << (offset % BITS_PER_BYTE));
+        populated = true;
+      }
+      if (plane === 0) chunks.push(bitmap);
+      else if (populated) chunks.push(Uint8Array.of(plane), bitmap);
+    }
+    const result = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.length, 0));
+    let at = 0;
+    for (const chunk of chunks) {
+      result.set(chunk, at);
+      at += chunk.length;
+    }
+    return result;
+  }
+  static fromBitmap(bytes: Uint8Array): CharacterSet {
+    const planes = new Map<number, Uint8Array>([[0, bytes.subarray(0, PLANE_BITMAP_BYTES)]]);
+    for (
+      let at = PLANE_BITMAP_BYTES;
+      at + 1 + PLANE_BITMAP_BYTES <= bytes.length;
+      at += 1 + PLANE_BITMAP_BYTES
+    )
+      planes.set(bytes[at] ?? 0, bytes.subarray(at + 1, at + 1 + PLANE_BITMAP_BYTES));
+    return new CharacterSet((character) => {
+      const code = character.codePointAt(0) ?? 0;
+      const offset = code % PLANE_SIZE;
+      const byte = planes.get(code >> PLANE_BITS)?.[offset >> BITS_PER_BYTE_SHIFT] ?? 0;
+      return (byte & (1 << (offset % BITS_PER_BYTE))) !== 0;
+    });
   }
   static empty(): CharacterSet {
     return new CharacterSet(() => false);

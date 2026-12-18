@@ -1,7 +1,11 @@
 import { floatBits, writeDouble } from "../abi/scalars";
 import { Argument, FoundationClass, type FoundationHost } from "../objc/host";
 import { CharacterSet } from "./character-set";
-import { installCharacterSets, type CharacterSets } from "./character-set-host";
+import {
+  installCharacterSets,
+  type CharacterSetData,
+  type CharacterSets,
+} from "./character-set-host";
 import { TextScanner } from "./text-scanner";
 
 interface ScannerState {
@@ -119,8 +123,8 @@ function installScanMethods(
   );
 }
 
-export function installScanners(host: FoundationHost): CharacterSets {
-  const sets = installCharacterSets(host);
+export function installScanners(host: FoundationHost, data: CharacterSetData): CharacterSets {
+  const sets = installCharacterSets(host, data);
   const objects = new ScannerObjects(host, sets);
   const classPointer = host.hostClass(FoundationClass.Scanner, FoundationClass.Object);
   host.method(FoundationClass.Scanner, true, "scannerWithString:", async (_self, args) =>

@@ -1,6 +1,7 @@
 import { installAllocators } from "./core-foundation/allocator";
 import { timeFunctions } from "./core-foundation/time-functions";
 import { valueFunctions } from "./core-foundation/value-functions";
+import { bundleExtraFunctions } from "./core-foundation/bundle-extra-functions";
 import { bundleQueries } from "./core-foundation/bundle-queries";
 import { localeFunctions } from "./core-foundation/locale-functions";
 import { preferencesFunctions } from "./core-foundation/preferences-functions";
@@ -13,7 +14,11 @@ import { Collections } from "./core-foundation/collections";
 import { dataSymbols } from "./core-foundation/data-symbols";
 import { numberType, numberValue } from "./core-foundation/number-value";
 import { mutableStringFunctions } from "./core-foundation/mutable-strings";
+import { propertyListFunctions } from "./core-foundation/property-list-functions";
+import { attributedStringFunctions } from "./core-foundation/attributed-string-functions";
+import { characterSetFunctions } from "./core-foundation/character-set-functions";
 import { percentFunctions } from "./core-foundation/percent";
+import { stringExtraFunctions } from "./core-foundation/string-extra-functions";
 import { stringEdits } from "./core-foundation/string-edits";
 import { stringQueries, stringSearches } from "./core-foundation/string-queries";
 import { stringFunctions } from "./core-foundation/strings";
@@ -45,6 +50,7 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
       ...valueFunctions(host),
       ...urlFunctions(host),
       ...bundleQueries(host),
+      ...bundleExtraFunctions(host),
       ...localeFunctions(host),
       ...preferencesFunctions(host),
       _CFNumberGetValue: numberValue(host.cpu, host.foundation),
@@ -56,8 +62,12 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
       ...stringQueries(host, (pointer) => collections.array(pointer)),
       ...stringSearches(host),
       ...stringEdits(host),
+      ...stringExtraFunctions(host, allocators.release),
       ...percentFunctions(host),
       ...uuidFunctions(host),
+      ...propertyListFunctions(host),
+      ...characterSetFunctions(host),
+      ...attributedStringFunctions(host),
     },
     resolveData: (name) => symbols.resolve(name) ?? allocators.data(name),
     dictionaryEntries: (pointer) => collections.entries(pointer),

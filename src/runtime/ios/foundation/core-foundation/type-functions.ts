@@ -35,6 +35,8 @@ const CLASS_TYPES: readonly (readonly [string, CoreFoundationType])[] = [
   ["NSNumberFormatter", "CFNumberFormatter"],
   ["NSInputStream", "CFReadStream"],
   ["NSOutputStream", "CFWriteStream"],
+  ["NSNotificationCenter", "CFNotificationCenter"],
+  ["__CFDarwinNotificationCenter", "CFNotificationCenter"],
 ];
 const NUMBER_CLASS = "NSNumber";
 

@@ -10,6 +10,10 @@ export interface FoundationBridge {
   readonly description: (pointer: number) => string;
   readonly number: (value: number | boolean) => number;
   readonly unbox: (pointer: number) => unknown;
+  /** The property list an object holds; throws when it holds anything else. */
+  readonly plist: (pointer: number) => unknown;
+  /** An autoreleased object for a property-list value. */
+  readonly property: (value: unknown, mutability?: number) => number;
   readonly get: (pointer: number, key: number) => number;
   readonly associated: (pointer: number, key: number, value: number) => Promise<void>;
   /** The key and value pointers of a Foundation dictionary. */
@@ -50,6 +54,11 @@ export interface CoreFoundationHost {
   readonly foundation: FoundationBridge;
   readonly items: (pointer: number) => number[];
   readonly getRunLoop: () => number;
+  /** Copies and releases the blocks a callback-taking CF function keeps. */
+  readonly blocks: () => {
+    copy(block: number): Promise<number>;
+    release(block: number): Promise<void>;
+  };
   readonly heap: CoreFoundationHeap;
   readonly isKind: (pointer: number, className: string) => boolean;
   /** A retained NSArray or NSMutableArray holding retained copies of the items. */

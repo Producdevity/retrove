@@ -46,7 +46,7 @@ export function lineBounds(
   let start = location;
   if (value.charAt(start) === LINE_FEED && value.charAt(start - 1) === CARRIAGE_RETURN) start--;
   while (start > 0 && !separators.includes(value.charAt(start - 1))) start--;
-  let at = length > 0 ? location + length - 1 : location;
+  let at = length > 0 ? location + length - 1 : start;
   while (at < value.length && !separators.includes(value.charAt(at))) at++;
   if (at >= value.length) return { start, end: value.length, contentsEnd: value.length };
   const crlf = value.charAt(at) === CARRIAGE_RETURN && value.charAt(at + 1) === LINE_FEED;

@@ -2,7 +2,7 @@ import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {fixture} from './fixture.mjs';
 const gated=()=>{const gates=new Map();return {gates,options:{hostGate:(binding,fn)=>{const at=0x9000+gates.size*4;gates.set(at,fn);return at;}}};};
-const string=(x,address)=>x.cpu.read(address,64).reduce((text,byte,i,all)=>all.slice(0,i).includes(0)?text:text+(byte?String.fromCharCode(byte):''),'');
+const string=(x,address)=>{let text='';for(let at=address;;at++){const [byte]=x.cpu.read(at,1);if(!byte)return text;text+=String.fromCharCode(byte);}};
 test('object_setClass swaps the isa and returns the previous class',async t=>{
  const x=await fixture(t),object=await x.send(x.cls('NSObject'),'new'),other=x.cls('NSString');
  assert.equal(x.f('_object_setClass',object,other),x.cls('NSObject'));assert.equal(x.read(object),other);
