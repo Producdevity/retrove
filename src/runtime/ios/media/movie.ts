@@ -1,8 +1,15 @@
 import { MovieNotification, MovieUserInfo } from "./movie-playback";
 import { installMovieAccessors } from "./movie-accessors";
 import { MOVIE_CLASS, newPlayer, playbackState, resetPlayer } from "./movie-state";
-import type { MovieContext, MovieHost, MovieMethod, PlayerState } from "./movie-state";
+import type {
+  MovieContext,
+  MovieHost,
+  MovieMethod,
+  MovieStructure,
+  PlayerState,
+} from "./movie-state";
 import { installPlayerMethods } from "./movie-methods";
+import { installMovieExtras } from "./movie-extras";
 
 // MPMoviePlayerController delivers notifications from the guest main thread.
 const FINISHED = MovieNotification.PlaybackFinished;
@@ -69,8 +76,11 @@ export function moviePlayers(host: MovieHost) {
   };
   const method = (selector: string, implementation: MovieMethod) =>
     host.method(MOVIE_CLASS, false, selector, implementation);
+  const structure = (selector: string, implementation: MovieStructure) =>
+    host.method(MOVIE_CLASS, false, selector, implementation);
   installPlayerMethods(context, method);
   installMovieAccessors(context, method);
+  installMovieExtras(context, method, structure);
   method("dealloc", async (self) => {
     const player = players.get(self);
     if (player) {
@@ -78,6 +88,7 @@ export function moviePlayers(host: MovieHost) {
       players.delete(self);
       await host.release(player.url);
       await host.release(player.view);
+      await host.release(player.background);
     }
     host.destroy(self);
   });

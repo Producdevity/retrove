@@ -778,7 +778,7 @@
     },
     "MPMoviePlayerController": {
       "parent": "NSObject",
-      "instance": "contentURL controlStyle currentPlaybackRate currentPlaybackTime dealloc duration initWithContentURL: initialPlaybackTime isFullscreen isPreparedToPlay loadState movieControlMode movieSourceType pause play playbackState prepareToPlay repeatMode scalingMode setContentURL: setControlStyle: setCurrentPlaybackRate: setCurrentPlaybackTime: setFullscreen: setFullscreen:animated: setInitialPlaybackTime: setMovieControlMode: setMovieSourceType: setRepeatMode: setScalingMode: setShouldAutoplay: setUseApplicationAudioSession: shouldAutoplay stop thumbnailImageAtTime:timeOption: useApplicationAudioSession view",
+      "instance": "accessLog allowsAirPlay backgroundView beginSeekingBackward beginSeekingForward cancelAllThumbnailImageRequests contentURL controlStyle currentPlaybackRate currentPlaybackTime dealloc duration endPlaybackTime endSeeking errorLog initWithContentURL: initialPlaybackTime isAirPlayVideoActive isFullscreen isPreparedToPlay loadState movieControlMode movieMediaTypes movieSourceType naturalSize pause play playableDuration playbackState prepareToPlay readyForDisplay repeatMode scalingMode setAllowsAirPlay: setContentURL: setControlStyle: setCurrentPlaybackRate: setCurrentPlaybackTime: setEndPlaybackTime: setFullscreen: setFullscreen:animated: setInitialPlaybackTime: setMovieControlMode: setMovieSourceType: setRepeatMode: setScalingMode: setShouldAutoplay: setUseApplicationAudioSession: shouldAutoplay stop thumbnailImageAtTime:timeOption: timedMetadata useApplicationAudioSession view",
       "class": ""
     },
     "MPMoviePlayerViewController": {

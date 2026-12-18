@@ -4,6 +4,7 @@ import { autoplay, playElement, showFullscreen } from "./movie-presentation";
 import { bundlePath, readVideoBlob } from "./video-source";
 import { FINISH_ENDED, FINISH_ERROR, FINISH_USER_EXITED, objectFit } from "./movie-state";
 import type { MovieContext, PlayerState } from "./movie-state";
+import { passedEnd } from "./movie-extras";
 
 const LOAD_EVENTS = ["loadedmetadata", "loadeddata", "canplay", "canplaythrough", "playing"];
 const STALL_EVENTS = ["waiting", "stalled"];
@@ -50,6 +51,9 @@ function attachPlayback(
   for (const name of LOAD_EVENTS) video.addEventListener(name, () => updateLoad());
   for (const name of STALL_EVENTS) video.addEventListener(name, () => updateLoad(true));
   video.addEventListener("ended", () => finish(FINISH_ENDED));
+  video.addEventListener("timeupdate", () => {
+    if (player.video === video && passedEnd(player, video)) finish(FINISH_ENDED);
+  });
   // Like the Done button of iOS movie controls: a tap on a full-screen movie with controls ends it.
   video.addEventListener("pointerdown", (event) => {
     if (player.video !== video || !player.controls || "placed" in video.dataset) return;

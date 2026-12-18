@@ -138,6 +138,7 @@ function installMovies(
     string: strings.string,
     text: strings.text,
     send: messenger.send,
+    write: core.memory.write,
     ipa,
     mediaHost: options.mediaHost,
     needsMovieResume: (needed) => resume.set(MOVIE_PLAYERS, needed),

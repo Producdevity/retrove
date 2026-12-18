@@ -1,6 +1,10 @@
 import type { GuestArguments, HostResult } from "../objc/host";
 
 export type MovieMethod = (self: number, args: GuestArguments) => HostResult | Promise<HostResult>;
+/** A method returning a structure through the caller's destination pointer. */
+export type MovieStructure = ((self: number, args: GuestArguments, destination: number) => void) & {
+  stret: true;
+};
 import { MovieLoading } from "./movie-loading";
 import type { MoviePlayback } from "./movie-playback";
 import type { VideoArchive } from "./video-source";
@@ -14,6 +18,7 @@ export const MOVIE_CLASS = "MPMoviePlayerController";
 const SCALING_FITS = ["none", "contain", "cover", "fill"];
 const DEFAULT_FIT = "contain";
 const MAX_RATE = 4;
+export const NO_END_TIME = -1;
 
 export type MovieDiagnostic = (
   level: string,
@@ -28,8 +33,9 @@ export interface MovieHost {
     className: string,
     classMethod: boolean,
     selector: string,
-    implementation: MovieMethod,
+    implementation: MovieMethod | MovieStructure,
   ): void;
+  write(address: number, value: number): void;
   names: ReadonlyMap<string, unknown>;
   alloc(classPointer: unknown): number;
   destroy(pointer: number): void;
@@ -67,6 +73,13 @@ export interface PlayerState {
   autoplayed: boolean;
   appAudioSession: boolean;
   lastState: number;
+  /** Seconds at which playback ends, or a negative value for the movie's natural end. */
+  endTime: number;
+  allowsAirPlay: boolean;
+  /** The lazily created background view, owned by the player. */
+  background: number;
+  /** The interval stepping a backward seek, if one is running. */
+  seekTimer: ReturnType<typeof setInterval> | undefined;
 }
 export interface MovieContext {
   host: MovieHost;
@@ -100,6 +113,10 @@ export function newPlayer(host: MovieHost): PlayerState {
     autoplayed: false,
     appAudioSession: true,
     lastState: 0,
+    endTime: NO_END_TIME,
+    allowsAirPlay: true,
+    background: 0,
+    seekTimer: undefined,
   };
 }
 
@@ -111,6 +128,8 @@ export function validRate(rate: number): boolean {
 }
 
 export function resetPlayer(player: PlayerState): void {
+  clearInterval(player.seekTimer);
+  player.seekTimer = undefined;
   player.loading.reset();
   player.prepared = false;
   player.playback?.close();
