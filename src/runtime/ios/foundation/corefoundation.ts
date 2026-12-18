@@ -1,6 +1,10 @@
 import { installAllocators } from "./core-foundation/allocator";
 import { timeFunctions } from "./core-foundation/time-functions";
 import { valueFunctions } from "./core-foundation/value-functions";
+import { bundleQueries } from "./core-foundation/bundle-queries";
+import { localeFunctions } from "./core-foundation/locale-functions";
+import { preferencesFunctions } from "./core-foundation/preferences-functions";
+import { urlFunctions } from "./core-foundation/url-functions";
 import { typeFunctions } from "./core-foundation/type-functions";
 import { bitVectorFunctions } from "./bit-vectors";
 import { collectionFunctions } from "./core-foundation/collection-functions";
@@ -37,6 +41,10 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
       ...typeFunctions(host),
       ...timeFunctions(host),
       ...valueFunctions(host),
+      ...urlFunctions(host),
+      ...bundleQueries(host),
+      ...localeFunctions(host),
+      ...preferencesFunctions(host),
       _CFNumberGetValue: numberValue(host.cpu, host.foundation),
       _CFNumberGetType: numberType(host),
       _CFMakeCollectable: (a) => a(0),

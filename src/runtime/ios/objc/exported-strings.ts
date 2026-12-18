@@ -8,7 +8,8 @@ import { DEFAULTS_CHANGED } from "../foundation/user-defaults";
 import { UrlResourceKeys } from "../foundation/files/url-values";
 import { FoundationErrorSymbol } from "../foundation/errors";
 import { ExceptionSymbols } from "../foundation/exceptions";
-import { LocaleSymbols } from "../foundation/locale-components";
+import { PreferencesSymbol } from "../foundation/core-foundation/preferences-functions";
+import { LocaleKey, LocaleSymbols } from "../foundation/locale-components";
 import { CookieProperty } from "../foundation/networking/cookies";
 import { AuthenticationMethod, ProtectionSpaceType } from "../foundation/networking/credentials";
 import { XML_ERROR_DOMAIN } from "../foundation/xml/types";
@@ -137,6 +138,8 @@ export function exportedStringNames(): Map<string, string> {
   add(AudioSessionSymbols);
   add(LocaleSymbols);
   add(CFNetworkStrings);
+  for (const value of [...Object.values(LocaleKey), ...PreferencesSymbol])
+    names.set(symbol(value), value);
   for (const [name, value] of Object.entries(BundleKey)) names.set(`_kCFBundle${name}Key`, value);
   for (const name of SELF_NAMED) names.set(symbol(name), name);
   for (const [name, value] of RENAMED) names.set(symbol(name), value);

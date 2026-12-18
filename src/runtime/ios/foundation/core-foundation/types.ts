@@ -14,9 +14,9 @@ export interface FoundationBridge {
   readonly associated: (pointer: number, key: number, value: number) => Promise<void>;
   /** The key and value pointers of a Foundation dictionary. */
   readonly entries: (pointer: number) => Pair[];
-  /** The shared instance of a Foundation singleton class such as NSNull. */
   /** Expands a printf-style template with the words the `word` reader supplies. */
   readonly formatted: (template: number, word: (index: number) => number) => string;
+  /** The shared instance of a Foundation singleton class such as NSNull. */
   readonly singleton: (className: string) => number;
 }
 export interface CoreFoundationHeap {
