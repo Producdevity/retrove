@@ -1,6 +1,7 @@
 import { floatBits, floatFromBits } from "../abi/scalars";
 import { Argument } from "../objc/host";
 import { fontNames } from "./font-names";
+import { installFontExtras } from "./font-extras";
 import { UIKitClass, type UIKitHost } from "./host";
 
 export const SYSTEM_FONT_SIZE = 17;
@@ -126,6 +127,7 @@ export class Fonts {
       this.objects.delete(self);
       host.destroy(self);
     });
+    installFontExtras(host, this);
   }
   close(): void {
     this.closed = true;

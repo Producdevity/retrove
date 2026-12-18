@@ -1,5 +1,6 @@
 import { Argument } from "../objc/host";
 import { WORD_BYTES, floatBits, floatFromBits } from "../abi/scalars";
+import { installColorMethods } from "./color-methods";
 import type { UIKitHost } from "./host";
 import {
   ColorComponent as Component,
@@ -161,6 +162,7 @@ export function installColors(host: ColorHost) {
   });
   host.method(COLOR_CLASS, false, "CGColor", (self) => colors.cgColor(self));
   host.method(COLOR_CLASS, false, "dealloc", (self) => colors.destroy(self));
+  installColorMethods(host, colors);
   for (const name of ["copy", "copyWithZone:"])
     host.method(COLOR_CLASS, false, name, (self) => host.retain(self));
   for (const mode of ["set", "setFill", "setStroke"])
