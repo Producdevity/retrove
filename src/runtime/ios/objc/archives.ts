@@ -90,6 +90,10 @@ function installNibs(core: ObjcCore, frameworks: FoundationFrameworks): NibLoade
     className: (classPointer) => registry.classes.get(classPointer)?.name ?? "",
     hasClass: (name) => registry.names.has(name),
     send,
+    responds: (pointer, name) => !!pointer && responds(core, pointer, name),
+    error: (code, domain) => files.error(code, domain),
+    cString: memory.cString,
+    writeBytes: memory.writeBytes,
     scalar: (value) =>
       value instanceof Uint8Array
         ? ownership.autorelease(data.archivedData(value))
@@ -129,6 +133,17 @@ function installArchiving(core: ObjcCore, frameworks: FoundationFrameworks): voi
   installArchiver({
     ...standardHost(core),
     send,
+    responds: (pointer, name) => !!pointer && responds(core, pointer, name),
+    className: (classPointer) => registry.classes.get(classPointer)?.name ?? "",
+    hasClass: (name) => registry.names.has(name),
+    classNamed: (name) => {
+      const cls = registry.names.get(name);
+      if (!cls) throw new Error(`Unknown archived class ${name}`);
+      return cls;
+    },
+    read: memory.read,
+    bytes: memory.bytes,
+    cString: memory.cString,
     classes: (pointer) => archivedClasses(core, pointer),
     scalar: (pointer) =>
       isKind(core, pointer, "NSString") && !isKind(core, pointer, "NSMutableString")

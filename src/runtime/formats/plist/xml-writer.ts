@@ -1,3 +1,4 @@
+import { ArchiveReference } from "../../ios/foundation/archives/graph";
 import { dictionaryValue } from "../../ios/foundation/property-lists";
 import { MAX_PLIST_DEPTH } from "./values";
 
@@ -7,6 +8,8 @@ const FOOTER = "</plist>\n";
 const DATA_LINE_BYTES = 51;
 const MILLISECONDS_PER_SECOND = 1000;
 const FRACTION = /\.\d{3}Z$/;
+/** How XML property lists spell an NSKeyedArchiver UID. */
+const UID_KEY = "CF$UID";
 const TAB = 0x09;
 const LINE_FEED = 0x0a;
 const CARRIAGE_RETURN = 0x0d;
@@ -55,6 +58,8 @@ function scalar(value: unknown, indent: string): string | undefined {
     );
     return `${indent}<date>${stamp.toISOString().replace(FRACTION, "Z")}</date>`;
   }
+  if (value instanceof ArchiveReference)
+    return `${indent}<dict>\n${indent}\t<key>${UID_KEY}</key>\n${indent}\t<integer>${value.index}</integer>\n${indent}</dict>`;
   if (value instanceof Uint8Array)
     return value.length
       ? `${indent}<data>\n${dataLines(value, indent)}\n${indent}</data>`
