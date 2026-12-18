@@ -8,7 +8,7 @@ import {
   type TableLayout,
 } from "./model";
 import type { Rectangle } from "../host";
-import type { SectionTitles } from "./table-views";
+import type { SectionTitles } from "./state";
 
 type Context = CanvasRenderingContext2D;
 const CHANNEL_MAX = 255;
@@ -155,6 +155,8 @@ export interface CellPaint {
   readonly lit: boolean;
   readonly customSelection: boolean;
   readonly separator: readonly number[] | undefined;
+  /** Left and right inset of the separator line. */
+  readonly separatorInsets: readonly [left: number, right: number];
   readonly accessory: number;
   readonly accessoryView: boolean;
 }
@@ -204,7 +206,8 @@ export function drawCell(context: Context, bounds: Rectangle, cell: CellPaint): 
     }
     if (cell.separator) {
       context.fillStyle = css(cell.separator);
-      context.fillRect(x, y + height - 1, width, 1);
+      const [left, right] = cell.separatorInsets;
+      context.fillRect(x + left, y + height - 1, Math.max(0, width - left - right), 1);
     }
     if (!cell.accessoryView) drawAccessory(context, cell.accessory, x + width, y + height);
   } finally {

@@ -1,8 +1,10 @@
 import type { IndexPaths } from "../../foundation/index-paths";
 import type { ScrollViews } from "../scroll/state";
 import { installCellMethods, installTableControllers } from "./cell-bindings";
+import { effectiveAccessory } from "./cell-state";
 import { Cells } from "./cells";
 import { drawCell, drawTable } from "./drawing";
+import { installHeaderFooterViews } from "./header-footer";
 import { TableClass, type TableHost } from "./host";
 import { TableSelection } from "./selection";
 import { TableBindings } from "./table-bindings";
@@ -14,7 +16,10 @@ export interface Tables {
   draw(pointer: number, context: CanvasRenderingContext2D): void;
 }
 
-/** UITableView, UITableViewCell and UITableViewController. */
+const NO_INSET: readonly number[] = [0, 0, 0, 0];
+const Inset = { Left: 1, Right: 3 } as const;
+
+/** UITableView, UITableViewCell, UITableViewHeaderFooterView and UITableViewController. */
 export function installTables(host: TableHost, paths: IndexPaths, scrolls: ScrollViews): Tables {
   host.hostClass(TableClass.Table, "UIScrollView");
   host.hostClass(TableClass.Cell, "UIView");
@@ -23,7 +28,8 @@ export function installTables(host: TableHost, paths: IndexPaths, scrolls: Scrol
   const cells = new Cells(host),
     tables = new TableViews(host, cells, paths, scrolls);
   new TableBindings(tables, new TableSelection(tables)).install();
-  installCellMethods(host, cells);
+  installCellMethods(host, cells, (cell) => tables.editingStyle(cell));
+  installHeaderFooterViews(host, tables.headers);
   installTableControllers(host);
   return {
     has: (pointer) => tables.states.has(pointer) || cells.states.has(pointer),
@@ -41,15 +47,23 @@ export function installTables(host: TableHost, paths: IndexPaths, scrolls: Scrol
         return;
       }
       const cell = cells.states.get(pointer);
-      if (cell)
+      if (cell) {
+        const accessory = effectiveAccessory(cell),
+          inset = cell.separatorInset ?? cell.tableSeparatorInset ?? NO_INSET;
         drawCell(context, bounds, {
           selectionStyle: cell.selectionStyle,
           lit: cell.selected || cell.highlighted,
-          customSelection: Boolean(cell.selectedBackgroundView),
+          customSelection: Boolean(
+            cell.multiple && cell.multipleSelectionBackgroundView
+              ? cell.multipleSelectionBackgroundView
+              : cell.selectedBackgroundView,
+          ),
           separator: cell.separator,
-          accessory: cell.accessory,
-          accessoryView: Boolean(cell.accessoryView),
+          separatorInsets: [inset[Inset.Left] ?? 0, inset[Inset.Right] ?? 0],
+          accessory: accessory.type,
+          accessoryView: Boolean(accessory.view),
         });
+      }
     },
   };
 }

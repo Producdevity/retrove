@@ -1,7 +1,8 @@
 import { floatFromBits, GeometryField } from "../../abi/scalars";
 import { integerResult, pointerResult } from "./host";
-import { defaultTitleHeight, type SectionInput } from "./model";
-import type { Path, TableViews } from "./table-views";
+import { AUTOMATIC_DIMENSION, defaultTitleHeight, type SectionInput } from "./model";
+import type { Path } from "./state";
+import type { TableViews } from "./table-views";
 
 async function float(
   tables: TableViews,
@@ -11,7 +12,9 @@ async function float(
   path?: Path,
 ) {
   const value = await tables.ask(target, selector, args, path);
-  return typeof value === "number" ? floatFromBits(value) : undefined;
+  if (typeof value !== "number") return undefined;
+  const height = floatFromBits(value);
+  return height === AUTOMATIC_DIMENSION ? undefined : height;
 }
 async function title(
   tables: TableViews,
@@ -56,14 +59,16 @@ export async function querySection(
       await tables.ask(delegate, `tableView:viewFor${kind}InSection:`, [self, section]),
     );
     views.push(view ? tables.host.retain(view) : 0);
-    const viewHeight = view ? tables.host.view(view).frame[GeometryField.Height] : undefined;
+    const configured = kind === "Header" ? state.sectionHeaderHeight : state.sectionFooterHeight,
+      viewHeight = view ? tables.host.view(view).frame[GeometryField.Height] : undefined;
     return (
       (await float(tables, delegate, `tableView:heightFor${kind}InSection:`, [self, section])) ??
-      viewHeight ??
+      (view ? (configured ?? viewHeight) : undefined) ??
       defaultTitleHeight(
         state.style,
         kind === "Footer",
         titles[kind === "Header" ? "header" : "footer"],
+        configured,
       )
     );
   };

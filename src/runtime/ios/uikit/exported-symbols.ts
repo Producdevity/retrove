@@ -64,6 +64,7 @@ export const UIKIT_SELF_NAMED = [
   "UIAccessibilitySpeechAttributePunctuation",
   "UICollectionElementKindSectionHeader",
   "UICollectionElementKindSectionFooter",
+  "UITableViewSelectionDidChangeNotification",
   "UINibExternalObjects",
   "UINibProxiedObjectsKey",
   "UIPageViewControllerOptionInterPageSpacingKey",
@@ -100,10 +101,12 @@ export const UIKitSymbols: Readonly<Record<string, string>> = Object.freeze({
   _UIKeyInputLeftArrow: "UIKeyInputLeftArrow",
   _UIKeyInputRightArrow: "UIKeyInputRightArrow",
   _UIKeyInputEscape: "UIKeyInputEscape",
+  _UITableViewIndexSearch: "{search}",
 });
 
 /** CGFloat constants UIKit exports as data, and the NSTimeInterval ones. */
 const EXPANDED_FITTING = 10000;
+const AUTOMATIC_DIMENSION = -1;
 const NORMAL_DECELERATION = 0.998;
 const FAST_DECELERATION = 0.99;
 const HIDE_SHOW_BAR_DURATION = 0.33;
@@ -114,6 +117,7 @@ export const UIKIT_FLOAT_DATA: Readonly<Record<string, readonly number[]>> = Obj
   _UILayoutFittingCompressedSize: [0, 0],
   _UILayoutFittingExpandedSize: [EXPANDED_FITTING, EXPANDED_FITTING],
   _UIViewNoIntrinsicMetric: [-1],
+  _UITableViewAutomaticDimension: [AUTOMATIC_DIMENSION],
   _UIScrollViewDecelerationRateNormal: [NORMAL_DECELERATION],
   _UIScrollViewDecelerationRateFast: [FAST_DECELERATION],
   _UINavigationControllerHideShowBarDuration: [HIDE_SHOW_BAR_DURATION],

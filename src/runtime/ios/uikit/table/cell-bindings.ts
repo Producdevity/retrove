@@ -1,7 +1,9 @@
 import { floatBits, floatFromBits, GeometryField } from "../../abi/scalars";
 import { Argument, type HostMethod } from "../../objc/host";
 import { objectResult, type Rectangle } from "../host";
-import type { Cells, CellView } from "./cells";
+import { installCellEditing } from "./cell-editing";
+import type { Cells } from "./cells";
+import type { CellView } from "./cell-state";
 import { integerResult, TableClass, type TableHost } from "./host";
 import { CellStyle, TableStyle } from "./model";
 
@@ -29,8 +31,56 @@ function readRect(args: (index: number) => number): Rectangle {
   ];
 }
 
+type CellMethod = (selector: string, implementation: HostMethod) => void;
+
+function installCellProperties(host: TableHost, cells: Cells, method: CellMethod): void {
+  for (const [getter, setter, field] of [
+    ["selectionStyle", "setSelectionStyle:", "selectionStyle"],
+    ["accessoryType", "setAccessoryType:", "accessory"],
+    ["editingAccessoryType", "setEditingAccessoryType:", "editingAccessory"],
+    ["target", "setTarget:", "target"],
+    ["accessoryAction", "setAccessoryAction:", "accessoryAction"],
+    ["editAction", "setEditAction:", "editAction"],
+  ] as const) {
+    method(getter, (self) => cells.get(self)[field]);
+    method(setter, (self, args) => {
+      cells.get(self)[field] = args(Argument.First);
+      const view = host.view(self);
+      view.needsDisplay = view.needsLayout = true;
+    });
+  }
+  for (const [getter, field] of [
+    ["accessoryView", "accessoryView"],
+    ["editingAccessoryView", "editingAccessoryView"],
+    ["backgroundView", "backgroundView"],
+    ["selectedBackgroundView", "selectedBackgroundView"],
+    ["multipleSelectionBackgroundView", "multipleSelectionBackgroundView"],
+  ] as const satisfies readonly (readonly [string, CellView])[]) {
+    method(getter, (self) => cells.get(self)[field]);
+    method(`set${getter[0]?.toUpperCase() ?? ""}${getter.slice(1)}:`, (self, args) =>
+      cells.replace(self, field, args(Argument.First)),
+    );
+  }
+  for (const [getter, field] of [
+    ["Selected", "selected"],
+    ["Highlighted", "highlighted"],
+  ] as const) {
+    method(`is${getter}`, (self) => Number(cells.get(self)[field]));
+    method(`set${getter}:`, (self, args) =>
+      host.send(self, `set${getter}:animated:`, [args(Argument.First), 0]),
+    );
+    method(`set${getter}:animated:`, (self, args) =>
+      cells.mark(self, field, Boolean(args(Argument.First))),
+    );
+  }
+}
+
 /** UITableViewCell methods, including the iPhone OS 2 text and image accessors. */
-export function installCellMethods(host: TableHost, cells: Cells): void {
+export function installCellMethods(
+  host: TableHost,
+  cells: Cells,
+  editingStyle: (cell: number) => Promise<number>,
+): void {
   const method = (selector: string, implementation: HostMethod) =>
     host.method(TableClass.Cell, false, selector, implementation);
   method("init", (self) => cells.setup(self, CellStyle.Default, 0));
@@ -51,44 +101,8 @@ export function installCellMethods(host: TableHost, cells: Cells): void {
   method("textLabel", (self) => cells.textLabel(self));
   method("detailTextLabel", (self) => cells.detailLabel(self));
   method("imageView", (self) => cells.imageView(self));
-  for (const [getter, setter, field] of [
-    ["selectionStyle", "setSelectionStyle:", "selectionStyle"],
-    ["accessoryType", "setAccessoryType:", "accessory"],
-    ["target", "setTarget:", "target"],
-    ["accessoryAction", "setAccessoryAction:", "accessoryAction"],
-    ["editAction", "setEditAction:", "editAction"],
-  ] as const) {
-    method(getter, (self) => cells.get(self)[field]);
-    method(setter, (self, args) => {
-      cells.get(self)[field] = args(Argument.First);
-      const view = host.view(self);
-      view.needsDisplay = view.needsLayout = true;
-    });
-  }
-  for (const [getter, field] of [
-    ["accessoryView", "accessoryView"],
-    ["backgroundView", "backgroundView"],
-    ["selectedBackgroundView", "selectedBackgroundView"],
-  ] as const satisfies readonly (readonly [string, CellView])[]) {
-    method(getter, (self) => cells.get(self)[field]);
-    method(`set${getter[0]?.toUpperCase() ?? ""}${getter.slice(1)}:`, (self, args) =>
-      cells.replace(self, field, args(Argument.First)),
-    );
-  }
-  for (const [getter, field] of [
-    ["Selected", "selected"],
-    ["Highlighted", "highlighted"],
-  ] as const) {
-    method(`is${getter}`, (self) => Number(cells.get(self)[field]));
-    method(`set${getter}:`, (self, args) =>
-      host.send(self, `set${getter}:animated:`, [args(Argument.First), 0]),
-    );
-    method(`set${getter}:animated:`, (self, args) =>
-      cells.mark(self, field, Boolean(args(Argument.First))),
-    );
-  }
-  for (const selector of ["prepareForReuse", "setEditing:animated:", "setShowsReorderControl:"])
-    method(selector, () => {});
+  installCellProperties(host, cells, method);
+  method("prepareForReuse", () => {});
   method("layoutSubviews", (self) => cells.layout(self));
   for (const [getter, setter, labelGetter, labelSetter] of LABEL_FORWARDS) {
     method(getter, async (self) => host.send(await cells.textLabel(self), labelGetter));
@@ -101,6 +115,13 @@ export function installCellMethods(host: TableHost, cells: Cells): void {
     await host.send(await cells.imageView(self), "setImage:", [args(Argument.First)]);
     host.view(self).needsLayout = true;
   });
+  method("selectedImage", async (self) =>
+    host.send(await cells.imageView(self), "highlightedImage"),
+  );
+  method("setSelectedImage:", async (self, args) =>
+    host.send(await cells.imageView(self), "setHighlightedImage:", [args(Argument.First)]),
+  );
+  installCellEditing(host, cells, editingStyle);
   method("dealloc", (self) => cells.destroy(self));
 }
 

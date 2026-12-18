@@ -7,6 +7,7 @@ import { installRefreshControls } from "../refresh";
 import { installSearchBars } from "../search-bar";
 import { installTables } from "../table/bindings";
 import { installTextFields } from "../text-field/bindings";
+import { postNotification } from "../notifications";
 import { WebViews } from "../web-view";
 import { callImplementation } from "../../objc/registrars";
 import type { TouchControlHost, TouchUiHost } from "./ui-host";
@@ -75,6 +76,9 @@ function installTableWidgets(
         imageSize: (image) => images.size(image),
         viewImage: (pointer) => kit.data(pointer).image ?? 0,
         array: collections.array,
+        items: collections.items,
+        post: (notification, object) => postNotification(ctx, notification, object),
+        classNamed: (name) => classPointer(names, name),
         screenSize: () => [ctx.phoneScreen.width, ctx.phoneScreen.height],
         decodeView: async (self, coder) => {
           const result = await callImplementation(
