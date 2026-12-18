@@ -1,14 +1,17 @@
 import { Argument } from "../objc/host";
 import { replyLater, type ServiceHost } from "../services/host";
 import { installAchievements } from "./achievements";
+import { installChallenges } from "./challenges";
+import { GAME_KIT_DOMAIN, GKError } from "./constants";
+import { installGameCenterExtras } from "./extras";
 import { installMatches } from "./matches";
 import { installGameCenterScreens } from "./screens";
 import { installScores } from "./scores";
+import { installSessions } from "./session";
+import { installTurnBased } from "./turn-based";
+import { installVoiceChat } from "./voice-chat";
 
-const DOMAIN = "GKErrorDomain";
 export const AUTHENTICATION_CHANGED = "GKPlayerAuthenticationDidChangeNotificationName";
-/** GKErrorCode values: no Game Center account is ever signed in. */
-const GKError = { Cancelled: 2, NotAuthenticated: 6 } as const;
 
 /**
  * Game Center as on a device whose player never signs in: sign-in reports cancellation and
@@ -23,7 +26,7 @@ export function installOfflineGameKit(host: ServiceHost): void {
   for (const name of ["GKScore", "GKAchievement", "GKLeaderboard", "GKAchievementDescription"])
     host.hostClass(name, "NSObject");
   let local = 0;
-  const error = (code: number) => host.error(code, DOMAIN);
+  const error = (code: number) => host.error(code, GAME_KIT_DOMAIN);
   const reply: Reply = (block, code, leading) =>
     replyLater(host, block, () => [...leading, error(code)]);
   host.method("GKLocalPlayer", true, "localPlayer", () => {
@@ -53,6 +56,13 @@ export function installOfflineGameKit(host: ServiceHost): void {
   );
   for (const getter of ["identifier", "title", "achievedDescription", "unachievedDescription"])
     host.method("GKAchievementDescription", false, getter, () => 0);
+  const unavailable = (block: number, leading: number[]) =>
+    reply(block, GKError.NotAuthenticated, leading);
+  installGameCenterExtras(host, unavailable);
+  installChallenges(host, unavailable);
+  installTurnBased(host, unavailable, () => error(GKError.NotAuthenticated));
+  installSessions(host);
+  installVoiceChat(host);
 }
 
 /** Answers a completion block with `leading` values and the not-signed-in error. */
@@ -61,7 +71,8 @@ type Reply = (block: number, code: number, leading: number[]) => Promise<void>;
 /** GameKit keeps the handler and signs in again each time the app returns to the foreground. */
 function installSignIn(host: ServiceHost, reply: Reply): void {
   let signIn: (() => Promise<void>) | undefined;
-  let kept = 0;
+  let kept = 0,
+    handler = 0;
   const register = async (self: number, block: number, leading: number[]) => {
     const previous = kept;
     kept = block ? await host.copyBlock(block) : 0;
@@ -79,9 +90,11 @@ function installSignIn(host: ServiceHost, reply: Reply): void {
   host.method("GKLocalPlayer", false, "authenticateWithCompletionHandler:", (self, args) =>
     register(self, args(Argument.First), []),
   );
-  host.method("GKLocalPlayer", false, "setAuthenticateHandler:", (self, args) =>
-    register(self, args(Argument.First), [0]),
-  );
+  host.method("GKLocalPlayer", false, "setAuthenticateHandler:", async (self, args) => {
+    await register(self, args(Argument.First), [0]);
+    handler = kept;
+  });
+  host.method("GKLocalPlayer", false, "authenticateHandler", () => handler);
 }
 function installRequests(host: ServiceHost, reply: Reply): void {
   host.method("GKScore", false, "reportScoreWithCompletionHandler:", (_self, args) =>

@@ -1,4 +1,5 @@
 import { TextureLoaderSymbol } from "../glkit/constants";
+import { GameKitSymbols } from "../gamekit/constants";
 import { AUTHENTICATION_CHANGED } from "../gamekit/offline";
 import { ColorSymbols } from "../../graphics/core-graphics/colors/bindings";
 import { CFNetworkStrings } from "../cfnetwork/bindings";
@@ -141,6 +142,7 @@ export function exportedStringNames(): Map<string, string> {
   add(SecuritySymbols);
   add(MediaPlayerSymbols);
   add(StoreKitSymbols);
+  add(GameKitSymbols);
   add(KeyValueSymbols);
   add(AudioSessionSymbols);
   add(LocaleSymbols);

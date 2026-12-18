@@ -1,5 +1,6 @@
 import { WORD_BYTES } from "../abi/scalars";
 import type { CoreFoundation } from "../foundation/corefoundation";
+import { GameKitIntervals } from "../gamekit/constants";
 import { IOSPlatform } from "../platform";
 import { AddressBookProperties } from "../services/address-book";
 import { LocationAccuracy } from "../services/core-location";
@@ -21,6 +22,7 @@ const BOOLEANS = new Map([
 const DOUBLE_CONSTANTS = new Map<string, number>([
   ...Object.entries(LocationAccuracy),
   ...Object.entries(UIKIT_TIME_INTERVALS),
+  ...Object.entries(GameKitIntervals),
   ["_SKDownloadTimeRemainingUnknown", DOWNLOAD_TIME_REMAINING_UNKNOWN],
   ["_kCFCoreFoundationVersionNumber", IOSPlatform.CoreFoundationVersion],
   ["_NSFoundationVersionNumber", IOSPlatform.FoundationVersion],
