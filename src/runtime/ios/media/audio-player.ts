@@ -2,6 +2,8 @@ import { doubleBits, doubleFromBits, floatBits, floatFromBits } from "../abi/sca
 import { Argument, type FoundationHost, type HostResult } from "../objc/host";
 import { AudioFileStatus, audioStatus } from "../../audio/files/types";
 import { PlayerTransport } from "../../audio/player/transport";
+import { measureLevels, SILENCE_DB, silentLevels } from "../../audio/player/meters";
+import type { ChannelLevel } from "../../audio/player/meters";
 import type { PlayerOutput } from "../../audio/player/output";
 const PLAYER_CLASS = "AVAudioPlayer";
 const FINISHED_SELECTOR = "audioPlayerDidFinishPlaying:successfully:";
@@ -21,6 +23,8 @@ interface Player {
   url: number;
   data: number;
   delegate: number;
+  metering: boolean;
+  levels: ChannelLevel[];
 }
 async function initializePlayer(
   host: PlayerHost,
@@ -57,6 +61,8 @@ async function initializePlayer(
     url: url ? host.retain(source) : 0,
     data,
     delegate: 0,
+    metering: false,
+    levels: silentLevels(decoded.buffer.numberOfChannels),
   });
   return self;
 }
@@ -94,6 +100,29 @@ function installPlayback(host: PlayerHost, get: (self: number) => Player): void 
     doubleBits(get(self).transport.deviceTime),
   );
 }
+function installMetering(host: PlayerHost, get: (self: number) => Player): void {
+  host.method(PLAYER_CLASS, false, "isMeteringEnabled", (self) => Number(get(self).metering));
+  host.method(PLAYER_CLASS, false, "setMeteringEnabled:", (self, args) => {
+    const player = get(self);
+    player.metering = !!args(0);
+    if (!player.metering) player.levels = silentLevels(player.transport.buffer.numberOfChannels);
+  });
+  host.method(PLAYER_CLASS, false, "updateMeters", (self) => {
+    const player = get(self),
+      { transport } = player;
+    player.levels =
+      player.metering && transport.playing
+        ? measureLevels(transport.buffer, transport.currentTime, transport.volume)
+        : silentLevels(transport.buffer.numberOfChannels);
+  });
+  for (const [selector, field] of [
+    ["averagePowerForChannel:", "average"],
+    ["peakPowerForChannel:", "peak"],
+  ] as const)
+    host.method(PLAYER_CLASS, false, selector, (self, args) =>
+      floatBits(get(self).levels[args(0)]?.[field] ?? SILENCE_DB),
+    );
+}
 export function installAudioPlayers(host: PlayerHost) {
   const players = new Map<number, Player>();
   host.hostClass(PLAYER_CLASS, "NSObject");
@@ -128,6 +157,7 @@ export function installAudioPlayers(host: PlayerHost) {
     host.destroy(self);
   });
   installPlayback(host, get);
+  installMetering(host, get);
   host.method(PLAYER_CLASS, false, "url", (self) => get(self).url);
   host.method(PLAYER_CLASS, false, "data", (self) => get(self).data);
   host.method(PLAYER_CLASS, false, "delegate", (self) => get(self).delegate);

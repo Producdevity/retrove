@@ -2,8 +2,9 @@ import type { GuestMemory } from "../memory/guest-memory";
 import { write32 } from "../memory/guest-memory";
 import type { GuestArguments } from "../ios/objc/host";
 import type { AudioContextSource, GuestCall } from "./guest-host";
+import { soundPropertyImports } from "./system-sound-properties";
 
-const FIRST_SOUND_ID = 1000;
+const FIRST_SOUND_ID = 0;
 const MAX_SECONDS = 30;
 const Status = { Parameter: -50, BadSound: -1500, BadMode: -1501 } as const;
 const CompletionArgument = { Sound: 0, RunLoop: 1, Mode: 2, Callback: 3, Reference: 4 } as const;
@@ -76,7 +77,13 @@ export function systemSounds(
   const sounds = new Map<number, SystemSound>();
   let next = FIRST_SOUND_ID,
     pumping = false;
+  const properties = soundPropertyImports(cpu, (id) => sounds.has(id));
+  const playSound: SoundImport = (args) => {
+    const sound = sounds.get(args(0));
+    if (sound) play(sound);
+  };
   const funcs: Record<string, SoundImport> = {
+    ...properties.funcs,
     _AudioServicesCreateSystemSoundID: async (args) => {
       const url = args(PathArgument.URL),
         output = args(PathArgument.Output);
@@ -98,12 +105,11 @@ export function systemSounds(
       if (!sound) return Status.BadSound;
       stop(sound);
       sounds.delete(args(0));
+      properties.forget(args(0));
       return 0;
     },
-    _AudioServicesPlaySystemSound: (args) => {
-      const sound = sounds.get(args(0));
-      if (sound) play(sound);
-    },
+    _AudioServicesPlaySystemSound: playSound,
+    _AudioServicesPlayAlertSound: playSound,
     _AudioServicesAddSystemSoundCompletion: (args) => {
       const sound = sounds.get(args(CompletionArgument.Sound));
       if (!args(CompletionArgument.Callback)) return Status.Parameter;

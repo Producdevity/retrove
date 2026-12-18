@@ -131,6 +131,12 @@ export function audioFiles(
     },
     _AudioFileGetPropertyInfo: (args) => property(cpu, files, args, true),
     _AudioFileGetProperty: (args) => property(cpu, files, args, false),
+    // Files here are opened for reading only, so no property can change.
+    _AudioFileSetProperty: (args) => {
+      const file = files.get(args(Property.File));
+      if (!file) return AudioFileStatus.Parameter;
+      return file.props.has(args(Property.Id)) ? AudioFileStatus.Permissions : BAD_PROPERTY;
+    },
   };
   Object.defineProperty(api, "close", { value: () => reading.close() });
   return api;
