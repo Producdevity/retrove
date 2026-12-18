@@ -7,6 +7,7 @@ import { FastEnumeration } from "./fast-enumeration";
 import { createHelpers } from "./host/helpers";
 import { installDevice } from "./host/install-device";
 import { installDictionaries } from "./host/install-dictionaries";
+import { installBundles } from "./host/install-bundles";
 import { installEnumerators } from "./host/install-enumerators";
 import { installUuids } from "./host/install-identifiers";
 import { installLocales, installNullAndJson } from "./host/install-json-locale";
@@ -79,6 +80,7 @@ function installAll(ctx: FoundationContext) {
   installServices(ctx);
   installProcessInfo(ctx);
   installUrls(ctx);
+  installBundles(ctx);
   installCookies(ctx);
   installCredentials(ctx);
   installNetServices(ctx);

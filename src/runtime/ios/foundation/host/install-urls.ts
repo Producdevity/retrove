@@ -72,7 +72,6 @@ export function installUrls(ctx: FoundationContext): void {
   });
   installFileUrls(ctx, urlOf);
   installFileUrlPaths(ctx, urlOf);
-  installBundleUrls(ctx);
 }
 
 function installFileUrls(ctx: FoundationContext, urlOf: (self: number) => URL): void {
@@ -99,15 +98,5 @@ function installFileUrls(ctx: FoundationContext, urlOf: (self: number) => URL): 
     const component = text(args(0)).replace(/^\/+/, "");
     result.pathname = `${result.pathname.replace(/\/$/, "")}/${component}`;
     return h.url(result);
-  });
-}
-function installBundleUrls(ctx: FoundationContext): void {
-  const { method, h, ipa, text, send } = ctx;
-  method("NSBundle", false, "isLoaded", () => 1);
-  method("NSBundle", false, "bundleURL", () => h.url(h.fileURL(`/${ipa.bundlePath}/`)));
-  method("NSBundle", false, "resourceURL", () => h.url(h.fileURL(`/${ipa.bundlePath}/`)));
-  method("NSBundle", false, "URLForResource:withExtension:", async (self, args) => {
-    const path = await send(self, "pathForResource:ofType:", [args(0), args(1)]);
-    return typeof path === "number" && path ? h.url(h.fileURL(text(path))) : 0;
   });
 }
