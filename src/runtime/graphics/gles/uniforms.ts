@@ -4,6 +4,7 @@ import type { GraphicsContext } from "../gl-parameters";
 import { float, signed, words2, words3, words4, words5 } from "./arguments";
 import type { GlesContext } from "./context";
 import { sourceBuffer, type ViewType } from "./data";
+import { installUniformQueries } from "./uniform-queries";
 
 const NULL_LOCATION = 0xffffffff;
 const Dimension = { Two: 2, Three: 3, Four: 4 } as const;
@@ -73,6 +74,7 @@ export function installUniforms(host: GlesContext): void {
     if (!location) throw new Error("Unknown GLES uniform location " + number);
     return location;
   };
+  installUniformQueries(host, (number) => locations.get(number));
   host.bind("GetUniformLocation", (a) => {
     const [program, name] = words2(a);
     const object = host.handles.getProgram(program);

@@ -3,27 +3,11 @@ import { hasBlit } from "../gl-parameters";
 import { float, signed, words2, words3, words4, words5, words6 } from "./arguments";
 import { Gles } from "./constants";
 import type { GlesContext } from "./context";
+import { Size, TYPE_BYTES } from "./vertex-state";
 import { sourceBuffer, sourceBytes } from "./data";
+import type { VertexState } from "./vertex-state";
 
 const HEX_RADIX = 16;
-const Size = { Byte: 1, Short: 2, Word: 4 } as const;
-const TYPE_BYTES = new Map<number, number>([
-  [Gles.Byte, Size.Byte],
-  [Gles.UnsignedByte, Size.Byte],
-  [Gles.Short, Size.Short],
-  [Gles.UnsignedShort, Size.Short],
-  [Gles.UnsignedInt, Size.Word],
-  [Gles.Float, Size.Word],
-]);
-
-interface ClientArray {
-  readonly size: number;
-  readonly type: number;
-  readonly normalized: boolean;
-  readonly stride: number;
-  readonly pointer: number;
-  staging: WebGLBuffer | null | undefined;
-}
 
 function indexWidth(host: GlesContext, type: number): number {
   if (type === Gles.UnsignedByte) return Size.Byte;
@@ -74,38 +58,31 @@ function installAttributeValues(host: GlesContext): void {
   host.bind("VertexAttrib4fv", (a) => host.gl().vertexAttrib4fv(a(0), vector(a, Size.Word)));
 }
 
-interface VertexState {
-  readonly clientArrays: Map<number, ClientArray>;
-  readonly enabled: Set<number>;
-  indexStaging: WebGLBuffer | null | undefined;
-}
-
 function installArrays(host: GlesContext, state: VertexState): void {
-  const { clientArrays, enabled } = state;
   host.bind("EnableVertexAttribArray", (a) => {
     host.gl().enableVertexAttribArray(a(0));
-    enabled.add(a(0));
+    state.enabled.add(a(0));
   });
   host.bind("DisableVertexAttribArray", (a) => {
     host.gl().disableVertexAttribArray(a(0));
-    enabled.delete(a(0));
+    state.enabled.delete(a(0));
   });
   host.bind("VertexAttribPointer", (a) => {
     const [index, size, guestType, normalized, stride, pointer] = words6(a);
     const type = guestType === Gles.HalfFloatOes && hasBlit(host.gl()) ? Gles.HalfFloat : guestType;
     if (host.array) {
-      const old = clientArrays.get(index);
+      const old = state.clientArrays.get(index);
       if (old?.staging) host.gl().deleteBuffer(old.staging);
-      clientArrays.delete(index);
+      state.clientArrays.delete(index);
       host.gl().vertexAttribPointer(index, size, type, Boolean(normalized), stride, pointer);
     } else {
-      clientArrays.set(index, {
+      state.clientArrays.set(index, {
         size,
         type,
         normalized: Boolean(normalized),
         stride,
         pointer,
-        staging: clientArrays.get(index)?.staging,
+        staging: state.clientArrays.get(index)?.staging,
       });
     }
   });
@@ -188,16 +165,11 @@ function installDraws(host: GlesContext, state: VertexState): void {
     const [mode, , , count, type, pointer] = words6(a);
     drawElements((index) => [mode, count, type, pointer][index] ?? 0);
   });
-  host.bind("DiscardFramebufferEXT", () => {});
 }
 
 /** Vertex arrays, with client-memory arrays staged into driver buffers when a draw reads them. */
 export function installVertex(host: GlesContext): void {
-  const state: VertexState = {
-    clientArrays: new Map(),
-    enabled: new Set(),
-    indexStaging: undefined,
-  };
+  const { vertex: state } = host;
   installAttributeValues(host);
   installArrays(host, state);
   installDraws(host, state);

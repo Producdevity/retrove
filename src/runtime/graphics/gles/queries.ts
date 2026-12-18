@@ -5,6 +5,7 @@ import { Gles, PVRTC_FORMATS } from "./constants";
 import type { GlesContext } from "./context";
 import { writeNumber, type NumberKind } from "./data";
 import { numericList, pvrtcSupported } from "./extensions";
+import { vertexArrayApi } from "./vertex-arrays";
 
 const VERSION_TEXT = "OpenGL ES 2.0 WebGL";
 const SHADING_LANGUAGE_TEXT = "OpenGL ES GLSL ES 1.00";
@@ -20,8 +21,18 @@ const QUERIES: readonly (readonly [string, NumberKind])[] = [
   ["GetBooleanv", "boolean"],
 ];
 
+const ALWAYS_EXTENSIONS = [
+  "GL_OES_mapbuffer",
+  "GL_EXT_map_buffer_range",
+  "GL_EXT_discard_framebuffer",
+  "GL_EXT_debug_label",
+  "GL_EXT_debug_marker",
+  "GL_OES_packed_depth_stencil",
+];
 function extensionText(gl: GraphicsContext): string {
-  const names = ["GL_OES_mapbuffer"];
+  const names = [...ALWAYS_EXTENSIONS];
+  if (vertexArrayApi(gl)) names.push("GL_OES_vertex_array_object");
+  if (hasBlit(gl)) names.push("GL_OES_depth24");
   if (gl.getExtension("OES_standard_derivatives")) names.push("GL_OES_standard_derivatives");
   if (hasBlit(gl)) names.push(...NATIVE_EXTENSIONS);
   if (hasBlit(gl) || gl.getExtension("OES_element_index_uint"))

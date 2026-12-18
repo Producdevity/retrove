@@ -9,6 +9,7 @@ import { BINDING_SHADOW_BYTES, BindingShadow } from "../guest-bindings";
 import { DEFAULT_ALIGNMENT, Gles } from "./constants";
 import { anyObjectParameter } from "../gl-parameters";
 import { GlesHandles } from "./handles";
+import { newVertexState } from "./vertex-state";
 
 export type GlesFunction = GraphicsCall;
 export interface GlesHeap {
@@ -35,6 +36,11 @@ export interface BufferBacking {
   block: { readonly pointer: number; current: boolean } | undefined;
 }
 
+export interface MappedRange {
+  readonly offset: number;
+  readonly length: number;
+  readonly access: number;
+}
 const DRIVER_CHECK_DUE = 1;
 
 /** State the OpenGL ES entry points share: the context, object names, buffers and error flags. */
@@ -49,6 +55,9 @@ export class GlesContext {
   };
   readonly bufferData = new Map<number, BufferBacking>();
   readonly mapped = new Map<number, number>();
+  /** The window and access of buffers mapped with MapBufferRange. */
+  readonly mapRanges = new Map<number, MappedRange>();
+  readonly vertex = newVertexState();
   readonly shadow: BindingShadow | undefined;
   readonly currentAPI: () => number;
   readonly currentContext: () => number;

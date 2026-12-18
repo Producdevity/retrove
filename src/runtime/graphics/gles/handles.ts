@@ -1,3 +1,4 @@
+export type VertexArrayObject = WebGLVertexArrayObject | WebGLVertexArrayObjectOES;
 export const HandleKind = {
   Buffer: "Buffer",
   Texture: "Texture",
@@ -5,6 +6,7 @@ export const HandleKind = {
   Renderbuffer: "Renderbuffer",
   Shader: "Shader",
   Program: "Program",
+  VertexArray: "VertexArray",
 } as const;
 export type HandleKind = (typeof HandleKind)[keyof typeof HandleKind];
 
@@ -15,6 +17,7 @@ interface HandleTypes {
   readonly Renderbuffer: WebGLRenderbuffer;
   readonly Shader: WebGLShader;
   readonly Program: WebGLProgram;
+  readonly VertexArray: VertexArrayObject;
 }
 
 /** Guest-visible names for the WebGL objects a context created. */
@@ -22,6 +25,8 @@ export class GlesHandles {
   readonly #numbers = new Map<object, number>();
   readonly #objects = new Map<number, object>();
   readonly #kinds = new Map<number, HandleKind | undefined>();
+  /** EXT_debug_label names, which go with the object name for its whole life. */
+  readonly labels = new Map<number, string>();
   readonly #tables: { [Kind in HandleKind]: Map<number, HandleTypes[Kind]> } = {
     Buffer: new Map(),
     Texture: new Map(),
@@ -29,6 +34,7 @@ export class GlesHandles {
     Renderbuffer: new Map(),
     Shader: new Map(),
     Program: new Map(),
+    VertexArray: new Map(),
   };
   #next = 1;
 
@@ -49,6 +55,10 @@ export class GlesHandles {
   }
   program(object: WebGLProgram | null): number {
     return this.#register(object, HandleKind.Program, this.#tables.Program);
+  }
+
+  vertexArray(object: VertexArrayObject | null): number {
+    return this.#register(object, HandleKind.VertexArray, this.#tables.VertexArray);
   }
 
   /** A name for an object the driver reported; its kind stays unknown unless it is a native one. */
@@ -82,6 +92,10 @@ export class GlesHandles {
     return this.#get(handle, this.#tables.Program);
   }
 
+  getVertexArray(handle: number): VertexArrayObject | null {
+    return this.#get(handle, this.#tables.VertexArray);
+  }
+
   is(handle: number, kind: HandleKind): boolean {
     return this.#kinds.get(handle) === kind;
   }
@@ -90,6 +104,7 @@ export class GlesHandles {
     if (object) this.#numbers.delete(object);
     this.#objects.delete(handle);
     this.#kinds.delete(handle);
+    this.labels.delete(handle);
     for (const table of Object.values(this.#tables)) table.delete(handle);
   }
 

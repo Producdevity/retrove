@@ -1,6 +1,7 @@
 /** OpenGL ES 2 enumerants and limits the guest-facing implementation refers to by name. */
 export const Gles = {
   InvalidEnum: 0x0500,
+  InvalidValue: 0x0501,
   InvalidOperation: 0x0502,
   OutOfMemory: 0x0505,
   Byte: 0x1400,
@@ -30,6 +31,7 @@ export const Gles = {
   WriteOnlyOes: 0x88b9,
   BufferMapPointerOes: 0x88bd,
   RenderbufferBinding: 0x8ca7,
+  FramebufferBinding: 0x8ca6,
   Vendor: 0x1f00,
   Renderer: 0x1f01,
   Version: 0x1f02,

@@ -1,6 +1,7 @@
-import { write32 } from "../../memory/guest-memory";
+import { WORD_BYTES } from "../../ios/abi/scalars";
+import { read32, write32 } from "../../memory/guest-memory";
 import { hasBlit, objectParameter, type GraphicsContext } from "../gl-parameters";
-import { words3, words4, words5 } from "./arguments";
+import { signed, words3, words4, words5 } from "./arguments";
 import { Gles } from "./constants";
 import type { GlesContext } from "./context";
 import { numeric } from "./data";
@@ -47,8 +48,42 @@ function resolveMultisample(host: GlesContext): void {
   }
 }
 
+const Framebuffer = 0x8d40;
+const Depth = { Component16: 0x81a5, Component24: 0x81a6, Component32: 0x81a7 } as const;
+const Packed = { Depth24Stencil8: 0x88f0, DepthStencil: 0x84f9 } as const;
+
+/** OES_depth24, OES_depth32 and OES_packed_depth_stencil formats as the context spells them. */
+function storageFormat(gl: GraphicsContext, format: number): number {
+  const sized = hasBlit(gl);
+  if (format === Packed.Depth24Stencil8) return sized ? format : Packed.DepthStencil;
+  if (format === Depth.Component24 || format === Depth.Component32)
+    return sized ? Depth.Component24 : Depth.Component16;
+  return format;
+}
+const DefaultAttachment = { Color: 0x1800, Depth: 0x1801, Stencil: 0x1802 } as const;
+const ObjectAttachment = { Color0: 0x8ce0, Depth: 0x8d00, Stencil: 0x8d20 } as const;
+const DEFAULT_ATTACHMENTS: ReadonlySet<number> = new Set(Object.values(DefaultAttachment));
+const FRAMEBUFFER_ATTACHMENTS: ReadonlySet<number> = new Set(Object.values(ObjectAttachment));
+
+/** EXT_discard_framebuffer: the contents become undefined, which keeping them satisfies. */
+function installDiscard(host: GlesContext): void {
+  host.bind("DiscardFramebufferEXT", (a) => {
+    const [target, count, pointer] = words3(a);
+    if (target !== Framebuffer) return host.setError(Gles.InvalidEnum);
+    if (signed(count) < 0) return host.setError(Gles.InvalidValue);
+    const bound = host.bound(Gles.FramebufferBinding) !== 0;
+    for (let index = 0; index < signed(count); index++) {
+      const attachment = read32(host.cpu, pointer + index * WORD_BYTES);
+      if (!(bound ? FRAMEBUFFER_ATTACHMENTS : DEFAULT_ATTACHMENTS).has(attachment))
+        return host.setError(Gles.InvalidEnum);
+    }
+    return undefined;
+  });
+}
+
 /** Framebuffer attachments, renderbuffer storage and the multisample resolve. */
 export function installFramebuffers(host: GlesContext): void {
+  installDiscard(host);
   host.bind("FramebufferRenderbuffer", (a) => {
     const [target, attachment, renderbufferTarget, handle] = words4(a);
     host
@@ -74,7 +109,7 @@ export function installFramebuffers(host: GlesContext): void {
   });
   host.bind("RenderbufferStorage", (a) => {
     const [target, format, width, height] = words4(a);
-    host.gl().renderbufferStorage(target, format, width, height);
+    host.gl().renderbufferStorage(target, storageFormat(host.gl(), format), width, height);
     host.renderbufferStorage(width, height);
   });
   host.bind("RenderbufferStorageMultisampleAPPLE", (a) => {
@@ -84,7 +119,7 @@ export function installFramebuffers(host: GlesContext): void {
       return;
     }
     const [target, samples, format, width, height] = words5(a);
-    gl.renderbufferStorageMultisample(target, samples, format, width, height);
+    gl.renderbufferStorageMultisample(target, samples, storageFormat(gl, format), width, height);
     host.renderbufferStorage(width, height, samples);
   });
   host.bind("ResolveMultisampleFramebufferAPPLE", () => resolveMultisample(host));

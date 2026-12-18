@@ -8,12 +8,33 @@ import { installFramebuffers } from "./gles/framebuffers";
 import { installObjects } from "./gles/objects";
 import { installPrograms } from "./gles/programs";
 import { installQueries } from "./gles/queries";
+import { installAttributeQueries } from "./gles/attribute-queries";
+import { installBufferRanges } from "./gles/buffer-ranges";
+import { installDebugExtensions } from "./gles/debug-extensions";
+import { installFixedPoint } from "./gles/fixed-point";
+import { installShaderQueries } from "./gles/shader-queries";
+import { installTextureParameters } from "./gles/texture-parameters";
+import { installVertexArrays } from "./gles/vertex-arrays";
 import { installStateCalls } from "./gles/state-calls";
 import { installTextures } from "./gles/textures";
 import { installUniforms } from "./gles/uniforms";
 import { installVertex } from "./gles/vertex";
 
 export type { GlesFunction, GlesHeap, GlesOptions };
+
+/** Core and OES names of one entry point that share an implementation. */
+const ALIASES = [
+  ["GetBufferPointerv", "GetBufferPointervOES"],
+  ["UnmapBuffer", "UnmapBufferOES"],
+  ["RenderbufferStorageMultisample", "RenderbufferStorageMultisampleAPPLE"],
+  ["GetTexParameterxv", "GetTexParameteriv"],
+] as const;
+function installAliases(api: Record<string, GlesFunction>): void {
+  for (const [alias, original] of ALIASES) {
+    const call = api[`_gl${original}`];
+    if (call) api[`_gl${alias}`] = call;
+  }
+}
 
 /** The guest's OpenGL ES 2 imports, backed by one WebGL context. */
 export function glesImports(
@@ -33,6 +54,14 @@ export function glesImports(
   installVertex(host);
   installTextures(host);
   installFramebuffers(host);
+  installAttributeQueries(host);
+  installBufferRanges(host);
+  installDebugExtensions(host);
+  installFixedPoint(host);
+  installShaderQueries(host);
+  installTextureParameters(host);
+  installVertexArrays(host);
+  installAliases(host.api);
   const closeFixedFunction = installFixedFunction({
     api: host.api,
     gl: () => host.gl(),

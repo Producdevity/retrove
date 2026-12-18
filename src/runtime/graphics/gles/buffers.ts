@@ -3,6 +3,8 @@ import { words2, words3, words4 } from "./arguments";
 import { Gles, JS_COPY } from "./constants";
 import type { GlesContext } from "./context";
 import { sourceBytes } from "./data";
+import type { BufferBacking } from "./context";
+import { MapAccess } from "./map-access";
 
 function installUploads(host: GlesContext): void {
   host.bind("BufferData", (a) => {
@@ -33,6 +35,25 @@ function installUploads(host: GlesContext): void {
   });
 }
 
+/**
+ * Each buffer keeps one guest block across maps; it is rewritten only when the buffer changed
+ * since the last unmap. Returns undefined, with GL_OUT_OF_MEMORY recorded, when none can be had.
+ */
+export function guestBlock(host: GlesContext, backing: BufferBacking): BufferBacking["block"] {
+  let { block } = backing;
+  if (!block) {
+    const pointer = host.heap.alloc(backing.size);
+    if (!pointer) {
+      host.setError(Gles.OutOfMemory);
+      return undefined;
+    }
+    block = { pointer, current: false };
+    backing.block = block;
+  }
+  if (!block.current) host.cpu.write(block.pointer, backing.bytes ?? new Uint8Array(backing.size));
+  return block;
+}
+
 /** The OES_mapbuffer window onto a buffer's host copy. */
 function installMapping(host: GlesContext): void {
   host.bind("MapBufferOES", (a) => {
@@ -47,20 +68,10 @@ function installMapping(host: GlesContext): void {
       host.setError(Gles.InvalidOperation);
       return 0;
     }
-    // Each buffer keeps one guest block across maps; it is rewritten only when the buffer changed since the last unmap.
-    let block = backing.block;
-    if (!block) {
-      const pointer = host.heap.alloc(backing.size);
-      if (!pointer) {
-        host.setError(Gles.OutOfMemory);
-        return 0;
-      }
-      block = { pointer, current: false };
-      backing.block = block;
-    }
-    if (!block.current)
-      host.cpu.write(block.pointer, backing.bytes ?? new Uint8Array(backing.size));
+    const block = guestBlock(host, backing);
+    if (!block) return 0;
     host.mapped.set(name, block.pointer);
+    host.mapRanges.delete(name);
     return block.pointer;
   });
   host.bind("UnmapBufferOES", (a) => {
@@ -72,11 +83,7 @@ function installMapping(host: GlesContext): void {
       host.setError(Gles.InvalidOperation);
       return 0;
     }
-    const bytes = sourceBytes(host.cpu, pointer, backing.size);
-    host.gl().bufferSubData(target, 0, bytes);
-    backing.bytes = bytes;
-    if (backing.block) backing.block.current = true;
-    host.mapped.delete(name);
+    commitMapping(host, target, name, pointer, backing);
     return 1;
   });
   host.bind("GetBufferPointervOES", (a) => {
@@ -87,6 +94,31 @@ function installMapping(host: GlesContext): void {
     }
     write32(host.cpu, pointer, host.mapped.get(host.boundBuffer(target)) ?? 0);
   });
+}
+
+/** Uploads what the guest wrote through a mapping; ranges mapped for reading write nothing. */
+function commitMapping(
+  host: GlesContext,
+  target: number,
+  name: number,
+  pointer: number,
+  backing: BufferBacking,
+): void {
+  const range = host.mapRanges.get(name);
+  host.mapped.delete(name);
+  host.mapRanges.delete(name);
+  if (range && !(range.access & MapAccess.Write)) return;
+  if (range && range.access & MapAccess.FlushExplicit) {
+    if (backing.block) backing.block.current = false;
+    return;
+  }
+  const start = range?.offset ?? 0,
+    length = range?.length ?? backing.size;
+  const bytes = sourceBytes(host.cpu, (backing.block?.pointer ?? pointer) + start, length);
+  host.gl().bufferSubData(target, start, bytes);
+  backing.bytes ??= new Uint8Array(backing.size);
+  backing.bytes.set(bytes, start);
+  if (backing.block) backing.block.current = true;
 }
 
 export function installBuffers(host: GlesContext): void {

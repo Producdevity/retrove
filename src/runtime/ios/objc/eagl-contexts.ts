@@ -8,6 +8,7 @@ import { pointerResult } from "./runtime-types";
 const CONTEXT = "EAGLContext";
 const COLOR_FORMAT_KEY = "EAGLDrawablePropertyColorFormat";
 const DEFAULT_COLOR_FORMAT = "RGBA8";
+const BOOL_MASK = 0xff;
 export interface EAGLContexts {
   /** The current context of the calling guest thread, or 0. */
   readonly currentContext: () => number;
@@ -53,10 +54,38 @@ function installDrawableMethods(
   };
   // A second present within one display refresh waits for the next one, as on iOS; other guest
   // threads keep running meanwhile.
-  method(CONTEXT, false, "presentRenderbuffer:", (self, args) => {
-    const target = args(0);
+  const paced = (self: number, target: number) => {
     if (pacing.take(performance.now())) return present(self, target);
     return { wait: () => (pacing.take(performance.now()) ? present(self, target) : undefined) };
+  };
+  method(CONTEXT, false, "presentRenderbuffer:", (self, args) => paced(self, args(0)));
+  // The time and duration (doubles) only schedule the present; display pacing already does that.
+  for (const selector of [
+    "presentRenderbuffer:atTime:",
+    "presentRenderbuffer:afterMinimumDuration:",
+  ])
+    method(CONTEXT, false, selector, (self, args) => paced(self, args(0)));
+}
+/** Debug labels and the multithreading flag, which have no effect on this single-owner runtime. */
+function installObjectProperties(core: ObjcCore): void {
+  const { method } = core.registry;
+  const { strings } = core;
+  const labels = new Map<number, string>(),
+    multiThreaded = new Set<number>();
+  for (const type of [CONTEXT, "EAGLSharegroup"]) {
+    method(type, false, "debugLabel", (self) => {
+      const label = labels.get(self);
+      return label === undefined ? 0 : strings.string(label);
+    });
+    method(type, false, "setDebugLabel:", (self, args) => {
+      if (args(0)) labels.set(self, strings.text(args(0)));
+      else labels.delete(self);
+    });
+  }
+  method(CONTEXT, false, "isMultiThreaded", (self) => Number(multiThreaded.has(self)));
+  method(CONTEXT, false, "setMultiThreaded:", (self, args) => {
+    if (args(0) & BOOL_MASK) multiThreaded.add(self);
+    else multiThreaded.delete(self);
   });
 }
 /** EAGLContext: per-thread current contexts, sharegroups and paced presentation. */
@@ -79,6 +108,7 @@ export function installEAGLContexts(core: ObjcCore, host: EAGLHost): EAGLContext
     return clearContext(thread);
   });
   installDrawableMethods(core, host, currentContext);
+  installObjectProperties(core);
   const initContext = (self: number, api: number, sharegroup: number): number => {
     if (api !== RenderingAPI.OpenGLES1 && api !== RenderingAPI.OpenGLES2)
       throw new Error("Unsupported EAGL rendering API");

@@ -20,6 +20,7 @@ const FIXED_CAPABILITIES: ReadonlySet<number> = new Set([
   GL.ColorMaterial,
   GL.PointSprite,
 ]);
+const FIXED_ONE = 0x10000;
 const GL_ARGUMENTS = { Comparison: 0, Reference: 1 } as const;
 const OES_ALIASES = [
   "BindFramebuffer",
@@ -37,6 +38,9 @@ const OES_ALIASES = [
   "IsRenderbuffer",
   "RenderbufferStorage",
   "GenerateMipmap",
+  "BlendEquation",
+  "BlendEquationSeparate",
+  "BlendFuncSeparate",
 ] as const;
 function installBindings(
   bridge: GraphicsBridge,
@@ -90,18 +94,20 @@ export function installFixedFunction(host: FixedHost): () => void {
     if (FIXED_CAPABILITIES.has(cap) || isLight(cap)) return Number(state.capabilities.has(cap));
     return bridge.call("IsEnabled", [cap]);
   });
-  bridge.register("AlphaFunc", (args) => {
-    const comparison = args(GL_ARGUMENTS.Comparison);
+  const setAlpha = (comparison: number, reference: number): void => {
     if (!Object.values(AlphaFunction).some((value) => value === comparison)) {
       host.error(GL.InvalidEnum);
       return;
     }
     current().alphaFunction = comparison;
-    current().alphaReference = Math.max(
-      0,
-      Math.min(1, floatFromBits(args(GL_ARGUMENTS.Reference))),
-    );
-  });
+    current().alphaReference = Math.max(0, Math.min(1, reference));
+  };
+  bridge.register("AlphaFunc", (args) =>
+    setAlpha(args(GL_ARGUMENTS.Comparison), floatFromBits(args(GL_ARGUMENTS.Reference))),
+  );
+  bridge.register("AlphaFuncx", (args) =>
+    setAlpha(args(GL_ARGUMENTS.Comparison), (args(GL_ARGUMENTS.Reference) | 0) / FIXED_ONE),
+  );
   for (const name of ["DrawArrays", "DrawElements"] as const)
     bridge.register(name, (args) => {
       const state = current();
