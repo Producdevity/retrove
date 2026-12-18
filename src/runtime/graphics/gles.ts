@@ -72,6 +72,7 @@ export function glesImports(
     write: (pointer, bytes) => cpu.write(pointer, bytes),
     string: (value) => heap.string(value),
     error: (code) => host.setError(code),
+    ...(diagnostic ? { diagnostic } : {}),
   });
   options.onClose?.(closeFixedFunction);
   return host.api;

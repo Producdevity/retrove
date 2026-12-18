@@ -1,7 +1,8 @@
-import { floatBits, WORD_BYTES } from "../../ios/abi/scalars";
-import { GL, FIXED_SCALE, type GraphicsBridge } from "./host";
+import { GL, type GraphicsBridge } from "./host";
+import { CLIP_PLANE_COUNT } from "./clip-planes";
+import { pointQuery } from "./point";
+import { encodeValues } from "./value-encoding";
 import {
-  MatrixMode,
   FIXED_TEXTURE_UNITS,
   MODEL_VIEW_STACK_DEPTH,
   PROJECTION_STACK_DEPTH,
@@ -22,6 +23,9 @@ const Parameter = {
   MaxTextureUnits: 0x84e2,
   CurrentColor: 0x0b00,
   CurrentNormal: 0x0b02,
+  CurrentTextureCoords: 0x0b03,
+  MaxClipPlanes: 0x0d32,
+  LogicOpMode: 0x0bf0,
   PointSize: 0x0b11,
   ShadeModel: 0x0b54,
   AlphaFunction: 0x0bc1,
@@ -60,7 +64,13 @@ export function fixedParameter(
     case Parameter.CurrentNormal:
       return state.normal;
     case Parameter.PointSize:
-      return state.pointSize;
+      return state.point.size;
+    case Parameter.CurrentTextureCoords:
+      return state.textureCoordinates[state.clientTexture];
+    case Parameter.MaxClipPlanes:
+      return CLIP_PLANE_COUNT;
+    case Parameter.LogicOpMode:
+      return state.logicOp;
     case Parameter.ShadeModel:
       return GL.Smooth;
     case Parameter.AlphaFunction:
@@ -70,8 +80,7 @@ export function fixedParameter(
     case Parameter.ClientActiveTexture:
       return GL.Texture0 + state.clientTexture;
   }
-  if (Object.values(MatrixMode).some((mode) => mode === name)) return undefined;
-  return undefined;
+  return pointQuery(state.point, name);
 }
 export function installQueries(bridge: GraphicsBridge, current: () => FixedState): void {
   for (const [name, format] of [
@@ -84,23 +93,7 @@ export function installQueries(bridge: GraphicsBridge, current: () => FixedState
       const value = fixedParameter(current(), args(0));
       if (value === undefined) return bridge.call(name, [args(0), args(1)]);
       const values = typeof value === "number" ? [value] : value;
-      const width = format === "boolean" ? 1 : WORD_BYTES,
-        bytes = new Uint8Array(values.length * width),
-        view = new DataView(bytes.buffer);
-      for (const [index, item] of values.entries()) {
-        if (format === "boolean") view.setUint8(index, Number(item !== 0));
-        else
-          view.setUint32(
-            index * WORD_BYTES,
-            format === "float"
-              ? floatBits(item)
-              : format === "fixed"
-                ? Math.round(item * FIXED_SCALE)
-                : Math.round(item),
-            true,
-          );
-      }
-      bridge.host.write(args(1), bytes);
+      bridge.host.write(args(1), encodeValues(values, format));
       return undefined;
     });
   let version = 0;

@@ -1,3 +1,4 @@
+import type { DiagnosticSink } from "../../ios/libc/files/types";
 import type { GuestArguments } from "../../ios/objc/host";
 export type GraphicsCall = (args: GuestArguments) => unknown;
 export type Context = WebGLRenderingContext | WebGL2RenderingContext;
@@ -11,6 +12,7 @@ export interface FixedHost {
   write(pointer: number, bytes: Uint8Array): void;
   string(value: string): number;
   error(code: number): void;
+  readonly diagnostic?: DiagnosticSink;
 }
 export const RenderingAPI = { OpenGLES1: 1, OpenGLES2: 2 } as const;
 export const GL = {
@@ -40,6 +42,8 @@ export const GL = {
   Lighting: 0x0b50,
   Light0: 0x4000,
   Fog: 0x0b60,
+  ColorLogicOp: 0x0bf2,
+  ClipPlane0: 0x3000,
   Normalize: 0x0ba1,
   RescaleNormal: 0x803a,
   ColorMaterial: 0x0b57,

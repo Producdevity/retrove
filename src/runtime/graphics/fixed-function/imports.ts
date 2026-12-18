@@ -8,18 +8,16 @@ import { installTextures } from "./texture-bindings";
 import { installQueries } from "./queries";
 import { installFog } from "./fog";
 import { installLighting } from "./lighting";
-import { isLight } from "./lighting-shader";
+import { isFixedCapability } from "./capabilities";
+import { installClipPlanes } from "./clip-planes";
+import { installLightQueries } from "./light-queries";
+import { installLogicOp, LogicOpWarnings } from "./logic-op";
+import { installPoints } from "./point";
+import { installPointerQueries } from "./pointer-queries";
+import { installTextureCoordinates } from "./texture-coordinates";
+import { installTextureQueries } from "./texture-queries";
 import { AlphaFunction } from "./texture-environment";
 const DrawArguments = { DrawArrays: 3, DrawElements: 4 } as const;
-const FIXED_CAPABILITIES: ReadonlySet<number> = new Set([
-  GL.AlphaTest,
-  GL.Lighting,
-  GL.Fog,
-  GL.Normalize,
-  GL.RescaleNormal,
-  GL.ColorMaterial,
-  GL.PointSprite,
-]);
 const FIXED_ONE = 0x10000;
 const GL_ARGUMENTS = { Comparison: 0, Reference: 1 } as const;
 const OES_ALIASES = [
@@ -53,11 +51,19 @@ function installBindings(
   installQueries(bridge, current);
   installFog(bridge, () => current().fog);
   installLighting(bridge, current);
+  installLightQueries(bridge, current);
+  installTextureQueries(bridge, current);
+  installPointerQueries(bridge, current);
+  installTextureCoordinates(bridge, current);
+  installPoints(bridge, () => current().point);
+  installClipPlanes(bridge, current);
+  installLogicOp(bridge, current);
 }
 export function installFixedFunction(host: FixedHost): () => void {
   const bridge = new GraphicsBridge(host),
     states = new Map<number, FixedState>(),
-    formats = new Map<number, number>();
+    formats = new Map<number, number>(),
+    logicOps = new LogicOpWarnings(host.diagnostic);
   let programs: FixedPrograms | undefined;
   const current = (): FixedState => {
     const id = host.currentContext();
@@ -80,7 +86,7 @@ export function installFixedFunction(host: FixedHost): () => void {
         state.texture().enabled = enabled;
         return undefined;
       }
-      if (FIXED_CAPABILITIES.has(cap) || isLight(cap)) {
+      if (isFixedCapability(cap)) {
         if (enabled) state.capabilities.add(cap);
         else state.capabilities.delete(cap);
         return undefined;
@@ -91,7 +97,7 @@ export function installFixedFunction(host: FixedHost): () => void {
     const state = current(),
       cap = args(0);
     if (cap === GL.Texture2D) return Number(state.texture().enabled);
-    if (FIXED_CAPABILITIES.has(cap) || isLight(cap)) return Number(state.capabilities.has(cap));
+    if (isFixedCapability(cap)) return Number(state.capabilities.has(cap));
     return bridge.call("IsEnabled", [cap]);
   });
   const setAlpha = (comparison: number, reference: number): void => {
@@ -112,6 +118,7 @@ export function installFixedFunction(host: FixedHost): () => void {
     bridge.register(name, (args) => {
       const state = current();
       if (!prepareArrays(bridge, state)) return undefined;
+      logicOps.check(state);
       programs ??= new FixedPrograms(host.gl());
       programs.apply(
         state.drawState(formats, GL.AlphaTest, {

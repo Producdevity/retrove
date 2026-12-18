@@ -105,6 +105,26 @@ export function setCombine(combine: Combine, name: number, value: number): boole
   return true;
 }
 
+/** The stored value of a combiner parameter, or undefined when `name` is not one. */
+export function getCombine(combine: Combine, name: number): number | undefined {
+  switch (name) {
+    case Parameter.CombineRGB:
+      return combine.rgb;
+    case Parameter.CombineAlpha:
+      return combine.alpha;
+    case Parameter.RGBScale:
+      return combine.rgbScale;
+    case Parameter.AlphaScale:
+      return combine.alphaScale;
+  }
+  return (
+    combine.rgbSources[name - Parameter.SourceRGB] ??
+    combine.alphaSources[name - Parameter.SourceAlpha] ??
+    combine.rgbOperands[name - Parameter.OperandRGB] ??
+    combine.alphaOperands[name - Parameter.OperandAlpha]
+  );
+}
+
 function source(value: number, unit: number): string {
   switch (value) {
     case CombineSource.Texture:

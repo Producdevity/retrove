@@ -1,3 +1,4 @@
+import { aliasedPointRange, pointLimits } from "./point";
 import { LightingUniforms } from "./lighting-shader";
 import { Attribute, programKey, shaderSource, type FixedDrawState } from "./shader";
 
@@ -41,7 +42,9 @@ function link(gl: Context, state: FixedDrawState) {
       program,
       modelView: gl.getUniformLocation(program, "uModelView"),
       projection: gl.getUniformLocation(program, "uProjection"),
-      pointSize: gl.getUniformLocation(program, "uPointSize"),
+      point: gl.getUniformLocation(program, "uPoint"),
+      pointAttenuation: gl.getUniformLocation(program, "uPointAttenuation"),
+      clipPlanes: gl.getUniformLocation(program, "uClipPlanes"),
       alphaReference: gl.getUniformLocation(program, "uAlphaReference"),
       fog: gl.getUniformLocation(program, "uFog"),
       fogColor: gl.getUniformLocation(program, "uFogColor"),
@@ -62,7 +65,10 @@ function link(gl: Context, state: FixedDrawState) {
 }
 export class FixedPrograms {
   private readonly cache = new Map<string, ReturnType<typeof link>>();
-  constructor(private readonly gl: Context) {}
+  private readonly pointRange: [number, number];
+  constructor(private readonly gl: Context) {
+    this.pointRange = aliasedPointRange(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE));
+  }
   apply(state: FixedDrawState): void {
     const key = programKey(state),
       gl = this.gl;
@@ -81,7 +87,10 @@ export class FixedPrograms {
     gl.useProgram(entry.program);
     gl.uniformMatrix4fv(entry.modelView, false, state.modelView);
     gl.uniformMatrix4fv(entry.projection, false, state.projection);
-    gl.uniform1f(entry.pointSize, state.pointSize);
+    const [lowest, highest] = pointLimits(this.pointRange, state.point);
+    gl.uniform4f(entry.point, state.point.size, lowest, highest, state.point.fadeThreshold);
+    if (state.point.attenuated) gl.uniform3f(entry.pointAttenuation, ...state.point.attenuation);
+    if (state.clipPlanes.length) gl.uniform4fv(entry.clipPlanes, state.clipPlanes.flat());
     gl.uniform1f(entry.alphaReference, Math.min(1, Math.max(0, state.alphaReference)));
     if (state.fog.mode) {
       const { density, start, end, color } = state.fog;
