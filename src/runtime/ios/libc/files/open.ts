@@ -77,7 +77,7 @@ export async function openFile(fs: FileSystem, address: number, flags: number): 
     if (!located.home) raise(Errno.IsDirectory);
     file.inode = await openHome(fs, located.home, flags, mode);
   }
-  const fd = fs.nextDescriptor++;
+  const fd = fs.allocateDescriptor();
   fs.fds.set(fd, file);
   return fd;
 }

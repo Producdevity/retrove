@@ -52,7 +52,7 @@ export class FileSystem {
   readonly blocks = new BundleBlocks((delta) => gauges.add(Gauge.FileCacheBytes, delta));
   readonly bundleDirectory: string;
   currentDirectory: string;
-  nextDescriptor = FIRST_FILE_DESCRIPTOR;
+  #nextDescriptor = FIRST_FILE_DESCRIPTOR;
   temporaryName = 0;
   #bundleDirectories: BundleDirectories | undefined;
   readonly #seenLookups = new Set<string>();
@@ -173,6 +173,12 @@ export class FileSystem {
 
   streamFor(pointer: number): GuestStream {
     return this.streams.get(pointer) ?? raise(Errno.BadDescriptor);
+  }
+
+  /** Numbers rise rather than reuse closed ones; dup2 can claim any number ahead of the counter. */
+  allocateDescriptor(): number {
+    while (this.fds.has(this.#nextDescriptor)) this.#nextDescriptor++;
+    return this.#nextDescriptor++;
   }
 
   isStandard(fd: number): boolean {

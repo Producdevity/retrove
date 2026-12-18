@@ -62,7 +62,7 @@ function services(fs: FileSystem): FileServices {
       close: (fd) => closeDescriptor(fs, fd),
       exists: (fd) => fs.fds.has(fd) || (fd < FIRST_FILE_DESCRIPTOR && !fs.closedStandard.has(fd)),
       install: (device) => {
-        const fd = fs.nextDescriptor++;
+        const fd = fs.allocateDescriptor();
         fs.fds.set(fd, { device, mode: Open.ReadWrite, offset: 0, append: false });
         return fd;
       },

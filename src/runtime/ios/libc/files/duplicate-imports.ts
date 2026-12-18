@@ -1,5 +1,6 @@
 import type { GuestImport } from "../guest-imports";
-import { FIRST_FILE_DESCRIPTOR, Open } from "./constants";
+import { openStandard } from "./console-device";
+import { Open } from "./constants";
 import { Errno, raise } from "./errno";
 import type { FileSystem } from "./file-system";
 import { openFile } from "./open";
@@ -9,15 +10,8 @@ import { closeDescriptor } from "./transfer";
 const DESCRIPTOR_LIMIT = 256;
 const CREATE_FLAGS = Open.WriteOnly | Open.Create | Open.Truncate;
 
-/** The descriptor must be an open file, not an inherited standard stream the host owns. */
 function duplicable(fs: FileSystem, fd: number) {
-  if (fs.isStandard(fd)) raise(Errno.NotSupported);
-  return fs.fdFor(fd);
-}
-
-function lowestFree(fs: FileSystem): number {
-  for (let fd = FIRST_FILE_DESCRIPTOR; fd < DESCRIPTOR_LIMIT; fd++) if (!fs.fds.has(fd)) return fd;
-  return raise(Errno.TooManyFiles);
+  return fs.isStandard(fd) ? openStandard(fs, fd) : fs.fdFor(fd);
 }
 
 /** dup, dup2 and creat. Duplicates share one open file description: offset and status flags. */
@@ -26,7 +20,7 @@ export function duplicateImports(fs: FileSystem): Record<string, GuestImport> {
   return {
     _dup: checked((a) => {
       const file = duplicable(fs, a(0)),
-        fd = lowestFree(fs);
+        fd = fs.allocateDescriptor();
       file.shares = (file.shares ?? 0) + 1;
       fs.fds.set(fd, file);
       return fd;

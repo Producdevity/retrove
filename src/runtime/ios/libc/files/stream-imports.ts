@@ -74,7 +74,7 @@ async function temporaryFile(fs: FileSystem): Promise<number> {
       modified: now,
     }),
   );
-  const fd = fs.nextDescriptor++;
+  const fd = fs.allocateDescriptor();
   fs.fds.set(fd, { mode: Open.ReadWrite, inode, offset: 0, append: false });
   return newStream(fs, fd, Open.ReadWrite);
 }

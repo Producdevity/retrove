@@ -244,7 +244,7 @@ test("fdopen shares the descriptor, utimes sets the modification time and statfs
   await files.closeFiles();
 });
 
-test("dup and dup2 share one open file; creat truncates; std streams are refused", async () => {
+test("dup and dup2 share one open file; creat truncates", async () => {
   const { call, heap, cpu, errno, files } = fixture("dup", memoryStorage());
   const scratch = heap.zero(16);
   const fd = await call("_creat", heap.string("/Documents/dup-file"), 0o644);
@@ -268,7 +268,23 @@ test("dup and dup2 share one open file; creat truncates; std streams are refused
   assert.equal(await call("_dup", 972), -1);
   assert.equal(errno(), 9);
   assert.equal(await call("_dup2", 972, 5), -1);
-  assert.equal(await call("_dup", 1), -1);
-  assert.equal(errno(), 45);
+  await files.closeFiles();
+});
+
+test("dup2 redirects stdout to a file and restores it from a saved copy", async () => {
+  const { call, heap, cpu, files } = fixture("redirect", memoryStorage());
+  const scratch = heap.zero(16);
+  const saved = await call("_dup", 1);
+  assert.ok(saved >= 3);
+  const log = await call("_creat", heap.string("/Documents/stdout.log"), 0o644);
+  assert.equal(await call("_dup2", log, 1), 1);
+  cpu.write(scratch, Uint8Array.of(104, 105));
+  assert.equal(await call("_write", 1, scratch, 2), 2);
+  assert.equal(await call("_lseek", log, 0, 0, 1), 2n);
+  assert.equal(await call("_dup2", saved, 1), 1);
+  assert.equal(await call("_write", 1, scratch, 2), 2);
+  assert.equal(await call("_lseek", log, 0, 0, 1), 2n);
+  assert.equal(await call("_close", saved), 0);
+  assert.equal(await call("_write", 1, scratch, 2), 2);
   await files.closeFiles();
 });

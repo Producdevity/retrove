@@ -1,5 +1,6 @@
 import { virtualInode, type DirectoryEntry, type FileStat, type Inode } from "../file-metadata";
 import type { Inode as StoredInode, PathEntry } from "../../../storage/records";
+import { ConsoleDevice } from "./console-device";
 import { DIRECTORY_LINKS, Device, Mode } from "./constants";
 import { Errno, raise } from "./errno";
 import type { FileSystem } from "./file-system";
@@ -45,7 +46,7 @@ function saveStat(inode: number, node: StoredInode): FileStat {
 }
 
 export async function descriptorStat(fs: FileSystem, fd: number): Promise<FileStat> {
-  if (fs.isStandard(fd))
+  if (fs.isStandard(fd) || fs.fds.get(fd)?.device instanceof ConsoleDevice)
     return {
       device: Device.Standard,
       inode: fd,
