@@ -223,6 +223,7 @@ function installCoreFoundation(
         objects.associated(pointer, key, value) ?? Promise.resolve(),
       entries: objects.archiveEntries,
       singleton: objects.singleton,
+      formatted: objects.formatted,
     },
     heap: {
       alloc: (bytes) => guest.heap.alloc(bytes),

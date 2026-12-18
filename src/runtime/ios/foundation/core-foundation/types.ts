@@ -15,6 +15,8 @@ export interface FoundationBridge {
   /** The key and value pointers of a Foundation dictionary. */
   readonly entries: (pointer: number) => Pair[];
   /** The shared instance of a Foundation singleton class such as NSNull. */
+  /** Expands a printf-style template with the words the `word` reader supplies. */
+  readonly formatted: (template: number, word: (index: number) => number) => string;
   readonly singleton: (className: string) => number;
 }
 export interface CoreFoundationHeap {

@@ -7,6 +7,8 @@ import { dataSymbols } from "./core-foundation/data-symbols";
 import { numberType, numberValue } from "./core-foundation/number-value";
 import { mutableStringFunctions } from "./core-foundation/mutable-strings";
 import { percentFunctions } from "./core-foundation/percent";
+import { stringEdits } from "./core-foundation/string-edits";
+import { stringQueries, stringSearches } from "./core-foundation/string-queries";
 import { stringFunctions } from "./core-foundation/strings";
 import { uuidFunctions } from "./core-foundation/uuid";
 import type { CoreFoundation, CoreFoundationHost } from "./core-foundation/types";
@@ -37,6 +39,9 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
       _CFRunLoopGetCurrent: () => host.getRunLoop(),
       ...stringFunctions(host),
       ...mutableStringFunctions(host),
+      ...stringQueries(host, (pointer) => collections.array(pointer)),
+      ...stringSearches(host),
+      ...stringEdits(host),
       ...percentFunctions(host),
       ...uuidFunctions(host),
     },
