@@ -1,0 +1,75 @@
+/** iOS 7 keeps the AppKit names as the values of the UIKit attribute constants. */
+export const TextAttribute = {
+  Font: "NSFont",
+  ParagraphStyle: "NSParagraphStyle",
+  ForegroundColor: "NSColor",
+  BackgroundColor: "NSBackgroundColor",
+  Ligature: "NSLigature",
+  Kern: "NSKern",
+  StrikethroughStyle: "NSStrikethrough",
+  UnderlineStyle: "NSUnderline",
+  StrokeColor: "NSStrokeColor",
+  StrokeWidth: "NSStrokeWidth",
+  Shadow: "NSShadow",
+  TextEffect: "NSTextEffect",
+  Attachment: "NSAttachment",
+  Link: "NSLink",
+  BaselineOffset: "NSBaselineOffset",
+  UnderlineColor: "NSUnderlineColor",
+  StrikethroughColor: "NSStrikethroughColor",
+  Obliqueness: "NSObliqueness",
+  Expansion: "NSExpansion",
+  WritingDirection: "NSWritingDirection",
+  VerticalGlyphForm: "NSVerticalGlyphForm",
+} as const;
+
+/** The exported attribute-name symbols and the values they hold. */
+export const TextAttributeSymbols: Record<string, string> = Object.fromEntries(
+  Object.entries(TextAttribute).map(([name, value]) => [`_NS${name}AttributeName`, value]),
+);
+
+export const TextNotification = {
+  FieldDidBegin: "UITextFieldTextDidBeginEditingNotification",
+  FieldDidChange: "UITextFieldTextDidChangeNotification",
+  FieldDidEnd: "UITextFieldTextDidEndEditingNotification",
+  ViewDidBegin: "UITextViewTextDidBeginEditingNotification",
+  ViewDidChange: "UITextViewTextDidChangeNotification",
+  ViewDidEnd: "UITextViewTextDidEndEditingNotification",
+} as const;
+
+export const FontSymbols: Record<string, string> = {
+  _UIFontDescriptorNameAttribute: "NSFontNameAttribute",
+  _UIFontDescriptorFamilyAttribute: "NSFontFamilyAttribute",
+  _UIFontDescriptorSizeAttribute: "NSFontSizeAttribute",
+  _UIFontDescriptorFaceAttribute: "NSFontFaceAttribute",
+  _UIFontDescriptorMatrixAttribute: "NSFontMatrixAttribute",
+  _UIFontDescriptorVisibleNameAttribute: "NSFontVisibleNameAttribute",
+  _UIFontDescriptorCharacterSetAttribute: "NSCTFontCharacterSetAttribute",
+  _UIFontDescriptorCascadeListAttribute: "NSCTFontCascadeListAttribute",
+  _UIFontDescriptorFixedAdvanceAttribute: "NSCTFontFixedAdvanceAttribute",
+  _UIFontDescriptorFeatureSettingsAttribute: "NSCTFontFeatureSettingsAttribute",
+  _UIFontDescriptorTextStyleAttribute: "NSCTFontUIUsageAttribute",
+  _UIFontDescriptorTraitsAttribute: "NSCTFontTraitsAttribute",
+  _UIFontSymbolicTrait: "NSCTFontSymbolicTrait",
+  _UIFontWeightTrait: "NSCTFontWeightTrait",
+  _UIFontWidthTrait: "NSCTFontProportionTrait",
+  _UIFontSlantTrait: "NSCTFontSlantTrait",
+  _UIFontFeatureTypeIdentifierKey: "CTFeatureTypeIdentifier",
+  _UIFontFeatureSelectorIdentifierKey: "CTFeatureSelectorIdentifier",
+  _UIFontTextStyleBody: "UICTFontTextStyleBody",
+  _UIFontTextStyleHeadline: "UICTFontTextStyleHeadline",
+  _UIFontTextStyleSubheadline: "UICTFontTextStyleSubhead",
+  _UIFontTextStyleFootnote: "UICTFontTextStyleFootnote",
+  _UIFontTextStyleCaption1: "UICTFontTextStyleCaption1",
+  _UIFontTextStyleCaption2: "UICTFontTextStyleCaption2",
+  _UITextAttributeFont: "UITextAttributeFont",
+  _UITextAttributeTextColor: "UITextAttributeTextColor",
+  _UITextAttributeTextShadowColor: "UITextAttributeTextShadowColor",
+  _UITextAttributeTextShadowOffset: "UITextAttributeTextShadowOffset",
+  _NSTextEffectLetterpressStyle: "_NSTextEffectLetterpress",
+  _UITextInputTextColorKey: "UITextInputTextColorKey",
+  _UITextInputTextBackgroundColorKey: "UITextInputTextBackgroundColorKey",
+  _UITextInputTextFontKey: "UITextInputTextFontKey",
+  _UITextInputCurrentInputModeDidChangeNotification:
+    "UITextInputCurrentInputModeDidChangeNotification",
+};

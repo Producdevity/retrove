@@ -2,9 +2,12 @@ import { canvasFont } from "../fonts";
 import { floatFromBits, WORD_BYTES } from "../../abi/scalars";
 import type { TextFields } from "./state";
 import { ControlEvent } from "../control-actions";
+import { TextNotification } from "../text/symbols";
+import { accessoryWidth, refreshModes } from "./extras";
 const PERCENT = 100;
 const COLOR_MAX = 255;
 const ROUNDED_BORDER = 3;
+const SPELL_CHECK_YES = 2;
 const MAX_BASIC_PLANE_CODE_POINT = 0xffff;
 type Event = {
   readonly self: number;
@@ -51,7 +54,9 @@ export class FieldEditors {
       node.type = value.secure ? "password" : "text";
       node.inputMode = keyboardMode(value.keyboard);
       node.enterKeyHint = returnKey(value.returnKey);
-      node.spellcheck = value.autocorrection !== 1;
+      node.spellcheck = value.spellChecking
+        ? value.spellChecking === SPELL_CHECK_YES
+        : value.autocorrection !== 1;
       node.autocapitalize =
         ["off", "words", "sentences", "characters"][value.capitalization] ?? "off";
       node.placeholder = value.placeholder;
@@ -64,6 +69,8 @@ export class FieldEditors {
         textAlign: ["left", "center", "right"][value.alignment] ?? "left",
         border: value.border ? "1px solid #777" : "none",
         borderRadius: value.border === ROUNDED_BORDER ? "0.4em" : "0",
+        paddingLeft: `${accessoryWidth(host, value.objects.leftView, value.leftViewMode, value.editing)}px`,
+        paddingRight: `${accessoryWidth(host, value.objects.rightView, value.rightViewMode, value.editing)}px`,
         color: value.color ? color((pointer) => host.read(pointer), value.color) : "black",
       });
     }
@@ -85,6 +92,7 @@ export class FieldEditors {
         ) {
           value.text = event.text;
           await this.fields.host.dispatch(event.self, ControlEvent.EditingChanged);
+          await this.fields.post(event.self, TextNotification.FieldDidChange);
         } else if (node) node.value = value.text;
       } else if (event.kind === "return") {
         if (!value.automaticReturn || value.text.length)
@@ -111,6 +119,11 @@ export class FieldEditors {
           event.self,
           begin ? "textFieldDidBeginEditing:" : "textFieldDidEndEditing:",
         );
+        await this.fields.post(
+          event.self,
+          begin ? TextNotification.FieldDidBegin : TextNotification.FieldDidEnd,
+        );
+        await refreshModes(this.fields.host, this.fields, event.self);
         await this.fields.host.dispatch(
           event.self,
           begin ? ControlEvent.EditingDidBegin : ControlEvent.EditingDidEnd,

@@ -2,8 +2,9 @@ import { WORD_BYTES, floatBits, floatFromBits } from "../abi/scalars";
 import type { GuestArguments } from "../objc/host";
 import { canvasFont, fontLineHeight, type Font, type Fonts } from "./fonts";
 import { MAX_TEXT_EXTENT } from "./label-drawing";
+import { installStringSizing } from "./string-sizing";
 import { LineBreak, TextAlignment, layoutText, lineBreak } from "./text-layout";
-import { UIKitClass, objectResult, structureMethod, type UIKitHost } from "./host";
+import { UIKitClass, structureMethod, type UIKitHost } from "./host";
 
 type TextContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 /** Runs `draw` against the current UIGraphics context; false when there is none. */
@@ -95,55 +96,6 @@ function drawLines(context: TextContext, text: string, font: Font, box: TextBox)
   }
 }
 
-const AttributeArgument = { Size: 0, Point: 2, Rect: 4 } as const;
-const FONT_ATTRIBUTE = "NSFont";
-/** iOS 7 attribute-dictionary variants; the text color comes from the context's fill. */
-function installAttributeDrawing(
-  host: UIKitHost,
-  fonts: Fonts,
-  measure: Measure,
-  draw: (self: number, font: number, box: TextBox) => [number, number],
-): void {
-  const font = async (attributes: number): Promise<number> =>
-    attributes
-      ? objectResult(await host.send(attributes, "objectForKey:", [host.string(FONT_ATTRIBUTE)]))
-      : 0;
-  const method = sizedMethods(host);
-  method("sizeWithAttributes:", async (self, args) =>
-    measure(
-      host.text(self),
-      fonts.get(await font(args(AttributeArgument.Size))),
-      MAX_TEXT_EXTENT,
-      MAX_TEXT_EXTENT,
-      {
-        mode: LineBreak.Clip,
-        lines: 1,
-      },
-    ),
-  );
-  method("drawAtPoint:withAttributes:", async (self, args) => {
-    const pointer = await font(args(AttributeArgument.Point));
-    return draw(self, pointer, {
-      x: float(args, RectArgument.X),
-      y: float(args, RectArgument.Y),
-      width: MAX_TEXT_EXTENT,
-      height: fontLineHeight(fonts.get(pointer)),
-      mode: LineBreak.Clip,
-      alignment: TextAlignment.Left,
-    });
-  });
-  method("drawInRect:withAttributes:", async (self, args) =>
-    draw(self, await font(args(AttributeArgument.Rect)), {
-      x: float(args, RectArgument.X),
-      y: float(args, RectArgument.Y),
-      width: float(args, RectArgument.Width),
-      height: float(args, RectArgument.Height),
-      mode: LineBreak.Word,
-      alignment: TextAlignment.Left,
-    }),
-  );
-}
-
 /** Single lines that shrink to the width, down to a smallest font size. */
 function installFittedDrawing(
   host: UIKitHost,
@@ -174,6 +126,28 @@ function installFittedDrawing(
       height,
     });
   });
+}
+
+const FontSizeArgument = { Font: 3, Size: 4, Mode: 5, Baseline: 6 } as const;
+function installSizedDrawing(
+  host: UIKitHost,
+  fonts: Fonts,
+  drawFont: (self: number, font: Font, box: TextBox) => [number, number],
+): void {
+  sizedMethods(host)(
+    "drawAtPoint:forWidth:withFont:fontSize:lineBreakMode:baselineAdjustment:",
+    (self, args) => {
+      const font = {
+          ...fonts.get(args(FontSizeArgument.Font)),
+          size: float(args, FontSizeArgument.Size),
+        },
+        height = fontLineHeight(font);
+      return drawFont(self, font, {
+        ...atPoint(args, float(args, WidthArgument.Width), args(FontSizeArgument.Mode)),
+        height,
+      });
+    },
+  );
 }
 
 /** NSString (UIStringDrawing): measuring and drawing into the current UIGraphics context. */
@@ -226,8 +200,9 @@ export function installStringDrawing(
       height: fontLineHeight(fonts.get(args(WidthArgument.Font))),
     }),
   );
-  installAttributeDrawing(host, fonts, measure, draw);
   installFittedDrawing(host, fonts, measure, drawFont);
+  installSizedDrawing(host, fonts, drawFont);
+  installStringSizing(host, fonts, measure);
   sized("sizeWithFont:", (self, args) =>
     measure(host.text(self), fonts.get(args(0)), MAX_TEXT_EXTENT, MAX_TEXT_EXTENT, {
       mode: LineBreak.Clip,

@@ -17,7 +17,7 @@ import { imageMetadataImports } from "./image-metadata";
 import { layerImports } from "./layers";
 import { objectImports } from "./object-imports";
 import { pathImports } from "./path-imports";
-import { cgPathImports } from "./paths";
+import { cgPathImports, type Segment } from "./paths";
 import { createQuartzImage, quartzPixels, type DecodedImage } from "./quartz-images";
 import {
   contextObject,
@@ -51,6 +51,10 @@ export interface CoreGraphics {
   typeId(pointer: number): number | undefined;
   createImage(width: number, height: number, rgba: ArrayLike<number>): number;
   pixels(pointer: number): DecodedImage | null;
+  /** The segments of a CGPath, undefined for foreign pointers. */
+  pathSegments(pointer: number): readonly Segment[] | undefined;
+  /** A new CGPath holding a copy of `segments`, owned by the caller. */
+  createPath(segments: readonly Segment[]): number;
   retain(pointer: number): number;
   release(pointer: number): Promise<void>;
   setColor(channels: readonly number[], fill: boolean, stroke: boolean): void;
@@ -273,6 +277,8 @@ export function coreGraphics(
     ]),
     createImage: (width, height, rgba) => createQuartzImage(objects, width, height, rgba),
     pixels: (pointer) => quartzPixels(objects, pointer),
+    pathSegments: (pointer) => paths.paths.get(pointer),
+    createPath: (segments) => paths.paths.add([...segments]),
     retain: objects.retain.bind(objects),
     release: objects.release.bind(objects),
     setColor: (channels, fill, stroke) => objects.setColor(channels, fill, stroke),

@@ -16,6 +16,7 @@ function hasHostDrawing(ctx: TouchContext, pointer: number): boolean {
     services.segmentedControls.peek()?.has(pointer) ||
     services.switches.peek()?.has(pointer) ||
     services.progressViews.peek()?.has(pointer) ||
+    services.valueControls.peek()?.has(pointer) ||
     services.toolbars.peek()?.has(pointer) ||
     services.scrollers.peek()?.views.states.has(pointer)
   );
@@ -59,6 +60,7 @@ async function drawHost(ctx: TouchContext, pointer: number, canvas: DrawContext)
     services.segmentedControls.peek(),
     services.switches.peek(),
     services.progressViews.peek(),
+    services.valueControls.peek(),
     services.toolbars.peek(),
   ]) {
     if (widget?.has(pointer)) {

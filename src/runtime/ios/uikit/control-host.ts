@@ -4,6 +4,7 @@ import { ControlActions, ControlEvent, ControlState } from "./control-actions";
 
 export const CONTROL_CLASS = "UIControl";
 const MAX_ACTION_ARGUMENTS = 2;
+const BOOL_MASK = 0xff;
 export interface ControlHost extends UIKitHost {
   classNamed(name: string): number;
   selectorName(pointer: number): string;
@@ -92,6 +93,15 @@ export class Controls {
       await this.host.release(self);
     }
   }
+  private async track(
+    self: number,
+    selector: string,
+    touch: number,
+    event: number,
+  ): Promise<boolean> {
+    const result = await this.host.send(self, selector, [touch, event]);
+    return typeof result === "number" && (result & BOOL_MASK) !== 0;
+  }
   async touch(
     self: number,
     kind: "begin" | "move" | "end" | "cancel",
@@ -102,22 +112,32 @@ export class Controls {
     if (!state.enabled || (kind !== "begin" && !state.tracking)) return;
     const inside = this.host.touchInside(touches, self),
       previous = state.inside;
+    const touch = objectResult(await this.host.send(touches, "anyObject"));
     let events: number;
     switch (kind) {
       case "begin":
+        if (!(await this.track(self, "beginTrackingWithTouch:withEvent:", touch, event))) return;
         state.tracking = true;
         events = ControlEvent.Down;
         break;
       case "move":
+        if (!(await this.track(self, "continueTrackingWithTouch:withEvent:", touch, event))) {
+          state.tracking = false;
+          state.highlighted = false;
+          this.changed(self);
+          return;
+        }
         events = inside ? ControlEvent.DragInside : ControlEvent.DragOutside;
         if (inside !== previous) events |= inside ? ControlEvent.DragEnter : ControlEvent.DragExit;
         break;
       case "end":
         state.tracking = false;
+        await this.host.send(self, "endTrackingWithTouch:withEvent:", [touch, event]);
         events = inside ? ControlEvent.UpInside : ControlEvent.UpOutside;
         break;
       case "cancel":
         state.tracking = false;
+        await this.host.send(self, "cancelTrackingWithEvent:", [event]);
         events = ControlEvent.Cancel;
         break;
     }
@@ -159,6 +179,7 @@ export function installControls(host: ControlHost): Controls {
   host.hostClass(CONTROL_CLASS, "UIView");
   const controls = new Controls(host);
   properties(host, controls);
+  installTracking(host, controls);
   host.method(CONTROL_CLASS, false, "state", (self) => controls.flags(self));
   host.method(CONTROL_CLASS, false, "isTracking", (self) => Number(controls.get(self).tracking));
   host.method(CONTROL_CLASS, false, "isTouchInside", (self) => Number(controls.get(self).inside));
@@ -199,4 +220,36 @@ export function installControls(host: ControlHost): Controls {
     );
   }
   return controls;
+}
+
+function installTracking(host: ControlHost, controls: Controls): void {
+  host.method(CONTROL_CLASS, false, "beginTrackingWithTouch:withEvent:", () => 1);
+  host.method(CONTROL_CLASS, false, "continueTrackingWithTouch:withEvent:", () => 1);
+  host.method(CONTROL_CLASS, false, "endTrackingWithTouch:withEvent:", () => undefined);
+  host.method(CONTROL_CLASS, false, "cancelTrackingWithEvent:", () => undefined);
+  host.method(
+    CONTROL_CLASS,
+    false,
+    "effectiveContentHorizontalAlignment",
+    (self) => controls.get(self).horizontalAlignment,
+  );
+  host.method(CONTROL_CLASS, false, "allTargets", async (self) => {
+    const set = objectResult(await host.send(host.hostClass("NSMutableSet", "NSObject"), "set"));
+    const null_ = objectResult(await host.send(host.hostClass("NSNull", "NSObject"), "null"));
+    for (const target of controls.get(self).actions.targets())
+      await host.send(set, "addObject:", [target || null_]);
+    return set;
+  });
+  host.method(CONTROL_CLASS, false, "actionsForTarget:forControlEvent:", async (self, args) => {
+    const names = controls
+      .get(self)
+      .actions.selectors(args(Argument.First), args(Argument.Second))
+      .map((selector) => host.selectorName(selector));
+    if (!names.length) return 0;
+    const array = objectResult(
+      await host.send(host.hostClass("NSMutableArray", "NSObject"), "array"),
+    );
+    for (const name of names) await host.send(array, "addObject:", [host.string(name)]);
+    return array;
+  });
 }

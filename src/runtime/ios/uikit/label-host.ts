@@ -6,7 +6,12 @@ import { Labels } from "./label-state";
 import { lineBreak } from "./text-layout";
 import { installStringDrawing, type CurrentContext } from "./string-drawing";
 import { UIKitClass, structureMethod, type Rectangle, type UIKitHost } from "./host";
-import { installTextViews } from "./text-view";
+import { installTextViews, type LabelHost } from "./text-view";
+import { installLabelExtras } from "./label-extras";
+import { installAttributedDrawing } from "./text/methods";
+import { installAttributedStrings } from "./text/attributed-string";
+import { installTextStyles } from "./text/styles";
+import type { StyledRun } from "./text/layout";
 
 function installProperties(host: UIKitHost, labels: Labels): void {
   for (const [getter, setter, field] of [
@@ -74,8 +79,27 @@ function installProperties(host: UIKitHost, labels: Labels): void {
     labels.changed(self);
   });
 }
+function installConstrainedSizing(host: LabelHost, fonts: Fonts, drawing: LabelDrawing): void {
+  host.structure(
+    UIKitClass.String,
+    false,
+    "sizeWithFont:constrainedToSize:lineBreakMode:",
+    structureMethod((self, args, destination) => {
+      const [width, height] = drawing.measure(
+        host.text(self),
+        fonts.get(args(Argument.First)),
+        floatFromBits(args(Argument.Second)),
+        floatFromBits(args(Argument.Third)),
+        { mode: lineBreak(args(GeometryField.Height)), lines: 0 },
+      );
+      host.write(destination, floatBits(width));
+      host.write(destination + WORD_BYTES, floatBits(height));
+    }),
+  );
+}
+
 export function installLabels(
-  host: UIKitHost,
+  host: LabelHost,
   current?: CurrentContext,
 ): {
   has(pointer: number): boolean;
@@ -89,7 +113,8 @@ export function installLabels(
   const fonts = new Fonts(host);
   fonts.install();
   const labels = new Labels(host, fonts);
-  const drawing = new LabelDrawing(host, labels, fonts);
+  const attributed = { runs: new Map<number, StyledRun[]>() };
+  const drawing = new LabelDrawing(host, labels, fonts, attributed.runs);
   host.hostClass(UIKitClass.Label, UIKitClass.View);
   host.method(UIKitClass.Label, false, "init", (self) => {
     labels.get(self);
@@ -117,28 +142,28 @@ export function installLabels(
   host.method(UIKitClass.Label, false, "dealloc", (self) => labels.destroy(self));
   installProperties(host, labels);
   installStringDrawing(host, fonts, (...input) => drawing.measure(...input), current);
-  host.structure(
-    UIKitClass.String,
-    false,
-    "sizeWithFont:constrainedToSize:lineBreakMode:",
-    structureMethod((self, args, destination) => {
-      const [width, height] = drawing.measure(
-        host.text(self),
-        fonts.get(args(Argument.First)),
-        floatFromBits(args(Argument.Second)),
-        floatFromBits(args(Argument.Third)),
-        { mode: lineBreak(args(GeometryField.Height)), lines: 0 },
-      );
-      host.write(destination, floatBits(width));
-      host.write(destination + WORD_BYTES, floatBits(height));
-    }),
+  const styles = installTextStyles(host);
+  const strings = installAttributedStrings(host);
+  installAttributedDrawing({ host, fonts, styles, strings, current, document: host.document });
+  const attributedTextFor = installLabelExtras(
+    host,
+    labels,
+    drawing,
+    fonts,
+    strings,
+    styles,
+    attributed,
   );
+  installConstrainedSizing(host, fonts, drawing);
   return {
     has: (pointer) => labels.has(pointer),
     font: (pointer: number) => fonts.get(pointer),
     size: (pointer) => drawing.size(pointer),
     draw: (pointer, context) => drawing.draw(pointer, context),
-    installTextViews: (scrollDealloc) => installTextViews(host, labels, fonts, scrollDealloc),
+    installTextViews: (scrollDealloc) => {
+      installTextViews(host, labels, fonts, scrollDealloc);
+      attributedTextFor("UITextView");
+    },
     close: () => {
       fonts.close();
       labels.clear();

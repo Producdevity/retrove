@@ -1,6 +1,7 @@
 import type { geometry } from "../../graphics/core-graphics/geometry";
 import { geometryStringFunctions } from "../foundation/archives/geometry-coding";
 import { imageDrawingFunctions } from "../uikit/image/drawing-functions";
+import { rectDrawingFunctions } from "../uikit/image/rect-functions";
 import { cfNetwork } from "../cfnetwork/cfnetwork";
 import { addressBookFunctions } from "../services/address-book";
 import { photoAlbumFunctions } from "../services/photo-album";
@@ -227,6 +228,7 @@ export function runtimeFunctions(parts: FunctionParts): GuestFunctions {
       screenScale: () => core.late.input().screenScale,
       data: (bytes) => ownership.autorelease(data.archivedData(bytes)),
     }),
+    ...rectDrawingFunctions({ coreGraphics: () => ownership.coreGraphics }),
     ...addressBookFunctions({
       hostClass: registry.hostClass,
       alloc: core.ownership.alloc,

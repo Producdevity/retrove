@@ -11,9 +11,19 @@ export interface PageControlState {
   displayed: number;
   hidesForSinglePage: boolean;
   defersDisplay: boolean;
+  indicatorColor: number;
+  currentColor: number;
 }
 export function pageControlState(): PageControlState {
-  return { pages: 0, current: 0, displayed: 0, hidesForSinglePage: false, defersDisplay: false };
+  return {
+    pages: 0,
+    current: 0,
+    displayed: 0,
+    hidesForSinglePage: false,
+    defersDisplay: false,
+    indicatorColor: 0,
+    currentColor: 0,
+  };
 }
 function clamp(page: number, pages: number): number {
   return Math.max(0, Math.min(page, pages - 1));

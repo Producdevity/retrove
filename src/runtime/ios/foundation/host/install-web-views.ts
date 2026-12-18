@@ -2,6 +2,7 @@ import { DataField, NavigationType, UrlError } from "./constants";
 import { Argument } from "../../objc/host";
 import { dataURL, embedFiles } from "../page-resources";
 import type { PageNavigation } from "../../uikit/web-page";
+import { installWebViewExtras } from "./install-web-view-extras";
 import type { FoundationContext } from "./types";
 
 const WEB_VIEW = "UIWebView";
@@ -34,9 +35,7 @@ export function installWebViews(ctx: FoundationContext): void {
   const delegates = new Map<number, number>();
   const loads = new Map<number, WebLoad>();
   const delegateOf = (self: number) => delegates.get(self) ?? 0;
-  method(WEB_VIEW, false, "setDelegate:", (self, args) => {
-    delegates.set(self, args(0));
-  });
+  method(WEB_VIEW, false, "setDelegate:", (self, args) => void delegates.set(self, args(0)));
   method(WEB_VIEW, false, "delegate", delegateOf);
   method(WEB_VIEW, false, "request", (self) => loads.get(self)?.req ?? 0);
   method(WEB_VIEW, false, "stopLoading", (self) => {
@@ -59,7 +58,9 @@ export function installWebViews(ctx: FoundationContext): void {
     if (await mayStart(ctx, delegateOf(self), self, Number(request), type))
       await startRequest(ctx, delegateOf(self), self, begin(self, ctx.retain(Number(request))));
   };
+  const replays = new Map<number, () => void>();
   const loadPage = (self: number, html: string, baseURL: number) => {
+    replays.set(self, () => loadPage(self, html, baseURL));
     const base = state.urls.get(baseURL)?.href ?? `applewebdata://${crypto.randomUUID()}/`;
     const item = begin(self, 0);
     state.mainRequests.push(async () => {
@@ -98,6 +99,7 @@ export function installWebViews(ctx: FoundationContext): void {
   );
   method(WEB_VIEW, false, "loadRequest:", (self, args) => {
     const item = begin(self, ctx.retain(args(0)));
+    replays.set(self, () => void send(self, "loadRequest:", [item.req]));
     state.mainRequests.push(async () => {
       if (item.cancelled) return;
       if (await mayStart(ctx, delegateOf(self), self, item.req, NavigationType.Other))
@@ -105,7 +107,7 @@ export function installWebViews(ctx: FoundationContext): void {
       else item.loading = false;
     });
   });
-  installScripts(ctx);
+  installScripts(ctx, (self) => replays.get(self)?.());
 }
 async function readFile(
   { send, string, h, read, cpu }: FoundationContext,
@@ -118,7 +120,9 @@ async function readFile(
     ? Uint8Array.from(cpu.read(read(data + DataField.Bytes), read(data + DataField.Length)))
     : undefined;
 }
-function installScripts({ method, text, string, h, webViews }: FoundationContext): void {
+function installScripts(ctx: FoundationContext, reload: (self: number) => void): void {
+  const { method, text, string, h, webViews } = ctx;
+  installWebViewExtras(ctx, reload);
   method(WEB_VIEW, false, "stringByEvaluatingJavaScriptFromString:", async (self, args) => {
     const source = text(args(0));
     const result = await webViews.evaluate(self, source);

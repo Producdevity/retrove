@@ -1,6 +1,7 @@
 import { installActivityIndicators } from "../activity-indicator";
 import { installAnimationGroups } from "../animation/groups";
 import { installActionSheets, installAlerts } from "../alerts/bindings";
+import { installBezierPaths } from "../bezier/bezier-path";
 import { installButtons } from "../button-host";
 import { installControls } from "../control-host";
 import { installLabels } from "../label-host";
@@ -10,6 +11,7 @@ import { installPickers } from "../picker/bindings";
 import { installSegmentedControls } from "../segmented-control/bindings";
 import { installProgressViews } from "../progress-view";
 import { installSwitches, tintCss } from "../switch";
+import { installValueControls } from "../value-control";
 import { installToolbars } from "../toolbar/bindings";
 import type { TouchControlHost, TouchUiHost } from "./ui-host";
 import type { UiContext } from "./context";
@@ -31,8 +33,12 @@ export function installPrimaryWidgets(ctx: UiContext, uiHost: TouchUiHost): void
   const alertHost = { ...uiHost, responds: helpers.responds };
   services.alerts.set(installAlerts(alertHost));
   services.actionSheets.set(installActionSheets(alertHost));
+  installBezierPaths({ ...uiHost, coreGraphics: getCoreGraphics });
   services.textViews.set(
-    installLabels(uiHost, (draw) => getCoreGraphics()?.drawCurrent(draw) ?? false),
+    installLabels(
+      { ...uiHost, selector: ctx.selector },
+      (draw) => getCoreGraphics()?.drawCurrent(draw) ?? false,
+    ),
   );
   services.pickerViews.set(
     installPickers({
@@ -95,9 +101,6 @@ export function installControlWidgets(
       },
     }),
   );
-  services.pageControls.set(
-    installPageControls({ ...host, touchPoint: helpers.touchPoint }, controls),
-  );
   installActivityIndicators(uiHost);
   services.segmentedControls.set(
     installSegmentedControls(
@@ -116,7 +119,42 @@ export function installControlWidgets(
     ),
   );
   services.switches.set(installSwitches({ ...host, rgba }, controls));
+  installValueWidgets(ctx, host, controls);
   services.progressViews.set(
     installProgressViews({ ...uiHost, css: (color) => (color ? tintCss(rgba(color)) : undefined) }),
+  );
+}
+
+function installValueWidgets(
+  ctx: UiContext,
+  host: TouchControlHost,
+  controls: ReturnType<typeof installControls>,
+): void {
+  const { services, helpers } = ctx;
+  const images = services.imageViews.get();
+  const rgba = (color: number) => services.uiColors.peek()?.rgba(color);
+  services.pageControls.set(
+    installPageControls(
+      {
+        ...host,
+        touchPoint: helpers.touchPoint,
+        css: (color) => (color ? tintCss(rgba(color)) : undefined),
+      },
+      controls,
+    ),
+  );
+  services.valueControls.set(
+    installValueControls(
+      {
+        ...host,
+        touchPoint: helpers.touchPoint,
+        css: (color) => (color ? tintCss(rgba(color)) : undefined),
+        imageSize: (image) => (image ? images.size(image) : [0, 0]),
+        drawImage: (...args) => {
+          images.drawImage(...args);
+        },
+      },
+      controls,
+    ),
   );
 }

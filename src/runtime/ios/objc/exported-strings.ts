@@ -28,6 +28,7 @@ import { TimingSymbols } from "../uikit/animation/timing-functions";
 import { TransitionSymbols } from "../uikit/animation/transitions";
 import { LayerGravitySymbols } from "../uikit/image/content-gravity";
 import { UIKIT_SELF_NAMED, UIKitSymbols } from "../uikit/exported-symbols";
+import { FontSymbols, TextAttributeSymbols, TextNotification } from "../uikit/text/symbols";
 
 /** Exported NSString constants whose value is their own name. */
 const SELF_NAMED = [
@@ -107,8 +108,6 @@ const ATTRIBUTES = [
   ["NSURLProtectionSpaceHTTP", ProtectionSpaceType.HTTP],
   ["NSURLProtectionSpaceHTTPS", ProtectionSpaceType.HTTPS],
   ...Object.entries(CookieProperty).map(([name, value]) => [`NSHTTPCookie${name}`, value] as const),
-  ["NSFontAttributeName", "NSFont"],
-  ["NSForegroundColorAttributeName", "NSColor"],
   ["NSGregorianCalendar", "gregorian"],
 ] as const;
 const symbol = (name: string) => `_${name}`;
@@ -129,6 +128,8 @@ export function exportedStringNames(): Map<string, string> {
   };
   add(ColorSymbols);
   add(LayerGravitySymbols);
+  add(TextAttributeSymbols);
+  add(FontSymbols);
   add({ ...AnimationSymbols, ...TransitionSymbols, ...TimingSymbols, ...MusicPlayerSymbols });
   add(CoreAnimationSymbols);
   names.set("_NSXMLParserErrorDomain", XML_ERROR_DOMAIN);
@@ -148,7 +149,11 @@ export function exportedStringNames(): Map<string, string> {
   for (const name of GAME_SERVICES) names.set(symbol(name), name);
   for (const name of [...FILES_AND_METADATA, ...UrlResourceKeys]) names.set(symbol(name), name);
   for (const [name, value] of ATTRIBUTES) names.set(symbol(name), value);
-  for (const name of [...Object.values(MovieNotification), ...Object.values(MovieUserInfo)])
+  for (const name of [
+    ...Object.values(MovieNotification),
+    ...Object.values(MovieUserInfo),
+    ...Object.values(TextNotification),
+  ])
     names.set(symbol(name), name);
   return names;
 }

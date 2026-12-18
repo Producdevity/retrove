@@ -16,6 +16,7 @@ import type { installPageControls } from "../page-control/bindings";
 import type { installSegmentedControls } from "../segmented-control/bindings";
 import type { installSwitches } from "../switch";
 import type { installProgressViews } from "../progress-view";
+import type { installValueControls } from "../value-control";
 import type { WebViews } from "../web-view";
 import type { installTextFields } from "../text-field/bindings";
 import type { installScrollViews } from "../scroll/bindings";
@@ -184,6 +185,7 @@ export interface Services {
   segmentedControls: Late<ReturnType<typeof installSegmentedControls>>;
   switches: Late<ReturnType<typeof installSwitches>>;
   progressViews: Late<ReturnType<typeof installProgressViews>>;
+  valueControls: Late<ReturnType<typeof installValueControls>>;
   webViews: Late<WebViews>;
   textFields: Late<ReturnType<typeof installTextFields>>;
   scrollers: Late<ReturnType<typeof installScrollViews>>;
@@ -210,6 +212,7 @@ export function createServices(): Services {
     segmentedControls: new Late("UIKit segmented controls"),
     switches: new Late("UIKit switches"),
     progressViews: new Late("UIKit progress views"),
+    valueControls: new Late("UIKit sliders and steppers"),
     webViews: new Late("UIKit web views"),
     textFields: new Late("UIKit text fields"),
     scrollers: new Late("UIKit scroll views"),

@@ -19,6 +19,8 @@ const INDICATOR_COLOR = "#ffffff";
 const FULL_TURN = Math.PI + Math.PI;
 export interface PageControlHost extends ControlHost {
   touchPoint(touches: number, view: number): readonly [number, number] | undefined;
+  /** A UIColor as a CSS color. */
+  css(color: number): string | undefined;
 }
 export interface PageControls {
   has(pointer: number): boolean;
@@ -28,6 +30,7 @@ function draw(
   state: PageControlState,
   bounds: readonly number[],
   context: CanvasRenderingContext2D,
+  colors: { indicator: string | undefined; current: string | undefined },
 ): void {
   if (!indicatorsVisible(state)) return;
   const [x = 0, y = 0, width = 0, height = 0] = bounds,
@@ -36,9 +39,10 @@ function draw(
   let centerX = x + (width - indicatorsWidth(state.pages)) * PageIndicator.Half + radius;
   context.save();
   try {
-    context.fillStyle = INDICATOR_COLOR;
     for (let page = 0; page < state.pages; page++) {
-      context.globalAlpha = page === state.displayed ? 1 : PageIndicator.InactiveOpacity;
+      const active = page === state.displayed;
+      context.fillStyle = (active ? colors.current : colors.indicator) ?? INDICATOR_COLOR;
+      context.globalAlpha = active || colors.indicator ? 1 : PageIndicator.InactiveOpacity;
       context.beginPath();
       context.arc(centerX, centerY, radius, 0, FULL_TURN);
       context.fill();
@@ -72,6 +76,25 @@ function properties(
       get(self)[field] = Boolean(args(Argument.First));
       changed(self);
     });
+  }
+  for (const [name, field] of [
+    ["pageIndicatorTintColor", "indicatorColor"],
+    ["currentPageIndicatorTintColor", "currentColor"],
+  ] as const) {
+    host.method(PAGE_CONTROL_CLASS, false, name, (self) => get(self)[field]);
+    host.method(
+      PAGE_CONTROL_CLASS,
+      false,
+      `set${name.charAt(0).toUpperCase()}${name.slice(1)}:`,
+      async (self, args) => {
+        const state = get(self),
+          old = state[field],
+          color = args(Argument.First);
+        state[field] = color ? host.retain(color) : 0;
+        if (old) await host.release(old);
+        changed(self);
+      },
+    );
   }
   host.method(PAGE_CONTROL_CLASS, false, "updateCurrentPageDisplay", (self) => {
     const state = get(self);
@@ -117,15 +140,22 @@ export function installPageControls(host: PageControlHost, controls: Controls): 
     await controls.dispatch(self, ControlEvent.ValueChanged, args(Argument.Second));
   });
   host.method(PAGE_CONTROL_CLASS, false, "dealloc", async (self) => {
+    const gone = states.get(self);
     states.delete(self);
     controls.remove(self);
+    for (const color of [gone?.indicatorColor, gone?.currentColor])
+      if (color) await host.release(color);
     await host.deallocateView(self);
   });
   return {
     has: (pointer) => states.has(pointer),
     draw: (pointer, context) => {
       const state = states.get(pointer);
-      if (state) draw(state, host.view(pointer).bounds, context);
+      if (state)
+        draw(state, host.view(pointer).bounds, context, {
+          indicator: host.css(state.indicatorColor),
+          current: host.css(state.currentColor),
+        });
     },
   };
 }

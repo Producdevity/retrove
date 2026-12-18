@@ -48,7 +48,12 @@ export interface SwitchHost extends ControlHost {
 interface SwitchState {
   on: boolean;
   tint: number;
+  thumb: number;
+  onImage: number;
+  offImage: number;
 }
+type HeldKey = "thumb" | "onImage" | "offImage";
+const HELD_KEYS: readonly HeldKey[] = ["thumb", "onImage", "offImage"];
 export interface Switches {
   has(pointer: number): boolean;
   draw(pointer: number, context: CanvasRenderingContext2D): void;
@@ -79,6 +84,7 @@ export function drawSwitch(
   on: boolean,
   enabled: boolean,
   tint: string | undefined,
+  thumb?: string,
 ): void {
   const [x = 0, y = 0, w = 0, h = 0] = bounds;
   context.save();
@@ -97,7 +103,7 @@ export function drawSwitch(
   const radius = h * HALF - KNOB_INSET;
   context.beginPath();
   context.arc(on ? x + w - h * HALF : x + h * HALF, y + h * HALF, radius, 0, FULL_TURN);
-  context.fillStyle = Paint.Knob;
+  context.fillStyle = thumb ?? Paint.Knob;
   context.fill();
   context.strokeStyle = Paint.Border;
   context.stroke();
@@ -110,7 +116,7 @@ export function installSwitches(host: SwitchHost, controls: Controls): Switches 
   const state = (self: number): SwitchState => {
     let value = states.get(self);
     if (!value) {
-      value = { on: false, tint: 0 };
+      value = { on: false, tint: 0, thumb: 0, onImage: 0, offImage: 0 };
       states.set(self, value);
     }
     return value;
@@ -120,11 +126,8 @@ export function installSwitches(host: SwitchHost, controls: Controls): Switches 
   };
   host.method(SWITCH_CLASS, false, "initWithFrame:", (self, args) => {
     state(self);
-    return host.setFrame(self, [
-      floatFromBits(args(GeometryField.X)),
-      floatFromBits(args(GeometryField.Y)),
-      ...SWITCH_SIZE,
-    ]);
+    const [x, y] = [GeometryField.X, GeometryField.Y].map((i) => floatFromBits(args(i)));
+    return host.setFrame(self, [x ?? 0, y ?? 0, ...SWITCH_SIZE]);
   });
   host.method(SWITCH_CLASS, false, "init", (self) => {
     state(self);
@@ -144,6 +147,7 @@ export function installSwitches(host: SwitchHost, controls: Controls): Switches 
     if (old) await host.release(old);
     changed(self);
   });
+  installHeldImages(host, state, changed);
   for (const [selector, kind] of [
     ["touchesBegan:withEvent:", "begin"],
     ["touchesMoved:withEvent:", "move"],
@@ -162,9 +166,10 @@ export function installSwitches(host: SwitchHost, controls: Controls): Switches 
     await controls.dispatch(self, ControlEvent.ValueChanged, args(Argument.Second));
   });
   host.method(SWITCH_CLASS, false, "dealloc", async (self) => {
-    const old = states.get(self)?.tint;
+    const gone = states.get(self);
     states.delete(self);
-    if (old) await host.release(old);
+    for (const pointer of [gone?.tint, ...HELD_KEYS.map((key) => gone?.[key])])
+      if (pointer) await host.release(pointer);
     controls.remove(self);
     await host.deallocateView(self);
   });
@@ -178,7 +183,34 @@ export function installSwitches(host: SwitchHost, controls: Controls): Switches 
         value.on,
         controls.get(pointer).enabled,
         tintCss(value.tint ? host.rgba(value.tint) : undefined),
+        tintCss(value.thumb ? host.rgba(value.thumb) : undefined),
       );
     },
   };
+}
+
+function installHeldImages(
+  host: SwitchHost,
+  state: (self: number) => SwitchState,
+  changed: (self: number) => void,
+): void {
+  for (const [key, getter] of [
+    ["thumb", "thumbTintColor"],
+    ["onImage", "onImage"],
+    ["offImage", "offImage"],
+  ] as const) {
+    host.method(SWITCH_CLASS, false, getter, (self) => state(self)[key]);
+    host.method(
+      SWITCH_CLASS,
+      false,
+      `set${getter.charAt(0).toUpperCase()}${getter.slice(1)}:`,
+      async (self, args) => {
+        const value = state(self),
+          old = value[key];
+        value[key] = args(Argument.First) ? host.retain(args(Argument.First)) : 0;
+        if (old) await host.release(old);
+        changed(self);
+      },
+    );
+  }
 }

@@ -22,6 +22,8 @@ export interface LabelState {
 export type OwnedLabelField = "text" | "font" | "color" | "shadowColor" | "highlightedColor";
 export class Labels {
   private readonly states = new Map<number, LabelState>();
+  /** Called when a label's plain text is replaced. */
+  textChanged: ((self: number) => void) | undefined;
   constructor(
     private readonly host: UIKitHost,
     private readonly fonts: Fonts,
@@ -64,6 +66,7 @@ export class Labels {
         : this.host.retain(value);
     const previous = state[field];
     state[field] = next;
+    if (field === "text") this.textChanged?.(self);
     this.changed(self);
     await this.host.release(previous);
   }

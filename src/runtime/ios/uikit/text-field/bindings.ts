@@ -2,6 +2,7 @@ import { GeometryField, floatBits, floatFromBits } from "../../abi/scalars";
 import { SYSTEM_FONT_SIZE } from "../fonts";
 import { objectResult } from "../host";
 import { FieldEditors } from "./editor";
+import { installTextFieldExtras } from "./extras";
 import { CLASS, TextFields, type TextFieldHost } from "./state";
 interface Host extends TextFieldHost {
   classNamed(name: string): number;
@@ -23,7 +24,22 @@ export function installTextFields(host: Host) {
       floatFromBits(args(GeometryField.Height)),
     ]);
   });
+  fields.selection = {
+    get: (self) => {
+      const node = editors.node(self);
+      const start = node?.selectionStart,
+        end = node?.selectionEnd;
+      return typeof start === "number" && typeof end === "number" ? [start, end] : undefined;
+    },
+    set: (self, start, end) => {
+      const node = editors.node(self);
+      if (!node) return;
+      if (node.value !== fields.get(self).text) node.value = fields.get(self).text;
+      node.setSelectionRange(start, end);
+    },
+  };
   installProperties(host, fields);
+  installTextFieldExtras(host, fields);
   // The page's own input element draws the text, so an override's call to super adds nothing.
   for (const selector of ["drawTextInRect:", "drawPlaceholderInRect:"])
     host.method(CLASS, false, selector, () => undefined);

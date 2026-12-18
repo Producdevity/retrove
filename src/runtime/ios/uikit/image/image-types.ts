@@ -50,6 +50,16 @@ export interface ImageRecord {
   source?: ImageSurface | undefined;
   pointer?: number | undefined;
   caps?: ImageCaps | undefined;
+  /** UIImageRenderingMode and UIImageResizingMode; both default to 0. */
+  renderingMode?: number | undefined;
+  resizingMode?: number | undefined;
+  /** UIEdgeInsets order: top, left, bottom, right. */
+  alignment?: readonly [number, number, number, number] | undefined;
+  /** Retained frames and seconds of an animated image. */
+  frames?: readonly number[] | undefined;
+  duration?: number | undefined;
+  /** A retained NSString. */
+  identifier?: number | undefined;
 }
 export type ImageDrawContext = Pick<
   CanvasRenderingContext2D,

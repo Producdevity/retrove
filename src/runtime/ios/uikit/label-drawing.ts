@@ -2,6 +2,8 @@ import { GeometryField, WORD_BYTES, floatFromBits } from "../abi/scalars";
 import { canvasFont, fontLineHeight, type Font, type Fonts } from "./fonts";
 import type { Labels, LabelState } from "./label-state";
 import { layoutText, TextAlignment } from "./text-layout";
+import { layoutAttributed, layoutSize, type StyledRun } from "./text/layout";
+import { drawLines, measureWith } from "./text/drawing";
 import type { Rectangle, UIKitHost } from "./host";
 import type { RasterContext } from "../../graphics/core-graphics/bitmap-context";
 
@@ -16,6 +18,7 @@ export class LabelDrawing {
     private readonly host: UIKitHost,
     private readonly labels: Labels,
     private readonly fonts: Fonts,
+    private readonly attributed: ReadonlyMap<number, StyledRun[]> = new Map(),
   ) {}
   measure(
     text: string,
@@ -70,6 +73,11 @@ export class LabelDrawing {
     const state = this.labels.get(self);
     const text = state.text ? this.host.text(state.text) : "";
     if (!text || width <= 0 || height <= 0) return;
+    const runs = this.attributed.get(self);
+    if (runs) {
+      this.drawRuns(context, text, runs, [x, y, width, height], state.lines);
+      return;
+    }
     const font = this.fittedFont(context, state, text, width);
     context.save();
     try {
@@ -119,8 +127,44 @@ export class LabelDrawing {
       context.restore();
     }
   }
-  size(self: number, width = MAX_TEXT_EXTENT, height = MAX_TEXT_EXTENT): [number, number] {
-    const state = this.labels.get(self);
+  private drawRuns(
+    context: RasterContext,
+    text: string,
+    runs: StyledRun[],
+    [x, y, width, height]: Rectangle,
+    maximumLines: number,
+  ): void {
+    const lines = layoutAttributed(text, runs, { width, maximumLines }, measureWith(context));
+    const [, total] = layoutSize(lines);
+    context.save();
+    try {
+      context.beginPath();
+      context.rect(x, y, width, height);
+      context.clip();
+      drawLines(context, lines, x, y + Math.max(0, (height - total) / HALF), width);
+    } finally {
+      context.restore();
+    }
+  }
+  size(
+    self: number,
+    width = MAX_TEXT_EXTENT,
+    height = MAX_TEXT_EXTENT,
+    lines?: number,
+  ): [number, number] {
+    const state = { ...this.labels.get(self) };
+    if (lines !== undefined) state.lines = lines;
+    const runs = this.attributed.get(self);
+    if (runs) {
+      const lines = layoutAttributed(
+        state.text ? this.host.text(state.text) : "",
+        runs,
+        { width, maximumLines: state.lines },
+        measureWith(this.measurementContext()),
+      );
+      const [measured, total] = layoutSize(lines);
+      return [Math.min(width, measured), Math.min(height, total)];
+    }
     return this.measure(
       state.text ? this.host.text(state.text) : "",
       this.fonts.get(state.font),

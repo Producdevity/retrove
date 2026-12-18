@@ -4,7 +4,12 @@ import { defaultFont, type Fonts } from "./fonts";
 import type { Labels, OwnedLabelField } from "./label-state";
 import { LineBreak } from "./text-layout";
 import type { UIKitHost } from "./host";
+import { installTextViewActions } from "./text-view-actions";
+import { installTextViewTraits, newTraits, type TextViewTraits } from "./text-view-traits";
 
+export interface LabelHost extends UIKitHost {
+  selector(name: string): number;
+}
 const CLASS = "UITextView";
 const SUPERCLASS = "UIScrollView";
 /** UITextView's default font is 12-point Helvetica. */
@@ -15,6 +20,7 @@ interface TextViewState {
   detectors: number;
   keyboard: number;
   returnKey: number;
+  traits: TextViewTraits;
 }
 
 interface TextViews {
@@ -27,7 +33,14 @@ function textViewStates(host: UIKitHost, labels: Labels, fonts: Fonts): TextView
   const state = (self: number): TextViewState => {
     let value = states.get(self);
     if (!value) {
-      value = { editable: true, delegate: 0, detectors: 0, keyboard: 0, returnKey: 0 };
+      value = {
+        editable: true,
+        delegate: 0,
+        detectors: 0,
+        keyboard: 0,
+        returnKey: 0,
+        traits: newTraits(),
+      };
       states.set(self, value);
       const label = labels.get(self);
       label.lines = 0;
@@ -101,7 +114,7 @@ function installTextProperties(host: UIKitHost, labels: Labels, views: TextViews
  * offered yet: it never becomes first responder, so no keyboard appears.
  */
 export function installTextViews(
-  host: UIKitHost,
+  host: LabelHost,
   labels: Labels,
   fonts: Fonts,
   scrollDealloc: (self: number) => unknown,
@@ -122,12 +135,23 @@ export function installTextViews(
     ]);
   });
   installTextProperties(host, labels, views);
+  installTextViewTraits(
+    host,
+    (self) => views.state(self).traits,
+    (self) => {
+      const text = labels.get(self).text;
+      return text ? host.text(text).length : 0;
+    },
+  );
+  installTextViewActions(host, labels, (self) => views.state(self));
   host.method(CLASS, false, "scrollRangeToVisible:", () => undefined);
   host.method(CLASS, false, "canBecomeFirstResponder", () => 0);
   host.method(CLASS, false, "becomeFirstResponder", () => 0);
   host.method(CLASS, false, "isFirstResponder", () => 0);
   host.method(CLASS, false, "resignFirstResponder", () => 1);
   host.method(CLASS, false, "dealloc", async (self) => {
+    for (const pointer of Object.values(views.state(self).traits.objects))
+      await host.release(pointer);
     views.forget(self);
     await labels.release(self);
     await scrollDealloc(self);

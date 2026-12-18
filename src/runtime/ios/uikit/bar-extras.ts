@@ -12,6 +12,9 @@ const TAB_CONTROLLER = "UITabBarController";
 const TAB_BAR = "UITabBar";
 const TAB_ITEM = "UITabBarItem";
 const BAR_BUTTON = "UIBarButtonItem";
+const TOOLBAR = "UIToolbar";
+const SEGMENTED = "UISegmentedControl";
+const IMAGE_VIEW = "UIImageView";
 const YES = 1;
 const NIL = 0;
 const OFFSET_FIELDS = 2;
@@ -65,6 +68,12 @@ const ROWS: Readonly<Record<string, readonly StoredRow[]>> = {
     ...BAR_ITEM_ROWS,
   ],
   [BAR_BUTTON]: [{ kind: "object", name: "possibleTitles" }, ...BAR_ITEM_ROWS],
+  [TOOLBAR]: [
+    { kind: "object", name: "barTintColor" },
+    { kind: "word", name: "delegate" },
+  ],
+  [SEGMENTED]: [{ kind: "word", name: "apportionsSegmentWidthsByContent" }],
+  [IMAGE_VIEW]: [{ kind: "object", name: "highlightedAnimationImages", copy: true }],
 };
 /** Objects keyed by the arguments that follow the value: [getter, setter, how many key words]. */
 const KEYED_OBJECTS: Readonly<Record<string, readonly (readonly [string, string, number])[]>> = {
@@ -77,6 +86,23 @@ const KEYED_OBJECTS: Readonly<Record<string, readonly (readonly [string, string,
     ],
   ],
   [TAB_ITEM]: [["titleTextAttributesForState:", "setTitleTextAttributes:forState:", Keys.One]],
+  [TOOLBAR]: [
+    [
+      "backgroundImageForToolbarPosition:barMetrics:",
+      "setBackgroundImage:forToolbarPosition:barMetrics:",
+      Keys.Two,
+    ],
+    ["shadowImageForToolbarPosition:", "setShadowImage:forToolbarPosition:", Keys.One],
+  ],
+  [SEGMENTED]: [
+    ["titleTextAttributesForState:", "setTitleTextAttributes:forState:", Keys.One],
+    ["backgroundImageForState:barMetrics:", "setBackgroundImage:forState:barMetrics:", Keys.Two],
+    [
+      "dividerImageForLeftSegmentState:rightSegmentState:barMetrics:",
+      "setDividerImage:forLeftSegmentState:rightSegmentState:barMetrics:",
+      Keys.Three,
+    ],
+  ],
   [BAR_BUTTON]: [
     ["titleTextAttributesForState:", "setTitleTextAttributes:forState:", Keys.One],
     ["backgroundImageForState:barMetrics:", "setBackgroundImage:forState:barMetrics:", Keys.Two],
@@ -111,13 +137,27 @@ const KEYED_FLOATS: Readonly<Record<string, readonly (readonly [string, string])
     ],
   ],
 };
-/** Metric-keyed UIOffsets: getter and setter. */
-const KEYED_OFFSETS: readonly (readonly [string, string])[] = [
-  ["titlePositionAdjustmentForBarMetrics:", "setTitlePositionAdjustment:forBarMetrics:"],
+/** Keyed pairs of floats, UIOffset or CGSize: class, getter, setter and how many key words follow. */
+const KEYED_OFFSETS: readonly (readonly [string, string, string, number])[] = [
   [
+    BAR_BUTTON,
+    "titlePositionAdjustmentForBarMetrics:",
+    "setTitlePositionAdjustment:forBarMetrics:",
+    Keys.One,
+  ],
+  [
+    BAR_BUTTON,
     "backButtonTitlePositionAdjustmentForBarMetrics:",
     "setBackButtonTitlePositionAdjustment:forBarMetrics:",
+    Keys.One,
   ],
+  [
+    SEGMENTED,
+    "contentPositionAdjustmentForSegmentType:barMetrics:",
+    "setContentPositionAdjustment:forSegmentType:barMetrics:",
+    Keys.Two,
+  ],
+  [SEGMENTED, "contentOffsetForSegmentAtIndex:", "setContentOffset:forSegmentAtIndex:", Keys.One],
 ];
 
 /** Bars, bar items and tab bars: what an app sets is kept, and nothing draws it. */
@@ -158,20 +198,20 @@ function installKeyed(ctx: UiContext): void {
         stored.set(self, key(getter, args, Argument.Second, 1), args(Argument.First));
       });
     }
-  for (const [getter, setter] of KEYED_OFFSETS) {
+  for (const [className, getter, setter, keys] of KEYED_OFFSETS) {
     method(
-      BAR_BUTTON,
+      className,
       false,
       getter,
       structureMethod((self, args, out) => {
         stored
-          .floats(self, key(getter, args, 0, 1), [0, 0])
+          .floats(self, key(getter, args, 0, keys), [0, 0])
           .forEach((value, index) => ctx.write(out + index * WORD_BYTES, floatBits(value)));
       }),
     );
-    method(BAR_BUTTON, false, setter, (self, args) => {
+    method(className, false, setter, (self, args) => {
       const offset = [Argument.First, Argument.Second].map((index) => floatFromBits(args(index)));
-      stored.set(self, key(getter, args, OFFSET_FIELDS, 1), offset);
+      stored.set(self, key(getter, args, OFFSET_FIELDS, keys), offset);
     });
   }
 }
@@ -193,6 +233,10 @@ function installNavigationExtras(ctx: UiContext): void {
   });
   method(TAB_CONTROLLER, false, "moreNavigationController", () => NIL);
   method(BAR, false, "barPosition", () => NIL);
+  method(TOOLBAR, false, "barPosition", async (self) => {
+    const delegate = stored.get(self, "delegate");
+    return delegate ? Number(await send(delegate, "positionForBar:", [self], true)) : NIL;
+  });
   method(TAB_BAR, false, "isCustomizing", () => NIL);
   method(TAB_BAR, false, "beginCustomizingItems:", () => undefined);
   method(TAB_BAR, false, "endCustomizingAnimated:", () => NIL);

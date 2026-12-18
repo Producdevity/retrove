@@ -1,8 +1,8 @@
-import { GeometryField } from "../abi/scalars";
+import { GeometryField, floatBits } from "../abi/scalars";
 import { objectResult, UIKitClass } from "./host";
 import type { ControlHost, Controls } from "./control-host";
 import { ControlState } from "./control-actions";
-import { buttonLayout, type Insets, inset } from "./button-layout";
+import { buttonLayout, type Frame, type Insets, inset } from "./button-layout";
 import { TextAlignment } from "./text-layout";
 
 const TITLE_PADDING = 12;
@@ -19,17 +19,29 @@ export interface Appearance {
   image: number;
   background: number;
   shadow: number;
+  attributed: number;
 }
 export type AppearanceField = keyof Appearance;
-const EMPTY_APPEARANCE: Appearance = { title: 0, color: 0, image: 0, background: 0, shadow: 0 };
+const EMPTY_APPEARANCE: Appearance = {
+  title: 0,
+  color: 0,
+  image: 0,
+  background: 0,
+  shadow: 0,
+  attributed: 0,
+};
 const APPEARANCE_FIELDS: readonly AppearanceField[] = [
   "title",
   "color",
   "image",
   "background",
   "shadow",
+  "attributed",
 ];
 export type InsetField = "content" | "title" | "image";
+/** UIButtonTypeRoundedRect. */
+export const ROUNDED_RECT = 1;
+
 export interface ButtonState {
   readonly label: number;
   readonly image: number;
@@ -40,6 +52,10 @@ export interface ButtonState {
   adjustsHighlighted: boolean;
   adjustsDisabled: boolean;
   showsTouch: boolean;
+  /** Undefined until set; rounded rectangle buttons reverse by default. */
+  reversesShadow: boolean | undefined;
+  shadowOffset: [number, number] | undefined;
+  appliedAttributed: number;
 }
 export class Buttons {
   private readonly states = new Map<number, Promise<ButtonState>>();
@@ -75,6 +91,9 @@ export class Buttons {
       adjustsHighlighted: true,
       adjustsDisabled: true,
       showsTouch: false,
+      reversesShadow: undefined,
+      shadowOffset: undefined,
+      appliedAttributed: 0,
       insets: { content: [0, 0, 0, 0], title: [0, 0, 0, 0], image: [0, 0, 0, 0] },
       styles: new Map([
         [ControlState.Normal, { ...EMPTY_APPEARANCE, color: this.host.retain(white) }],
@@ -100,7 +119,7 @@ export class Buttons {
     const state = await this.get(self);
     const style = state.styles.get(flags) ?? { ...EMPTY_APPEARANCE };
     const replacement =
-      field === "title" && pointer
+      (field === "title" || field === "attributed") && pointer
         ? objectResult(await this.host.send(pointer, "copy"))
         : this.host.retain(pointer);
     const previous = style[field];
@@ -112,6 +131,7 @@ export class Buttons {
   private async refresh(self: number): Promise<ButtonState> {
     const state = await this.get(self),
       flags = this.controls.flags(self);
+    const attributed = this.appearance(state, "attributed", flags, true);
     for (const [pointer, field, getter, setter] of [
       [state.label, "title", "text", "setText:"],
       [state.label, "color", "textColor", "setTextColor:"],
@@ -120,9 +140,19 @@ export class Buttons {
       [state.background, "background", "image", "setImage:"],
     ] as const) {
       const value = this.appearance(state, field, flags, true);
+      if (field === "title" && attributed) continue;
       if (value !== (await this.host.send(pointer, getter)))
         await this.host.send(pointer, setter, [value]);
     }
+    if (attributed !== state.appliedAttributed) {
+      state.appliedAttributed = attributed;
+      if (attributed) await this.host.send(state.label, "setAttributedText:", [attributed]);
+      else
+        await this.host.send(state.label, "setText:", [
+          this.appearance(state, "title", flags, true),
+        ]);
+    }
+    await this.applyShadow(state, flags);
     for (const [pointer, field] of [
       [state.image, "image"],
       [state.background, "background"],
@@ -144,17 +174,29 @@ export class Buttons {
     }
     return state;
   }
-  async layout(self: number): Promise<void> {
-    const state = await this.refresh(self);
-    const { insets } = state,
+  private async applyShadow(state: ButtonState, flags: number): Promise<void> {
+    if (!state.shadowOffset) return;
+    const sign =
+      (state.reversesShadow ?? state.kind === ROUNDED_RECT) && flags & ControlState.Highlighted
+        ? -1
+        : 1;
+    await this.host.send(
+      state.label,
+      "setShadowOffset:",
+      state.shadowOffset.map((value) => floatBits(value * sign)),
+    );
+  }
+  async frames(self: number, content: Frame): Promise<{ image: Frame; title: Frame }> {
+    const state = await this.get(self),
+      { insets } = state,
       { horizontalAlignment, verticalAlignment } = this.controls.get(self),
       flags = this.controls.flags(self);
-    const bounds = this.host.view(self).bounds,
-      content = inset(bounds, insets.content),
-      image = this.host.imageSize(this.appearance(state, "image", flags, true));
+    const image = this.host.imageSize(this.appearance(state, "image", flags, true));
     const titleWidth = Math.max(0, inset(content, insets.title)[GeometryField.Width] - image[0]),
-      title = this.appearance(state, "title", flags, true);
-    const frames = buttonLayout({
+      title =
+        this.appearance(state, "title", flags, true) ||
+        this.appearance(state, "attributed", flags, true);
+    return buttonLayout({
       content,
       image,
       title: title ? this.host.labelSize(state.label, titleWidth) : [0, 0],
@@ -163,6 +205,11 @@ export class Buttons {
       horizontal: horizontalAlignment,
       vertical: verticalAlignment,
     });
+  }
+  async layout(self: number): Promise<void> {
+    const state = await this.refresh(self);
+    const bounds = this.host.view(self).bounds;
+    const frames = await this.frames(self, inset(bounds, state.insets.content));
     this.host.setFrame(state.background, [...bounds]);
     this.host.setFrame(state.image, frames.image);
     this.host.setFrame(state.label, frames.title);
@@ -176,7 +223,9 @@ export class Buttons {
     const [backgroundWidth, backgroundHeight] = this.host.imageSize(
       this.appearance(state, "background", flags, true),
     );
-    const title = this.appearance(state, "title", flags, true);
+    const title =
+      this.appearance(state, "title", flags, true) ||
+      this.appearance(state, "attributed", flags, true);
     const [textWidth, textHeight] = title ? this.host.labelSize(state.label) : [0, 0];
     return [
       Math.max(imageWidth + (title ? textWidth + TITLE_PADDING : 0), backgroundWidth),

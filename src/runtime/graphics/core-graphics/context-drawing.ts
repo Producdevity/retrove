@@ -14,10 +14,10 @@ const ARC_TO_FLOATS = 5;
 const CURVE_FLOATS = 6;
 /** CGContextAddLines and CGContextStrokeLineSegments take (context, points, count). */
 const Points = { Address: 1, Count: 2 } as const;
-const CAPS = ["butt", "round", "square"] as const;
-const JOINS = ["miter", "round", "bevel"] as const;
+export const CAPS = ["butt", "round", "square"] as const;
+export const JOINS = ["miter", "round", "bevel"] as const;
 /** CGBlendMode in order, from kCGBlendModeNormal (0) to kCGBlendModePlusLighter (27). */
-const BLENDS: readonly GlobalCompositeOperation[] = [
+export const BLENDS: readonly GlobalCompositeOperation[] = [
   "source-over",
   "multiply",
   "screen",

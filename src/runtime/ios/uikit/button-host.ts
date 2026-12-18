@@ -3,6 +3,7 @@ import { floatFromBits, floatBits, GeometryField, WORD_BYTES } from "../abi/scal
 import { CONTROL_CLASS, type Controls } from "./control-host";
 import { structureMethod, objectResult } from "./host";
 import { Buttons, type ButtonHost } from "./button-state";
+import { installButtonExtras } from "./button-extras";
 const BUTTON_CLASS = "UIButton";
 /** The fourth UIEdgeInsets float; the struct is passed by value as four words. */
 const INSET_RIGHT = 3;
@@ -11,6 +12,7 @@ export function installButtons(host: ButtonHost, controls: Controls): void {
   const buttons = new Buttons(host, controls);
   installImageAdjustments(host, buttons, controls);
   installInsets(host, buttons, controls);
+  installButtonExtras(host, buttons, controls);
   host.method(BUTTON_CLASS, true, "buttonWithType:", async (klass, args) => {
     const pointer = objectResult(await host.send(host.alloc(klass), "init"));
     if (!pointer) return 0;
@@ -57,6 +59,10 @@ export function installButtons(host: ButtonHost, controls: Controls): void {
   host.method(BUTTON_CLASS, false, "imageView", async (self) => (await buttons.get(self)).image);
   host.method(BUTTON_CLASS, false, "layoutSubviews", (self) => buttons.layout(self));
   host.method(BUTTON_CLASS, false, "dealloc", (self) => buttons.destroy(self));
+  installAppearance(host, buttons, controls);
+}
+
+function installAppearance(host: ButtonHost, buttons: Buttons, controls: Controls): void {
   for (const [field, setter, getter, current] of [
     ["title", "setTitle:forState:", "titleForState:", "currentTitle"],
     ["color", "setTitleColor:forState:", "titleColorForState:", "currentTitleColor"],
@@ -65,6 +71,12 @@ export function installButtons(host: ButtonHost, controls: Controls): void {
       "setTitleShadowColor:forState:",
       "titleShadowColorForState:",
       "currentTitleShadowColor",
+    ],
+    [
+      "attributed",
+      "setAttributedTitle:forState:",
+      "attributedTitleForState:",
+      "currentAttributedTitle",
     ],
     ["image", "setImage:forState:", "imageForState:", "currentImage"],
     [
@@ -133,10 +145,6 @@ function installImageAdjustments(host: ButtonHost, buttons: Buttons, controls: C
 
 /** UIButton properties that older apps set on the button and that belong to its title label. */
 function installTitleForwards(host: ButtonHost, buttons: Buttons): void {
-  host.method(BUTTON_CLASS, false, "setTitleShadowOffset:", async (self, args) => {
-    const { label } = await buttons.get(self);
-    await host.send(label, "setShadowOffset:", [args(Argument.First), args(Argument.Second)]);
-  });
   for (const [getter, setter] of [
     ["font", "setFont:"],
     ["lineBreakMode", "setLineBreakMode:"],

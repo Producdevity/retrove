@@ -42,6 +42,14 @@ export class ControlActions {
       if (!action.events) this.actions.splice(index, 1);
     }
   }
+  targets(): number[] {
+    return [...new Set(this.actions.map((action) => action.target))];
+  }
+  selectors(target: number, events: number): number[] {
+    return this.actions
+      .filter((action) => action.target === target && (action.events & events) !== 0)
+      .map((action) => action.selector);
+  }
   get events(): number {
     return this.actions.reduce((events, action) => events | action.events, 0);
   }

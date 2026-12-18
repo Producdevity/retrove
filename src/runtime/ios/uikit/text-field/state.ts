@@ -1,4 +1,4 @@
-import type { UIKitHost } from "../host";
+import { objectResult, type UIKitHost } from "../host";
 import type { Font } from "../fonts";
 export const CLASS = "UITextField";
 export interface Field {
@@ -19,7 +19,24 @@ export interface Field {
   clearsOnBegin: boolean;
   automaticReturn: boolean;
   editing: boolean;
+  clearButtonMode: number;
+  leftViewMode: number;
+  rightViewMode: number;
+  keyboardAppearance: number;
+  spellChecking: number;
+  objects: Record<ObjectKey, number>;
 }
+export const OBJECT_KEYS = [
+  "leftView",
+  "rightView",
+  "background",
+  "disabledBackground",
+  "inputView",
+  "inputAccessoryView",
+  "attributedText",
+  "attributedPlaceholder",
+] as const;
+export type ObjectKey = (typeof OBJECT_KEYS)[number];
 export interface TextFieldHost extends UIKitHost {
   readonly mount?: HTMLElement;
   selector(value: string): number;
@@ -28,8 +45,14 @@ export interface TextFieldHost extends UIKitHost {
   enabled(pointer: number): boolean;
   dispatch(pointer: number, events: number): Promise<void>;
 }
+/** The page input's selection; the field model itself has no caret. */
+export interface FieldSelection {
+  get(self: number): readonly [number, number] | undefined;
+  set(self: number, start: number, end: number): void;
+}
 export class TextFields {
   readonly fields = new Map<number, Field>();
+  selection: FieldSelection | undefined;
   constructor(readonly host: TextFieldHost) {}
   get(self: number): Field {
     let value = this.fields.get(self);
@@ -52,6 +75,21 @@ export class TextFields {
         clearsOnBegin: false,
         automaticReturn: false,
         editing: false,
+        clearButtonMode: 0,
+        leftViewMode: 0,
+        rightViewMode: 0,
+        keyboardAppearance: 0,
+        spellChecking: 0,
+        objects: {
+          leftView: 0,
+          rightView: 0,
+          background: 0,
+          disabledBackground: 0,
+          inputView: 0,
+          inputAccessoryView: 0,
+          attributedText: 0,
+          attributedPlaceholder: 0,
+        },
       };
       this.fields.set(self, value);
     }
@@ -76,10 +114,20 @@ export class TextFields {
     value[key] = this.host.retain(pointer);
     await this.host.release(old);
   }
+  async post(self: number, name: string): Promise<void> {
+    const center = objectResult(
+      await this.host.send(
+        this.host.hostClass("NSNotificationCenter", "NSObject"),
+        "defaultCenter",
+      ),
+    );
+    await this.host.send(center, "postNotificationName:object:", [this.host.string(name), self]);
+  }
   async destroy(self: number): Promise<void> {
     const value = this.fields.get(self);
     this.fields.delete(self);
     if (value) {
+      for (const pointer of Object.values(value.objects)) await this.host.release(pointer);
       await this.host.release(value.font);
       await this.host.release(value.color);
     }

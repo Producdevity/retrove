@@ -3,6 +3,7 @@ import { callImplementation } from "../../objc/registrars";
 import { structureMethod, UIKitClass } from "../host";
 import { stretchableCaps } from "./caps";
 import { installImageInitializers } from "./initializers";
+import { installImageExtras, releaseImageExtras } from "./image-extras";
 import { UIImageClass, type ImagesHost } from "./image-types";
 import type { ImageStore } from "./image-store";
 
@@ -135,8 +136,10 @@ function installImageProperties(host: ImagesHost, store: ImageStore): void {
     return record.pointer;
   });
   method(image, false, "dealloc", async (self) => {
-    const pointer = store.images.get(self)?.pointer;
+    const record = store.images.get(self),
+      pointer = record?.pointer;
     if (pointer !== undefined) await store.coreGraphics()?.release(pointer);
+    if (record) await releaseImageExtras(host, record);
     store.images.delete(self);
     const base = host.lookup(host.names.get(UIKitClass.Object) ?? 0, "dealloc");
     if (typeof base === "function") await callImplementation(base, self, NO_ARGUMENTS);
@@ -173,4 +176,5 @@ export function installImageMethods(host: ImagesHost, store: ImageStore): void {
   installCGInitializers(host, store);
   installImageDrawing(host, store);
   installImageProperties(host, store);
+  installImageExtras(host, store);
 }

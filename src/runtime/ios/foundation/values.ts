@@ -15,6 +15,8 @@ const STRUCTURES = [
   ["CGAffineTransform", "{CGAffineTransform=ffffff}"],
   ["CATransform3D", "{CATransform3D=ffffffffffffffff}"],
   ["UIEdgeInsets", "{UIEdgeInsets=ffff}"],
+  ["UIOffset", "{UIOffset=ff}"],
+  ["CGVector", "{CGVector=ff}"],
 ] as const;
 const RANGE = ["valueWithRange:", "rangeValue", "{_NSRange=II}"] as const;
 
