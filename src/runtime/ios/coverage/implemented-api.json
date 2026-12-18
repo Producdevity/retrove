@@ -278,7 +278,7 @@
     },
     "NSArray": {
       "parent": "NSObject",
-      "instance": "addObserver:forKeyPath:options:context: addObserver:toObjectsAtIndexes:forKeyPath:options:context: arrayByAddingObject: arrayByAddingObjectsFromArray: componentsJoinedByString: containsObject: copy copyWithZone: count countByEnumeratingWithState:objects:count: dealloc enumerateObjectsUsingBlock: filteredArrayUsingPredicate: firstObject indexOfObject: indexOfObject:inRange: indexOfObjectIdenticalTo: initWithArray: initWithArray:copyItems: initWithContentsOfFile: initWithContentsOfURL: initWithObjects: isEqual: isEqualToArray: lastObject makeObjectsPerformSelector: makeObjectsPerformSelector:withObject: mutableCopy mutableCopyWithZone: objectAtIndex: objectAtIndexedSubscript: objectEnumerator removeObserver:forKeyPath: removeObserver:forKeyPath:context: removeObserver:fromObjectsAtIndexes:forKeyPath: removeObserver:fromObjectsAtIndexes:forKeyPath:context: reverseObjectEnumerator setValue:forKey: sortedArrayUsingComparator: sortedArrayUsingFunction:context: sortedArrayUsingFunction:context:hint: sortedArrayUsingSelector: subarrayWithRange: valueForKey: writeToFile:atomically: writeToURL:atomically:",
+      "instance": "addObserver:forKeyPath:options:context: addObserver:toObjectsAtIndexes:forKeyPath:options:context: arrayByAddingObject: arrayByAddingObjectsFromArray: componentsJoinedByString: containsObject: copy copyWithZone: count countByEnumeratingWithState:objects:count: dealloc descriptionWithLocale: descriptionWithLocale:indent: enumerateObjectsAtIndexes:options:usingBlock: enumerateObjectsUsingBlock: enumerateObjectsWithOptions:usingBlock: filteredArrayUsingPredicate: firstObject firstObjectCommonWithArray: getObjects: getObjects:range: indexOfObject: indexOfObject:inRange: indexOfObject:inSortedRange:options:usingComparator: indexOfObjectAtIndexes:options:passingTest: indexOfObjectIdenticalTo: indexOfObjectIdenticalTo:inRange: indexOfObjectPassingTest: indexOfObjectWithOptions:passingTest: indexesOfObjectsAtIndexes:options:passingTest: indexesOfObjectsPassingTest: indexesOfObjectsWithOptions:passingTest: initWithArray: initWithArray:copyItems: initWithContentsOfFile: initWithContentsOfURL: initWithObjects: initWithObjects:count: isEqual: isEqualToArray: lastObject makeObjectsPerformSelector: makeObjectsPerformSelector:withObject: mutableCopy mutableCopyWithZone: objectAtIndex: objectAtIndexedSubscript: objectEnumerator objectsAtIndexes: pathsMatchingExtensions: removeObserver:forKeyPath: removeObserver:forKeyPath:context: removeObserver:fromObjectsAtIndexes:forKeyPath: removeObserver:fromObjectsAtIndexes:forKeyPath:context: reverseObjectEnumerator setValue:forKey: sortedArrayUsingComparator: sortedArrayUsingDescriptors: sortedArrayUsingFunction:context: sortedArrayUsingFunction:context:hint: sortedArrayUsingSelector: sortedArrayWithOptions:usingComparator: subarrayWithRange: valueForKey: writeToFile:atomically: writeToURL:atomically:",
       "class": "array arrayWithArray: arrayWithContentsOfFile: arrayWithContentsOfURL: arrayWithObject: arrayWithObjects: arrayWithObjects:count:"
     },
     "NSAssertionHandler": {
@@ -313,8 +313,8 @@
     },
     "NSCharacterSet": {
       "parent": "NSObject",
-      "instance": "characterIsMember: copy copyWithZone: dealloc init invertedSet longCharacterIsMember: mutableCopy mutableCopyWithZone:",
-      "class": "alphanumericCharacterSet characterSetWithCharactersInString: characterSetWithRange: controlCharacterSet decimalDigitCharacterSet letterCharacterSet newlineCharacterSet punctuationCharacterSet whitespaceAndNewlineCharacterSet whitespaceCharacterSet"
+      "instance": "characterIsMember: copy copyWithZone: dealloc hasMemberInPlane: init invertedSet isSupersetOfSet: longCharacterIsMember: mutableCopy mutableCopyWithZone:",
+      "class": "URLFragmentAllowedCharacterSet URLHostAllowedCharacterSet URLPasswordAllowedCharacterSet URLPathAllowedCharacterSet URLQueryAllowedCharacterSet URLUserAllowedCharacterSet alphanumericCharacterSet capitalizedLetterCharacterSet characterSetWithCharactersInString: characterSetWithRange: controlCharacterSet decimalDigitCharacterSet decomposableCharacterSet illegalCharacterSet letterCharacterSet lowercaseLetterCharacterSet newlineCharacterSet nonBaseCharacterSet punctuationCharacterSet symbolCharacterSet uppercaseLetterCharacterSet whitespaceAndNewlineCharacterSet whitespaceCharacterSet"
     },
     "NSCoder": {
       "parent": "NSObject",
@@ -338,8 +338,8 @@
     },
     "NSData": {
       "parent": "NSObject",
-      "instance": "bytes copy copyWithZone: getBytes: getBytes:length: getBytes:range: initWithBytes:length: initWithBytesNoCopy:length: initWithBytesNoCopy:length:freeWhenDone: initWithContentsOfFile: initWithContentsOfMappedFile: initWithContentsOfURL: initWithContentsOfURL:options:error: initWithData: length mutableCopy mutableCopyWithZone: subdataWithRange: writeToFile:atomically: writeToFile:options:error: writeToURL:atomically:",
-      "class": "data dataWithBytes:length: dataWithBytesNoCopy:length: dataWithBytesNoCopy:length:freeWhenDone: dataWithContentsOfFile: dataWithContentsOfMappedFile: dataWithContentsOfURL: dataWithContentsOfURL:options:error: dataWithData:"
+      "instance": "base64EncodedDataWithOptions: base64EncodedStringWithOptions: base64Encoding bytes copy copyWithZone: enumerateByteRangesUsingBlock: getBytes: getBytes:length: getBytes:range: hash initWithBase64EncodedData:options: initWithBase64EncodedString:options: initWithBase64Encoding: initWithBytes:length: initWithBytesNoCopy:length: initWithBytesNoCopy:length:deallocator: initWithBytesNoCopy:length:freeWhenDone: initWithContentsOfFile: initWithContentsOfFile:options:error: initWithContentsOfMappedFile: initWithContentsOfURL: initWithContentsOfURL:options:error: initWithData: isEqual: isEqualToData: length mutableCopy mutableCopyWithZone: rangeOfData:options:range: subdataWithRange: writeToFile:atomically: writeToFile:options:error: writeToURL:atomically: writeToURL:options:error:",
+      "class": "data dataWithBytes:length: dataWithBytesNoCopy:length: dataWithBytesNoCopy:length:freeWhenDone: dataWithContentsOfFile: dataWithContentsOfFile:options:error: dataWithContentsOfMappedFile: dataWithContentsOfURL: dataWithContentsOfURL:options:error: dataWithData:"
     },
     "NSDate": {
       "parent": "NSObject",
@@ -363,7 +363,7 @@
     },
     "NSDictionary": {
       "parent": "NSObject",
-      "instance": "allKeys allKeysForObject: allValues copy copyWithZone: count countByEnumeratingWithState:objects:count: dealloc enumerateKeysAndObjectsUsingBlock: fileCreationDate fileModificationDate filePosixPermissions fileSize fileType initWithContentsOfFile: initWithContentsOfURL: initWithDictionary: initWithDictionary:copyItems: initWithObjectsAndKeys: isEqual: isEqualToDictionary: keyEnumerator keysOfEntriesPassingTest: keysSortedByValueUsingComparator: keysSortedByValueUsingSelector: mutableCopy mutableCopyWithZone: objectEnumerator objectForKey: objectForKeyedSubscript: objectsForKeys:notFoundMarker: valueForKey: writeToFile:atomically: writeToURL:atomically:",
+      "instance": "allKeys allKeysForObject: allValues copy copyWithZone: count countByEnumeratingWithState:objects:count: dealloc descriptionInStringsFileFormat descriptionWithLocale: descriptionWithLocale:indent: enumerateKeysAndObjectsUsingBlock: enumerateKeysAndObjectsWithOptions:usingBlock: fileCreationDate fileModificationDate filePosixPermissions fileSize fileType getObjects:andKeys: getObjects:andKeys:count: initWithContentsOfFile: initWithContentsOfURL: initWithDictionary: initWithDictionary:copyItems: initWithObjects:forKeys: initWithObjects:forKeys:count: initWithObjectsAndKeys: isEqual: isEqualToDictionary: keyEnumerator keysOfEntriesPassingTest: keysOfEntriesWithOptions:passingTest: keysSortedByValueUsingComparator: keysSortedByValueUsingSelector: keysSortedByValueWithOptions:usingComparator: mutableCopy mutableCopyWithZone: objectEnumerator objectForKey: objectForKeyedSubscript: objectsForKeys:notFoundMarker: valueForKey: writeToFile:atomically: writeToURL:atomically:",
       "class": "dictionary dictionaryWithContentsOfFile: dictionaryWithContentsOfURL: dictionaryWithDictionary: dictionaryWithObject:forKey: dictionaryWithObjects:forKeys: dictionaryWithObjects:forKeys:count: dictionaryWithObjectsAndKeys:"
     },
     "NSDirectoryEnumerator": {
@@ -373,7 +373,7 @@
     },
     "NSEnumerator": {
       "parent": "NSObject",
-      "instance": "countByEnumeratingWithState:objects:count: dealloc nextObject",
+      "instance": "allObjects countByEnumeratingWithState:objects:count: dealloc nextObject",
       "class": ""
     },
     "NSError": {
@@ -423,7 +423,7 @@
     },
     "NSIndexSet": {
       "parent": "NSObject",
-      "instance": "containsIndex: copyWithZone: count dealloc firstIndex indexGreaterThanIndex: indexLessThanIndex: init initWithIndex: initWithIndexesInRange: isEqualToIndexSet: lastIndex mutableCopyWithZone:",
+      "instance": "containsIndex: containsIndexes: containsIndexesInRange: copyWithZone: count countOfIndexesInRange: dealloc description enumerateIndexesInRange:options:usingBlock: enumerateIndexesUsingBlock: enumerateIndexesWithOptions:usingBlock: enumerateRangesInRange:options:usingBlock: enumerateRangesUsingBlock: enumerateRangesWithOptions:usingBlock: firstIndex getIndexes:maxCount:inIndexRange: hash indexGreaterThanIndex: indexGreaterThanOrEqualToIndex: indexInRange:options:passingTest: indexLessThanIndex: indexLessThanOrEqualToIndex: indexPassingTest: indexWithOptions:passingTest: indexesInRange:options:passingTest: indexesPassingTest: indexesWithOptions:passingTest: init initWithIndex: initWithIndexSet: initWithIndexesInRange: intersectsIndexesInRange: isEqual: isEqualToIndexSet: lastIndex mutableCopyWithZone:",
       "class": "indexSet indexSetWithIndex: indexSetWithIndexesInRange:"
     },
     "NSInputStream": {
@@ -483,7 +483,7 @@
     },
     "NSMutableArray": {
       "parent": "NSArray",
-      "instance": "addObject: addObjectsFromArray: exchangeObjectAtIndex:withObjectAtIndex: filterUsingPredicate: initWithCapacity: insertObject:atIndex: removeAllObjects removeLastObject removeObject: removeObjectAtIndex: removeObjectsInArray: removeObjectsInRange: replaceObjectAtIndex:withObject: setArray: setObject:atIndex: setObject:atIndexedSubscript: sortUsingComparator: sortUsingFunction:context: sortUsingSelector:",
+      "instance": "addObject: addObjectsFromArray: exchangeObjectAtIndex:withObjectAtIndex: filterUsingPredicate: initWithCapacity: insertObject:atIndex: insertObjects:atIndexes: removeAllObjects removeLastObject removeObject: removeObject:inRange: removeObjectAtIndex: removeObjectIdenticalTo: removeObjectIdenticalTo:inRange: removeObjectsAtIndexes: removeObjectsFromIndices:numIndices: removeObjectsInArray: removeObjectsInRange: replaceObjectAtIndex:withObject: replaceObjectsAtIndexes:withObjects: replaceObjectsInRange:withObjectsFromArray: replaceObjectsInRange:withObjectsFromArray:range: setArray: setObject:atIndex: setObject:atIndexedSubscript: sortUsingComparator: sortUsingDescriptors: sortUsingFunction:context: sortUsingSelector: sortWithOptions:usingComparator:",
       "class": "arrayWithCapacity:"
     },
     "NSMutableCharacterSet": {
@@ -493,7 +493,7 @@
     },
     "NSMutableData": {
       "parent": "NSData",
-      "instance": "appendBytes:length: appendData: copy copyWithZone: increaseLengthBy: initWithCapacity: initWithLength: mutableBytes replaceBytesInRange:withBytes: replaceBytesInRange:withBytes:length: setLength:",
+      "instance": "appendBytes:length: appendData: copy copyWithZone: increaseLengthBy: initWithCapacity: initWithLength: mutableBytes replaceBytesInRange:withBytes: replaceBytesInRange:withBytes:length: resetBytesInRange: setData: setLength:",
       "class": "dataWithCapacity: dataWithLength:"
     },
     "NSMutableDictionary": {
@@ -503,17 +503,17 @@
     },
     "NSMutableIndexSet": {
       "parent": "NSIndexSet",
-      "instance": "addIndex: addIndexesInRange: removeAllIndexes removeIndex:",
+      "instance": "addIndex: addIndexes: addIndexesInRange: removeAllIndexes removeIndex: removeIndexes: removeIndexesInRange: shiftIndexesStartingAtIndex:by:",
       "class": ""
     },
     "NSMutableOrderedSet": {
       "parent": "NSOrderedSet",
-      "instance": "addObject: addObjectsFromArray: exchangeObjectAtIndex:withObjectAtIndex: initWithCapacity: insertObject:atIndex: removeAllObjects removeObject: removeObjectAtIndex: removeObjectsInArray: removeObjectsInRange: replaceObjectAtIndex:withObject: setObject:atIndex: setObject:atIndexedSubscript: sortUsingComparator: unionOrderedSet: unionSet:",
+      "instance": "addObject: addObjectsFromArray: exchangeObjectAtIndex:withObjectAtIndex: initWithCapacity: insertObject:atIndex: removeAllObjects removeObject: removeObjectAtIndex: removeObjectsAtIndexes: removeObjectsInArray: removeObjectsInRange: replaceObjectAtIndex:withObject: setObject:atIndex: setObject:atIndexedSubscript: sortUsingComparator: sortUsingDescriptors: sortWithOptions:usingComparator: unionOrderedSet: unionSet:",
       "class": "orderedSetWithCapacity:"
     },
     "NSMutableSet": {
       "parent": "NSSet",
-      "instance": "addObject: addObjectsFromArray: initWithCapacity: intersectSet: minusSet: removeAllObjects removeObject: unionSet:",
+      "instance": "addObject: addObjectsFromArray: filterUsingPredicate: initWithCapacity: intersectSet: minusSet: removeAllObjects removeObject: setSet: unionSet:",
       "class": "setWithCapacity:"
     },
     "NSMutableString": {
@@ -573,7 +573,7 @@
     },
     "NSOrderedSet": {
       "parent": "NSObject",
-      "instance": "addObserver:forKeyPath:options:context: array containsObject: copy copyWithZone: count countByEnumeratingWithState:objects:count: dealloc enumerateObjectsUsingBlock: firstObject indexOfObject: initWithArray: initWithArray:copyItems: initWithObject: initWithObjects: initWithOrderedSet: initWithSet: isEqualToOrderedSet: lastObject mutableCopy mutableCopyWithZone: objectAtIndex: objectAtIndexedSubscript: objectEnumerator removeObserver:forKeyPath: removeObserver:forKeyPath:context: reverseObjectEnumerator set sortedArrayUsingComparator:",
+      "instance": "addObserver:forKeyPath:options:context: array containsObject: copy copyWithZone: count countByEnumeratingWithState:objects:count: dealloc enumerateObjectsAtIndexes:options:usingBlock: enumerateObjectsUsingBlock: enumerateObjectsWithOptions:usingBlock: firstObject firstObjectCommonWithArray: getObjects:range: indexOfObject: indexOfObject:inSortedRange:options:usingComparator: indexOfObjectAtIndexes:options:passingTest: indexOfObjectPassingTest: indexOfObjectWithOptions:passingTest: indexesOfObjectsAtIndexes:options:passingTest: indexesOfObjectsPassingTest: indexesOfObjectsWithOptions:passingTest: initWithArray: initWithArray:copyItems: initWithObject: initWithObjects: initWithOrderedSet: initWithSet: isEqualToOrderedSet: lastObject mutableCopy mutableCopyWithZone: objectAtIndex: objectAtIndexedSubscript: objectEnumerator objectsAtIndexes: removeObserver:forKeyPath: removeObserver:forKeyPath:context: reverseObjectEnumerator set sortedArrayUsingComparator: sortedArrayUsingDescriptors: sortedArrayWithOptions:usingComparator:",
       "class": "orderedSet orderedSetWithArray: orderedSetWithObject: orderedSetWithObjects: orderedSetWithOrderedSet: orderedSetWithSet:"
     },
     "NSOutputStream": {
@@ -606,6 +606,11 @@
       "instance": "autorelease class dealloc hash isProxy release retain retainCount self superclass",
       "class": "alloc allocWithZone: class self"
     },
+    "NSPurgeableData": {
+      "parent": "NSMutableData",
+      "instance": "beginContentAccess discardContentIfPossible endContentAccess isContentDiscarded",
+      "class": ""
+    },
     "NSRecursiveLock": {
       "parent": "NSObject",
       "instance": "dealloc init lock lockBeforeDate: name setName: tryLock unlock",
@@ -628,8 +633,13 @@
     },
     "NSSet": {
       "parent": "NSObject",
-      "instance": "addObserver:forKeyPath:options:context: allObjects anyObject containsObject: copy copyWithZone: count countByEnumeratingWithState:objects:count: dealloc enumerateObjectsUsingBlock: filteredSetUsingPredicate: hash initWithArray: initWithObjects: initWithSet: intersectsSet: isEqual: isEqualToSet: isSubsetOfSet: makeObjectsPerformSelector: makeObjectsPerformSelector:withObject: member: mutableCopy mutableCopyWithZone: objectEnumerator removeObserver:forKeyPath: removeObserver:forKeyPath:context: setValue:forKey: valueForKey:",
-      "class": "set setWithArray: setWithObject: setWithObjects: setWithSet:"
+      "instance": "addObserver:forKeyPath:options:context: allObjects anyObject containsObject: copy copyWithZone: count countByEnumeratingWithState:objects:count: dealloc descriptionWithLocale: descriptionWithLocale:indent: enumerateObjectsUsingBlock: enumerateObjectsWithOptions:usingBlock: filteredSetUsingPredicate: hash initWithArray: initWithObjects: initWithObjects:count: initWithSet: initWithSet:copyItems: intersectsSet: isEqual: isEqualToSet: isSubsetOfSet: makeObjectsPerformSelector: makeObjectsPerformSelector:withObject: member: mutableCopy mutableCopyWithZone: objectEnumerator objectsPassingTest: objectsWithOptions:passingTest: removeObserver:forKeyPath: removeObserver:forKeyPath:context: setByAddingObject: setByAddingObjectsFromArray: setByAddingObjectsFromSet: setValue:forKey: sortedArrayUsingDescriptors: valueForKey:",
+      "class": "set setWithArray: setWithObject: setWithObjects: setWithObjects:count: setWithSet:"
+    },
+    "NSSortDescriptor": {
+      "parent": "NSObject",
+      "instance": "allowEvaluation ascending comparator compareObject:toObject: dealloc initWithKey:ascending: initWithKey:ascending:comparator: initWithKey:ascending:selector: key reversedSortDescriptor selector",
+      "class": "sortDescriptorWithKey:ascending: sortDescriptorWithKey:ascending:comparator: sortDescriptorWithKey:ascending:selector:"
     },
     "NSStackBlock": {
       "parent": "NSBlock",
@@ -643,8 +653,8 @@
     },
     "NSString": {
       "parent": "NSObject",
-      "instance": "UTF8String boolValue cString cStringUsingEncoding: caseInsensitiveCompare: characterAtIndex: compare: compare:options: componentsSeparatedByCharactersInSet: componentsSeparatedByString: copy copyWithZone: dataUsingEncoding: dataUsingEncoding:allowLossyConversion: decomposedStringWithCanonicalMapping decomposedStringWithCompatibilityMapping description doubleValue drawAtPoint:forWidth:withFont:lineBreakMode: drawAtPoint:forWidth:withFont:minFontSize:actualFontSize:lineBreakMode:baselineAdjustment: drawAtPoint:withAttributes: drawAtPoint:withFont: drawInRect:withAttributes: drawInRect:withFont: drawInRect:withFont:lineBreakMode: drawInRect:withFont:lineBreakMode:alignment: fileSystemRepresentation floatValue getCString:maxLength:encoding: getCharacters: getCharacters:range: hasPrefix: hasSuffix: init initWithBytes:length:encoding: initWithBytesNoCopy:length:encoding:freeWhenDone: initWithCString: initWithCString:encoding: initWithCharacters:length: initWithContentsOfFile: initWithContentsOfFile:encoding:error: initWithContentsOfFile:usedEncoding:error: initWithContentsOfURL: initWithContentsOfURL:encoding:error: initWithContentsOfURL:usedEncoding:error: initWithData:encoding: initWithFormat: initWithFormat:arguments: initWithString: initWithUTF8String: intValue integerValue isAbsolutePath isEqual: isEqualToString: lastPathComponent length lengthOfBytesUsingEncoding: localizedCaseInsensitiveCompare: localizedCompare: longLongValue lowercaseString mutableCopy mutableCopyWithZone: pathComponents pathExtension precomposedStringWithCanonicalMapping precomposedStringWithCompatibilityMapping rangeOfCharacterFromSet: rangeOfCharacterFromSet:options: rangeOfCharacterFromSet:options:range: rangeOfString: rangeOfString:options: rangeOfString:options:range: sizeWithAttributes: sizeWithFont: sizeWithFont:constrainedToSize:lineBreakMode: stringByAddingPercentEscapesUsingEncoding: stringByAppendingFormat: stringByAppendingPathComponent: stringByAppendingPathExtension: stringByAppendingString: stringByDeletingLastPathComponent stringByDeletingPathExtension stringByPaddingToLength:withString:startingAtIndex: stringByReplacingCharactersInRange:withString: stringByReplacingOccurrencesOfString:withString: stringByReplacingOccurrencesOfString:withString:options:range: stringByReplacingPercentEscapesUsingEncoding: stringByStandardizingPath stringByTrimmingCharactersInSet: substringFromIndex: substringToIndex: substringWithRange: uppercaseString writeToFile:atomically: writeToFile:atomically:encoding:error: writeToURL:atomically:encoding:error:",
-      "class": "defaultCStringEncoding pathWithComponents: string stringWithCString: stringWithCString:encoding: stringWithCString:length: stringWithCharacters:length: stringWithContentsOfFile: stringWithContentsOfFile:encoding:error: stringWithContentsOfFile:usedEncoding:error: stringWithContentsOfURL: stringWithContentsOfURL:encoding:error: stringWithContentsOfURL:usedEncoding:error: stringWithFormat: stringWithString: stringWithUTF8String:"
+      "instance": "UTF8String boolValue cString cStringLength cStringUsingEncoding: canBeConvertedToEncoding: capitalizedString capitalizedStringWithLocale: caseInsensitiveCompare: characterAtIndex: commonPrefixWithString:options: compare: compare:options: compare:options:range: compare:options:range:locale: componentsSeparatedByCharactersInSet: componentsSeparatedByString: copy copyWithZone: dataUsingEncoding: dataUsingEncoding:allowLossyConversion: decomposedStringWithCanonicalMapping decomposedStringWithCompatibilityMapping description doubleValue drawAtPoint:forWidth:withFont:lineBreakMode: drawAtPoint:forWidth:withFont:minFontSize:actualFontSize:lineBreakMode:baselineAdjustment: drawAtPoint:withAttributes: drawAtPoint:withFont: drawInRect:withAttributes: drawInRect:withFont: drawInRect:withFont:lineBreakMode: drawInRect:withFont:lineBreakMode:alignment: enumerateLinesUsingBlock: enumerateSubstringsInRange:options:usingBlock: fastestEncoding fileSystemRepresentation floatValue getBytes:maxLength:usedLength:encoding:options:range:remainingRange: getCString: getCString:maxLength: getCString:maxLength:encoding: getCharacters: getCharacters:range: getFileSystemRepresentation:maxLength: getLineStart:end:contentsEnd:forRange: getParagraphStart:end:contentsEnd:forRange: hasPrefix: hasSuffix: init initWithBytes:length:encoding: initWithBytesNoCopy:length:encoding:deallocator: initWithBytesNoCopy:length:encoding:freeWhenDone: initWithCString: initWithCString:encoding: initWithCString:length: initWithCStringNoCopy:length:freeWhenDone: initWithCharacters:length: initWithCharactersNoCopy:length:deallocator: initWithCharactersNoCopy:length:freeWhenDone: initWithContentsOfFile: initWithContentsOfFile:encoding:error: initWithContentsOfFile:usedEncoding:error: initWithContentsOfURL: initWithContentsOfURL:encoding:error: initWithContentsOfURL:usedEncoding:error: initWithData:encoding: initWithFormat: initWithFormat:arguments: initWithFormat:locale: initWithString: initWithUTF8String: intValue integerValue isAbsolutePath isEqual: isEqualToString: lastPathComponent length lengthOfBytesUsingEncoding: lineRangeForRange: localizedCaseInsensitiveCompare: localizedCompare: localizedStandardCompare: longLongValue lossyCString lowercaseString lowercaseStringWithLocale: maximumLengthOfBytesUsingEncoding: mutableCopy mutableCopyWithZone: paragraphRangeForRange: pathComponents pathExtension precomposedStringWithCanonicalMapping precomposedStringWithCompatibilityMapping rangeOfCharacterFromSet: rangeOfCharacterFromSet:options: rangeOfCharacterFromSet:options:range: rangeOfComposedCharacterSequenceAtIndex: rangeOfComposedCharacterSequencesForRange: rangeOfString: rangeOfString:options: rangeOfString:options:range: rangeOfString:options:range:locale: sizeWithAttributes: sizeWithFont: sizeWithFont:constrainedToSize:lineBreakMode: smallestEncoding stringByAbbreviatingWithTildeInPath stringByAddingPercentEncodingWithAllowedCharacters: stringByAddingPercentEscapesUsingEncoding: stringByAppendingFormat: stringByAppendingPathComponent: stringByAppendingPathExtension: stringByAppendingString: stringByDeletingLastPathComponent stringByDeletingPathExtension stringByExpandingTildeInPath stringByFoldingWithOptions:locale: stringByPaddingToLength:withString:startingAtIndex: stringByRemovingPercentEncoding stringByReplacingCharactersInRange:withString: stringByReplacingOccurrencesOfString:withString: stringByReplacingOccurrencesOfString:withString:options:range: stringByReplacingPercentEscapesUsingEncoding: stringByResolvingSymlinksInPath stringByStandardizingPath stringByTrimmingCharactersInSet: stringsByAppendingPaths: substringFromIndex: substringToIndex: substringWithRange: uppercaseString uppercaseStringWithLocale: writeToFile:atomically: writeToFile:atomically:encoding:error: writeToURL:atomically:encoding:error:",
+      "class": "availableStringEncodings defaultCStringEncoding localizedNameOfStringEncoding: localizedStringWithFormat: pathWithComponents: string stringWithCString: stringWithCString:encoding: stringWithCString:length: stringWithCharacters:length: stringWithContentsOfFile: stringWithContentsOfFile:encoding:error: stringWithContentsOfFile:usedEncoding:error: stringWithContentsOfURL: stringWithContentsOfURL:encoding:error: stringWithContentsOfURL:usedEncoding:error: stringWithFormat: stringWithString: stringWithUTF8String:"
     },
     "NSTextCheckingResult": {
       "parent": "NSObject",

@@ -24,14 +24,14 @@ export async function visitWithStop<T>(
   block: number,
   entries: readonly T[],
   argumentsFor: (entry: T, index: number) => number[],
-  visit: (entry: T, accepted: boolean) => void = () => undefined,
+  visit: (entry: T, accepted: boolean) => boolean | undefined = () => undefined,
 ): Promise<void> {
   const stop = ctx.heap.zero(Uint32Array.BYTES_PER_ELEMENT);
   try {
     for (const [index, entry] of entries.entries()) {
       const result = await invokeBlock(ctx, block, [...argumentsFor(entry, index), stop]);
-      visit(entry, typeof result === "number" && (result & BOOL_MASK) !== 0);
-      if (ctx.read(stop) & BOOL_MASK) return;
+      const done = visit(entry, typeof result === "number" && (result & BOOL_MASK) !== 0);
+      if (done || ctx.read(stop) & BOOL_MASK) return;
     }
   } finally {
     ctx.heap.free(stop);

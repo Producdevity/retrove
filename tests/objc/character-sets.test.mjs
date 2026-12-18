@@ -21,3 +21,15 @@ test('NSScanner copies a mutable skipped character set before later mutations',a
  await x.send(scanner,'setCharactersToBeSkipped:',set);assert.notEqual(await x.send(scanner,'charactersToBeSkipped'),set);await x.send(set,'removeCharactersInString:',await str('a'));
  const out=x.heap.zero(4);assert.equal(await x.send(scanner,'scanInt:',out),1);assert.equal(x.read(out),42);x.heap.free(out);
 });
+test('character sets cover letter cases, URL components and set containment',async t=>{
+ const x=await fixture(t),CS=x.cls('NSCharacterSet'),str=v=>x.send(x.cls('NSString'),'stringWithUTF8String:',x.heap.string(v)),text=async p=>(await import('./guest-values.mjs')).guestValues(x).text(p);
+ const member=async(name,c)=>x.send(await x.send(CS,name),'characterIsMember:',c);
+ assert.equal(await member('uppercaseLetterCharacterSet',65),1);assert.equal(await member('uppercaseLetterCharacterSet',97),0);assert.equal(await member('lowercaseLetterCharacterSet',97),1);
+ assert.equal(await member('symbolCharacterSet',36),1);assert.equal(await member('nonBaseCharacterSet',0x301),1);assert.equal(await member('decomposableCharacterSet',0xe9),1);assert.equal(await member('illegalCharacterSet',0x378),1);
+ assert.equal(await member('URLHostAllowedCharacterSet',58),1);assert.equal(await member('URLPathAllowedCharacterSet',47),1);assert.equal(await member('URLPathAllowedCharacterSet',63),0);assert.equal(await member('URLQueryAllowedCharacterSet',63),1);assert.equal(await member('URLQueryAllowedCharacterSet',35),0);assert.equal(await member('URLUserAllowedCharacterSet',64),0);
+ assert.equal(await x.send(await x.send(CS,'alphanumericCharacterSet'),'isSupersetOfSet:',await x.send(CS,'decimalDigitCharacterSet')),1);assert.equal(await x.send(await x.send(CS,'letterCharacterSet'),'isSupersetOfSet:',await x.send(CS,'decimalDigitCharacterSet')),0);
+ assert.equal(await x.send(await x.send(CS,'decimalDigitCharacterSet'),'hasMemberInPlane:',0),1);assert.equal(await x.send(await x.send(CS,'decimalDigitCharacterSet'),'hasMemberInPlane:',2),0);
+ const query=await x.send(CS,'URLQueryAllowedCharacterSet');
+ assert.equal(await text(await x.send(await str('a b&c=é/?'),'stringByAddingPercentEncodingWithAllowedCharacters:',query)),'a%20b&c=%C3%A9/?');
+ assert.equal(await text(await x.send(await str('a%20b%C3%A9'),'stringByRemovingPercentEncoding')),'a bé');assert.equal(await x.send(await str('100%'),'stringByRemovingPercentEncoding'),0);
+});

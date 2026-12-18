@@ -5,6 +5,8 @@ type CoreHelpers = Pick<
   "classPointer" | "singleton" | "associated" | "get" | "dictionary" | "entries"
 >;
 
+const NUMBER_KEY_PREFIX = "\u0000number:";
+
 export function createCore(base: FoundationBase): CoreHelpers {
   const { names, alloc, state, isKind, text, retain, release } = base;
   const classPointer = (name: string): number => {
@@ -16,7 +18,13 @@ export function createCore(base: FoundationBase): CoreHelpers {
     let value = 0;
     return () => (value ||= alloc(classPointer(name)));
   };
-  const keyOf = (key: number): string | number => (isKind(key, "NSString") ? text(key) : key);
+  const keyOf = (key: number): string | number => {
+    if (isKind(key, "NSString")) return text(key);
+    const value = state.numbers.get(key);
+    return value === undefined
+      ? key
+      : NUMBER_KEY_PREFIX + String(typeof value === "bigint" ? value : Number(value));
+  };
   const associated: Helpers["associated"] = (self, key, value) => {
     let dict = state.dicts.get(self);
     if (!dict) {

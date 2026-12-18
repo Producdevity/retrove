@@ -1,127 +1,85 @@
 import { Argument } from "../../objc/host";
-import { installLocalizedComparisons } from "../text/localized-comparison";
 import type { GuestArguments } from "../../objc/host";
+import { installLocalizedComparisons } from "../text/localized-comparison";
+import { rangeOfText } from "../text/replacement";
 import {
-  ASCII_MAX,
-  BYTES_PER_WORD,
-  NOT_FOUND,
-  StringCompare,
-  StringEncoding,
-  UTF16_FAMILY_START,
-  UTF16_UNIT_BYTES,
-  MAX_BYTE,
-} from "./constants";
+  capitalized,
+  commonPrefixLength,
+  compareLocalized,
+  compareStandard,
+  compareText,
+} from "../text/string-compare";
+import { validRange } from "../text/string-lines";
+import { BYTES_PER_WORD, NOT_FOUND } from "./constants";
+import { installStringEncodings } from "./install-string-encodings";
 import type { FoundationContext } from "./types";
 
 const STRING = "NSString";
+const NIL_ARGUMENT = "NSInvalidArgumentException: nil string argument";
+const Compare = { Other: 0, Options: 1, Location: 2, Length: 3, Locale: 4 } as const;
 
-function encodedBytes(value: string, encoding: number): Uint8Array | null {
-  if (
-    encoding === StringEncoding.UTF8 ||
-    (encoding === StringEncoding.ASCII &&
-      value.split("").every((c) => c.charCodeAt(0) <= ASCII_MAX))
-  ) {
-    return new TextEncoder().encode(value);
-  }
-  if (
-    encoding === StringEncoding.Latin1 &&
-    value.split("").every((char) => char.charCodeAt(0) <= MAX_BYTE)
-  ) {
-    return Uint8Array.from(value, (char) => char.charCodeAt(0));
-  }
-  const wide: number[] = [
-    StringEncoding.UTF16,
-    StringEncoding.UTF16BigEndian,
-    StringEncoding.UTF16LittleEndian,
-  ];
-  if (!wide.includes(encoding)) return null;
-  const view = new DataView(new ArrayBuffer(value.length * UTF16_UNIT_BYTES));
-  for (let index = 0; index < value.length; index++) {
-    const littleEndian = encoding !== StringEncoding.UTF16BigEndian;
-    view.setUint16(index * UTF16_UNIT_BYTES, value.charCodeAt(index), littleEndian);
-  }
-  return new Uint8Array(view.buffer);
-}
-
-function installEncodings(ctx: FoundationContext): void {
-  const { method, text, cpu } = ctx;
-  const encoded = (self: number, encoding: number) => encodedBytes(text(self), encoding);
-  method(STRING, false, "cStringUsingEncoding:", (self, args) =>
-    args(0) === StringEncoding.UTF8 ||
-    (args(0) === StringEncoding.ASCII && encoded(self, StringEncoding.ASCII))
-      ? ctx.utf8(self)
-      : 0,
-  );
-  method(STRING, false, "getCString:maxLength:encoding:", (self, args) => {
-    const bytes = encoded(self, args(Argument.Third));
-    const wide =
-      args(Argument.Third) === StringEncoding.UTF16 || args(Argument.Third) >= UTF16_FAMILY_START;
-    const terminator = wide ? UTF16_UNIT_BYTES : 1;
-    if (!args(0) || !bytes || bytes.length + terminator > args(1)) return 0;
-    cpu.write(args(0), bytes);
-    cpu.write(args(0) + bytes.length, new Uint8Array(terminator));
-    return 1;
-  });
-  method(
-    STRING,
-    false,
-    "lengthOfBytesUsingEncoding:",
-    (self, args) => encoded(self, args(0))?.length ?? 0,
-  );
-}
-
-function sensitivityFor(flags: number): Intl.CollatorOptions["sensitivity"] {
-  const insensitive = Boolean(flags & StringCompare.CaseInsensitive);
-  const diacriticInsensitive = Boolean(flags & StringCompare.DiacriticInsensitive);
-  if (insensitive) return diacriticInsensitive ? "base" : "accent";
-  return diacriticInsensitive ? "case" : "variant";
-}
-
-function locate(haystack: string, needle: string, flags: number): [number, number] {
-  let hay = haystack;
-  let target = needle;
-  if (flags & StringCompare.CaseInsensitive) {
-    hay = hay.toLowerCase();
-    target = target.toLowerCase();
-  }
-  const backwards = Boolean(flags & StringCompare.Backwards);
-  let at = backwards ? hay.lastIndexOf(target) : hay.indexOf(target);
-  const anchored = backwards ? hay.length - target.length : 0;
-  if (flags & StringCompare.Anchored && at !== anchored) at = -1;
-  return [at, target.length];
+function required(ctx: FoundationContext, pointer: number): string {
+  if (!pointer) throw new Error(NIL_ARGUMENT);
+  return ctx.text(pointer);
 }
 
 function installComparisons(ctx: FoundationContext): void {
-  const { method, text, write } = ctx;
-  method(STRING, false, "compare:", (self, args) =>
-    Math.sign(text(self).localeCompare(text(args(0)))),
+  const { method, text } = ctx;
+  const localeName = ctx.h.languages()[0];
+  const variants: [string, boolean, boolean, boolean][] = [
+    ["compare:", false, false, false],
+    ["compare:options:", true, false, false],
+    ["compare:options:range:", true, true, false],
+    ["compare:options:range:locale:", true, true, true],
+  ];
+  for (const [selector, withOptions, ranged, localized] of variants)
+    method(STRING, false, selector, (self, args) => {
+      const value = text(self),
+        location = ranged ? args(Compare.Location) : 0,
+        length = ranged ? args(Compare.Length) : value.length;
+      validRange(value, location, length);
+      const other = required(ctx, args(Compare.Other)),
+        options = withOptions ? args(Compare.Options) : 0,
+        part = value.slice(location, location + length);
+      return localized && args(Compare.Locale)
+        ? compareLocalized(part, other, options, localeName)
+        : compareText(part, other, options);
+    });
+  method(STRING, false, "caseInsensitiveCompare:", (self, args) =>
+    compareText(text(self), required(ctx, args(0)), 1),
   );
-  method(STRING, false, "compare:options:", (self, args) => {
-    const flags = args(1);
-    const options = {
-      numeric: Boolean(flags & StringCompare.Numeric),
-      sensitivity: sensitivityFor(flags),
-    };
-    return Math.sign(text(self).localeCompare(text(args(0)), undefined, options));
+  method(STRING, false, "localizedStandardCompare:", (self, args) =>
+    compareStandard(text(self), required(ctx, args(0)), localeName),
+  );
+  method(STRING, false, "commonPrefixWithString:options:", (self, args) => {
+    const value = text(self);
+    return ctx.string(
+      value.slice(0, commonPrefixLength(value, required(ctx, args(0)), args(Argument.Second))),
+    );
   });
+}
+
+function installRangeSearch(ctx: FoundationContext): void {
+  const { text, write } = ctx;
   for (const [selector, withOptions, ranged] of [
     ["rangeOfString:", false, false],
     ["rangeOfString:options:", true, false],
     ["rangeOfString:options:range:", true, true],
+    ["rangeOfString:options:range:locale:", true, true],
   ] as const) {
     const range = (self: number, args: GuestArguments, destination: number) => {
       const value = text(self),
-        start = ranged ? args(Argument.Third) : 0,
-        end = ranged ? start + args(Argument.Fourth) : value.length;
-      if (end > value.length) throw new Error("NSString search range exceeds bounds");
-      const [found, length] = locate(
-        value.slice(start, end),
-        text(args(0)),
-        withOptions ? args(1) : 0,
+        location = ranged ? args(Compare.Location) : 0,
+        length = ranged ? args(Compare.Length) : value.length;
+      const found = rangeOfText(
+        value,
+        required(ctx, args(0)),
+        withOptions ? args(Compare.Options) : 0,
+        location,
+        length,
       );
-      const at = found < 0 ? found : found + start;
-      write(destination, at < 0 ? NOT_FOUND : at);
-      write(destination + BYTES_PER_WORD, at < 0 ? 0 : length);
+      write(destination, found?.location ?? NOT_FOUND);
+      write(destination + BYTES_PER_WORD, found?.length ?? 0);
     };
     ctx.structureMethod(STRING, false, selector, Object.assign(range, { stret: true as const }));
   }
@@ -129,21 +87,38 @@ function installComparisons(ctx: FoundationContext): void {
 
 export function installStringSearch(ctx: FoundationContext): void {
   const { method, text, string } = ctx;
-  installEncodings(ctx);
+  installStringEncodings(ctx);
   installComparisons(ctx);
-  method(STRING, false, "substringFromIndex:", (self, args) => string(text(self).slice(args(0))));
-  method(STRING, false, "substringToIndex:", (self, args) => string(text(self).slice(0, args(0))));
-  method(STRING, false, "substringWithRange:", (self, args) =>
-    string(text(self).slice(args(0), args(0) + args(1))),
-  );
+  installRangeSearch(ctx);
+  method(STRING, false, "substringFromIndex:", (self, args) => {
+    const value = text(self);
+    validRange(value, args(0), 0);
+    return string(value.slice(args(0)));
+  });
+  method(STRING, false, "substringToIndex:", (self, args) => {
+    validRange(text(self), args(0), 0);
+    return string(text(self).slice(0, args(0)));
+  });
+  method(STRING, false, "substringWithRange:", (self, args) => {
+    validRange(text(self), args(0), args(1));
+    return string(text(self).slice(args(0), args(0) + args(1)));
+  });
   method(STRING, false, "uppercaseString", (self) => string(text(self).toUpperCase()));
   method(STRING, false, "lowercaseString", (self) => string(text(self).toLowerCase()));
+  method(STRING, false, "capitalizedString", (self) => string(capitalized(text(self))));
+  for (const [selector, convert] of [
+    [
+      "uppercaseStringWithLocale:",
+      (value: string, locale?: string) => value.toLocaleUpperCase(locale),
+    ],
+    [
+      "lowercaseStringWithLocale:",
+      (value: string, locale?: string) => value.toLocaleLowerCase(locale),
+    ],
+    ["capitalizedStringWithLocale:", capitalized],
+  ] as const)
+    method(STRING, false, selector, (self, args) =>
+      string(convert(text(self), args(0) ? ctx.h.languages()[0] : undefined)),
+    );
   installLocalizedComparisons({ method, text }, ctx.h.languages()[0]);
-  method(STRING, false, "caseInsensitiveCompare:", (self, args) =>
-    Math.sign(
-      text(self)
-        .toLowerCase()
-        .localeCompare(text(args(0)).toLowerCase()),
-    ),
-  );
 }

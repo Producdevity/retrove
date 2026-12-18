@@ -78,5 +78,5 @@ test('objects describe themselves', async t => {
   const x = await fixture(t), v = guestValues(x);
   const object = await x.send(x.cls('NSObject'), 'new');
   assert.equal(await v.text(await x.send(object, 'description')), `<NSObject: 0x${object.toString(16)}>`);
-  assert.equal(await v.text(await x.send(await v.array([await v.str('a')]), 'description')), '["a"]');
+  assert.equal(await v.text(await x.send(await v.array([await v.str('a')]), 'description')), '(\n    a\n)');
 });

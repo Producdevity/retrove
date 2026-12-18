@@ -2,6 +2,8 @@ import { Argument } from "../../objc/host";
 import { writeArchiveFile } from "../archives/file-writer";
 import type { HostFiles } from "./host-files";
 
+const WRITE_UNKNOWN = 512;
+const ERROR_DOMAIN = "NSCocoaErrorDomain";
 const DATA_POINTER_OFFSET = 4;
 const DATA_LENGTH_OFFSET = 8;
 
@@ -55,6 +57,14 @@ export function installDataWrites(
         (await write(self, await files.sendNumber(a(0), "path"))),
     ),
   );
+  method("NSData", false, "writeToURL:options:error:", async (self, a) => {
+    const isFile = Boolean(a(0)) && Boolean(await send(a(0), "isFileURL"));
+    if (isFile && (await write(self, await files.sendNumber(a(0), "path")))) return 1;
+    if (isFile) return files.failure(a(Argument.Third));
+    if (a(Argument.Third))
+      host.write(a(Argument.Third), files.makeError(WRITE_UNKNOWN, ERROR_DOMAIN));
+    return 0;
+  });
 }
 
 export function installDataReads(files: HostFiles): void {
@@ -80,4 +90,14 @@ export function installDataReads(files: HostFiles): void {
     });
     host.method("NSData", false, `initWith${name}`, (self, a) => read(a(0), self));
   }
+  host.method("NSData", true, "dataWithContentsOfFile:options:error:", async (cls, a) => {
+    const data = await read(a(0), host.alloc(cls));
+    return data ? host.autorelease(data) : files.failure(a(Argument.Third));
+  });
+  host.method(
+    "NSData",
+    false,
+    "initWithContentsOfFile:options:error:",
+    async (self, a) => (await read(a(0), self)) || files.failure(a(Argument.Third)),
+  );
 }

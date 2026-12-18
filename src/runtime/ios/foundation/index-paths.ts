@@ -1,3 +1,4 @@
+import { installIndexSetOperations } from "./index-set-operations";
 import { Argument, type FoundationHost, type HostMethod } from "../objc/host";
 
 export const IndexClass = {
@@ -173,6 +174,7 @@ function installSets(host: FoundationHost): void {
     host.destroy(self);
   });
   installMutableSets(host, get, range);
+  installIndexSetOperations(host, { get, sorted, has: (self) => sets.has(self) });
 }
 
 /** NSIndexPath and NSIndexSet backed by host state. */

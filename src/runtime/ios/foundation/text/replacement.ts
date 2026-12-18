@@ -45,6 +45,24 @@ function findMatches(subject: SearchText, target: string, options: number): Matc
   }
   return backwards ? matches.reverse() : matches;
 }
+/** The range of the first (or, searching backwards, last) occurrence of `target`, if any. */
+export function rangeOfText(
+  value: string,
+  target: string,
+  options: number,
+  location: number,
+  length: number,
+): { location: number; length: number } | undefined {
+  validateRange(value, location, length);
+  if (options & ~SUPPORTED_OPTIONS)
+    throw new Error("Unsupported NSString search options: " + options);
+  const needle = searchText(target, options).value;
+  if (!needle.length) return undefined;
+  const subject = searchText(value.slice(location, location + length), options);
+  const matches = findMatches(subject, needle, options);
+  const match = options & StringCompareOption.Backwards ? matches.at(-1) : matches[0];
+  return match && { location: location + match.start, length: match.end - match.start };
+}
 export function replaceOccurrences(
   value: string,
   target: string,

@@ -1,4 +1,7 @@
 export const UNICODE_CHARACTER_LIMIT = 0x110000;
+const PLANE_SIZE = 0x10000;
+const SURROGATE_START = 0xd800;
+const SURROGATE_END = 0xdfff;
 const DECIMAL_RADIX = 10;
 const DECIMAL_ZEROES = "0٠۰߀०০੦૦୦௦౦೦൦෦๐໐༠၀႐០᠐᥆᧐᪀᪐᭐᮰᱀᱐꘠꣐꤀꧐꧰꩐꯰０";
 
@@ -74,6 +77,47 @@ export class CharacterSet {
   }
   private static matching(pattern: RegExp): CharacterSet {
     return new CharacterSet((character) => pattern.test(character));
+  }
+  static capitalized(): CharacterSet {
+    return CharacterSet.matching(/\p{Lt}/u);
+  }
+  static lowercase(): CharacterSet {
+    return CharacterSet.matching(/\p{Ll}/u);
+  }
+  static uppercase(): CharacterSet {
+    return CharacterSet.matching(/\p{Lu}/u);
+  }
+  static symbols(): CharacterSet {
+    return CharacterSet.matching(/\p{S}/u);
+  }
+  static illegal(): CharacterSet {
+    return CharacterSet.matching(/[\p{Cn}\p{Co}\p{Cs}]/u);
+  }
+  static nonBase(): CharacterSet {
+    return CharacterSet.matching(/\p{M}/u);
+  }
+  static decomposable(): CharacterSet {
+    return new CharacterSet((character) => character.normalize("NFD") !== character);
+  }
+  /** ASCII letters and digits plus `extra`, the shape of every NSURL component set. */
+  static urlComponent(extra: string): CharacterSet {
+    return CharacterSet.matching(/[A-Za-z0-9]/u).union(CharacterSet.characters(extra));
+  }
+  /** Whether every Unicode scalar of `other` is also a member. */
+  isSupersetOf(other: CharacterSet): boolean {
+    for (let code = 0; code < UNICODE_CHARACTER_LIMIT; code++) {
+      if (code === SURROGATE_START) code = SURROGATE_END + 1;
+      const character = String.fromCodePoint(code);
+      if (other.contains(character) && !this.contains(character)) return false;
+    }
+    return true;
+  }
+  hasMemberInPlane(plane: number): boolean {
+    const start = plane * PLANE_SIZE;
+    for (let code = start; code < Math.min(start + PLANE_SIZE, UNICODE_CHARACTER_LIMIT); code++)
+      if (code < SURROGATE_START || code > SURROGATE_END)
+        if (this.contains(String.fromCodePoint(code))) return true;
+    return false;
   }
   static empty(): CharacterSet {
     return new CharacterSet(() => false);
