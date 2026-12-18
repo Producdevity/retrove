@@ -1,5 +1,6 @@
 import { readString, write32, type GuestMemory, type Heap } from "../../../memory/guest-memory";
 import { PAGE_BYTES } from "../darwin-memory";
+import { foundationMemoryImports } from "./foundation-memory";
 import { resize } from "./memory-imports";
 import type { SystemImport } from "./types";
 
@@ -22,8 +23,10 @@ export const goodSize = (size: number): number => Math.ceil(Math.max(1, size) / 
 
 /** malloc zones all draw on the one guest heap; a zone only remembers what it handed out. */
 export function mallocImports(cpu: GuestMemory, heap: Heap): Record<string, SystemImport> {
+  const zones = zoneImports(cpu, heap);
   return {
-    ...zoneImports(cpu, heap),
+    ...zones,
+    ...foundationMemoryImports(cpu, heap, zones),
     _valloc: (a) => heap.alloc(a(0), PAGE_BYTES),
     _reallocf: (a) => {
       const pointer = resize(cpu, heap, a(0), a(1));

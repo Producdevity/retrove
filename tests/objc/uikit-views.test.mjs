@@ -113,6 +113,27 @@ test('geometry strings round trip and malformed ones read as zero', async t => {
   assert.deepEqual(await read('_CGRectFromString','{{1,2},{3,4.5}}',4), [1,2,3,4.5]);
   assert.deepEqual(await read('_CGPointFromString','nonsense',2), [0,0]);
 });
+test('range functions, user names and NSLogv', async t => {
+  const {x, v} = await setup(t);
+  assert.equal(await v.text(await x.f('_NSStringFromRange',3,7)), '{3, 7}');
+  const range = async (name, ...args) => {
+    const at = x.heap.zero(8);
+    await x.f(name, at, ...args);
+    return [x.read(at), x.read(at + 4)];
+  };
+  assert.deepEqual(await range('_NSRangeFromString', await v.str('{12, 5}')), [12, 5]);
+  assert.deepEqual(await range('_NSRangeFromString', await v.str('x8')), [8, 0]);
+  assert.deepEqual(await range('_NSUnionRange', 2, 3, 10, 4), [2, 12]);
+  assert.deepEqual(await range('_NSIntersectionRange', 2, 10, 8, 10), [8, 4]);
+  assert.deepEqual(await range('_NSIntersectionRange', 2, 3, 8, 10), [0, 0]);
+  assert.equal(await v.text(await x.f('_NSUserName')), 'mobile');
+  assert.equal(await v.text(await x.f('_NSFullUserName')), 'Mobile User');
+  assert.equal(await v.text(await x.f('_NSHomeDirectoryForUser', 0)), '/');
+  assert.equal(await x.f('_NSHomeDirectoryForUser', await v.str('root')), 0);
+  const list = x.heap.zero(8);
+  x.write(list, 42);
+  await x.f('_NSLogv', await v.str('answer %d'), list);
+});
 test('fonts and device answers match an iPhone', async t => {
   const {x} = await setup(t), font = x.cls('UIFont'), device = await x.send(x.cls('UIDevice'),'currentDevice');
   assert.deepEqual([await x.send(font,'labelFontSize'), await x.send(font,'systemFontSize')], bits([17,14]));

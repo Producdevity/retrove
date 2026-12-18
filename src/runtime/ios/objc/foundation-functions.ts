@@ -5,6 +5,18 @@ import { Argument, type GuestArguments } from "./host";
 import type { GuestFunctions } from "./runtime-functions";
 
 const LOG_LIMIT = 512;
+const WORD_BYTES = 4;
+const USER_NAME = "mobile";
+const FULL_USER_NAME = "Mobile User";
+const DIGITS = /\d+/g;
+/** NSRange results come back through the caller's buffer, as for any 8-byte struct on armv7. */
+const RangeArgument = {
+  Result: 0,
+  Location: 1,
+  Length: 2,
+  OtherLocation: 3,
+  OtherLength: 4,
+} as const;
 const UNOWNED_RETAIN_COUNT = 0xffffffff;
 const USER_DOMAIN_MASK = 1;
 /** NSSearchPathDirectory values and the sandbox directory each names. */
@@ -55,7 +67,61 @@ export function foundationFunctions(
           : [];
       return ownership.autorelease(input.array(paths));
     },
+    _NSLogv: (a: GuestArguments) => {
+      const list = a(Argument.Second);
+      const message = objects.formatted(a(Argument.First), (index) =>
+        memory.read(list + index * WORD_BYTES),
+      );
+      options.diagnostic("debug", "guest-output", message.slice(0, LOG_LIMIT));
+    },
     _NSHomeDirectory: () => string("/"),
+    _NSHomeDirectoryForUser: (a: GuestArguments) =>
+      !a(Argument.First) || strings.text(a(Argument.First)) === USER_NAME ? string("/") : 0,
+    _NSOpenStepRootDirectory: () => string("/"),
+    _NSUserName: () => string(USER_NAME),
+    _NSFullUserName: () => string(FULL_USER_NAME),
+    ...rangeFunctions(memory.write, string, (pointer) => strings.text(pointer)),
     _NSTemporaryDirectory: () => string("/tmp/"),
+  };
+}
+
+function rangeFunctions(
+  write: (address: number, value: number) => void,
+  string: (text: string) => number,
+  text: (pointer: number) => string,
+): GuestFunctions {
+  const result = (a: GuestArguments, location: number, length: number) => {
+    write(a(RangeArgument.Result), location);
+    write(a(RangeArgument.Result) + WORD_BYTES, length);
+  };
+  const ranges = (a: GuestArguments) => {
+    const start = a(RangeArgument.Location),
+      other = a(RangeArgument.OtherLocation);
+    return {
+      start,
+      end: start + a(RangeArgument.Length),
+      other,
+      otherEnd: other + a(RangeArgument.OtherLength),
+    };
+  };
+  return {
+    _NSStringFromRange: (a: GuestArguments) =>
+      string(`{${a(Argument.First)}, ${a(Argument.Second)}}`),
+    _NSRangeFromString: (a: GuestArguments) => {
+      const numbers = (a(Argument.Second) ? text(a(Argument.Second)) : "").match(DIGITS) ?? [];
+      result(a, Number(numbers[0] ?? 0), Number(numbers[1] ?? 0));
+    },
+    _NSUnionRange: (a: GuestArguments) => {
+      const { start, end, other, otherEnd } = ranges(a);
+      const location = Math.min(start, other);
+      result(a, location, Math.max(end, otherEnd) - location);
+    },
+    _NSIntersectionRange: (a: GuestArguments) => {
+      const { start, end, other, otherEnd } = ranges(a);
+      const location = Math.max(start, other),
+        limit = Math.min(end, otherEnd);
+      if (limit > location) result(a, location, limit - location);
+      else result(a, 0, 0);
+    },
   };
 }

@@ -143,6 +143,35 @@ describe("memory", () => {
     expect(cpu.read(moved, 1)[0]).toBe(7);
   });
 
+  test("NSZone and page functions use the malloc zones", async () => {
+    const { cpu, call } = await fixture();
+    const zone = await call("_NSDefaultMallocZone");
+    expect(zone).toBe(await call("_malloc_default_zone"));
+    const block = await call("_NSZoneMalloc", 0, 24);
+    expect(await call("_NSZoneFromPointer", block)).toBe(zone);
+    cpu.write(block, Uint8Array.of(9));
+    const grown = await call("_NSZoneRealloc", zone, block, 4096);
+    expect(cpu.read(grown, 1)[0]).toBe(9);
+    await call("_NSZoneFree", 0, grown);
+    expect(await call("_NSZoneFromPointer", grown)).toBe(0);
+    const own = await call("_NSCreateZone", PAGE, PAGE, 1);
+    const kept = await call("_NSZoneCalloc", own, 2, 8);
+    expect(await call("_NSZoneFromPointer", kept)).toBe(own);
+    await call("_NSRecycleZone", own);
+    expect(await call("_NSZoneFromPointer", kept)).toBe(0);
+    expect([await call("_NSPageSize"), await call("_NSLogPageSize")]).toEqual([PAGE, 12]);
+    expect(await call("_NSRoundUpToMultipleOfPageSize", PAGE + 1)).toBe(2 * PAGE);
+    expect(await call("_NSRoundDownToMultipleOfPageSize", PAGE + 1)).toBe(PAGE);
+    const pages = await call("_NSAllocateMemoryPages", 10);
+    expect(pages % PAGE).toBe(0);
+    cpu.write(pages, Uint8Array.of(5, 6));
+    const copy = await call("_NSAllocateMemoryPages", PAGE);
+    await call("_NSCopyMemoryPages", pages, copy, 2);
+    expect([...cpu.read(copy, 3)]).toEqual([5, 6, 0]);
+    await call("_NSDeallocateMemoryPages", pages, PAGE);
+    expect(await call("_NSRealMemoryAvailable")).toBeGreaterThan(0);
+  });
+
   test("memset_pattern fills repeat the pattern and truncate the tail", async () => {
     const { cpu, heap, call } = await fixture();
     const pattern = heap.zero(16),
