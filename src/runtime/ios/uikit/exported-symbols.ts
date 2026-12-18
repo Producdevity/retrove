@@ -1,3 +1,4 @@
+import { PasteboardName } from "./pasteboard-board";
 /** Exported UIKit NSString constants whose value is their own name. */
 export const UIKIT_SELF_NAMED = [
   "UIApplicationDidChangeStatusBarFrameNotification",
@@ -65,6 +66,10 @@ export const UIKIT_SELF_NAMED = [
   "UICollectionElementKindSectionHeader",
   "UICollectionElementKindSectionFooter",
   "UITableViewSelectionDidChangeNotification",
+  "UIPasteboardChangedNotification",
+  "UIPasteboardRemovedNotification",
+  "UIPasteboardChangedTypesAddedKey",
+  "UIPasteboardChangedTypesRemovedKey",
   "UINibExternalObjects",
   "UINibProxiedObjectsKey",
   "UIPageViewControllerOptionInterPageSpacingKey",
@@ -102,6 +107,8 @@ export const UIKitSymbols: Readonly<Record<string, string>> = Object.freeze({
   _UIKeyInputRightArrow: "UIKeyInputRightArrow",
   _UIKeyInputEscape: "UIKeyInputEscape",
   _UITableViewIndexSearch: "{search}",
+  _UIPasteboardNameGeneral: PasteboardName.General,
+  _UIPasteboardNameFind: PasteboardName.Find,
 });
 
 /** CGFloat constants UIKit exports as data, and the NSTimeInterval ones. */

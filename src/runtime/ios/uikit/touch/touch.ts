@@ -83,6 +83,7 @@ function createUiContext(ctx: TouchContext): UiContext {
 
 export interface TouchUIKit {
   readonly images: UIImages;
+  readonly colors: ReturnType<UiContext["services"]["uiColors"]["get"]>;
   readonly screenScale: number;
   readonly webViews: ReturnType<UiContext["services"]["webViews"]["get"]>;
   readonly drawableGeometry: TouchContext["geo"]["drawableGeometry"];
@@ -105,6 +106,17 @@ export interface TouchUIKit {
   readonly launchStoryboard: (application: number) => Promise<void>;
   readonly items: (pointer: number) => number[];
   readonly array: (items: number[], mutable?: boolean) => number;
+}
+
+function closeServices({ services }: UiContext): void {
+  services.imageViews.get().close();
+  services.textViews.get().close();
+  services.pickerViews.get().close();
+  services.scrollers.get().close();
+  services.textFields.get().close();
+  services.webViews.get().close();
+  services.alerts.get().close();
+  services.actionSheets.get().close();
 }
 
 export function touchUIKit(params: TouchParams): TouchUIKit {
@@ -145,6 +157,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
   const scene = (className: (pointer: number) => string) => describeScene(ctx, className);
   return {
     images: services.imageViews.get(),
+    colors: services.uiColors.get(),
     screenScale: ctx.phoneScreen.scale,
     webViews: services.webViews.get(),
     drawableGeometry: ctx.geo.drawableGeometry,
@@ -161,14 +174,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
       withAnimation(state, seconds, delay, options, changes),
     close: () => {
       disconnect();
-      services.imageViews.get().close();
-      services.textViews.get().close();
-      services.pickerViews.get().close();
-      services.scrollers.get().close();
-      services.textFields.get().close();
-      services.webViews.get().close();
-      services.alerts.get().close();
-      services.actionSheets.get().close();
+      closeServices(ctx);
     },
     pumpAlerts: async () => {
       await services.alerts.get().pump();

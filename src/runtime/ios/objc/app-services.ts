@@ -26,6 +26,7 @@ import { installStoreKit } from "../storekit/install";
 import type { Diagnostic } from "../package/ipa";
 import { installBackgroundTasks } from "../uikit/application/background-tasks";
 import { installPasteboardImages } from "../uikit/pasteboard-images";
+import { installPasteboardObjects } from "../uikit/pasteboard-objects";
 import type { Application } from "./application";
 import { installApplicationServices } from "./application";
 import type { ObjcCore } from "./core";
@@ -95,6 +96,14 @@ function installNetworkServices(
     classNamed: (name) => registry.names.get(name) ?? 0,
     encode: (image, type) => late.input().images.encode(image, type),
     property: (value) => frameworks.foundation.property(value),
+  });
+  installPasteboardObjects({
+    ...service,
+    encode: (image, type) => late.input().images.encode(image, type),
+    property: (value) => frameworks.foundation.property(value),
+    items: input.items,
+    channels: (color) => late.input().colors.rgba(color),
+    color: (channels) => late.input().colors.create(channels),
   });
   const structures = { ...service, structure: registry.method };
   installLocationValues(structures);

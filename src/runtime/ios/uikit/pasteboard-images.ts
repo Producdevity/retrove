@@ -1,10 +1,9 @@
 import { Argument, type FoundationHost, type HostResult } from "../objc/host";
 import { ImageType } from "./image/drawing-functions";
+import { IMAGE_TYPES } from "./pasteboard-board";
 
 const CLASS = "UIPasteboard";
 const PNG = "public.png";
-/** The image representations an app may have stored, best first. */
-const IMAGE_TYPES = [PNG, "public.jpeg", "com.compuserve.gif", "public.tiff"] as const;
 
 interface PasteboardImageHost extends Pick<FoundationHost, "method" | "string"> {
   send(self: number, selector: string, args?: number[]): Promise<HostResult>;

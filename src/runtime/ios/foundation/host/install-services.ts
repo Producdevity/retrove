@@ -1,5 +1,6 @@
 import { HEX_RADIX } from "./constants";
 import { installPasteboards } from "../../uikit/pasteboard";
+import { indexList, makeIndexSet } from "../collections/index-sets";
 import { installCalendars } from "../calendar/bindings";
 import { installNumberFormatter } from "../number-formatter";
 import type { Locales } from "./install-json-locale";
@@ -68,6 +69,21 @@ export function installServices(ctx: FoundationContext, locales: Locales): void 
     urlValue: (pointer) => ctx.state.urls.get(pointer),
     identifier: bundleIdentifier(ctx.ipa),
     unique: () => crypto.randomUUID(),
+    array: (values) => ctx.array(values),
+    indexList: (set) => indexList(ctx, set),
+    indexSet: (indexes) => makeIndexSet(ctx, indexes),
+    notify: async (name, object, info) => {
+      const manager = Number(
+        await ctx.send(h.classPointer("NSNotificationCenter"), "defaultCenter"),
+      );
+      if (info)
+        await ctx.send(manager, "postNotificationName:object:userInfo:", [
+          ctx.string(name),
+          object,
+          h.property(info),
+        ]);
+      else await ctx.send(manager, "postNotificationName:object:", [ctx.string(name), object]);
+    },
     bytes: (pointer) =>
       ctx.cpu.read(ctx.read(pointer + DataField.Bytes), ctx.read(pointer + DataField.Length)),
     read: (key) => globalThis.localStorage?.getItem(key) ?? null,
