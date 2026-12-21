@@ -1,4 +1,4 @@
-import type { GraphicsLink, GraphicsLinkStatistics } from "../../graphics/remote/graphics-link";
+import type { GraphicsLink } from "../../graphics/remote/graphics-link";
 import { GuestState } from "../own/guest-state";
 import { StateBytes, stateLayout, type ArenaRegion } from "../translation/layout";
 import { MaxWorkerThreads, ThreadChannel } from "./channel";
@@ -14,12 +14,20 @@ import {
   type TrapRange,
 } from "./protocol";
 import { RemoteThread, type WorkerCpu } from "./remote-thread";
+import {
+  addThread,
+  emptyTotals,
+  meanRoundTripUs,
+  type Totals,
+  type WorkerThreadStatistics,
+} from "./worker-statistics";
+
+export type { WorkerThreadStatistics };
 
 const Register = { SP: 13, LR: 14 } as const;
 const GENERAL_REGISTERS = 13;
 /** Longest idle wait before the doorbell is checked again (a missed wakeup costs at most this). */
 const IDLE_WAIT_MS = 50;
-const US_PER_MS = 1000;
 
 export interface ThreadStart extends ThreadCandidate {
   readonly sp: number;
@@ -55,24 +63,6 @@ let configured: WorkerThreadOptions = { place: undefined, spawn: browserWorker }
 export function configureWorkerThreads(options: Partial<WorkerThreadOptions>): void {
   configured = { ...configured, ...options };
 }
-export interface WorkerThreadStatistics {
-  readonly threads: number;
-  readonly hostCalls: number;
-  readonly roundTripMs: number;
-  readonly meanRoundTripUs: number;
-  readonly maxRoundTripMs: number;
-  readonly hostMs: number;
-  readonly codeRequests: number;
-  /** Worker milliseconds spent running translated code. */
-  readonly executeMs: number;
-  /** Imports workers answered themselves. */
-  readonly localCalls: number;
-  /** Small allocations a worker's heap cache could not answer, which went to the main thread. */
-  readonly heapMisses: number;
-  /** Guest thread ids running on the worker that owns the WebGL context. */
-  readonly graphicsThreads: readonly number[];
-  readonly graphics?: GraphicsLinkStatistics;
-}
 interface ExecutionWorker {
   readonly port: ExecutionPort;
   thread: RemoteThread | undefined;
@@ -80,9 +70,6 @@ interface ExecutionWorker {
   reserve: HeapReserve | undefined;
   readonly listeners: ((message: unknown) => void)[];
 }
-type Totals = {
-  -readonly [K in Exclude<keyof WorkerThreadStatistics, "graphics" | "graphicsThreads">]: number;
-};
 
 /**
  * Guest threads on execution workers. Each worker owns one state block in the arena's state page
@@ -90,7 +77,7 @@ type Totals = {
  */
 export class WorkerThreads {
   readonly #workers: (ExecutionWorker | undefined)[] = [];
-  readonly #finished: Totals = WorkerThreads.#empty();
+  readonly #finished: Totals = emptyTotals();
   readonly #graphicsThreads: number[] = [];
   #seen = 0;
   /** Idle waits that a worker's wake message ends. */
@@ -110,20 +97,6 @@ export class WorkerThreads {
     private readonly memory: WebAssembly.Memory,
     private readonly arena: { readonly arena: number; readonly region: ArenaRegion },
   ) {}
-  static #empty(): Totals {
-    return {
-      threads: 0,
-      hostCalls: 0,
-      roundTripMs: 0,
-      meanRoundTripUs: 0,
-      maxRoundTripMs: 0,
-      hostMs: 0,
-      codeRequests: 0,
-      executeMs: 0,
-      localCalls: 0,
-      heapMisses: 0,
-    };
-  }
   get graphics(): GraphicsLink | undefined {
     return this.#graphics?.link;
   }
@@ -251,22 +224,10 @@ export class WorkerThreads {
     const worker = this.#workers[index],
       thread = worker?.thread;
     if (!worker || !thread) return;
-    this.#add(this.#finished, thread, worker.reserve);
+    addThread(this.#finished, thread, worker.reserve);
     worker.reserve?.reclaim();
     worker.thread = undefined;
     worker.reserve = undefined;
-  }
-  #add(totals: Totals, thread: RemoteThread, reserve: HeapReserve | undefined): void {
-    const { calls, totalMs, maxMs, executeMs, localCalls } = thread.channel.statistics;
-    totals.threads++;
-    totals.hostCalls += calls;
-    totals.roundTripMs += totalMs;
-    totals.maxRoundTripMs = Math.max(totals.maxRoundTripMs, maxMs);
-    totals.hostMs += thread.hostMs;
-    totals.codeRequests += thread.codeRequests;
-    totals.executeMs += executeMs;
-    totals.localCalls += localCalls;
-    totals.heapMisses += reserve?.misses ?? 0;
   }
   /** Whether a worker posted a request since `acknowledge`. */
   pending(): boolean {
@@ -306,10 +267,8 @@ export class WorkerThreads {
   statistics(): WorkerThreadStatistics {
     const totals = { ...this.#finished };
     for (const worker of this.#workers)
-      if (worker?.thread) this.#add(totals, worker.thread, worker.reserve);
-    totals.meanRoundTripUs = totals.hostCalls
-      ? (US_PER_MS * totals.roundTripMs) / totals.hostCalls
-      : 0;
+      if (worker?.thread) addThread(totals, worker.thread, worker.reserve);
+    totals.meanRoundTripUs = meanRoundTripUs(totals);
     const graphics = this.#graphics?.link.statistics();
     return {
       ...totals,

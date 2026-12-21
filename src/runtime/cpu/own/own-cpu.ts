@@ -251,6 +251,9 @@ export class OwnCpu implements WorkerCpu {
   get traps(): readonly TrapRange[] {
     return this.#traps.map(({ first, last }) => ({ first, last }));
   }
+  hasCode(pc: number): boolean {
+    return this.tier.entry(pc) !== 0;
+  }
   /** A worker thread's code miss, handled as this CPU's run loop handles its own, minus the instance. */
   prepareCode(pc: number, tries: number, missing: boolean): number {
     if (missing) this.tier.discoveredEntry(pc);

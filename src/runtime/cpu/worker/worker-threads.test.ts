@@ -263,3 +263,23 @@ test("main-thread code that calls a worker-only function instantiates it on that
     cpu.close();
   }
 }, 30_000);
+
+test("code requests count the code the main thread had already compiled", async () => {
+  const { cpu, workers } = machine();
+  try {
+    await start(cpu, workers, Guest.CallLoop, [3]).finish();
+    expect(workers.statistics()).toMatchObject({
+      codeRequests: 1,
+      compiledCodeRequests: 0,
+      retranslationCodeRequests: 0,
+    });
+    await start(cpu, workers, Guest.CallLoop, [3]).finish();
+    expect(workers.statistics()).toMatchObject({
+      codeRequests: 2,
+      compiledCodeRequests: 1,
+      retranslationCodeRequests: 0,
+    });
+  } finally {
+    cpu.close();
+  }
+}, 30_000);

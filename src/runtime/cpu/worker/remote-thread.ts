@@ -12,6 +12,8 @@ export interface WorkerCpu {
   readonly view: DataView;
   /** Makes sure translated code exists for `pc` (as the CPU's own run loop would); returns its table slot. */
   prepareCode(pc: number, tries: number, missing: boolean): number;
+  /** Whether translated code for `pc` already exists on the main thread. */
+  hasCode(pc: number): boolean;
   /** Takes the registers of the state block at `base` so host functions read and write them. */
   adoptThread(base: number, pc: number): void;
   /** Copies the registers back to the state block at `base`. */
@@ -32,6 +34,10 @@ export class RemoteThread {
   /** Main-thread milliseconds spent running this thread's host calls. */
   hostMs = 0;
   codeRequests = 0;
+  /** Code requests for code the main thread had already compiled when it took them. */
+  compiledCodeRequests = 0;
+  /** Code requests that retranslate: a fallback retry or an entry the function had no label for. */
+  retranslationCodeRequests = 0;
   #entered = 0;
   #preemption: Preemption | undefined;
   constructor(
@@ -70,6 +76,8 @@ export class RemoteThread {
   }
   #code(request: ChannelRequest): void {
     this.codeRequests++;
+    if (request.tries > 0 || request.missing) this.retranslationCodeRequests++;
+    else if (this.cpu.hasCode(request.pc)) this.compiledCodeRequests++;
     const slot = this.cpu.prepareCode(request.pc, request.tries, request.missing),
       compiled = this.registry.at(slot);
     if (!compiled) throw new Error(`No compiled module for table slot ${slot}.`);
