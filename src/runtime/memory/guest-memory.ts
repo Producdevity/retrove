@@ -2,9 +2,9 @@ import { GuestLayout } from "./guest-layout";
 const PAGE = 4096;
 const HEAP_BASE: number = GuestLayout.HeapBase;
 const HEAP_LIMIT: number = GuestLayout.HeapLimit;
-const HEAP_ALIGNMENT = 16;
+export const HEAP_ALIGNMENT = 16;
 /** Freed blocks up to this size wait in per-size stacks; the game frees and reallocates them constantly. */
-const SMALL_BLOCK_LIMIT = 256;
+export const SMALL_BLOCK_LIMIT = 256;
 const SMALL_SCAN_LIMIT = 64;
 const STRING_CHUNK = 256;
 const STRING_LIMIT = 0x100000;
@@ -103,6 +103,9 @@ export function move(cpu: GuestMemory, target: number, source: number, size: num
     copied += count;
   }
 }
+/** The size `Heap.alloc` gives a request of `bytes`: zero bytes still take one granule. */
+export const blockSize = (bytes: number): number =>
+  Math.ceil(Math.max(1, bytes) / HEAP_ALIGNMENT) * HEAP_ALIGNMENT;
 
 export class Heap {
   readonly live = new Map<number, number>();
@@ -130,7 +133,7 @@ export class Heap {
 
   alloc(bytes: number, alignment = HEAP_ALIGNMENT): number {
     if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > HEAP_LIMIT - HEAP_BASE) return 0;
-    const size = Math.ceil(Math.max(1, bytes) / HEAP_ALIGNMENT) * HEAP_ALIGNMENT;
+    const size = blockSize(bytes);
     const small = size <= SMALL_BLOCK_LIMIT && alignment <= HEAP_ALIGNMENT;
     const reused = small ? this.#small.get(size)?.pop() : undefined;
     if (reused !== undefined) {

@@ -15,6 +15,7 @@ import {
   type TrapRange,
 } from "./protocol";
 import { WorkerCode } from "./worker-code";
+import { LocalHeap } from "./heap-cache";
 import { Forward, localImports, type LocalImport } from "./local-imports";
 import { HostCalls } from "../translation/host-calls";
 import { Preemption } from "./preemption";
@@ -42,8 +43,13 @@ const LOW_WORD = 0xffff_ffffn;
 const HIGH_SHIFT = 32n;
 
 /** The worker's own implementation of each local import gate the main thread listed. */
-function gateImports(start: StartMessage, memory: GuestView): Map<number, LocalImport> {
-  const table = localImports(memory, { id: start.thread, timeOrigin: start.timeOrigin }),
+function gateImports(
+  start: StartMessage,
+  memory: GuestView,
+  control: WorkerControl,
+): Map<number, LocalImport> {
+  const heap = start.heap && new LocalHeap(start.heap, () => control.ring()),
+    table = localImports(memory, { id: start.thread, timeOrigin: start.timeOrigin }, heap),
     gates = new Map<number, LocalImport>();
   for (const [pc, name] of start.imports) {
     const run = table.get(name);
@@ -97,7 +103,7 @@ export class ExecutionThread {
     this.#layout = { ...stateLayout(start.state, start.layout, start.layout.index) };
     if (start.layout.foreign) this.#layout = { ...this.#layout, foreign: start.layout.foreign };
     this.#guest = new GuestView(start.memory, start.layout.arena, start.layout.mask);
-    this.#locals = gateImports(start, this.#guest);
+    this.#locals = gateImports(start, this.#guest, this.#control);
     this.#host = new HostCalls(
       () => this.#view,
       () => this.#layout,

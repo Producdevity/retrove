@@ -3,6 +3,7 @@ import { GuestState } from "../own/guest-state";
 import { StateBytes, stateLayout, type ArenaRegion } from "../translation/layout";
 import { MaxWorkerThreads, ThreadChannel } from "./channel";
 import { startGraphics, type GraphicsOptions } from "./graphics-start";
+import { HeapReserve, type CacheHeap } from "./heap-cache";
 import type { ModuleRegistry } from "./module-registry";
 import { Placement, type ThreadCandidate } from "./placement";
 import {
@@ -66,6 +67,8 @@ export interface WorkerThreadStatistics {
   readonly executeMs: number;
   /** Imports workers answered themselves. */
   readonly localCalls: number;
+  /** Small allocations a worker's heap cache could not answer, which went to the main thread. */
+  readonly heapMisses: number;
   /** Guest thread ids running on the worker that owns the WebGL context. */
   readonly graphicsThreads: readonly number[];
   readonly graphics?: GraphicsLinkStatistics;
@@ -73,6 +76,8 @@ export interface WorkerThreadStatistics {
 interface ExecutionWorker {
   readonly port: ExecutionPort;
   thread: RemoteThread | undefined;
+  /** The running thread's heap cache. */
+  reserve: HeapReserve | undefined;
   readonly listeners: ((message: unknown) => void)[];
 }
 type Totals = {
@@ -97,6 +102,8 @@ export class WorkerThreads {
   graphicsState: (() => readonly [number, number]) | undefined;
   /** Import gates whose symbols workers answer themselves (`LOCAL_IMPORT_NAMES`). */
   localGates: () => readonly (readonly [number, string])[] = () => [];
+  /** The guest heap that worker threads' heap caches draw on; without it they forward allocations. */
+  heap: CacheHeap | undefined;
   constructor(
     private readonly cpu: WorkerCpu & { readonly traps: readonly TrapRange[] },
     private readonly registry: ModuleRegistry,
@@ -114,6 +121,7 @@ export class WorkerThreads {
       codeRequests: 0,
       executeMs: 0,
       localCalls: 0,
+      heapMisses: 0,
     };
   }
   get graphics(): GraphicsLink | undefined {
@@ -153,6 +161,8 @@ export class WorkerThreads {
       () => this.graphicsState?.(),
     );
     worker.thread = thread;
+    worker.reserve = this.heap && new HeapReserve(this.heap);
+    worker.reserve?.service();
     const { arena, mask, index: code, foreign } = this.cpu.layout;
     worker.port.post({
       type: ExecutionMessage.Start,
@@ -169,6 +179,7 @@ export class WorkerThreads {
       imports: this.localGates(),
       timeOrigin: performance.timeOrigin,
       preempt: this.cpu.layout.budget,
+      ...(worker.reserve ? { heap: worker.reserve.buffer } : {}),
     });
     return thread;
   }
@@ -192,13 +203,22 @@ export class WorkerThreads {
     this.#graphics = { index, link };
     return link;
   }
+  /** Frees what worker threads queued and tops their heap caches up; never waits. */
+  serviceHeap(): void {
+    for (const worker of this.#workers) worker?.reserve?.service();
+  }
   /** Answers the GL owner's guest heap requests. */
   serviceGraphics(): void {
     const link = this.#graphics?.link;
     if (link) while (link.serve());
   }
   #spawn(index: number): ExecutionWorker {
-    const worker: ExecutionWorker = { port: configured.spawn(), thread: undefined, listeners: [] };
+    const worker: ExecutionWorker = {
+      port: configured.spawn(),
+      thread: undefined,
+      reserve: undefined,
+      listeners: [],
+    };
     worker.port.listen((message) => {
       if (isWakeMessage(message)) {
         for (const woken of this.#wakers) woken();
@@ -231,10 +251,12 @@ export class WorkerThreads {
     const worker = this.#workers[index],
       thread = worker?.thread;
     if (!worker || !thread) return;
-    this.#add(this.#finished, thread);
+    this.#add(this.#finished, thread, worker.reserve);
+    worker.reserve?.reclaim();
     worker.thread = undefined;
+    worker.reserve = undefined;
   }
-  #add(totals: Totals, thread: RemoteThread): void {
+  #add(totals: Totals, thread: RemoteThread, reserve: HeapReserve | undefined): void {
     const { calls, totalMs, maxMs, executeMs, localCalls } = thread.channel.statistics;
     totals.threads++;
     totals.hostCalls += calls;
@@ -244,6 +266,7 @@ export class WorkerThreads {
     totals.codeRequests += thread.codeRequests;
     totals.executeMs += executeMs;
     totals.localCalls += localCalls;
+    totals.heapMisses += reserve?.misses ?? 0;
   }
   /** Whether a worker posted a request since `acknowledge`. */
   pending(): boolean {
@@ -282,7 +305,8 @@ export class WorkerThreads {
   }
   statistics(): WorkerThreadStatistics {
     const totals = { ...this.#finished };
-    for (const worker of this.#workers) if (worker?.thread) this.#add(totals, worker.thread);
+    for (const worker of this.#workers)
+      if (worker?.thread) this.#add(totals, worker.thread, worker.reserve);
     totals.meanRoundTripUs = totals.hostCalls
       ? (US_PER_MS * totals.roundTripMs) / totals.hostCalls
       : 0;

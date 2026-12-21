@@ -36,6 +36,7 @@ export class RemoteService {
     const { remote, connected } = this;
     // The GL owner's heap requests come from inside one GL call; answer them even mid-service.
     remote?.serviceGraphics();
+    remote?.serviceHeap();
     if (!remote || !connected || this.#servicing) return;
     this.#servicing = true;
     try {

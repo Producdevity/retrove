@@ -96,6 +96,7 @@ export function systemLayer(context: ImportContext) {
   const { workers } = cpu;
   if (workers && context.prepared.threads)
     workers.placement = threadPlacement(context.prepared.threads, image, (p) => read32(cpu, p));
+  if (workers) workers.heap = heap;
   if (workers)
     workers.localGates = () =>
       [...gates.stubs]

@@ -46,6 +46,8 @@ export interface StartMessage {
   readonly timeOrigin: number;
   /** Host address of the main thread's budget word, which the worker preempts (`Preemption`). */
   readonly preempt: number;
+  /** The thread's heap cache (`heapCacheBuffer`); without it allocations go to the main thread. */
+  readonly heap?: SharedArrayBuffer;
 }
 export interface CodeMessage {
   readonly type: typeof ExecutionMessage.Code;
@@ -135,7 +137,8 @@ function startMessage(
     Array.isArray(value.imports) &&
     value.imports.every(gateName) &&
     typeof value.timeOrigin === "number" &&
-    integer(value.preempt)
+    integer(value.preempt) &&
+    (value.heap === undefined || value.heap instanceof SharedArrayBuffer)
   );
 }
 export function isToWorker(value: unknown): value is ToWorker {
