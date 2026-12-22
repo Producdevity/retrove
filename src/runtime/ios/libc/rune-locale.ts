@@ -28,6 +28,10 @@ export const RuneFlag = {
   Hex: 0x10000,
   Blank: 0x20000,
   Print: 0x40000,
+  Ideogram: 0x80000,
+  Special: 0x100000,
+  Phonogram: 0x200000,
+  Any: 0xffffff00,
 } as const;
 const RuneTable = {
   Size: 3164,

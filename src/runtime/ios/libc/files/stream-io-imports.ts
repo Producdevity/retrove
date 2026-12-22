@@ -36,12 +36,14 @@ function transfer(fs: FileSystem, doWrite: boolean): GuestImport {
   }, 0);
 }
 
-async function readLine(fs: FileSystem, a: GuestArguments): Promise<number> {
-  const destination = a(0),
-    limit = a(1) | 0,
-    pointer = a(Argument.Third),
-    stream = fs.streamFor(pointer);
-  if (!destination || limit < 1) return 0;
+/** Reads up to `limit - 1` bytes and at most one line; returns the count, 0 at end of file. */
+export async function readLineBytes(
+  fs: FileSystem,
+  destination: number,
+  limit: number,
+  pointer: number,
+): Promise<number> {
+  const stream = fs.streamFor(pointer);
   let used = 0;
   while (used < limit - 1) {
     const count = Math.min(LINE_READ_BYTES, limit - 1 - used);
@@ -49,7 +51,6 @@ async function readLine(fs: FileSystem, a: GuestArguments): Promise<number> {
     if (!n) {
       stream.eof = true;
       setStreamStatus(fs, pointer, stream);
-      if (!used) return 0;
       break;
     }
     const newline = fs.cpu.read(destination + used, n).indexOf(NEWLINE);
@@ -61,6 +62,15 @@ async function readLine(fs: FileSystem, a: GuestArguments): Promise<number> {
     }
     used += n;
   }
+  return used;
+}
+
+async function readLine(fs: FileSystem, a: GuestArguments): Promise<number> {
+  const destination = a(0),
+    limit = a(1) | 0;
+  if (!destination || limit < 1) return 0;
+  const used = await readLineBytes(fs, destination, limit, a(Argument.Third));
+  if (!used && limit > 1) return 0;
   fs.cpu.write(destination + used, Uint8Array.of(0));
   return destination;
 }

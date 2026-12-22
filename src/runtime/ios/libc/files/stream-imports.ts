@@ -14,7 +14,7 @@ import {
 import { Errno, raise } from "./errno";
 import type { FileSystem } from "./file-system";
 import { openFile } from "./open";
-import { newStream, setStreamStatus, streamMode } from "./streams";
+import { newStream, pushBack, setStreamStatus, streamMode } from "./streams";
 import { closeDescriptor, seekDescriptor } from "./transfer";
 
 async function reopen(
@@ -138,14 +138,8 @@ export function streamLifecycleImports(fs: FileSystem): Record<string, GuestImpo
     }),
     ...streamStatusImports(fs),
     _ungetc: checked((a) => {
-      const pointer = a(1),
-        stream = fs.streamFor(pointer),
-        ch = a(0) | 0;
-      if (ch === -1 || stream.pushback !== undefined) return -1;
-      stream.pushback = ch & BYTE_MASK;
-      stream.eof = false;
-      setStreamStatus(fs, pointer, stream);
-      return stream.pushback;
+      const ch = a(0) | 0;
+      return ch === -1 ? -1 : pushBack(fs, a(1), ch & BYTE_MASK);
     }),
     _rewind: checked(async (a) => {
       const pointer = a(0),

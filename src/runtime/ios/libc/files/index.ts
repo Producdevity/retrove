@@ -19,6 +19,7 @@ import { attributeImports, pathExtraImports } from "./path-extras-imports";
 import { pipeImports } from "./pipe";
 import { positionalImports } from "./positional-imports";
 import { temporaryImports } from "./temporary-imports";
+import { wideStreamImports } from "./wide-streams";
 import { volumeImports } from "./volume-imports";
 import { lineImports } from "./stream-lines";
 import { streamMiscImports } from "./stream-misc-imports";
@@ -126,6 +127,7 @@ export function fileImports(
     ...directoryImports(fs),
     ...streamLifecycleImports(fs),
     ...streamIoImports(fs),
+    ...wideStreamImports(fs),
     ...streamPositionImports(fs),
     ...lineImports(fs),
     ...streamMiscImports(fs),

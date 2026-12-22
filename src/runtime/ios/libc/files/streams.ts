@@ -144,6 +144,16 @@ export async function readCharacter(fs: FileSystem, pointer: number): Promise<nu
   return -1;
 }
 
+/** Puts one byte back in front of a stream; -1 when one waits there already. */
+export function pushBack(fs: FileSystem, pointer: number, byte: number): number {
+  const stream = fs.streamFor(pointer);
+  if (stream.pushback !== undefined) return -1;
+  stream.pushback = byte;
+  stream.eof = false;
+  setStreamStatus(fs, pointer, stream);
+  return byte;
+}
+
 /** Writes one byte; returns it, or -1 when the write fell short. */
 export async function writeCharacter(
   fs: FileSystem,

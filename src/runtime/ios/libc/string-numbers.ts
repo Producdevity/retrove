@@ -6,6 +6,7 @@ import { asciiLower } from "./rune-locale";
 const ZERO = 0n;
 const ONE = 1n;
 const BINARY = 2;
+const BYTE_MAX = 0xff;
 const HEX_DIGITS_PER_BYTE = 4;
 const SIGNIFICANT_HEX_DIGITS = 16;
 const HEX_PREFIX_LENGTH = 2;
@@ -184,8 +185,19 @@ export class StringNumbers {
     return negative ? BigInt.asUintN(bits, -value) : value;
   }
 
-  real(source: number, end: number): bigint {
-    const text = this.latin.decode(readCStringBytes(this.cpu, source));
+  /** The characters of a number's text; no wide character past a byte can be part of one. */
+  private text(source: number, width: number): string {
+    if (width === 1) return this.latin.decode(readCStringBytes(this.cpu, source));
+    let text = "";
+    for (const character of this.units(source, width)) {
+      if (character <= 0 || character > BYTE_MAX) break;
+      text += String.fromCharCode(character);
+    }
+    return text;
+  }
+
+  real(source: number, end: number, width = 1): bigint {
+    const text = this.text(source, width);
     const match = REAL_TOKEN.exec(text);
     let value = 0;
     if (match) {
@@ -204,15 +216,15 @@ export class StringNumbers {
           write32(this.cpu, this.errno, Errno.OutOfRange);
       }
       if (sign === "-") value = -value;
-      if (end) write32(this.cpu, end, source + whole.length);
+      if (end) write32(this.cpu, end, source + whole.length * width);
     } else if (end) write32(this.cpu, end, source);
     this.bits.setFloat64(0, value, true);
     return this.bits.getBigUint64(0, true);
   }
 
   /** strtof: the double parse rounded to binary32, with ERANGE on overflow, underflow and subnormals. */
-  single(source: number, end: number): number {
-    this.bits.setBigUint64(0, this.real(source, end), true);
+  single(source: number, end: number, width = 1): number {
+    this.bits.setBigUint64(0, this.real(source, end, width), true);
     const wide = this.bits.getFloat64(0, true),
       narrow = Math.fround(wide);
     const outOfRange =

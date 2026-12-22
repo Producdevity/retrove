@@ -2,7 +2,7 @@ import { read32, readCStringBytes, readString, type GuestMemory } from "../../me
 import { WORD_BYTES } from "../abi/scalars";
 import type { GuestArguments } from "../objc/host";
 import { byteString } from "./byte-string";
-import { variadicList } from "./format-imports";
+import { variadicList } from "./variadic";
 import type { GuestHeap, GuestImport } from "./guest-imports";
 import { scanFloat, scanInteger, writeInteger, writeText, type Target } from "./scan-conversions";
 import { parseScanset } from "./scanset";
@@ -169,11 +169,10 @@ export function scanImports(
     scanDarwin(cpu, byteString(readCStringBytes(cpu, input)), readString(cpu, format), word).count;
   const scanStream = async (
     file: number,
-    template: number,
+    format: string,
     word: (i: number) => number,
   ): Promise<number> => {
-    const format = readString(cpu, template),
-      start = await files._ftell(() => file);
+    const start = await files._ftell(() => file);
     if (start < 0) return -1;
     const buffer = heap.alloc(FILE_CHUNK);
     if (!buffer) return -1;
@@ -196,22 +195,28 @@ export function scanImports(
       heap.free(buffer);
     }
   };
+  const scanWide = (input: number, format: number, word: (i: number) => number): number =>
+    scanDarwin(cpu, wideText(cpu, input), wideText(cpu, format), word, true).count;
+  /** The stream forms of a family; the C locale reads one byte a character for wide formats too. */
+  const streamScans = (
+    family: string,
+    format: (template: number) => string,
+  ): Record<string, GuestImport> => ({
+    [`_f${family}`]: (a) =>
+      scanStream(a(Fscanf.File), format(a(Fscanf.Format)), (i) => a(Fscanf.Arguments + i)),
+    [`_vf${family}`]: (a) =>
+      scanStream(a(Fscanf.File), format(a(Fscanf.Format)), variadicList(cpu, a(Fscanf.Arguments))),
+    [`_${family}`]: (a) => scanStream(files.stdin(), format(a(0)), (i) => a(1 + i)),
+    [`_v${family}`]: (a) => scanStream(files.stdin(), format(a(0)), variadicList(cpu, a(1))),
+  });
   return {
     _sscanf: (a) => scanText(a(Sscanf.Input), a(Sscanf.Format), (i) => a(Sscanf.Arguments + i)),
     _vsscanf: (a) =>
       scanText(a(Sscanf.Input), a(Sscanf.Format), variadicList(cpu, a(Sscanf.Arguments))),
-    _swscanf: (a) =>
-      scanDarwin(
-        cpu,
-        wideText(cpu, a(Sscanf.Input)),
-        wideText(cpu, a(Sscanf.Format)),
-        (i) => a(Sscanf.Arguments + i),
-        true,
-      ).count,
-    _fscanf: (a) => scanStream(a(Fscanf.File), a(Fscanf.Format), (i) => a(Fscanf.Arguments + i)),
-    _vfscanf: (a) =>
-      scanStream(a(Fscanf.File), a(Fscanf.Format), variadicList(cpu, a(Fscanf.Arguments))),
-    _scanf: (a) => scanStream(files.stdin(), a(0), (i) => a(1 + i)),
-    _vscanf: (a) => scanStream(files.stdin(), a(0), variadicList(cpu, a(1))),
+    _swscanf: (a) => scanWide(a(Sscanf.Input), a(Sscanf.Format), (i) => a(Sscanf.Arguments + i)),
+    _vswscanf: (a) =>
+      scanWide(a(Sscanf.Input), a(Sscanf.Format), variadicList(cpu, a(Sscanf.Arguments))),
+    ...streamScans("scanf", (template) => readString(cpu, template)),
+    ...streamScans("wscanf", (template) => wideText(cpu, template)),
   };
 }

@@ -35,6 +35,17 @@ export function wide(cpu: GuestMemory, start: number, limit = Infinity): string 
   return text;
 }
 
+/** Wide text with one character a code point, as the wide printf family counts it. */
+export function wideCharacters(cpu: GuestMemory, start: number, limit = Infinity): string {
+  let text = "";
+  for (let count = 0; count < limit; count++) {
+    const codePoint = read32(cpu, start + count * WORD_BYTES);
+    if (!codePoint) break;
+    text += String.fromCodePoint(codePoint);
+  }
+  return text;
+}
+
 export function utf8Bytes(text: string): string {
   return byteString(utf8.encode(text));
 }

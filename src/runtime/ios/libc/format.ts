@@ -1,6 +1,6 @@
 import type { GuestMemory } from "../../memory/guest-memory";
 import { formatFloat, formatInteger, type Piece } from "./format-numbers";
-import { narrow, utf8Bytes, wide } from "./format-text";
+import { narrow, utf8Bytes, wide, wideCharacters } from "./format-text";
 
 const WORD_SHIFT = 32n;
 const ERROR_CONTEXT = 18;
@@ -36,6 +36,8 @@ class Printf {
     private readonly cpu: GuestMemory,
     private readonly word: (index: number) => number,
     private readonly describeObject: ((pointer: number) => string) | undefined,
+    /** Wide output keeps characters; narrow output spells them as UTF-8 bytes. */
+    private readonly wideOutput = false,
   ) {}
 
   run(fmt: string): string {
@@ -100,7 +102,7 @@ class Printf {
       const ch = this.next();
       return plain(
         kind === "C" || length === "l"
-          ? utf8Bytes(String.fromCodePoint(ch))
+          ? this.encoded(String.fromCodePoint(ch))
           : String.fromCharCode(ch & BYTE_MASK),
       );
     }
@@ -112,11 +114,15 @@ class Printf {
     return formatFloat(this.next64(), kind, flags, precision);
   }
 
+  private encoded(text: string): string {
+    return this.wideOutput ? text : utf8Bytes(text);
+  }
+
   private string(kind: string, length: string | undefined, precision: number | undefined) {
     const address = this.next();
     if (!address) return NULL_TEXT.slice(0, precision);
     return kind === "S" || length === "l"
-      ? wide(this.cpu, address, precision)
+      ? (this.wideOutput ? wideCharacters : wide)(this.cpu, address, precision)
       : narrow(this.cpu, address, precision);
   }
 }
@@ -136,4 +142,13 @@ export function formatDarwin(
   describeObject?: (pointer: number) => string,
 ): string {
   return new Printf(cpu, word, describeObject).run(narrow(cpu, template));
+}
+
+/** Darwin wide printf, whose format and result are wide characters. */
+export function formatDarwinWide(
+  cpu: GuestMemory,
+  template: number,
+  word: (index: number) => number,
+): string {
+  return new Printf(cpu, word, undefined, true).run(wideCharacters(cpu, template));
 }

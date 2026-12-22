@@ -23,6 +23,7 @@ export const Errno = {
   NameTooLong: 63,
   NotEmpty: 66,
   Overflow: 84,
+  IllegalSequence: 92,
   AttributeNotFound: 93,
 } as const;
 

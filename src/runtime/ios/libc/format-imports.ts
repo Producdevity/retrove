@@ -1,21 +1,16 @@
-import { read32, write32, type GuestMemory } from "../../memory/guest-memory";
+import { write32, type GuestMemory } from "../../memory/guest-memory";
 import type { GuestArguments } from "../objc/host";
 import { asciiBytes } from "./byte-string";
 import { formatDarwin } from "./format";
 import { wide } from "./format-text";
 import { UINT32_MAX, type GuestHeap } from "./guest-imports";
 import { Errno } from "./bsd-errno";
-import { WORD_BYTES } from "../abi/scalars";
+import { variadicList, type VariadicWords as Words } from "./variadic";
+import { wideFormatImports } from "./wide-format";
 
 const STDOUT = 1;
 const ELEMENT_BYTES = 1;
 const Slot = { Third: 2, Fixed: 3, Plain: 2, Checked: 4, CheckedLimit: 5 } as const;
-
-type Words = (index: number) => number;
-
-export function variadicList(cpu: GuestMemory, ap: number): Words {
-  return (i) => read32(cpu, ap + i * WORD_BYTES);
-}
 
 /** The sprintf family: pure functions of guest memory and their arguments. */
 export function bufferImports(cpu: GuestMemory) {
@@ -116,29 +111,30 @@ export function formatImports(
       heap.free(ptr);
     }
   };
+  const wideOutput = async (template: number, words: Words): Promise<number> => {
+    const fmt = wide(cpu, template),
+      ptr = heap.alloc(fmt.length + 1);
+    if (!ptr) {
+      write32(cpu, errno, Errno.NoMemory);
+      return -1;
+    }
+    try {
+      cpu.write(ptr, asciiBytes(fmt + "\0"));
+      const str = new TextDecoder().decode(asciiBytes(format(ptr, words)));
+      const bytes = new TextEncoder().encode(str);
+      return (await files.writeBytes(STDOUT, bytes)) === bytes.length ? Array.from(str).length : -1;
+    } finally {
+      heap.free(ptr);
+    }
+  };
   return {
     ...bufferImports(cpu),
     ...allocatingImports(cpu, heap, errno),
+    ...wideFormatImports(cpu, heap, errno, (a) => files._fwrite(a)),
     _printf: (a: GuestArguments) =>
       files.writeBytes(STDOUT, asciiBytes(format(a(0), (i) => a(1 + i)))),
-    _wprintf: async (a: GuestArguments): Promise<number> => {
-      const fmt = wide(cpu, a(0)),
-        ptr = heap.alloc(fmt.length + 1);
-      if (!ptr) {
-        write32(cpu, errno, Errno.NoMemory);
-        return -1;
-      }
-      try {
-        cpu.write(ptr, asciiBytes(fmt + "\0"));
-        const str = new TextDecoder().decode(asciiBytes(format(ptr, (i) => a(1 + i))));
-        const bytes = new TextEncoder().encode(str);
-        return (await files.writeBytes(STDOUT, bytes)) === bytes.length
-          ? Array.from(str).length
-          : -1;
-      } finally {
-        heap.free(ptr);
-      }
-    },
+    _wprintf: (a: GuestArguments) => wideOutput(a(0), (i) => a(1 + i)),
+    _vwprintf: (a: GuestArguments) => wideOutput(a(0), variadicList(cpu, a(1))),
     _dprintf: (a: GuestArguments) => descriptorWrite(a(0), a(1), (i) => a(Slot.Plain + i)),
     _vdprintf: (a: GuestArguments) => descriptorWrite(a(0), a(1), variadicList(cpu, a(Slot.Plain))),
     _fprintf: (a: GuestArguments) =>
