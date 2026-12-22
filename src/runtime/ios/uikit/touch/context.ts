@@ -39,6 +39,7 @@ import { InputMetrics } from "../../../diagnostics/input-metrics";
 import type { AutoLayout } from "../autolayout/engine";
 import type { PointerSample } from "./pointer-queue";
 import { PointerQueue } from "./pointer-queue";
+import type { LinkedText } from "../../objc/string-objects";
 import type { PointLike, ViewAnimation, ViewData } from "./view-data";
 
 export interface TouchParams {
@@ -68,6 +69,7 @@ export interface TouchParams {
   signal?: AbortSignal | undefined;
   text: (pointer: number) => string;
   string: (value: string) => number;
+  linkedText: LinkedText;
   ipa: Pick<IpaArchive, "info" | "bundlePath" | "has" | "read">;
   mediaHost?: HTMLElement | undefined;
   getCoreGraphics: () => CoreGraphics | undefined;

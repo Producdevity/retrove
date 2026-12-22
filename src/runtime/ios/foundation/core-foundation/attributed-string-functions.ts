@@ -66,6 +66,8 @@ export function attributedStringFunctions(
   return {
     ...creators(host, tools, make, denied),
     _CFAttributedStringGetString: async (a) => tools.pointer(await host.send(a(First), "string")),
+    _CFAttributedStringGetMutableString: async (a) =>
+      tools.pointer(await host.send(a(First), "mutableString")),
     _CFAttributedStringGetLength: (a) => length(a(First)),
     _CFAttributedStringBeginEditing: sent("beginEditing", []),
     _CFAttributedStringEndEditing: sent("endEditing", []),

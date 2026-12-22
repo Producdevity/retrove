@@ -1,3 +1,4 @@
+import type { LinkedText } from "../objc/string-objects";
 import { Argument } from "../objc/host";
 import { GeometryField, floatFromBits } from "../abi/scalars";
 import { defaultFont, type Fonts } from "./fonts";
@@ -10,6 +11,7 @@ import { installTextViewTraits, newTraits, type TextViewTraits } from "./text-vi
 
 export interface LabelHost extends UIKitHost {
   selector(name: string): number;
+  readonly linkedText: LinkedText;
 }
 const CLASS = "UITextView";
 const SUPERCLASS = "UIScrollView";

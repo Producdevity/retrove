@@ -18,6 +18,7 @@ import { stringTokenizerFunctions } from "./core-foundation/string-tokenizer-fun
 import { treeFunctions } from "./core-foundation/tree-functions";
 import { collectionFunctions } from "./core-foundation/collection-functions";
 import { Collections } from "./core-foundation/collections";
+import { dataFunctions } from "./core-foundation/data-functions";
 import { dataSymbols } from "./core-foundation/data-symbols";
 import { numberType, numberValue } from "./core-foundation/number-value";
 import { mutableStringFunctions } from "./core-foundation/mutable-strings";
@@ -80,6 +81,7 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
       ...stringEdits(host),
       ...stringTransforms(host),
       ...stringExtraFunctions(host, allocators.release),
+      ...dataFunctions(host, allocators.release),
       ...percentFunctions(host),
       ...uuidFunctions(host),
       ...propertyListFunctions(host),

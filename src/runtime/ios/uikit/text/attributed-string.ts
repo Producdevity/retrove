@@ -2,6 +2,7 @@ import { WORD_BYTES } from "../../abi/scalars";
 import { ExceptionName, GuestRaise } from "../../foundation/exceptions";
 import { Argument, type HostMethod } from "../../objc/host";
 import { objectResult, type UIKitHost } from "../host";
+import { LinkedStrings, type LinkedTextHost } from "./linked-string";
 import { AttributedText, type Attributes } from "./attributed-model";
 
 export const ATTRIBUTED = "NSAttributedString";
@@ -18,7 +19,7 @@ export interface AttributedStrings {
 }
 
 /** NSAttributedString and NSMutableAttributedString over `AttributedText`. */
-export function installAttributedStrings(host: UIKitHost): AttributedStrings {
+export function installAttributedStrings(host: LinkedTextHost): AttributedStrings {
   host.hostClass(ATTRIBUTED, "NSObject");
   host.hostClass(MUTABLE_ATTRIBUTED, ATTRIBUTED);
   const models = new Map<number, AttributedText>();
@@ -28,6 +29,7 @@ export function installAttributedStrings(host: UIKitHost): AttributedStrings {
       models.set(self, (value = new AttributedText({ retain: (pointer) => host.retain(pointer) })));
     return value;
   };
+  const linked = new LinkedStrings(host, get);
   const flush = async (model: AttributedText): Promise<void> => {
     for (const pointer of model.takeDropped()) await host.release(pointer);
   };
@@ -65,7 +67,7 @@ export function installAttributedStrings(host: UIKitHost): AttributedStrings {
   const method = (className: string, selector: string, body: HostMethod) =>
     host.method(className, false, selector, body);
   installReaders(host, { get, dictionary, checked, flush, make, method });
-  installMutators(host, { get, readAttributes, checked, flush, method });
+  installMutators(host, { linked, get, readAttributes, checked, flush, method });
   installInitializers(host, { get, readAttributes, flush, method });
   for (const name of ["copy", "copyWithZone:"])
     method(ATTRIBUTED, name, (self) => host.retain(self));
@@ -75,7 +77,9 @@ export function installAttributedStrings(host: UIKitHost): AttributedStrings {
   method(ATTRIBUTED, "mutableCopyWithZone:", (self) =>
     host.retain(make(MUTABLE_ATTRIBUTED, get(self))),
   );
+  method(MUTABLE_ATTRIBUTED, "mutableString", (self) => linked.get(self));
   method(ATTRIBUTED, "dealloc", async (self) => {
+    await linked.drop(self);
     const model = models.get(self);
     models.delete(self);
     if (model) {
@@ -213,8 +217,11 @@ function installReaders(host: UIKitHost, tools: ReaderTools): void {
   );
 }
 
-function installMutators(host: UIKitHost, tools: ReadTools & Pick<ReaderTools, "checked">): void {
-  const { get, readAttributes, checked, flush } = tools;
+interface MutatorTools extends ReadTools, Pick<ReaderTools, "checked"> {
+  readonly linked: LinkedStrings;
+}
+function installMutators(host: UIKitHost, tools: MutatorTools): void {
+  const { linked, get, readAttributes, checked, flush } = tools;
   const mutate = (
     selector: string,
     change: (model: AttributedText, args: (index: number) => number) => void | Promise<void>,
@@ -222,6 +229,7 @@ function installMutators(host: UIKitHost, tools: ReadTools & Pick<ReaderTools, "
     tools.method(MUTABLE_ATTRIBUTED, selector, async (self, args) => {
       const model = get(self);
       await change(model, args);
+      linked.refresh(self);
       await flush(model);
     });
   mutate("replaceCharactersInRange:withString:", (model, args) => {

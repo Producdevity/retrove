@@ -19,9 +19,9 @@ import { decodeText } from "../foundation/text/encoding";
 import { securityImports } from "../security/bindings";
 import { KEYCHAIN_FILE } from "../security/constants";
 import type { Application } from "./application";
-import type { ObjcCore } from "./core";
 import { structureSender } from "./structure-send";
-import { isKind, standardHost } from "./core";
+import { objectIdentity, type ObjectIdentity } from "./object-identity";
+import { isKind, standardHost, type ObjcCore } from "./core";
 import { characterSetData } from "./character-set-data";
 import { systemServices } from "./system-services";
 import { fileLoopServices } from "./file-loop-services";
@@ -61,6 +61,7 @@ function installInput(core: ObjcCore, application: Application): TouchUIKit {
     getOrientation: () => application.statusBar.orientation,
     getCoreGraphics: () => ownership.coreGraphics,
     ...standardHost(core),
+    linkedText: strings.linked,
     names: registry.names,
     releaseFromHost: ownership.releaseFromHost,
     lookup: registry.lookup,
@@ -185,10 +186,6 @@ function installFoundation(
   };
   return foundation(params);
 }
-interface ObjectIdentity {
-  readonly equal: (first: number, second: number) => Promise<number>;
-  readonly hash: (pointer: number) => number | Promise<HostResult>;
-}
 function installCoreFoundation(
   core: ObjcCore,
   objects: FoundationObjects,
@@ -235,8 +232,8 @@ function installCoreFoundation(
     items: input.items,
     getRunLoop: displays.getRunLoop,
     blocks: () => core.late.dispatch(),
-    equal: identity.equal,
-    hash: identity.hash,
+    equal: identity.equalObjects,
+    hash: identity.hashObject,
   });
 }
 /** Foundation, CoreFoundation, files and the keychain, in the order their classes register. */
@@ -249,20 +246,15 @@ export function installFoundationFrameworks(
   const input = (late.bindings.input = installInput(core, application));
   const ports = installSynchronization(core, input);
   const objects = (late.bindings.foundation = installFoundation(core, input, displays));
-  const quartz = () => ownership.coreGraphics;
-  const equalObjects = async (first: number, second: number) =>
-    first === second
-      ? 1
-      : Number(
-          quartz()?.equal?.(first, second) ?? (await messenger.send(first, "isEqual:", [second])),
-        );
-  const hashObject = (pointer: number) =>
-    quartz()?.hash?.(pointer) ?? messenger.send(pointer, "hash");
+  const identity = objectIdentity(core);
   const host = standardHost(core);
-  const cf = (late.bindings.coreFoundation = installCoreFoundation(core, objects, input, displays, {
-    equal: equalObjects,
-    hash: hashObject,
-  }));
+  const cf = (late.bindings.coreFoundation = installCoreFoundation(
+    core,
+    objects,
+    input,
+    displays,
+    identity,
+  ));
   const files = (late.bindings.files = fileManager({
     ...host,
     cpu: guest.cpu,
@@ -301,5 +293,13 @@ export function installFoundationFrameworks(
     },
     save: (items) => files.writeArchive(strings.string(KEYCHAIN_FILE), encodeBinaryPlist(items)),
   });
-  return { input, ports, foundation: objects, cf, files, security, equalObjects, hashObject };
+  return {
+    input,
+    ports,
+    foundation: objects,
+    cf,
+    files,
+    security,
+    ...identity,
+  };
 }

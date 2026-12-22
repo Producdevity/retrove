@@ -24,6 +24,7 @@ import type { ObjcCore } from "./core";
 import { isKind, standardHost } from "./core";
 import type { DisplayLinks } from "./display-links";
 import type { FoundationFrameworks } from "./foundation-frameworks";
+import { installFileDescriptors } from "./file-descriptors";
 import { MAIN_THREAD } from "./object-ownership";
 import { pointerResult } from "./runtime-types";
 
@@ -270,6 +271,7 @@ export function installRunLoopServices(
     scheduler,
     pumpNestedUI,
   );
+  installFileDescriptors(core, frameworks, runLoopSources);
   const networkData = installNetwork(core, frameworks, runLoopSources);
   return {
     audioPlayers,

@@ -95,3 +95,27 @@ test('copies, mutable copies and substrings are independent of the source', asyn
   assert.equal(await x.f('_CFAttributedStringGetAttribute', mutable, 5, name, range), value);
   assert.deepEqual(x.readRange(range), [2, 4]);
 });
+
+test('the mutable string of an attributed string edits it in place and follows its own edits', async t => {
+  const x = await setup(t), bold = await x.number(1), name = await x.str('Bold'), range = x.pair();
+  const string = await x.f('_CFAttributedStringCreateMutable', 0, 0);
+  await x.f('_CFAttributedStringReplaceString', string, 0, 0, await x.str('one two three'));
+  await x.f('_CFAttributedStringSetAttribute', string, 4, 3, name, bold);
+  const characters = await x.f('_CFAttributedStringGetMutableString', string);
+  assert.equal(await x.send(string, 'mutableString'), characters);
+  assert.equal(await x.text(characters), 'one two three');
+  await x.send(characters, 'replaceCharactersInRange:withString:', 0, 3, await x.str('first'));
+  await x.f('_CFStringAppend', characters, await x.str('!'));
+  assert.equal(await x.text(await x.send(string, 'string')), 'first two three!');
+  assert.equal(await x.f('_CFAttributedStringGetAttribute', string, 6, name, range), bold);
+  assert.deepEqual(x.readRange(range), [6, 3]);
+  await x.send(characters, 'insertString:atIndex:', await x.str('wenty-t'), 7);
+  assert.equal(await x.f('_CFAttributedStringGetAttribute', string, 12, name, range), bold);
+  assert.deepEqual(x.readRange(range), [6, 10]);
+  await x.send(string, 'deleteCharactersInRange:', 0, 6);
+  assert.equal(await x.text(characters), 'twenty-two three!');
+  await x.send(characters, 'retain');
+  await x.f('_CFRelease', string);
+  await x.f('_CFStringAppend', characters, await x.str('?'));
+  assert.equal(await x.text(characters), 'twenty-two three!?');
+});

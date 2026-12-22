@@ -9,19 +9,20 @@ import {memoryStorage} from '../memory-storage.mjs';
 import {fixture} from './fixture.mjs';
 import {guestValues} from './guest-values.mjs';
 
-const Observer = 0x8210, Block = 0x8310, Gate = 0x7100;
+const Observer = 0x8210, Block = 0x8310, Callout = 0x8410, Retain = 0x8418, Release = 0x8420, Gate = 0x7100;
 const socketAddress = port => Uint8Array.of(16, 2, port >> 8, port & 255, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0);
 
 /** Foundation over real descriptors; `threads` holds each worker the runtime started. */
 async function setup(t) {
-  const seen = [], threads = [], gates = [];
+  const seen = [], threads = [], gates = [], callouts = [];
   let files, funcs, table;
   const x = await fixture(t, async (pc, args) => {
     if (pc === Observer) {
       const info = await x.send(args[2], 'userInfo');
       seen.push({name: await v.text(await x.send(args[2], 'name')), object: await x.send(args[2], 'object'), info});
     }
-    return 0;
+    if ([Callout, Retain, Release].includes(pc)) callouts.push([pc, ...args]);
+    return pc === Retain ? args[0] : 0;
   }, new Map(), (cpu, heap) => {
     const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {CFBundleIdentifier: 'com.test.fixture'}, has: () => false, entries: new Map()};
     files = fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage());
@@ -53,7 +54,7 @@ async function setup(t) {
     await x.send(await x.send(x.cls('NSNotificationCenter'), 'defaultCenter'), 'addObserver:selector:name:object:', await x.send(cls, 'new'), x.sel('heard:'), await v.str(name), 0);
   };
   const item = async (info, key) => x.send(info, 'objectForKey:', x.read(x.objc.resolveData(`_NSFileHandleNotification${key}Item`)));
-  return {...x, ...v, seen, threads, gates, libc, table, data, contents, pipe, run, observe, item};
+  return {...x, ...v, seen, callouts, threads, gates, libc, table, data, contents, pipe, run, observe, item};
 }
 
 test('a pipe hands over what was written, waits while it is empty and ends when the writer closes', async t => {
@@ -178,4 +179,45 @@ test('a readability handler runs on a thread each time data arrives until it is 
   await x.threads[2].exited();
   assert.equal(x.threads.length, 3);
   assert.equal(await x.send(reading, 'readabilityHandler'), 0);
+});
+
+test('CFFileDescriptor calls back once per enabled type when its descriptor is ready', async t => {
+  const x = await setup(t), ends = x.heap.zero(8), context = x.heap.zero(20), Info = 0x1234, Read = 1, Write = 2;
+  await x.libc('_pipe', ends);
+  const [reading, writing] = [x.read(ends), x.read(ends + 4)];
+  x.write(context + 4, Info); x.write(context + 8, Retain); x.write(context + 12, Release);
+  assert.equal(await x.f('_CFFileDescriptorCreate', 0, 99, 0, Callout, context), 0);
+  const watched = await x.f('_CFFileDescriptorCreate', 0, reading, 1, Callout, context);
+  assert.deepEqual(x.callouts.splice(0).map(call => call.slice(0, 2)), [[Retain, Info]]);
+  assert.equal(await x.f('_CFGetTypeID', watched), await x.f('_CFFileDescriptorGetTypeID'));
+  assert.equal(await x.f('_CFFileDescriptorGetNativeDescriptor', watched), reading);
+  const copy = x.heap.zero(20);
+  await x.f('_CFFileDescriptorGetContext', watched, copy);
+  assert.equal(x.read(copy + 4), Info);
+  const source = await x.f('_CFFileDescriptorCreateRunLoopSource', 0, watched, 0);
+  await x.f('_CFRunLoopAddSource', await x.f('_CFRunLoopGetCurrent'), source, await x.str('kCFRunLoopDefaultMode'));
+  await x.f('_CFRelease', source);
+  const turn = async () => { await x.f('_CFRunLoopRunInMode', await x.str('kCFRunLoopDefaultMode'), 0, 0, 0); return x.callouts.splice(0).map(call => call.slice(0, 4)); };
+  await x.libc('_write', writing, x.heap.string('ab'), 1);
+  assert.deepEqual(await turn(), []);
+  await x.f('_CFFileDescriptorEnableCallBacks', watched, Read);
+  assert.deepEqual(await turn(), [[Callout, watched, Read, Info]]);
+  assert.deepEqual(await turn(), []);
+  await x.libc('_read', reading, x.heap.zero(4), 1);
+  await x.f('_CFFileDescriptorEnableCallBacks', watched, Read);
+  assert.deepEqual(await turn(), []);
+  await x.libc('_write', writing, x.heap.string('c'), 1);
+  await x.f('_CFFileDescriptorDisableCallBacks', watched, Read);
+  assert.deepEqual(await turn(), []);
+  await x.f('_CFFileDescriptorInvalidate', watched);
+  assert.deepEqual(x.callouts.splice(0).map(call => call.slice(0, 2)), [[Release, Info]]);
+  assert.equal(await x.f('_CFFileDescriptorIsValid', watched), 0);
+  assert.equal(await x.f('_CFFileDescriptorCreateRunLoopSource', 0, watched, 0), 0);
+  assert.equal(x.table.exists(reading), false);
+  const writer = await x.f('_CFFileDescriptorCreate', 0, writing, 0, Callout, 0);
+  await x.f('_CFRunLoopAddSource', await x.f('_CFRunLoopGetCurrent'), await x.f('_CFFileDescriptorCreateRunLoopSource', 0, writer, 0), await x.str('kCFRunLoopDefaultMode'));
+  await x.f('_CFFileDescriptorEnableCallBacks', writer, Read | Write);
+  assert.deepEqual(await turn(), [[Callout, writer, Write, 0]]);
+  await x.f('_CFRelease', writer);
+  assert.equal(x.table.exists(writing), true);
 });

@@ -33,6 +33,7 @@ export const CORE_FOUNDATION_TYPES = [
   "CFBinaryHeap",
   "CFTree",
   "CFStringTokenizer",
+  "CFFileDescriptor",
 ] as const;
 export type CoreFoundationType = (typeof CORE_FOUNDATION_TYPES)[number];
 
