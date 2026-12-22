@@ -30,8 +30,6 @@ interface InstallerParts {
   readonly memory: WebAssembly.Memory;
   readonly table: WebAssembly.Table;
   readonly pages: GuestPages;
-  /** Host address of the state block that instances installed here run on. */
-  readonly state: number;
   readonly layout: () => StateLayout;
   readonly labels: LabelAreas;
   readonly budget: CodeBudget;
@@ -61,7 +59,8 @@ export class ModuleInstaller {
   #missing: WebAssembly.ExportValue | undefined;
   constructor(private readonly parts: InstallerParts) {
     this.#arena = i32Global(parts.pages.arena);
-    this.#state = i32Global(parts.state);
+    this.#state = i32Global(parts.pages.mainState);
+    parts.statistics.translator = parts.translator.kind;
   }
   #env(labels: number): TranslationImports {
     const { memory, table } = this.parts;

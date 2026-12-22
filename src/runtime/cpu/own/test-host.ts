@@ -84,3 +84,25 @@ export const lostInLoops: readonly (readonly [string, readonly number[], number,
   ["a move in code without a function start", large(always, false), 0x1234, 7],
   ["moves in two windows", twoWindows(), 0x1234, 0x1234],
 ];
+/**
+ * `count` blocks of 8 bytes that go on in shared code, each translated in a window of its own when entered. The
+ * shared code returns at once with r0 = 1. With r0 = 0 it runs `lost` moves to r1 that data branches into.
+ */
+export function manyWindows(count: number, lost: number): number[] {
+  const shared = 4 * count,
+    moves = shared + 5,
+    call = moves + 2 * lost + 1,
+    halves = large([], true);
+  const put = (at: number, code: readonly number[]) => halves.splice(at, code.length, ...code);
+  for (let block = 0; block < count; block++) put(4 * block, wideBranch(4 * block, shared));
+  // cmp r0, #1; bne over bx lr; cmp r0, #2; beq to the call
+  put(shared, [0x2801, 0xd100, 0x4770, 0x2802, 0xd000 | (call - shared - 6)]);
+  for (let move = 0; move < lost; move++) put(moves + 2 * move, [0xf240, 0x0100 | move]);
+  put(call - 1, [0x4770, 0xf0ff, 0xf816]);
+  for (let move = 0; move < lost; move++) {
+    const at = call + 2 + move;
+    put(at, [0xd000 | ((moves + 2 * move + 1 - at - 2) & 0xff)]);
+  }
+  put(call + 2 + lost, [0x4770]);
+  return halves;
+}

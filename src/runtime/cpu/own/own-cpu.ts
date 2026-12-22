@@ -228,7 +228,8 @@ export class OwnCpu implements WorkerCpu {
       tier = this.tier;
     let pc = start,
       budget = count,
-      tries = 0;
+      tries = 0,
+      lostIn = 0;
     for (;;) {
       state.pc = pc;
       const trap = this.#trapAt(pc);
@@ -238,8 +239,8 @@ export class OwnCpu implements WorkerCpu {
         return { reason: "trap", address, pc: state.pc };
       }
       if (until && (pc & ~1) === (until & ~1)) return { reason: "until", pc };
-      if (!tier.entry(pc) || tries > 0) {
-        this.#ensure(pc, tries);
+      if (!tier.entry(pc) || tries > 0 || lostIn) {
+        this.#ensure(pc, tries, lostIn);
         // A retry continues: the next run would start again with no tries counted.
         if (tries === 0 && performance.now() > translatingUntil) return { reason: "budget", pc };
       }
@@ -247,14 +248,14 @@ export class OwnCpu implements WorkerCpu {
       if (result.reason !== "fallback") return result;
       budget = Math.max(1, tier.pages.view.getInt32(tier.layout.budget, true));
       tries = result.pc === pc ? tries + 1 : 0;
-      pc = result.pc;
+      ({ pc, lostIn } = result);
     }
   }
   /** Translates the code at `pc` on this thread, or throws the fault the run loop would. */
-  #ensure(pc: number, tries: number, forWorker = false): void {
+  #ensure(pc: number, tries: number, lostIn: number, forWorker = false): void {
     if (this.tier.pages.word(pc & ~(FETCH_BYTES - 1)) === undefined) throw new GuestFetchFault(pc);
     const failed = tries >= RETRIES && !this.tier.windows.runs(pc);
-    if (failed || !this.tier.translateNow(pc, forWorker)) throw new GuestCodeError(pc);
+    if (failed || !this.tier.translateNow(pc, lostIn, forWorker)) throw new GuestCodeError(pc);
   }
   get layout(): StateLayout {
     return this.tier.layout;
@@ -269,9 +270,9 @@ export class OwnCpu implements WorkerCpu {
     return this.tier.entry(pc) !== 0;
   }
   /** A worker thread's code miss, handled as this CPU's run loop handles its own, minus the instance. */
-  prepareCode(pc: number, tries: number, missing: boolean): number {
+  prepareCode(pc: number, tries: number, missing: boolean, lostIn: number): number {
     if (missing) this.tier.discoveredEntry(pc);
-    if (!this.tier.entry(pc) || tries > 0) this.#ensure(pc, tries, true);
+    if (!this.tier.entry(pc) || tries > 0 || lostIn) this.#ensure(pc, tries, lostIn, true);
     const entry = this.tier.entry(pc);
     if (!entry) throw new GuestCodeError(pc);
     return entry - 1;

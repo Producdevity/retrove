@@ -53,7 +53,7 @@ export class TranslatedTier {
   readonly #options: TierOptions;
   readonly #foreignQueue = new ForeignQueue();
   /** Entries seen on each code page outside the executable, for pages translated on demand. */
-  readonly #foreignEntries = new PageEntries((start, end) => this.pages.snapshots(start, end));
+  readonly #pageEntries = new PageEntries((start, end) => this.pages.snapshots(start, end));
   /** Windows into code that no listed function of a usual size covers. */
   readonly windows = new CodeWindows((pc) => this.entry(pc));
   #executable: Executable | undefined;
@@ -82,7 +82,6 @@ export class TranslatedTier {
       memory,
       table: this.table,
       pages: this.pages,
-      state: this.pages.mainState,
       layout: () => this.layout,
       labels: this.#labels,
       budget: this.#budget,
@@ -91,7 +90,6 @@ export class TranslatedTier {
       options,
     });
     this.#foreign = new ForeignPages(tierForeign(this.pages), () => this.pages.view);
-    this.statistics.translator = this.#translator.kind;
   }
   #discover(): void {
     this.#discovered = true;
@@ -206,7 +204,7 @@ export class TranslatedTier {
     this.#modules.reset();
     this.#aot?.suspend();
     this.#foreignQueue.clear();
-    this.#foreignEntries.clear();
+    this.#pageEntries.clear();
     this.#budget.release();
     this.statistics.flushes++;
   }
@@ -262,8 +260,7 @@ export class TranslatedTier {
   planCode(pc: number): PlannedCode | undefined {
     if (!this.#discovered) this.#discover();
     if (this.#budget.exceeded || this.#labels.crowded) this.#flush();
-    const foreign = this.#foreignEntries,
-      demand = demandAt(pc, this.#executable, this.#profile, foreign, this.windows);
+    const demand = demandAt(pc, this.#executable, this.#profile, this.#pageEntries, this.windows);
     return demand && this.#jobs.plan(pc, demand, this.#epoch);
   }
   /**
@@ -278,27 +275,32 @@ export class TranslatedTier {
   }
   /**
    * Translates and installs the code at `pc` on the calling thread, for an engine with no
-   * interpreter to run it meanwhile. False when nothing was installed for `pc`. With `forWorker`
-   * the main thread keeps no instance of the module until it enters the code itself.
+   * interpreter to run it meanwhile. False when nothing was installed for `pc`. `lostIn` is the start
+   * of the function that just left at `pc` because it does not translate the instruction, or 0. With
+   * `forWorker` the main thread keeps no instance of the module until it enters the code itself.
    */
-  translateNow(pc: number, forWorker = false): boolean {
+  translateNow(pc: number, lostIn = 0, forWorker = false): boolean {
     const now = (planned: PlannedCode) =>
       this.#place(planned, this.#modules.now(planned.job, forWorker));
-    for (const range of this.windows.recover(pc))
-      now(this.#jobs.plan(pc, windowDemand(range, this.windows), this.#epoch));
+    if (this.#budget.exceeded || this.#labels.crowded) this.#flush();
+    const left = this.windows.recover(pc, lostIn);
+    if (left) now(this.#jobs.plan(pc, windowDemand(left, this.windows), this.#epoch));
+    if (lostIn && !this.windows.has(lostIn)) this.discoveredEntry(pc);
     if (this.windows.runs(pc)) return true;
     const planned = this.planCode(pc);
-    return !!planned && now(planned);
+    if (!planned || !now(planned)) return false;
+    // Other instructions known to run can overlap the one at `pc`; planned again, its window leaves them out.
+    const again = planned.window && !this.windows.runs(pc) ? this.planCode(pc) : undefined;
+    return !again || now(again);
   }
-  #place(
-    { pc, range, window, job }: PlannedCode,
-    { slots, translation }: InstalledModule,
-  ): boolean {
-    const slot = slots[0];
+  #place(planned: PlannedCode, { slots, translation }: InstalledModule): boolean {
+    const { pc, range, window, job } = planned,
+      slot = slots[0];
     if (slot === undefined) return false;
     if (!range) return this.#foreign.set(pageOf(pc), slot);
-    if (window) this.windows.record(range, job.entries, slot + 1, translation.functions[0]?.exits);
-    this.#index.set(range, slot + 1);
+    const [translated] = translation.functions;
+    const area = window ? this.windows.record(range, job.entries, slot + 1, translated) : range;
+    this.#index.set(area, slot + 1);
     this.#translated.add(range.start);
     this.#profile.record(range.start);
     this.statistics.translatedFunctions = this.#translated.size;

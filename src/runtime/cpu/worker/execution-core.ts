@@ -36,6 +36,8 @@ export interface GraphicsService {
 
 /** Instructions per slice; the worker checks for stop requests and code flushes between slices. */
 export const WORKER_SLICE = 65_536;
+/** Losses reported per function: several times `PATIENCE`, after which code that does not recover stops asking. */
+const MAX_LOSS_REPORTS = 64;
 const THUMB_BIT = 1;
 const WAKE = { type: ExecutionMessage.Wake } as const;
 const WORD_BYTES = 4;
@@ -80,6 +82,8 @@ export class ExecutionThread {
   readonly #guest: GuestView;
   readonly #locals: Map<number, LocalImport>;
   readonly #host: HostCalls;
+  /** Losses reported for each function start in this generation. */
+  readonly #losses = new Map<number, number>();
   /** A GL call started in place that finishes asynchronously; the run loop awaits it at its gate. */
   #pending: { readonly pc: number; readonly next: Promise<number> } | undefined;
   constructor(
@@ -112,11 +116,17 @@ export class ExecutionThread {
       this.#host.call,
     );
   }
+  /** Drops what belongs to code from before the main thread's last flush. */
+  #renew(generation: number): void {
+    if (generation === this.#code.generation) return;
+    this.#code.renew(generation);
+    this.#losses.clear();
+  }
   /** Delivers a code reply from the main thread. */
   receive(message: CodeMessage): void {
     this.#layout = { ...this.#layout, index: message.index };
     if (message.generation === this.#control.generation) {
-      if (message.generation !== this.#code.generation) this.#code.renew(message.generation);
+      this.#renew(message.generation);
       this.#code.install(message.compiled);
     }
     this.#channel.answer();
@@ -232,11 +242,19 @@ export class ExecutionThread {
     );
     return answer.result === ResponseKind.Finish ? undefined : answer.pc;
   }
+  /** Whether the main thread should hear that `lostIn` left at an instruction it does not translate. */
+  #reportsLoss(lostIn: number): boolean {
+    const reported = this.#losses.get(lostIn) ?? 0;
+    if (!lostIn || reported >= MAX_LOSS_REPORTS) return false;
+    this.#losses.set(lostIn, reported + 1);
+    return true;
+  }
   async run(): Promise<void> {
     let pc = this.start.pc,
       budget = WORKER_SLICE,
       tries = 0,
-      missing = false;
+      missing = false,
+      lost = false;
     while (!this.#channel.stopped) {
       const graphics = this.graphics();
       if (graphics) await this.#serveGraphics(graphics);
@@ -253,11 +271,10 @@ export class ExecutionThread {
         );
         return;
       }
-      const generation = this.#control.generation;
-      if (generation !== this.#code.generation) this.#code.renew(generation);
-      if (!this.#ready(pc) || tries > 0) {
+      this.#renew(this.#control.generation);
+      if (!this.#ready(pc) || tries > 0 || lost) {
         await this.#fetch(pc, tries, missing);
-        missing = false;
+        missing = lost = false;
         // A flush between the request and its reply leaves the slot empty; ask again.
         if (!this.#ready(pc)) continue;
       }
@@ -269,6 +286,7 @@ export class ExecutionThread {
         // that one is not a retry of code that failed to run.
         tries = result.pc === pc && this.#ready(pc) ? tries + 1 : 0;
         [pc, missing] = [result.pc, result.missing];
+        lost = this.#reportsLoss(result.lostIn);
       } else if (result.reason === "budget") [pc, budget, tries] = [result.pc, WORKER_SLICE, 0];
       else pc = result.pc;
     }

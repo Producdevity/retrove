@@ -1,18 +1,31 @@
-import type { FunctionRange } from "./translation-types";
+import type { FunctionRange, TranslatedFunction } from "./translation-types";
 
 const THUMB_BIT = 1;
+const HALFWORD_BYTES = 2;
+/**
+ * Exits after which a window translates again although another window runs the instructions it leaves at. An exit
+ * costs microseconds and a translation milliseconds, and by then more of what the window lacks is known.
+ */
+export const PATIENCE = 16;
 
 /** A translation that starts where execution arrived instead of at a listed function's start. */
 interface CodeWindow {
   readonly range: FunctionRange;
-  readonly entries: readonly number[];
-  /** Addresses of the instructions it leaves at. */
-  readonly exits: readonly number[];
+  /** Instructions it was told run, and those of them it can run: decoding cannot keep two that overlap. */
+  readonly known: readonly number[];
+  readonly runs: readonly number[];
   /** Function table slot + 1. */
   readonly entry: number;
+  /** Times execution left at an instruction the window gave up. */
+  exits: number;
 }
 const covers = ({ start, end }: FunctionRange, pc: number): boolean =>
   (start & THUMB_BIT) === (pc & THUMB_BIT) && pc >= start && pc < end;
+/** Whether execution can enter `translated` at `pc` and get past the instruction there. */
+function enters({ start, labels, exits }: TranslatedFunction, pc: number): boolean {
+  const slot = (pc - start) / HALFWORD_BYTES;
+  return (labels[slot] ?? -1) >= 0 && !exits.includes(pc & ~THUMB_BIT);
+}
 
 /**
  * The live windows. Literal data decoded as code can make a window give up an instruction that does run, and it
@@ -25,38 +38,59 @@ export class CodeWindows {
   readonly #recovered = new Set<number>();
   /** `entryAt` returns the function table slot + 1 where execution continues at a PC. */
   constructor(private readonly entryAt: (pc: number) => number) {}
+  /**
+   * Adds the window `translated` over `range`; returns the part of the range where execution arrives in it. That
+   * ends at the next live window, so windows never replace each other in turn.
+   */
   record(
     range: FunctionRange,
-    entries: readonly number[],
+    known: readonly number[],
     entry: number,
-    exits: readonly number[] = [],
-  ): void {
-    this.#windows.set(range.start, { range, entries, exits, entry });
+    translated: TranslatedFunction | undefined,
+  ): FunctionRange {
+    const runs = known.filter((pc) => translated && enters(translated, pc));
+    this.#windows.set(range.start, { range, known, runs, entry, exits: 0 });
+    let end = range.end;
+    for (const window of this.#windows.values()) {
+      const { start } = window.range;
+      if (start > (range.start | THUMB_BIT) && start < end && this.#live(window))
+        end = start & ~THUMB_BIT;
+    }
+    return { start: range.start, end };
+  }
+  #live({ range, entry }: CodeWindow): boolean {
+    return this.entryAt(range.start) === entry;
+  }
+  has(start: number): boolean {
+    return this.#windows.has(start);
   }
   /** Whether execution arriving at `pc` continues in a window that can run the instruction there. */
   runs(pc: number): boolean {
     const entry = this.entryAt(pc);
     for (const window of this.#windows.values())
-      if (window.entry === entry)
-        return window.entries.includes(pc) && !window.exits.includes(pc & ~THUMB_BIT);
+      if (window.entry === entry) return window.runs.includes(pc);
     return false;
   }
-  /** The windows that gave up the instruction at `pc`, which execution has now reached, in address order. */
-  recover(pc: number): FunctionRange[] {
-    const ranges = [...this.#windows.values()]
-      .filter(
-        ({ range, entries, exits, entry }) =>
-          covers(range, pc) &&
-          exits.includes(pc & ~THUMB_BIT) &&
-          !entries.includes(pc) &&
-          entries.some((known) => this.entryAt(known) === entry),
-      )
-      .map(({ range }) => range);
-    if (ranges.length) this.#recovered.add(pc);
-    return ranges.sort((a, b) => a.start - b.start);
+  /**
+   * Notes that the instruction at `pc` runs, which the window from `start` gave up. Returns the window's range when
+   * it should translate again: it did not know the instruction, and execution at `pc` arrives in it or it has left
+   * often.
+   */
+  recover(pc: number, start: number): FunctionRange | undefined {
+    const window = this.#windows.get(start);
+    if (!window || !covers(window.range, pc)) return undefined;
+    this.#recovered.add(pc);
+    window.exits++;
+    if (!this.#live(window) || window.known.includes(pc)) return undefined;
+    return this.entryAt(pc) === window.entry || window.exits >= PATIENCE ? window.range : undefined;
   }
-  /** Entries for translating a window over `range`. */
+  /**
+   * What is known to run when translating a window over `range`: its start, then what other windows gave up. Only
+   * the start when a window from there could not run it.
+   */
   entriesOf(range: FunctionRange): number[] {
+    const last = this.#windows.get(range.start);
+    if (last && !last.runs.includes(range.start)) return [range.start];
     const recovered = [...this.#recovered].filter((pc) => pc !== range.start && covers(range, pc));
     return [range.start, ...recovered];
   }

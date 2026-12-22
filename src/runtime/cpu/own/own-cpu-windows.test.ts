@@ -2,7 +2,8 @@ import { expect, test, vi } from "vite-plus/test";
 import { ExecutionBudget } from "../execution-budget";
 import { PROFILE_VERSION } from "../translation/translation-profile";
 import { OwnCpu, type OwnCpuOptions } from "./own-cpu";
-import { Code, Header, image, lostInLoops, thumbWords } from "./test-host";
+import { PATIENCE } from "../translation/code-windows";
+import { Code, Header, image, large, lostInLoops, manyWindows, thumbWords } from "./test-host";
 
 const Return = 0x10_0000;
 
@@ -58,6 +59,107 @@ test("a loop in a large function that an earlier launch translated whole runs on
     const translated = cpu.translation.wasmBytes;
     loop(cpu, 1000);
     expect(cpu.translation.wasmBytes).toBe(translated);
+  } finally {
+    cpu.close();
+  }
+});
+
+const Count = 60;
+const Lost = 8;
+/** Enters block `block` of `manyWindows` and returns r1, which is 7 unless the moves ran. */
+function enter(cpu: OwnCpu, block: number, r0: number): number {
+  cpu.setReg(0, r0);
+  cpu.setReg(1, 7);
+  cpu.setReg(14, Return);
+  cpu.run((Code + 8 * block) | 1, { until: Return });
+  return cpu.getReg(1);
+}
+/** Counts the windows a CPU translates, and the most for one request. */
+function countWindows({ tier }: OwnCpu) {
+  const windows = vi.spyOn(tier.windows, "record"),
+    translate = tier.translateNow.bind(tier),
+    counts = { most: 0, total: () => windows.mock.calls.length };
+  vi.spyOn(tier, "translateNow").mockImplementation((...request) => {
+    const before = counts.total(),
+      done = translate(...request);
+    counts.most = Math.max(counts.most, counts.total() - before);
+    return done;
+  });
+  return counts;
+}
+
+test.each([
+  ["ascending", (k: number) => k],
+  ["descending", (k: number) => Count - 1 - k],
+])("many windows that lost the same code recover one at a time (%s)", (_, block) => {
+  const cpu = machine(manyWindows(Count, Lost)),
+    windows = countWindows(cpu),
+    blocks = Array.from({ length: Count }, (_, k) => block(k));
+  try {
+    for (const k of blocks) expect(enter(cpu, k, 1)).toBe(7);
+    expect(windows.total()).toBe(Count);
+    for (const k of blocks) expect(enter(cpu, k, 0)).toBe(Lost - 1);
+    expect(windows.most).toBe(1);
+    expect(windows.total()).toBeLessThanOrEqual(Count + Lost);
+    // Windows keep their own entries, so nothing translates again.
+    const settled = windows.total();
+    for (const r0 of [1, 0]) for (const k of blocks) enter(cpu, k, r0);
+    expect(windows.total()).toBe(settled);
+  } finally {
+    cpu.close();
+  }
+});
+
+test("a window that keeps leaving where another one goes on translates again once", () => {
+  const cpu = machine(manyWindows(2, Lost)),
+    windows = countWindows(cpu),
+    entered = vi.spyOn(cpu.tier, "enter");
+  try {
+    // The second window is closer to the shared code, so execution that leaves the first arrives there.
+    for (const block of [0, 1]) enter(cpu, block, 1);
+    for (const block of [1, 0]) enter(cpu, block, 0);
+    const before = windows.total();
+    for (let k = 0; k < PATIENCE; k++) enter(cpu, 0, 0);
+    expect(windows.total()).toBe(before + 1);
+    entered.mockClear();
+    expect(enter(cpu, 0, 0)).toBe(Lost - 1);
+    expect(entered).toHaveBeenCalledTimes(1);
+  } finally {
+    cpu.close();
+  }
+});
+
+test("recovering a window over the code budget drops the older code first", () => {
+  const cpu = machine(manyWindows(1, Lost), { codeBudget: 1 }),
+    windows = countWindows(cpu);
+  try {
+    expect(enter(cpu, 0, 1)).toBe(7);
+    expect(enter(cpu, 0, 0)).toBe(Lost - 1);
+    expect(windows.total()).toBeGreaterThan(1);
+    expect(cpu.translation.flushes).toBe(windows.total() - 1);
+  } finally {
+    cpu.close();
+  }
+});
+
+test("an instruction that overlaps others known to run does not stop the code", () => {
+  // Entered with r0 = 1, the second half of the b.w at 0x2008 is not the IT instruction it is with r0 = 0.
+  const halves = large(
+    [0x2801, 0xd000, 0xe001, 0xbf08, 0xf000, 0xbf08, 0x3101, 0x2901, 0xd0fc, 0x4770],
+    true,
+  );
+  halves[(0x2e1c - Code) / 2] = 0x4770;
+  const cpu = machine(halves),
+    translate = vi.spyOn(cpu.tier, "translateNow"),
+    { windows } = cpu.tier,
+    runs = windows.runs.bind(windows);
+  // Fails instead of hanging when no turn of the CPU's loop makes progress.
+  vi.spyOn(windows, "runs").mockImplementation((pc) => {
+    if (translate.mock.calls.length > 100) throw new Error("No progress");
+    return runs(pc);
+  });
+  try {
+    for (const r0 of [0, 1, 0]) expect(enter(cpu, 0, r0)).toBe(7);
   } finally {
     cpu.close();
   }
