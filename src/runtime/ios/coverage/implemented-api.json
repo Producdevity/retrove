@@ -553,7 +553,7 @@
     },
     "GCController": {
       "parent": "NSObject",
-      "instance": "controllerPausedHandler dealloc extendedGamepad gamepad isAttachedToDevice playerIndex setControllerPausedHandler: setPlayerIndex:",
+      "instance": "controllerPausedHandler dealloc extendedGamepad gamepad isAttachedToDevice playerIndex setControllerPausedHandler: setPlayerIndex: vendorName",
       "class": "controllers startWirelessControllerDiscoveryWithCompletionHandler: stopWirelessControllerDiscovery"
     },
     "GCControllerAxisInput": {

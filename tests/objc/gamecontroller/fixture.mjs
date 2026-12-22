@@ -22,7 +22,7 @@ export function browser({api = true} = {}) {
     add(index = 0, {id = `Pad ${index}`, mapping = 'standard', axes = 4} = {}) {
       return list[index] = {index, id, mapping, connected: true, axes: Array(axes).fill(0), buttons: Array.from({length: 17}, () => ({pressed: false, touched: false, value: 0}))};
     },
-    connect(index, options) { const pad = this.add(index, options); tell('gamepadconnected', pad); return pad; },
+    connect(index, options, pad = this.add(index, options)) { tell('gamepadconnected', pad); return pad; },
     disconnect(index = 0) { const pad = list[index]; list[index] = null; tell('gamepaddisconnected', {...pad, connected: false}); },
   };
 }
@@ -30,14 +30,17 @@ export const press = (pad, index, value = 1) => { pad.buttons[index] = {pressed:
 
 /** Runs an app that observes both notifications; `launch` runs in its launch method. */
 export async function controllerApp(t, {gamepads = browser(), launch = async () => {}, play = async () => {}, noted = async () => {}, options = {}} = {}) {
-  const stop = new AbortController(), blocks = new Map(), copies = new Map(), events = [], diagnostics = [];
+  const stop = new AbortController(), blocks = new Map(), copies = new Map(), originals = new Map(), events = [], diagnostics = [];
   const document = Object.assign(new EventTarget(), {hidden: false});
   vi.stubGlobal('window', gamepads.page);
   vi.stubGlobal('document', document);
   const screen = Object.assign(new EventTarget(), {style: {}, getBoundingClientRect: () => ({left: 0, top: 0, width: 320, height: 480})});
   const app = {events, diagnostics, gamepads, document, screen, copies, stop};
   const x = await fixture(t, async (pc, args) => {
-    if (pc === BLOCK) return (await blocks.get(args[0])(...args.slice(1))) ?? 0;
+    if (pc === BLOCK) {
+      if (!copies.get(args[0])) throw new Error('A block that is no live copy was called');
+      return (await blocks.get(originals.get(args[0]))(...args.slice(1))) ?? 0;
+    }
     if (pc === TOUCH) { events.push('touch'); return 0; }
     if (pc === PLAY) { await play(app); return 0; }
     if (pc === NOTE) {
@@ -55,14 +58,27 @@ export async function controllerApp(t, {gamepads = browser(), launch = async () 
     return 1;
   }, new Map(), {diagnostic: (...entry) => { diagnostics.push(entry); }, ...options}, {graphics: () => ({canvas: screen}), signal: stop.signal});
   x.objc.setDispatch({
-    copy: async block => { copies.set(block, (copies.get(block) ?? 0) + 1); return block; },
-    release: async block => { copies.set(block, copies.get(block) - 1); },
+    // As the block runtime does: a stack block moves to the heap, and a copy of that only counts.
+    copy: async block => {
+      if (copies.has(block)) { copies.set(block, copies.get(block) + 1); return block; }
+      const copy = x.heap.zero(20);
+      x.cpu.write(copy, x.cpu.read(block, 20).slice());
+      copies.set(copy, 1);
+      originals.set(copy, block);
+      return copy;
+    },
+    release: async block => {
+      if (!copies.get(block)) throw new Error('A block that is no live copy was released');
+      copies.set(block, copies.get(block) - 1);
+    },
     pollMain: async () => {},
   });
   app.window = x.instance('Window', [['touchesBegan:withEvent:', TOUCH], ['play:', PLAY]], [], x.cls('UIWindow'));
   x.install({'__objc_classlist': [x.instance('Player', [['application:didFinishLaunchingWithOptions:', LAUNCH], ['note:', NOTE]]), app.window]});
   Object.assign(app, x, guestValues(x), {
     block: run => { const pointer = x.heap.zero(20); x.write(pointer + 12, BLOCK); blocks.set(pointer, run); return pointer; },
+    /** The latest heap copy of a block. */
+    copyOf: block => [...originals.keys()].findLast(copy => originals.get(copy) === block),
     float: async (self, selector) => toFloat(await x.send(self, selector)),
     /** Runs `use` with an autorelease pool of its own. */
     pool: async use => { const pool = await app.make('NSAutoreleasePool', 'init'); try { return await use(); } finally { await x.send(pool, 'release'); } },

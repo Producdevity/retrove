@@ -33,5 +33,14 @@ export const Field = {
   LeftTrigger: 12,
   RightTrigger: 13,
 } as const;
+/** The fields that go from -1 to 1; buttons and triggers start at 0. */
+export const AXIS_FIELDS: ReadonlySet<number> = new Set([
+  Field.DpadX,
+  Field.DpadY,
+  Field.LeftStickX,
+  Field.LeftStickY,
+  Field.RightStickX,
+  Field.RightStickY,
+]);
 /** A GCGamepad has the fields before the sticks; a GCExtendedGamepad has all. */
 export const FieldCount = { Gamepad: 8, Extended: 14 } as const;

@@ -155,6 +155,168 @@ test('a game that runs its own loop gets its controller there', async t => {
   assert.ok(reads >= 4 && reads <= 12 && turns > reads, `${reads} reads in ${turns} turns`);
 });
 
+/** Runs `body` in a game's own loop, which catches what handlers throw; `body` gets one turn of it. */
+async function ownLoop(t, body, options = {}) {
+  let finished, failed, caught = 0;
+  const done = new Promise((resolve, reject) => { finished = resolve; failed = reject; });
+  const app = await controllerApp(t, {
+    ...options,
+    launch: async app => { await app.send(app.key, 'performSelector:withObject:afterDelay:', app.sel('play:'), 0, ...doubleWords(0)); },
+    play: async app => {
+      const mode = await app.str('kCFRunLoopDefaultMode');
+      const turn = async (ms = 60) => {
+        const started = performance.now();
+        while (performance.now() - started < ms)
+          try { await app.f('_CFRunLoopRunInMode', mode, ...doubleWords(0.002), 0); }
+          catch (error) { if (error.message !== 'guest') throw error; caught++; }
+        return caught;
+      };
+      try { finished(await body(app, turn)); } catch (error) { failed(error); }
+    },
+  });
+  await done;
+  return app;
+}
+const fail = () => { throw new Error('guest'); };
+
+test('an observer that throws does not keep other controllers from being told', async t => {
+  await ownLoop(t, async (app, turn) => {
+    for (const index of [0, 1, 2]) app.gamepads.connect(index);
+    assert.equal(await turn(), 1);
+    assert.deepEqual(app.events, ['connect', 'connect', 'connect']);
+    assert.equal((await app.controllers()).length, 3);
+    app.gamepads.disconnect(0);
+    app.gamepads.disconnect(1);
+    app.gamepads.connect(3);
+    assert.equal(await turn(), 2);
+    assert.deepEqual(app.events.slice(3), ['disconnect', 'disconnect', 'connect']);
+    assert.equal((await app.controllers()).length, 2);
+  }, {noted: async app => { if ([1, 4].includes(app.events.length)) fail(); }});
+});
+
+test('a handler that throws while its controller leaves does not keep the controller', async t => {
+  await ownLoop(t, async (app, turn) => {
+    const pad = app.gamepads.connect(0);
+    await turn();
+    const [first] = await app.controllers(), button = await app.get(first, 'gamepad', 'buttonA');
+    await app.send(button, 'setValueChangedHandler:', app.block((_, value, pressed) => { if (!pressed) fail(); }));
+    press(pad, 0);
+    await turn();
+    app.gamepads.connect(0, {id: 'Another'});
+    assert.equal(await turn(), 1);
+    assert.deepEqual(app.events, ['connect', 'disconnect', 'connect'], 'the one that takes its place is not lost');
+    const [second] = await app.controllers();
+    assert.notEqual(second, first);
+    await app.send(await app.get(second, 'gamepad', 'buttonA'), 'setValueChangedHandler:', app.block((_, value, pressed) => { if (!pressed) fail(); }));
+    press(app.gamepads.list[0], 0);
+    await turn();
+    app.gamepads.disconnect(0);
+    assert.equal(await turn(), 2);
+    assert.deepEqual(app.events.slice(3), ['disconnect']);
+    assert.deepEqual(await app.controllers(), []);
+    const {reads} = app.gamepads.counts;
+    await turn();
+    assert.equal(app.gamepads.counts.reads, reads, 'nothing is read without a controller');
+    app.gamepads.connect(0);
+    await turn();
+    assert.equal((await app.controllers()).length, 1);
+  });
+});
+
+test('a pause handler and a discovery handler that throw are called once', async t => {
+  await ownLoop(t, async (app, turn) => {
+    const pad = app.gamepads.connect(0), calls = [], cls = app.cls('GCController');
+    await turn();
+    const [controller] = await app.controllers();
+    await app.send(controller, 'setControllerPausedHandler:', app.block(() => { calls.push('pause'); fail(); }));
+    press(pad, 9);
+    await turn();
+    await app.send(cls, 'startWirelessControllerDiscoveryWithCompletionHandler:', app.block(() => { calls.push('found'); fail(); }));
+    await app.send(cls, 'stopWirelessControllerDiscovery');
+    assert.equal(await turn(), 2);
+    assert.deepEqual(calls, ['pause', 'found']);
+    assert.deepEqual([...app.copies.values()], [1, 0], 'only the pause handler is kept');
+  });
+});
+
+test('a game in its own loop reads nothing while the page is hidden, and catches up', async t => {
+  await ownLoop(t, async (app, turn) => {
+    const show = visible => { app.document.hidden = !visible; app.document.dispatchEvent(new Event('visibilitychange')); };
+    const pad = app.gamepads.connect(0);
+    app.gamepads.connect(1);
+    await turn();
+    show(false);
+    const {reads} = app.gamepads.counts, button = await app.get((await app.controllers())[0], 'gamepad', 'buttonA');
+    press(pad, 0);
+    app.gamepads.list[1] = null;
+    app.gamepads.add(2);
+    await turn();
+    assert.equal(app.gamepads.counts.reads, reads);
+    assert.equal(await app.send(button, 'isPressed'), 0);
+    show(true);
+    await turn();
+    assert.ok(app.gamepads.counts.reads > reads);
+    assert.equal(await app.send(button, 'isPressed'), 1);
+    assert.deepEqual(app.events, ['connect', 'connect', 'disconnect', 'connect']);
+  });
+});
+
+test('a controller that went while the page was hidden is gone, also when its event was lost', async t => {
+  const app = await controllerApp(t);
+  const pad = app.gamepads.connect(0);
+  app.gamepads.connect(1);
+  await app.frames(2);
+  const [first, second] = await app.controllers(), button = await app.get(first, 'gamepad', 'buttonA');
+  await app.send(button, 'retain');
+  await app.send(button, 'setValueChangedHandler:', app.block((_, value, pressed) => { app.events.push(pressed ? 'down' : 'up'); }));
+  press(pad, 0);
+  await app.frames(2);
+  await app.show(false);
+  app.gamepads.list[0] = null;
+  await app.show(true);
+  assert.deepEqual(app.events, ['connect', 'connect', 'down', 'up', 'disconnect']);
+  assert.deepEqual(await app.controllers(), [second]);
+  await app.show(false);
+  const {getGamepads} = app.gamepads.page.navigator;
+  app.gamepads.page.navigator.getGamepads = () => { throw new DOMException('no', 'SecurityError'); };
+  await app.show(true);
+  assert.deepEqual(await app.controllers(), [second], 'a list that cannot be read proves nothing');
+  app.gamepads.page.navigator.getGamepads = getGamepads;
+  await app.show(false);
+  await app.show(true);
+  assert.equal(app.events.length, 5);
+});
+
+test('a controller has the name its maker gave it', async t => {
+  const app = await controllerApp(t);
+  const names = [
+    ['Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 02ea)', 'Xbox Wireless Controller'],
+    ['Wireless Controller (Vendor: 054c Product: 05c4)', 'Wireless Controller'],
+    ['Xbox 360 Controller (XInput STANDARD GAMEPAD)', 'Xbox 360 Controller'],
+    ['45e-2ea-Xbox Wireless Controller', 'Xbox Wireless Controller'],
+    ['DualSense Wireless Controller Extended Gamepad', 'DualSense Wireless Controller'],
+    ['Pro Controller (Left)', 'Pro Controller (Left)'],
+    ['xinput', undefined], ['', undefined], [' (STANDARD GAMEPAD Vendor: 045e Product: 02ea)', undefined], ['045e-02ea-', undefined],
+  ];
+  for (const [id, expected] of names) {
+    app.gamepads.connect(0, {id});
+    await app.frames(1);
+    const [controller] = await app.controllers();
+    await app.pool(async () => {
+      const name = await app.send(controller, 'vendorName');
+      assert.equal(name ? await app.text(name) : undefined, expected);
+    });
+  }
+  assert.equal(await app.send(await app.make('GCController', 'init'), 'vendorName'), 0);
+  app.gamepads.connect(0, {id: 'Kept Pad'});
+  await app.frames(1);
+  const [controller] = await app.controllers();
+  const kept = await app.pool(async () => app.send(await app.send(controller, 'vendorName'), 'retain'));
+  assert.equal(await app.text(kept), 'Kept Pad', 'a retained name outlives the pool');
+  await app.send(kept, 'release');
+  assert.equal(app.heap.live.has(kept), false, 'and is freed after that');
+});
+
 test('a hidden page reads nothing and catches up when it is shown', async t => {
   const app = await controllerApp(t);
   const pad = app.gamepads.connect(0);

@@ -1,6 +1,6 @@
 import { WORD_BYTES } from "../abi/scalars";
 import type { GuestArguments } from "../objc/host";
-import { FieldCount } from "./constants";
+import { AXIS_FIELDS, FieldCount } from "./constants";
 
 /** Version 0x0100 of Apple's packed structures: two 16-bit words, then the fields as floats. */
 const VERSION_100 = 0x0100;
@@ -34,7 +34,7 @@ export function decodeSnapshot(bytes: Uint8Array, fields: number): Float32Array 
   const view = viewOf(bytes);
   return Float32Array.from({ length: fields }, (_, index) => {
     const value = view.getFloat32(Offset.Fields + index * WORD_BYTES, true);
-    return Math.min(1, Math.max(-1, value || 0));
+    return Math.min(1, Math.max(AXIS_FIELDS.has(index) ? -1 : 0, value || 0));
   });
 }
 

@@ -68,6 +68,10 @@ export class ControllerBindings {
     this.#handler(GcClass.Controller, "controllerPausedHandler", (self) => of(self).paused);
     this.#method(GcClass.Controller, "gamepad", (self) => profile(self, false));
     this.#method(GcClass.Controller, "extendedGamepad", (self) => profile(self, true));
+    this.#method(GcClass.Controller, "vendorName", (self) => {
+      const name = of(self).vendorName;
+      return name ? host.string(name) : 0;
+    });
     // A page cannot tell a controller that holds the device from another.
     this.#method(GcClass.Controller, "isAttachedToDevice", () => 0);
     this.#method(GcClass.Controller, "playerIndex", (self) => of(self).playerIndex);

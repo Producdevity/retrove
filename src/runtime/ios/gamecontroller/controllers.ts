@@ -7,6 +7,7 @@ import { Controller } from "./controller";
 import { Discovery } from "./discovery";
 import type { ControllerObjects } from "./objects";
 import { hasSticks, readStandard, STANDARD_MAPPING, startPressed } from "./standard-layout";
+import { vendorName } from "./vendor-name";
 
 /** How early a nested run loop, which turns more often than the display, may read again. */
 const EARLY_MS = 1;
@@ -20,6 +21,10 @@ export class Controllers {
   readonly discovery: Discovery;
   /** By the browser's index, in the order they connected. */
   readonly #connections = new Map<number, Connection>();
+  /** Controllers in the list whose notification is still to come. */
+  readonly #unannounced = new Set<Connection>();
+  /** The controller that is leaving; it goes on in the next turn if one of its handlers throws. */
+  #leaving: Connection | undefined;
   #busy = false;
   #pumped = -Infinity;
   constructor(
@@ -29,7 +34,6 @@ export class Controllers {
     private readonly diagnostic: Diagnostic,
   ) {
     this.discovery = new Discovery(objects);
-    host.onForeground(() => pads.rescan());
   }
   /** The controllers the app knows about; none until its run loop has started. */
   get connected(): readonly number[] {
@@ -41,15 +45,17 @@ export class Controllers {
   close(): void {
     this.pads.stop();
     this.#connections.clear();
+    this.#unannounced.clear();
+    this.#leaving = undefined;
   }
   /** One turn of the main run loop, where handlers and notifications may run. */
   async pump(active: boolean, now = performance.now()): Promise<void> {
-    if (!active || this.#busy) return;
+    if (!active || this.#busy || this.pads.hidden) return;
     if (!this.#connections.size && !this.pads.pending && !this.discovery.active) return;
     this.#busy = true;
     this.#pumped = now;
     try {
-      if (this.pads.pending) await this.#accept();
+      if (this.pads.pending || this.#leaving || this.#unannounced.size) await this.#accept();
       if (this.#connections.size) await this.#read();
       await this.discovery.pump(now);
     } finally {
@@ -60,47 +66,61 @@ export class Controllers {
     if (now - this.#pumped >= DISPLAY_INTERVAL_MS - EARLY_MS) await this.pump(true, now);
   }
   async #accept(): Promise<void> {
-    const added = new Set<Connection>();
-    for (const { connected, pad } of this.pads.take()) {
-      const known = this.#connections.get(pad.index);
-      if (connected && known?.pad.id === pad.id) continue;
-      if (known && added.delete(known)) await this.#drop(known);
-      else if (known) await this.#disconnect(known);
-      const connection = connected ? this.#connect(pad) : undefined;
-      if (connection) added.add(connection);
+    await this.#leave();
+    await this.#takeEvents();
+    this.pads.recover([...this.#connections.values()].map(({ pad }) => pad));
+    await this.#takeEvents();
+    for (const connection of this.#unannounced) {
+      this.#unannounced.delete(connection);
+      await this.host.post(GcNotification.Connected, connection.controller.pointer);
     }
-    for (const { controller } of added)
-      await this.host.post(GcNotification.Connected, controller.pointer);
   }
-  #connect(pad: BrowserPad): Connection | undefined {
+  /** A handler may throw, so an event stays in the queue until all of it is done. */
+  async #takeEvents(): Promise<void> {
+    for (let event = this.pads.next; event; event = this.pads.next) {
+      const { connected, pad } = event,
+        known = this.#connections.get(pad.index),
+        same = connected && known?.pad.id === pad.id;
+      if (known && !same) {
+        this.#leaving = known;
+        await this.#leave();
+      }
+      this.pads.finish();
+      if (connected && !same) this.#connect(pad);
+    }
+  }
+  #connect(pad: BrowserPad): void {
     if (pad.mapping !== STANDARD_MAPPING) {
       this.diagnostic("warn", "input", "A controller has no standard button layout", {
         id: pad.id,
       });
-      return undefined;
+      return;
     }
-    const pointer = this.host.alloc(this.host.classNamed(GcClass.Controller)),
-      controller = new Controller(pointer, { gamepad: true, extended: hasSticks(pad) }),
+    const kinds = { gamepad: true, extended: hasSticks(pad) },
+      pointer = this.host.alloc(this.host.classNamed(GcClass.Controller)),
+      controller = new Controller(pointer, kinds, vendorName(pad.id)),
       connection = { pad, controller };
     this.objects.controllers.set(pointer, controller);
     this.#connections.set(pad.index, connection);
-    return connection;
+    this.#unannounced.add(connection);
   }
-  async #drop({ pad, controller }: Connection): Promise<void> {
-    this.#connections.delete(pad.index);
-    await this.host.release(controller.pointer);
-  }
-  /** Lets go of what the player held, then tells the app. */
-  async #disconnect(connection: Connection): Promise<void> {
-    const { pad, controller } = connection;
+  /** Lets go of what the player held, then tells the app if it knows the controller. */
+  async #leave(): Promise<void> {
+    if (!this.#leaving) return;
+    const { pad, controller } = this.#leaving,
+      announced = !this.#unannounced.delete(this.#leaving);
     controller.next.fill(0);
-    await this.#move(controller);
+    if (announced) await this.#move(controller);
+    this.#leaving = undefined;
     this.#connections.delete(pad.index);
-    await this.host.post(GcNotification.Disconnected, controller.pointer);
-    await this.host.release(controller.pointer);
+    try {
+      if (announced) await this.host.post(GcNotification.Disconnected, controller.pointer);
+    } finally {
+      await this.host.release(controller.pointer);
+    }
   }
   async #read(): Promise<void> {
-    const pads = this.pads.read();
+    const pads = this.pads.read() ?? [];
     for (const [index, { controller }] of [...this.#connections]) {
       const pad = pads.find((candidate) => candidate?.index === index);
       if (pad) readStandard(pad, controller.next);
@@ -109,7 +129,7 @@ export class Controllers {
       try {
         await this.#move(controller);
         const start = !!pad && startPressed(pad),
-          pressed = start && !controller.startHeld;
+          pressed = start && controller.startHeld === false;
         controller.startHeld = start;
         if (pressed) await this.objects.call(controller.paused, [controller.pointer]);
       } finally {

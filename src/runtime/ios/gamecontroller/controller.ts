@@ -5,7 +5,8 @@ import { Profile } from "./profile";
 /** A GCController. */
 export class Controller {
   playerIndex = PLAYER_UNSET;
-  startHeld = false;
+  /** Unknown until the first read, so a button held since before then is no press. */
+  startHeld: boolean | undefined;
   readonly paused: HandlerSlot = { block: 0 };
   /** The newest state of the hardware, as an extended gamepad. */
   readonly values = new Float32Array(FieldCount.Extended);
@@ -17,6 +18,7 @@ export class Controller {
     /** The guest object, or 0 once it is gone. */
     public pointer: number,
     readonly kinds: { readonly gamepad: boolean; readonly extended: boolean },
+    readonly vendorName?: string,
   ) {
     this.profiles = [
       ...(kinds.gamepad ? [new Profile(false)] : []),

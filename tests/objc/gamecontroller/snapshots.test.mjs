@@ -85,6 +85,11 @@ test('new data moves the elements of a snapshot and calls their handlers', async
   assert.equal(log.length, 2);
   await app.send(snapshot, 'setSnapshotData:', await data(structure(Array(14).fill(7))));
   assert.equal(await app.float(trigger, 'value'), 1, 'values stay in their range');
+  await app.send(snapshot, 'setSnapshotData:', await data(structure(Array(14).fill(-7))));
+  const values = [];
+  for (const path of [['dpad', 'xAxis'], ['dpad', 'yAxis'], ['leftThumbstick', 'yAxis'], ['rightThumbstick', 'xAxis'], ['buttonA'], ['rightShoulder'], ['leftTrigger'], ['rightTrigger']])
+    values.push(await app.float(await app.get(snapshot, ...path), 'value'));
+  assert.deepEqual(values, [-1, -1, -1, -1, 0, 0, 0, 0]);
 });
 
 test('the C functions convert between structures and data', async t => {

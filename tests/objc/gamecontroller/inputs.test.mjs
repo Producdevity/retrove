@@ -110,9 +110,10 @@ test('handlers run for the input, its pad and the profile, after every value is 
 test('a handler can be read back, replace itself and go away', async t => {
   const {app, pad, extended} = await played(t), log = [], button = await app.send(extended, 'buttonA');
   const second = app.block(() => { log.push('second'); });
-  const first = app.block(async () => { await app.send(button, 'setValueChangedHandler:', second); log.push(['first', app.copies.get(first)]); });
+  const first = app.block(async () => { await app.send(button, 'setValueChangedHandler:', second); log.push(['first', app.copies.get(app.copyOf(first))]); });
   await app.send(button, 'setValueChangedHandler:', first);
-  assert.equal(await app.send(button, 'valueChangedHandler'), first);
+  assert.notEqual(app.copyOf(first), first);
+  assert.equal(await app.send(button, 'valueChangedHandler'), app.copyOf(first));
   press(pad, 0);
   await app.frames(2);
   press(pad, 0, 0);
@@ -129,13 +130,28 @@ test('Start calls the pause handler once for each press', async t => {
   const {app, pad, controller} = await played(t), calls = [];
   const handler = app.block(self => { calls.push(self); });
   await app.send(controller, 'setControllerPausedHandler:', handler);
-  assert.equal(await app.send(controller, 'controllerPausedHandler'), handler);
+  assert.equal(await app.send(controller, 'controllerPausedHandler'), app.copyOf(handler));
   for (const value of [1, 0, 1]) { press(pad, 9, value); await app.frames(3); }
   assert.deepEqual(calls, [controller, controller]);
   press(pad, 8);
   press(pad, 16);
   await app.frames(2);
   assert.equal(calls.length, 2, 'other buttons do not pause');
+});
+
+test('Start held since before the connection is no press, but shows as held elsewhere', async t => {
+  const calls = [], app = await controllerApp(t, {noted: async (app, _, controller) => {
+    await app.send(controller, 'setControllerPausedHandler:', app.block(() => { calls.push('pause'); }));
+  }});
+  const pad = app.gamepads.add(0);
+  press(pad, 9);
+  press(pad, 0);
+  app.gamepads.connect(0, {}, pad);
+  await app.frames(3);
+  assert.deepEqual([app.events, calls], [['connect'], []]);
+  assert.equal(await app.get((await app.controllers())[0], 'gamepad', 'buttonA', 'isPressed'), 1);
+  for (const value of [0, 1]) { press(pad, 9, value); await app.frames(2); }
+  assert.deepEqual(calls, ['pause']);
 });
 
 test('a controller without sticks has only the simple profile', async t => {
@@ -160,5 +176,5 @@ test('elements outlive their controller and everything is freed in the end', asy
   assert.equal(await app.send(x, 'value'), 0);
   await app.send(x, 'release');
   assert.equal(app.heap.live.has(x), false);
-  assert.deepEqual([...app.copies.values()], [0]);
+  assert.deepEqual([...app.copies.values()], [0, 0, 0]);
 });
