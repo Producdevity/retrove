@@ -31,6 +31,7 @@ export function runtimeApi(runtime: Runtime, exports: RuntimeExports) {
     stringText: strings.text,
     imageIo: imageIoHost(runtime),
     coreText: coreTextHost(runtime),
+    installedFonts: input.fonts.installed,
     graphicsAPI: graphics.contexts.graphicsAPI,
     graphicsContext: graphics.contexts.currentContext,
     isKindOf: (object: number, name: string) => isKind(core, object, name),

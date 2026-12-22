@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 import { floatBits } from "../../ios/abi/scalars";
+import { InstalledFonts } from "../fonts/installed";
 import { quartzKit } from "./quartz-test-kit";
 import { textImports } from "./text";
 import type { TextCanvas } from "./text-draw";
@@ -46,7 +47,8 @@ function setup() {
     writeWord: () => undefined,
     readString: (pointer) => names.get(pointer) ?? "",
     providerBytes: () => undefined,
-    loadFont: () => Promise.resolve(),
+    text: (pointer) => names.get(pointer) ?? "",
+    fonts: new InstalledFonts(),
     paint: (_context, draw) => {
       draw(canvas);
       return true;
@@ -63,10 +65,10 @@ function setup() {
 }
 
 describe("CGContextShowText", () => {
-  test("ShowTextAtPoint draws at the point and advances the text position", () => {
+  test("ShowTextAtPoint draws at the point and advances the text position", async () => {
     const { kit, calls, canvas, text, string } = setup();
     const context = 0x10;
-    text.imports._CGContextSelectFont?.(kit.args(context, string("Helvetica"), f(20), 1));
+    await text.imports._CGContextSelectFont?.(kit.args(context, string("Helvetica"), f(20), 1));
     text.imports._CGContextShowTextAtPoint?.(kit.args(context, f(5), f(7), string("abc"), 3));
     expect(calls).toEqual(["translate 5,7", "fill abc@0"]);
     expect(text.state(context)).toMatchObject({ x: 5 + 3 * CHAR_WIDTH, y: 7, size: 20 });
@@ -78,34 +80,34 @@ describe("CGContextShowText", () => {
     expect(text.state(context).x).toBe(5 + 5 * CHAR_WIDTH);
   });
 
-  test("character spacing is added after every character", () => {
+  test("character spacing is added after every character", async () => {
     const { kit, calls, text, string } = setup();
     const context = 0x11;
-    text.imports._CGContextSelectFont?.(kit.args(context, string("Helvetica"), f(12), 1));
+    await text.imports._CGContextSelectFont?.(kit.args(context, string("Helvetica"), f(12), 1));
     text.imports._CGContextSetCharacterSpacing?.(kit.args(context, f(2)));
     text.imports._CGContextShowTextAtPoint?.(kit.args(context, f(0), f(0), string("ab"), 2));
     expect(calls).toEqual(["translate 0,0", "fill a@0", `fill b@${CHAR_WIDTH + 2}`]);
     expect(text.state(context).x).toBe(2 * (CHAR_WIDTH + 2));
   });
 
-  test("text is drawn only when a font is selected, and stroke mode strokes", () => {
+  test("text is drawn only when a font is selected, and stroke mode strokes", async () => {
     const { kit, calls, text, string } = setup();
     const context = 0x12;
     text.imports._CGContextShowText?.(kit.args(context, string("ab"), 2));
     expect(calls).toEqual([]);
-    text.imports._CGContextSelectFont?.(kit.args(context, string("Helvetica"), f(12), 1));
+    await text.imports._CGContextSelectFont?.(kit.args(context, string("Helvetica"), f(12), 1));
     text.imports._CGContextSetTextDrawingMode?.(kit.args(context, 1));
     text.imports._CGContextShowText?.(kit.args(context, string("ab"), 2));
     expect(calls).toEqual(["translate 0,0", "stroke ab@0"]);
   });
 
-  test("bytes above 127 are decoded as MacRoman", () => {
+  test("bytes above 127 are decoded as MacRoman", async () => {
     const { kit, calls, text } = setup();
     const context = 0x13;
-    text.imports._CGContextSelectFont?.(kit.args(context, 0, f(12), 1));
+    await text.imports._CGContextSelectFont?.(kit.args(context, 0, f(12), 1));
     const address = kit.heap.zero(2);
     kit.cpu.write(address, Uint8Array.of(0x8a));
-    text.imports._CGContextSelectFont?.(kit.args(context, address, f(12), 1));
+    await text.imports._CGContextSelectFont?.(kit.args(context, address, f(12), 1));
     text.imports._CGContextShowText?.(kit.args(context, address, 1));
     expect(calls).toContain("fill ä@0");
   });

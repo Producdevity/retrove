@@ -62,6 +62,7 @@ function quartzHost(objc: ObjcRuntime): CoreGraphicsObjc {
     stringText: objc.stringText,
     imageIo: objc.imageIo,
     coreText: objc.coreText,
+    fonts: objc.installedFonts,
   };
 }
 

@@ -15,10 +15,26 @@ export interface FontMetrics {
 }
 export type GlyphBox = readonly [number, number, number, number];
 
-const Head = { UnitsPerEm: 18, XMin: 36, YMin: 38, XMax: 40, YMax: 42, LocaFormat: 50 } as const;
+const Head = {
+  UnitsPerEm: 18,
+  MacStyle: 44,
+  XMin: 36,
+  YMin: 38,
+  XMax: 40,
+  YMax: 42,
+  LocaFormat: 50,
+} as const;
 const Hhea = { Ascender: 4, Descender: 6, LineGap: 8, MetricCount: 34 } as const;
-const Os2 = { Version: 0, XHeight: 86, CapHeight: 88, FirstHeightVersion: 2 } as const;
-const Post = { ItalicAngle: 4 } as const;
+const Os2 = {
+  Version: 0,
+  Selection: 62,
+  XHeight: 86,
+  CapHeight: 88,
+  FirstHeightVersion: 2,
+} as const;
+const Post = { ItalicAngle: 4, FixedPitch: 12 } as const;
+const MacStyle = { Bold: 1, Italic: 2 } as const;
+const Selection = { Italic: 1, Bold: 32 } as const;
 const GLYPH_COUNT = 4;
 const FIXED_ONE = 0x10000;
 const METRIC_BYTES = 4;
@@ -32,6 +48,7 @@ const Name = {
   Id: 6,
   Length: 8,
   Offset: 10,
+  Family: 1,
   Full: 4,
   PostScript: 6,
   Windows: 3,
@@ -130,11 +147,13 @@ export function glyphBoxes(bytes: Uint8Array, glyphs: readonly number[]): GlyphB
   }
 }
 
-/** The PostScript name or the full name from the name table; undefined when absent. */
-export function fontName(bytes: Uint8Array, kind: "postScript" | "full"): string | undefined {
+const NAME_IDS = { family: Name.Family, full: Name.Full, postScript: Name.PostScript } as const;
+
+/** One of the names in the name table; undefined when absent. */
+export function fontName(bytes: Uint8Array, kind: keyof typeof NAME_IDS): string | undefined {
   const names = open(bytes, "name");
   if (!names) return undefined;
-  const wanted = kind === "full" ? Name.Full : Name.PostScript;
+  const wanted = NAME_IDS[kind];
   try {
     const { data, at } = names;
     const count = data.getUint16(at + Name.Count),
@@ -153,4 +172,27 @@ export function fontName(bytes: Uint8Array, kind: "postScript" | "full"): string
     return undefined;
   }
   return undefined;
+}
+
+export interface FontStyle {
+  readonly bold: boolean;
+  readonly italic: boolean;
+  readonly monoSpace: boolean;
+}
+/** The style flags of the OS/2, head and post tables. */
+export function fontStyle(bytes: Uint8Array): FontStyle {
+  const head = open(bytes, "head"),
+    os2 = open(bytes, "OS/2"),
+    post = open(bytes, "post");
+  try {
+    const mac = head?.data.getUint16(head.at + Head.MacStyle) ?? 0,
+      selection = os2?.data.getUint16(os2.at + Os2.Selection) ?? 0;
+    return {
+      bold: Boolean(mac & MacStyle.Bold || selection & Selection.Bold),
+      italic: Boolean(mac & MacStyle.Italic || selection & Selection.Italic),
+      monoSpace: Boolean(post?.data.getUint32(post.at + Post.FixedPitch)),
+    };
+  } catch {
+    return { bold: false, italic: false, monoSpace: false };
+  }
 }

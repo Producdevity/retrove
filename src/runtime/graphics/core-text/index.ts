@@ -1,14 +1,17 @@
 import type { QuartzType } from "../../ios/abi/type-ids";
 import { quartzTypeId } from "../../ios/abi/type-ids";
 import type { Imports } from "../core-graphics/context-calls";
-import { QuartzTable } from "../core-graphics/quartz-table";
 import type { HandleTable } from "../core-graphics/quartz-types";
+import { fontGlyphImports } from "./font-glyph-imports";
 import { fontImports } from "./font-imports";
-import type { CtFont } from "./fonts";
-import { frameImports, setterImports, type FrameObject } from "./frame-imports";
+import { fontManagerImports } from "./font-manager-imports";
+import { frameImports, setterImports } from "./frame-imports";
 import type { CoreTextPlatform } from "./host";
-import type { AttributedInput } from "./layout";
-import { lineImports, type LineObject } from "./line-imports";
+import { lineImports } from "./line-imports";
+import { paragraphImports } from "./paragraph-imports";
+import { runImports } from "./run-imports";
+import { coreTextTables } from "./tables";
+import { typesetterImports } from "./typesetter-imports";
 
 export interface CoreText {
   readonly imports: Imports;
@@ -18,31 +21,33 @@ export interface CoreText {
 
 /** The CoreText subset apps use for measuring and drawing styled text. */
 export function coreText(platform: CoreTextPlatform): CoreText {
-  const { memory, host } = platform;
-  const fonts = new QuartzTable<CtFont>(memory),
-    lines = new QuartzTable<LineObject>(memory),
-    setters = new QuartzTable<AttributedInput>(memory),
-    frames = new QuartzTable<FrameObject>(memory, (frame) => {
-      if (frame.array) host.release(frame.array);
-    });
+  const tables = coreTextTables(platform);
   const imports: Imports = {
-    ...fontImports(platform, fonts),
-    ...lineImports(platform, fonts, lines),
-    ...setterImports(platform, fonts, setters),
-    ...frameImports(platform, setters, lines, frames),
+    ...fontImports(platform, tables.fonts),
+    ...fontGlyphImports(platform, tables.fonts),
+    ...fontManagerImports(platform),
+    ...paragraphImports(platform, tables.styles),
+    ...lineImports(platform, tables),
+    ...runImports(platform, tables),
+    ...typesetterImports(platform, tables),
+    ...setterImports(platform, tables),
+    ...frameImports(platform, tables),
     _CTFontGetTypeID: () => quartzTypeId("CTFont"),
     _CTLineGetTypeID: () => quartzTypeId("CTLine"),
+    _CTRunGetTypeID: () => quartzTypeId("CTRun"),
     _CTFramesetterGetTypeID: () => quartzTypeId("CTFramesetter"),
+    _CTTypesetterGetTypeID: () => quartzTypeId("CTTypesetter"),
     _CTFrameGetTypeID: () => quartzTypeId("CTFrame"),
+    _CTParagraphStyleGetTypeID: () => quartzTypeId("CTParagraphStyle"),
   };
-  return {
-    imports,
-    tables: [fonts, lines, setters, frames],
-    types: [
-      [fonts, "CTFont"],
-      [lines, "CTLine"],
-      [setters, "CTFramesetter"],
-      [frames, "CTFrame"],
-    ],
-  };
+  const types: ReadonlyArray<readonly [HandleTable, QuartzType]> = [
+    [tables.fonts, "CTFont"],
+    [tables.lines, "CTLine"],
+    [tables.runs, "CTRun"],
+    [tables.setters, "CTFramesetter"],
+    [tables.typesetters, "CTTypesetter"],
+    [tables.frames, "CTFrame"],
+    [tables.styles, "CTParagraphStyle"],
+  ];
+  return { imports, tables: types.map(([table]) => table), types };
 }

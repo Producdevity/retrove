@@ -1,6 +1,6 @@
 import { floatBits, floatFromBits } from "../abi/scalars";
 import { Argument } from "../objc/host";
-import { fontNames } from "./font-names";
+import { InstalledFonts, type FontFile } from "../../graphics/fonts/installed";
 import { installFontExtras } from "./font-extras";
 import { UIKitClass, type UIKitHost } from "./host";
 
@@ -31,14 +31,30 @@ export function canvasFont(font: Font): string {
 export function fontLineHeight(font: Font): number {
   return font.size * FONT_LINE_HEIGHT;
 }
+/** The font files the Info.plist names, relative to the bundle. */
+function declaredFonts(info: UIKitHost["ipa"]["info"]): string[] {
+  const declared: unknown = info.UIAppFonts;
+  if (!Array.isArray(declared)) return [];
+  return declared.filter(
+    (path: unknown): path is string =>
+      typeof path === "string" && !path.startsWith("/") && !path.split("/").includes(".."),
+  );
+}
+/** A declared font; like iOS, a name without a file is passed over. */
+async function bundledFont(ipa: UIKitHost["ipa"], path: string): Promise<FontFile | undefined> {
+  const entry = `${ipa.bundlePath}/${path}`;
+  if (!ipa.has(entry)) return undefined;
+  return { bytes: await ipa.read(entry, { maxBytes: FONT_READ_LIMIT }), path };
+}
 export class Fonts {
   private readonly objects = new Map<number, Font>();
-  private readonly families = new Map<string, string>();
-  private readonly faces: FontFace[] = [];
-  private loading: Promise<void> | undefined;
-  private closed = false;
+  /** The fonts the app brought, which CoreGraphics and CoreText find too. */
+  readonly installed: InstalledFonts;
   private readonly classPointer: number;
   constructor(private readonly host: UIKitHost) {
+    this.installed = new InstalledFonts(declaredFonts(host.ipa.info), (path) =>
+      bundledFont(host.ipa, path),
+    );
     this.classPointer = host.hostClass(UIKitClass.Font, UIKitClass.Object);
   }
   get(pointer: number): Font {
@@ -62,9 +78,12 @@ export class Fonts {
   }
   /** The font a PostScript or bundled font name stands for, if there is one. */
   async resolve(name: string, size: number): Promise<Font | undefined> {
-    await (this.loading ??= this.load());
-    const family = this.families.get(name.toLowerCase());
-    if (family) return { ...defaultFont, name, family, size };
+    await this.installed.ready();
+    const installed = this.installed.find(name);
+    if (installed) {
+      const { face, family } = installed;
+      return { ...defaultFont, name: face.postScript || name, family, size };
+    }
     if (
       /^(Helvetica(?:Neue)?|Arial|Courier|TimesNewRoman)(?:-(Bold|Italic|BoldItalic))?$/.test(name)
     ) {
@@ -82,26 +101,6 @@ export class Fonts {
       };
     }
     return undefined;
-  }
-  private async load(): Promise<void> {
-    const declared: unknown = this.host.ipa.info.UIAppFonts;
-    if (!Array.isArray(declared)) return;
-    for (const path of declared) {
-      if (typeof path !== "string" || path.startsWith("/") || path.split("/").includes(".."))
-        throw new Error("Invalid bundled font path.");
-      const bytes = await this.host.ipa.read(`${this.host.ipa.bundlePath}/${path}`, {
-        maxBytes: FONT_READ_LIMIT,
-      });
-      const names = fontNames(bytes);
-      const family = `retrove-guest-font-${this.faces.length}`;
-      if (this.host.document) {
-        const face = await new FontFace(family, bytes).load();
-        if (this.closed) return;
-        this.host.document.fonts.add(face);
-        this.faces.push(face);
-      }
-      for (const name of names) this.families.set(name.toLowerCase(), family);
-    }
   }
   install(): void {
     const host = this.host;
@@ -138,10 +137,7 @@ export class Fonts {
     installFontExtras(host, this);
   }
   close(): void {
-    this.closed = true;
-    for (const face of this.faces) this.host.document?.fonts.delete(face);
-    this.faces.length = 0;
+    this.installed.close();
     this.objects.clear();
-    this.families.clear();
   }
 }

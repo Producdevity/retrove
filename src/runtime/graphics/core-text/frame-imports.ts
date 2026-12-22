@@ -1,15 +1,14 @@
 import { floatFromBits } from "../../ios/abi/scalars";
 import type { GuestArguments } from "../../ios/objc/host";
 import type { Imports } from "../core-graphics/context-calls";
-import type { QuartzTable } from "../core-graphics/quartz-table";
 import { storeFloats } from "../core-graphics/struct-store";
-import type { CtFont } from "./fonts";
 import type { CoreTextPlatform } from "./host";
 import { drawLine } from "./draw";
-import { layoutLines, type AttributedInput, type TextLine } from "./layout";
-import type { LineObject } from "./line-imports";
-import { storeRange } from "./line-imports";
+import { storeRange } from "./guest-values";
+import { layoutLines, type TextLine } from "./layout";
+import type { Shared } from "./shared";
 import { readInput, sliceInput } from "./source";
+import type { CoreTextTables } from "./tables";
 
 interface Range {
   readonly location: number;
@@ -20,7 +19,10 @@ interface Origin {
   readonly y: number;
 }
 export interface FrameObject {
-  readonly lines: readonly LineObject[];
+  readonly lines: readonly TextLine[];
+  /** Where the text of the lines starts in the original string. */
+  readonly offset: number;
+  readonly hold: Shared | undefined;
   /** Line origins relative to the lower left corner of the path. */
   readonly origins: readonly Origin[];
   readonly box: { readonly x: number; readonly y: number };
@@ -51,13 +53,13 @@ function fitLines(lines: readonly TextLine[], height: number) {
     origins: Origin[] = [];
   let top = height;
   for (const line of lines) {
-    const y = top - line.above;
+    const y = top - (fitted.length ? line.gap : 0) - line.above;
     if (y - line.below < 0) break;
     fitted.push(line);
-    origins.push({ x: 0, y });
+    origins.push({ x: line.x, y });
     top = y - line.below;
   }
-  return { fitted, origins };
+  return { fitted, origins, used: height - top };
 }
 function rangeEnd(lines: readonly TextLine[], offset: number): number {
   const last = lines.at(-1);
@@ -65,14 +67,11 @@ function rangeEnd(lines: readonly TextLine[], offset: number): number {
 }
 
 /** CTFramesetter measuring. */
-export function setterImports(
-  platform: CoreTextPlatform,
-  fonts: QuartzTable<CtFont>,
-  setters: QuartzTable<AttributedInput>,
-): Imports {
+export function setterImports(platform: CoreTextPlatform, tables: CoreTextTables): Imports {
+  const { setters, measure } = tables;
   return {
     _CTFramesetterCreateWithAttributedString: async (a: GuestArguments) => {
-      const input = a(0) ? await readInput(platform, fonts, a(0)) : undefined;
+      const input = a(0) ? await readInput(platform, tables, a(0)) : undefined;
       return input ? setters.add(input) : 0;
     },
     _CTFramesetterSuggestFrameSizeWithConstraints: (a: GuestArguments) => {
@@ -84,10 +83,10 @@ export function setterImports(
       );
       const width = floatFromBits(a(Arg.Width)),
         height = floatFromBits(a(Arg.Height));
-      const { fitted } = fitLines(layoutLines(sub, width, platform.measure), height);
+      const { fitted, used } = fitLines(layoutLines(sub, width, measure), height);
       const size = [
-        Math.max(0, ...fitted.map((line) => line.width - line.trailing)),
-        fitted.reduce((sum, line) => sum + line.above + line.below, 0),
+        Math.max(0, ...fitted.map((line) => line.x + line.width - line.trailing)),
+        used,
       ];
       if (a(Arg.Fit)) storeRange(platform, a(Arg.Fit), a(Arg.SuggestLocation), rangeEnd(fitted, 0));
       return storeFloats(platform.memory, a(0), size);
@@ -98,9 +97,7 @@ export function setterImports(
 /** CTFrame creation, queries and drawing. */
 export function frameImports(
   platform: CoreTextPlatform,
-  setters: QuartzTable<AttributedInput>,
-  lineTable: QuartzTable<LineObject>,
-  frames: QuartzTable<FrameObject>,
+  { setters, lines, frames, measure, addLine }: CoreTextTables,
 ): Imports {
   const { memory, host } = platform;
   return {
@@ -110,13 +107,12 @@ export function frameImports(
       if (!input || !box) return 0;
       const [left, bottom, right, top] = box;
       const sub = sliceInput(input, a(Arg.Location), a(Arg.Length));
-      const { fitted, origins } = fitLines(
-        layoutLines(sub, right - left, platform.measure),
-        top - bottom,
-      );
+      const { fitted, origins } = fitLines(layoutLines(sub, right - left, measure), top - bottom);
       const offset = Math.min(a(Arg.Location), input.text.length);
       return frames.add({
-        lines: fitted.map((line) => ({ line, text: sub.text, offset })),
+        lines: fitted,
+        offset,
+        hold: input.hold?.retain(),
         origins,
         box: { x: left, y: bottom },
         range: { location: offset, length: sub.text.length },
@@ -128,9 +124,9 @@ export function frameImports(
       const frame = frames.get(a(Arg.Frame));
       if (!frame) return 0;
       if (!frame.array) {
-        const handles = frame.lines.map((line) => lineTable.add(line));
+        const handles = frame.lines.map((line) => addLine(line, frame.offset, frame.hold));
         frame.array = host.array(handles);
-        for (const handle of handles) void lineTable.release(handle);
+        for (const handle of handles) void lines.release(handle);
       }
       return frame.array;
     },
@@ -155,9 +151,10 @@ export function frameImports(
       if (!frame) return;
       const state = platform.textState(a(Arg.Context));
       platform.paint(a(Arg.Context), (canvas) =>
-        frame.lines.forEach((item, index) => {
+        frame.lines.forEach((line, index) => {
           const origin = frame.origins[index];
-          if (origin) drawLine(canvas, item, state, frame.box.x + origin.x, frame.box.y + origin.y);
+          if (origin)
+            drawLine(canvas, line.pieces, state, frame.box.x + origin.x, frame.box.y + origin.y);
         }),
       );
     },

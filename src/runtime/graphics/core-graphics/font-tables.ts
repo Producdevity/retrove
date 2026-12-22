@@ -1,5 +1,5 @@
 /** TrueType/OpenType table parsing needed to turn CGGlyph IDs back into characters. */
-const Directory = { TableCount: 4, Records: 12, RecordBytes: 16, Offset: 8 } as const;
+const Directory = { TableCount: 4, Records: 12, RecordBytes: 16, Offset: 8, Length: 12 } as const;
 const Cmap = { Count: 2, Records: 4, RecordBytes: 8, Encoding: 2, Offset: 4 } as const;
 const CMAP_TAG = "cmap";
 const TAG_BYTES = 4;
@@ -52,10 +52,25 @@ export function table(data: DataView, tag: string): number | undefined {
   }
   return undefined;
 }
-function add(map: Map<number, number>, glyph: number, code: number): void {
-  if (glyph && !map.has(glyph)) map.set(glyph, code);
+/** The contents of the table with this four-character tag; undefined when the font has none. */
+export function tableContents(bytes: Uint8Array, tag: number): Uint8Array | undefined {
+  try {
+    const data = view(bytes),
+      count = data.getUint16(Directory.TableCount);
+    for (let index = 0; index < count; index++) {
+      const at = Directory.Records + index * Directory.RecordBytes;
+      if (data.getUint32(at) !== tag) continue;
+      const start = data.getUint32(at + Directory.Offset);
+      return bytes.slice(start, start + data.getUint32(at + Directory.Length));
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
 }
-function segmentMapping(data: DataView, at: number, map: Map<number, number>): void {
+/** Receives each glyph and character a table pairs. */
+type Pair = (glyph: number, code: number) => void;
+function segmentMapping(data: DataView, at: number, pair: Pair): void {
   const segments = data.getUint16(at + Format4.SegCountX2) / U16;
   const ends = at + Format4.EndCodes,
     starts = ends + segments * U16 + Format4.PadBytes,
@@ -70,30 +85,30 @@ function segmentMapping(data: DataView, at: number, map: Map<number, number>): v
     if (start === MISSING_SEGMENT) continue;
     for (let code = start; code <= end; code++) {
       if (!range) {
-        add(map, (code + delta) & GLYPH_MASK, code);
+        pair((code + delta) & GLYPH_MASK, code);
         continue;
       }
       const glyphAt = rangeAt + range + (code - start) * U16;
       if (glyphAt + U16 > data.byteLength) break;
       const glyph = data.getUint16(glyphAt);
-      if (glyph) add(map, (glyph + delta) & GLYPH_MASK, code);
+      if (glyph) pair((glyph + delta) & GLYPH_MASK, code);
     }
   }
 }
-function subtable(data: DataView, at: number, map: Map<number, number>): void {
+function subtable(data: DataView, at: number, pair: Pair): void {
   switch (data.getUint16(at)) {
     case Format.ByteEncoding:
       for (let code = 0; code < BYTE_ENCODING_SIZE; code++)
-        add(map, data.getUint8(at + BYTE_ENCODING_GLYPHS + code), code);
+        pair(data.getUint8(at + BYTE_ENCODING_GLYPHS + code), code);
       break;
     case Format.SegmentMapping:
-      segmentMapping(data, at, map);
+      segmentMapping(data, at, pair);
       break;
     case Format.TrimmedTable: {
       const first = data.getUint16(at + Format6.FirstCode),
         count = data.getUint16(at + Format6.Count);
       for (let index = 0; index < count; index++)
-        add(map, data.getUint16(at + Format6.Glyphs + index * U16), first + index);
+        pair(data.getUint16(at + Format6.Glyphs + index * U16), first + index);
       break;
     }
     case Format.SegmentedCoverage: {
@@ -103,18 +118,17 @@ function subtable(data: DataView, at: number, map: Map<number, number>): void {
         const start = data.getUint32(group),
           end = data.getUint32(group + Format12.End),
           glyph = data.getUint32(group + Format12.Glyph);
-        for (let code = start; code <= end; code++) add(map, glyph + code - start, code);
+        for (let code = start; code <= end; code++) pair(glyph + code - start, code);
       }
       break;
     }
   }
 }
 
-/** Maps each glyph ID to the lowest character code that selects it, or throws on a bad font. */
-export function glyphCharacters(bytes: Uint8Array): Map<number, number> {
+/** Passes on every glyph and character the cmap pairs, the preferred encoding first. */
+function eachPair(bytes: Uint8Array, pair: Pair): void {
   const data = view(bytes),
-    cmap = table(data, CMAP_TAG),
-    map = new Map<number, number>();
+    cmap = table(data, CMAP_TAG);
   if (cmap === undefined) throw new Error("Font has no cmap table.");
   const count = data.getUint16(cmap + Cmap.Count);
   const records = Array.from({ length: count }, (_, index) => {
@@ -128,6 +142,22 @@ export function glyphCharacters(bytes: Uint8Array): Map<number, number> {
   for (const [platform, encoding] of PREFERRED)
     for (const record of records)
       if (record.platform === platform && record.encoding === encoding)
-        subtable(data, record.offset, map);
+        subtable(data, record.offset, pair);
+}
+
+/** Maps each glyph ID to the lowest character code that selects it, or throws on a bad font. */
+export function glyphCharacters(bytes: Uint8Array): Map<number, number> {
+  const map = new Map<number, number>();
+  eachPair(bytes, (glyph, code) => {
+    if (glyph && !map.has(glyph)) map.set(glyph, code);
+  });
+  return map;
+}
+/** Maps each character code to its glyph ID, or throws on a bad font. */
+export function characterGlyphs(bytes: Uint8Array): Map<number, number> {
+  const map = new Map<number, number>();
+  eachPair(bytes, (glyph, code) => {
+    if (glyph && !map.has(code)) map.set(code, glyph);
+  });
   return map;
 }

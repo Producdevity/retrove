@@ -12,7 +12,10 @@ import { layerImports } from "./layers";
 import { cgPathImports, type Segment } from "./paths";
 import { createQuartzImage, quartzPixels, type DecodedImage } from "./quartz-images";
 import { QuartzObjects, type CoreGraphicsObjc, type QuartzHeap } from "./quartz-objects";
-import type { QuartzTable } from "./quartz-table";
+import type { QuartzTable, TableMemory } from "./quartz-table";
+import type { Face } from "../core-text/faces";
+import { InstalledFonts } from "../fonts/installed";
+import { canvasMeasurer, type TextMeasurer } from "../fonts/measure";
 import { fontImports } from "./font-imports";
 import { storeFloats } from "./struct-store";
 import { textImports } from "./text";
@@ -55,17 +58,6 @@ export interface CoreGraphics {
   paint(pointer: number, draw: (canvas: RasterContext) => void): boolean;
   currentCanvas(): RasterContext | null;
   readonly imageContexts: ImageContexts;
-}
-
-function fontSet(): FontFaceSet | undefined {
-  if (typeof document !== "undefined") return document.fonts;
-  const fonts: unknown = Reflect.get(globalThis, "fonts");
-  return fonts instanceof FontFaceSet ? fonts : undefined;
-}
-async function loadFont(family: string, bytes: Uint8Array): Promise<void> {
-  const face = new FontFace(family, new Uint8Array(bytes));
-  await face.load();
-  fontSet()?.add(face);
 }
 
 /** File-backed providers and the images decoded from any provider. */
@@ -156,15 +148,40 @@ function objectSurface(objects: QuartzObjects, paths: QuartzTable<Segment[]>): O
 const fontCalls = (
   objects: QuartzObjects,
   cpu: GuestMemory,
-  fontBytes: (font: number) => Uint8Array | undefined,
+  face: (font: number) => Face | undefined,
+  measure: TextMeasurer,
 ) =>
   fontImports({
-    fontBytes,
+    face,
+    measure,
     readBytes: (pointer, length) => cpu.read(pointer, length),
     write: (address, bytes) => cpu.write(address, bytes),
     storeFloats: (destination, values) => storeFloats(cpu, destination, values),
     createString: (value) => objects.objc.imageIo?.create(value) ?? 0,
+    createData: (value) => objects.objc.imageIo?.create(value) ?? 0,
   });
+
+/** CGFont and context text, with the fonts and measuring CoreText shares. */
+function graphicsText(
+  objects: QuartzObjects,
+  cpu: GuestMemory,
+  memory: TableMemory,
+  files: FileProviders,
+) {
+  const { objc } = objects;
+  const installed = objc.fonts ?? new InstalledFonts();
+  const text = textImports({
+    ...memory,
+    paint: (pointer, draw) => objects.paint(pointer, draw),
+    readBytes: (pointer, length) => cpu.read(pointer, length),
+    writeWord: (pointer, value) => write32(cpu, pointer, value),
+    readString: (pointer) => readString(cpu, pointer),
+    providerBytes: (pointer) => files.bytes(pointer),
+    text: (pointer) => objc.stringText(pointer),
+    fonts: installed,
+  });
+  return { ...text, installed, measure: canvasMeasurer() };
+}
 
 /** Quartz objects live independently of Objective-C objects and retain their backing storage. */
 export function coreGraphics(
@@ -197,15 +214,7 @@ export function coreGraphics(
     paint,
   });
   const files = imageFiles(objects, readFile, urlPath);
-  const text = textImports({
-    ...memory,
-    paint,
-    readBytes: (pointer, length) => cpu.read(pointer, length),
-    writeWord: (pointer, value) => write32(cpu, pointer, value),
-    readString: (pointer) => readString(cpu, pointer),
-    providerBytes: (pointer) => files.bytes(pointer),
-    loadFont,
-  });
+  const text = graphicsText(objects, cpu, memory, files);
   const hosted = hostedServices(objects, { readFile, urlPath }, files, text, paths.paths);
   const layers = layerImports(objects, memory, (address, value) => write32(cpu, address, value));
   const extras = additionalServices(objects, cpu, memory, paint, paths.paths, urlPath);
@@ -219,7 +228,7 @@ export function coreGraphics(
     ...hosted.imports,
     ...layers.imports,
     ...text.imports,
-    ...fontCalls(objects, cpu, text.fontBytes),
+    ...fontCalls(objects, cpu, (font) => text.fonts.get(font)?.face, text.measure),
     ...gradients.imports,
     ...extras.imports,
     ...objectCallImports(objects),
@@ -235,6 +244,7 @@ export function coreGraphics(
       [layers.layers, "CGLayer"],
       [paths.paths, "CGPath"],
       [gradients.gradients, "CGGradient"],
+      [text.fonts, "CGFont"],
       ...hosted.types,
       ...extras.types,
     ]),
