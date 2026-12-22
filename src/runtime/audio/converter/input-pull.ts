@@ -26,7 +26,8 @@ interface Delivery {
   readonly buffers: readonly BufferEntry[];
 }
 
-const end = (status: number): PulledInput => ({ status, samples: new Float64Array() });
+const NOTHING = new Float64Array();
+const end = (status: number): PulledInput => ({ status, samples: NOTHING });
 
 export function buffersFrames(entries: readonly BufferEntry[], frameBytes: number): number {
   return Math.min(...entries.map(({ size }) => Math.floor(size / frameBytes)));
@@ -75,7 +76,9 @@ export function inputPull(
       bytes = buffers.map(({ data }) => cpu.read(data, count * layout.frameBytes));
     return { status, samples: decodeFrames(layout, bytes, count) };
   }
+  let ended = false;
   async function pullPackets(source: PacketInput, frames: number): Promise<PulledInput> {
+    if (ended) return end(0);
     for (;;) {
       const { status, packets, buffers } = await ask(
           source.packetsFor(frames),
@@ -84,7 +87,8 @@ export function inputPull(
           descriptionsAt,
         ),
         [buffer] = buffers;
-      if (!packets || !buffer) return end(status);
+      if (!status && !packets) ended = true;
+      if (!packets || !buffer) return { status, samples: ended ? source.finish() : NOTHING };
       const descriptions = read32(cpu, descriptionsAt),
         data = cpu.read(buffer.data, buffer.size);
       if (!descriptions && packets > 1) return end(ConverterStatus.RequiresPacketDescriptions);

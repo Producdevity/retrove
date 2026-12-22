@@ -3,7 +3,7 @@ import type { ReadBytes } from "../audio-file-packets";
 import { adtsFrame, frameFormat, mpegFrame, sameStream } from "../stream/frames";
 import type { FrameHeader, FrameParser } from "../stream/frames";
 import { frameCounts, xingFrame, type Gapless } from "../stream/xing";
-import { ID3_HEADER_BYTES, id3Bytes, PROBE_PACKETS, StreamStatus } from "../stream/stream-header";
+import { ID3_HEADER_BYTES, id3Bytes, PROBE_PACKETS } from "../stream/stream-header";
 import { AUDIO_READ_CHUNK_BYTES, AudioFileError, AudioFileStatus } from "../types";
 import type { AudioFileRecord } from "../types";
 import { aacFormats, PacketPlaces, packetRecord } from "./packet-record";
@@ -13,6 +13,19 @@ import { readPacketList } from "./packet-bytes";
 const FRAME_ROOM = 8400;
 /** How far a stream may start after its tag. */
 const MAX_LEAD_BYTES = 65536;
+
+/** The highest bit rates of MP3, and what Core Audio adds to the packets they make. */
+const MaxBitRate = { Mpeg1: 320_000, Mpeg2: 160_000 } as const;
+const MPEG1_MIN_RATE = 32000;
+const MP3_PACKET_SLACK = 8;
+/** An AAC packet has at most 6144 bits for a channel. */
+const AAC_CHANNEL_BYTES = 768;
+const BITS_PER_BYTE = 8;
+
+function mp3PacketLimit({ rate, frames }: FrameHeader): number {
+  const bits = rate < MPEG1_MIN_RATE ? MaxBitRate.Mpeg2 : MaxBitRate.Mpeg1;
+  return Math.floor((bits * frames) / BITS_PER_BYTE / rate) + MP3_PACKET_SLACK;
+}
 
 /** Reads a file from front to back, with a view of the bytes around the place a parser is at. */
 class ForwardReader {
@@ -90,13 +103,16 @@ async function mpegFile(read: ReadBytes, size: number, start: number) {
     places.add(at, frame.bytes);
   }
   if (!first || !places.count || first.formatId !== MP3) return undefined;
-  const format = frameFormat(first);
+  const format = frameFormat(first),
+    total = places.count * format.packetFrames;
   return packetRecord(
     {
       type: "MPG3",
       formats: [format],
       places,
-      counts: gapless && frameCounts(gapless, places.count * format.packetFrames),
+      counts: gapless && frameCounts(gapless, total),
+      packetLimit: mp3PacketLimit(first),
+      duration: total / format.rate,
       bitRate: constant ? first.bitRate : undefined,
       data: { at: places.dataAt, size: places.end - places.dataAt },
     },
@@ -116,6 +132,7 @@ async function adtsFile(read: ReadBytes, size: number, start: number) {
     file = {
       type: "adts",
       places,
+      packetLimit: AAC_CHANNEL_BYTES * channels,
       data: { at: first.at, size: places.end - first.at },
     } as const;
   const config = { rate, channels, short: false, replicatedRate: undefined },
@@ -128,7 +145,7 @@ async function adtsFile(read: ReadBytes, size: number, start: number) {
   );
 }
 
-/** A file that is a plain run of MP3 or ADTS frames, or undefined if it is not one. */
+/** A file that is a plain run of MP3 or ADTS frames whose headers say enough, or undefined. */
 export async function frameFile(
   read: ReadBytes,
   size: number,
@@ -137,7 +154,5 @@ export async function frameFile(
   if (start >= size) throw new AudioFileError(AudioFileStatus.Invalid);
   const head = await read(start, Math.min(FRAME_ROOM, size - start));
   if (adtsFrame(head, 0)) return adtsFile(read, size, start);
-  const frame = mpegFrame(head, 0);
-  if (!frame && !start) throw new AudioFileError(StreamStatus.UnsupportedType);
-  return mpegFile(read, size, start);
+  return start || mpegFrame(head, 0) ? mpegFile(read, size, start) : undefined;
 }

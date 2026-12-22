@@ -137,14 +137,14 @@ async function song(name, rate, channels) {
   };
   return {x,file,pcm,frames:Number(x.view.getBigInt64(Out.Value,true))};
 }
-// Without counts in the file, Core Audio takes 2112 frames of AAC for priming; these encoders used fewer or more.
+// Raw ADTS streams play from their first packet, the encoder's priming included.
 for (const [name, rate, channels, frames, first, limit] of [
-  ['stereo.mp3',44100,2,40000,0,.02],['mono-vbr.mp3',22050,1,20000,0,.02],['stereo.m4a',44100,2,40000,0,.025],['mono.aac',22050,1,21 * 1024 - 2112,1088,.009],
-  ['he.aac',44100,2,23 * 2048 - 4224,-833,.013],
+  ['stereo.mp3',44100,2,40000,0,.02],['mono-vbr.mp3',22050,1,20000,0,.02],['stereo.m4a',44100,2,39998,0,.025],['mono.aac',22050,1,21504,-1024,.009],
+  ['he.aac',44100,2,47104,-4095,.013],
 ]) test(`ExtAudioFile plays ${name} without its padding, in reads of odd sizes`, async () => {
   const {x,file,pcm,frames:length} = await song(name,rate,channels); assert.equal(length,frames);
   const samples = await pcm([4096,1,777,1153,9000]); assert.equal(samples.length,frames * channels);
-  const signal = {rate,channels,from:2000,to:Math.min(frames,39000 * rate / 44100) - 2000}, error = difference(samples,{...signal,first}); assert.ok(error < limit,`${error}`);
+  const signal = {rate,channels,from:Math.max(0,-first) + 2000,to:Math.max(0,-first) + 37000 * rate / 44100}, error = difference(samples,{...signal,first}); assert.ok(error < limit,`${error}`);
   // A seek gives what reading on would have given.
   for (const frame of [15000,3,frames - 700,9216,0]) {
     assert.equal(x.call('Seek',file,frame,0),0); const part = await pcm([500],500), whole = samples.subarray(frame * channels,(frame + part.length / channels) * channels);
@@ -161,5 +161,5 @@ test('ExtAudioFile keeps silence in place of damaged packets', async () => {
   const bytes = await fixture('stereo.m4a'), start = bytes.length >> 1; bytes.fill(0xff,start,start + 300);
   const x = player(bytes), file = await x.open(); assert.equal(x.client(file,44100,2),0);
   let total = 0; for (let got; (got = await x.read(file,3000,[[Out.Data,40000]])); ) total += got;
-  assert.equal(total,40000);
+  assert.equal(total,39998);
 });

@@ -19,8 +19,6 @@ const ENCODERS: readonly number[] = [tag("LAME"), tag("Lavf"), tag("Lavc")];
 const GAPLESS_AT = 21;
 const GAPLESS_BYTES = 3;
 const GAPLESS_BITS = 12;
-/** Frames that every MP3 decoder is late by; encoders leave them out of their own delay. */
-const DECODER_DELAY = 529;
 
 /** Frames of silence an encoder put before and after the audio. */
 export interface Gapless {
@@ -70,10 +68,11 @@ export function xingFrame(bytes: Uint8Array, at: number, frame: FrameHeader): Xi
   };
 }
 
-/** How the frames of a whole stream divide up, or undefined if the notes cannot be right. */
+/**
+ * How the frames of a whole stream divide up, or undefined if the notes cannot be right. As in
+ * Core Audio these are the encoder's numbers, without the delay of a decoder.
+ */
 export function frameCounts({ delay, padding }: Gapless, total: number): FrameCounts | undefined {
-  const priming = delay + DECODER_DELAY,
-    remainder = Math.max(0, padding - DECODER_DELAY),
-    valid = total - priming - remainder;
-  return valid > 0 ? { valid: BigInt(valid), priming, remainder } : undefined;
+  const valid = total - delay - padding;
+  return valid > 0 ? { valid: BigInt(valid), priming: delay, remainder: padding } : undefined;
 }

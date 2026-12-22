@@ -18,7 +18,7 @@ test('an MPEG-4 file that announces HE-AAC plays at twice the rate of its core',
   const file = await open(await announced()), list = new DataView(Uint8Array.from(file.props.get(tag('flst'))).buffer);
   assert.equal(list.byteLength,88); assert.deepEqual([list.getUint32(8,true),list.getFloat64(0,true)],[tag('aach'),44100]);
   const reader = await sampleReader(file); assert.deepEqual([reader.format.rate,reader.frames],[44100,23 * 2048]);
-  const samples = await reader.read(0,reader.frames), error = difference(samples.subarray(5057 * 2),{rate:44100,channels:2,from:2000,to:38000}); assert.ok(error < .013,`${error}`);
+  const samples = await reader.read(0,reader.frames), error = difference(samples.subarray(4095 * 2),{rate:44100,channels:2,from:2000,to:38000}); assert.ok(error < .013,`${error}`);
   reader.close();
 });
 test('one that does not plays its AAC-LC core, as Apple’s TN2236 says', async () => {

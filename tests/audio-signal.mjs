@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {adtsFrame, mpegFrame} from '../src/runtime/audio/files/stream/frames.ts';
 import {xingFrame} from '../src/runtime/audio/files/stream/xing.ts';
@@ -41,6 +42,26 @@ export function cafOf(packets, {id, rate, frames, channels, valid, priming, rema
     ...chunk('data',[...u32(0),...packets.flatMap(packet => [...packet])])]);
 }
 export const CAF = {
-  'stereo.mp3':{id:'.mp3',rate:44100,frames:1152,channels:2,valid:40000,priming:1105,remainder:367},
+  'stereo.mp3':{id:'.mp3',rate:44100,frames:1152,channels:2,valid:40000,priming:576,remainder:896},
   'mono.aac':{id:'aac ',rate:22050,frames:1024,channels:1,valid:20000,priming:1024,remainder:480,cookie:[0x13,0x88]},
 };
+
+/** MPEG-4 bytes with `data` put in at `at`, which lies inside the boxes named, outermost first. */
+export function insertInto(bytes, boxes, at, data) {
+  const file = Buffer.concat([bytes.subarray(0,at),Uint8Array.from(data),bytes.subarray(at)]); let from = file.lastIndexOf('moov') - 4;
+  for (const name of boxes) { const start = file.indexOf(name,from) - 4; file.writeUInt32BE(file.readUInt32BE(start) + data.length,start); from = start; }
+  return file;
+}
+/** An MPEG-4 fixture with the gapless comment of iTunes, at the end of its user data and so of the file. */
+export const withComment = (bytes, priming, remainder, valid) => {
+  const hex = value => value.toString(16).toUpperCase().padStart(8,'0'), comment = text(`....iTunSMPB\0\0\0\0data\0\0\0\0 00000000 ${hex(priming)} ${hex(remainder)} ${hex(valid).padStart(16,'0')} 00000000`);
+  return new Uint8Array(insertInto(Buffer.from(bytes),['moov','udta'],bytes.length,[...u32(comment.length + 8),...text('meta'),...comment]));
+};
+/** An MPEG-4 fixture whose samples lie in two chunks, at the places that `order` makes of the right ones. */
+export function inTwoChunks(bytes, order) {
+  const file = Buffer.from(bytes), stsc = file.lastIndexOf('stsc'), stsz = file.lastIndexOf('stsz'), first = Math.ceil(file.readUInt32BE(stsz + 12) / 2); assert.equal(file.readUInt32BE(stsc + 8),1);
+  file.writeUInt32BE(first,stsc + 16); let size = 0; for (let i = 0; i < first; i++) size += file.readUInt32BE(stsz + 16 + i * 4);
+  const stco = file.lastIndexOf('stco'), start = file.readUInt32BE(stco + 12), places = order([start,start + size]);
+  file.writeUInt32BE(2,stco + 8); file.writeUInt32BE(places[0],stco + 12);
+  return new Uint8Array(insertInto(file,['moov','trak','mdia','minf','stbl','stco'],stco + 16,u32(places[1])));
+}

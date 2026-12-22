@@ -11,7 +11,7 @@ import {
   FORMAT_BYTES,
 } from "./audio-queue-format";
 import { QueueStatus, recycled } from "./audio-queue-state";
-import { packetItems, type Kept } from "./audio-queue-packets";
+import type { Kept } from "./audio-queue-packets";
 import { nextStartFrames } from "./audio-queue-timing";
 import type { AudioQueue, QueueBuffer, QueueItem } from "./audio-queue-state";
 
@@ -132,8 +132,7 @@ export function enqueueBuffer(
     silence = Math.max(0, Math.min(padding, queue.f.rate * MAX_PADDING_SECONDS)),
     kept = { start: placement.trimStart, frames, silence };
   if (packets && queue.packets) {
-    queue.items.push(...packetItems(queue.packets, pointer, packets, kept, queue.fresh));
-    queue.fresh = false;
+    queue.items.push(...queue.packets.items(pointer, packets, kept));
   } else if (decoded) queue.items.push(sampleItem(queue, pointer, decoded, kept));
   queue.active.add(pointer);
   queue.clock.enqueued += silence + frames;

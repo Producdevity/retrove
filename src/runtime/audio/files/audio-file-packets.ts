@@ -108,6 +108,12 @@ export async function packetLayout(
   return { count, max: packetBytes };
 }
 
+/** The mean bit rate of whole packets, as Core Audio rounds it. */
+export function bitRate(format: StreamFormat, dataSize: number, packets: number, played: number) {
+  const seconds = (packets * format.packetFrames || played) / format.rate;
+  return seconds ? Math.trunc((dataSize * BITS_PER_BYTE) / seconds) : 0;
+}
+
 /** The AudioFilePacketTableInfo of `table`. */
 export function tableInfo(table: FrameCounts): Uint8Array {
   const bytes = new Uint8Array(PNFO_BYTES),
@@ -141,7 +147,7 @@ export function fileProperties(
         ["pkub", u32(layout.max)],
         ["doff", u64(BigInt(dataAt))],
         ["edur", f64(duration)],
-        ["brat", u32(duration ? Math.round((dataSize * BITS_PER_BYTE) / duration) : 0)],
+        ["brat", u32(bitRate(format, dataSize, layout.count, frameCount))],
       ] as const
     ).map(([name, value]) => [tag(name), value]),
   );

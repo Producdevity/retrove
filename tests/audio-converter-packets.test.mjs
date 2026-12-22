@@ -68,6 +68,15 @@ test('AudioConverter decodes HE-AAC, and resamples what it decodes', async () =>
   assert.deepEqual(x.get('prim'),[4224,0]); const samples = await x.all([3000]);
   assert.equal(samples.length,(23 * 2048 - 4224) / 2);
 });
+test('AudioConverter gives HE-AAC where Core Audio does, to the last frame', async () => {
+  const packets = await packetsOf('he.aac'), to = ['lpcm',44100,1,2,FLOAT];
+  for (const [prime, most] of [[[0,0],9],[[4095,0],1],[[4095,500],9],[[4095,3000],2]]) {
+    const x = await converter(HE,to,packets,{most}); assert.equal(x.set('prim',prime),0); const samples = await x.all([1000,4097]);
+    assert.equal(samples.length,(47104 - prime[0] - prime[1]) * 2);
+    const error = difference(samples.subarray((4095 - prime[0]) * 2),{rate:44100,channels:2,from:2000,to:38000}); assert.ok(error < .013,`${prime}: ${error}`);
+    x.rewind(); assert.equal(x.call('Reset',x.ref),0); assert.deepEqual(await x.all([3000]),samples);
+  }
+});
 test('compressed converters have the properties of a decoder', async () => {
   const x = await converter(AAC,['lpcm',22050,1,1,SHORT],await packetsOf('mono.aac')), descriptor = Uint8Array.of(0x13,0x88);
   assert.equal(x.set('dmgc',descriptor),0); assert.equal((await x.fill(100)).samples.length,100);

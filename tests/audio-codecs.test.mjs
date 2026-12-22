@@ -74,3 +74,19 @@ test('formats and cookies that cannot be decoded give no decoder', async () => {
   assert.equal(await openPacketDecoder({id:AAC,rate:12345,channels:2}),null);
   assert.equal(await openPacketDecoder({id:MP3,rate:44100,channels:3}),null);
 });
+
+test('decoders of several streams do not disturb each other', async () => {
+  const streams = await Promise.all(CASES.map(async ([name, format]) => ({packets:await packetsOf(name),format})));
+  const alone = []; for (const {packets, format} of streams) { const decoder = await openPacketDecoder(format); alone.push(packets.map(packet => decoder.decode(packet))); decoder.close(); }
+  const decoders = await Promise.all([...streams,...streams].map(({format}) => openPacketDecoder(format))), mixed = decoders.map(() => []);
+  for (let index = 0; index < 37; index++) decoders.forEach((decoder,which) => { const packet = streams[which % streams.length].packets[index]; if (packet) mixed[which].push(decoder.decode(packet)); });
+  mixed.forEach((parts,which) => assert.deepEqual(parts,alone[which % alone.length])); decoders.forEach(decoder => decoder.close());
+});
+test('HE-AAC comes 962 frames late, and a flush gives the last ones', async () => {
+  const packets = await packetsOf('he.aac'), format = {id:HE_AAC,rate:44100,channels:2}, decoder = await openPacketDecoder(format), other = await openPacketDecoder(format);
+  assert.equal(decoder.delay,962); await decodeAll(decoder,packets.slice(0,20)); await decodeAll(other,packets.slice(0,20));
+  const rest = decoder.flush(), next = other.decode(packets[20]); assert.equal(rest.length,962 * 2);
+  // Half of an AAC packet overlaps with the next one, so only what lies before that can be the same.
+  assert.ok(rest.some(value => Math.abs(value) > .1)); assert.ok(difference(rest,{rate:44100,channels:2,first:20 * 2048 - 5057,to:300}) < .1); assert.ok(rest.subarray(0,40).every((value,i) => Math.abs(value - next[i]) < .02));
+  const lc = await openPacketDecoder({id:AAC,rate:22050,channels:1}); assert.deepEqual([lc.delay,lc.flush().length],[0,0]);
+});

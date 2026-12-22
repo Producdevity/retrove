@@ -1,9 +1,9 @@
 import { parseAacConfig } from "../../codecs/aac-config";
 import { fourText } from "../audio-file-format";
 import type { ReadBytes } from "../audio-file-packets";
-import type { AudioFileRecord } from "../types";
+import { AudioFileError, AudioFileStatus, type AudioFileRecord } from "../types";
 import { boxAt, BoxFields, boxesIn, movieBox } from "./mp4-boxes";
-import { trackCounts } from "./mp4-gapless";
+import { trackCounts, type Clock } from "./mp4-gapless";
 import { samplePlaces, sampleTicks } from "./mp4-samples";
 import { aacFormats, packetRecord, type PacketFile } from "./packet-record";
 
@@ -21,10 +21,12 @@ const Entry = { Version: 8, Bytes: 28 } as const;
 const Extension = { None: 0, First: 16, Second: 36 } as const;
 const EXTENSIONS: readonly number[] = Object.values(Extension);
 
-const timescale = (header: Uint8Array | undefined): number => {
-  const fields = new BoxFields(header);
-  return fields.word(fields.version === 1 ? TIMESCALE.wide : TIMESCALE.short);
-};
+function clock(header: Uint8Array | undefined): Clock {
+  const fields = new BoxFields(header),
+    scale = fields.word(fields.version === 1 ? TIMESCALE.wide : TIMESCALE.short);
+  if (!scale) throw new AudioFileError(AudioFileStatus.Invalid);
+  return { scale };
+}
 
 /** The elementary stream descriptor of the track's only AAC description. */
 function streamDescriptor(descriptions: Uint8Array): Uint8Array | undefined {
@@ -56,8 +58,8 @@ export async function mp4Track(
       places = samplePlaces(tables, size);
     if (!places.count) return undefined;
     const counts = trackCounts(movie, track, {
-      movie: { scale: timescale(boxAt(movie, "mvhd")) },
-      media: { scale: timescale(boxAt(track, "mdia", "mdhd")) },
+      movie: clock(boxAt(movie, "mvhd")),
+      media: clock(boxAt(track, "mdia", "mdhd")),
       rate: core.rate,
       total: places.count * core.packetFrames,
       ticks: sampleTicks(tables),

@@ -1,6 +1,6 @@
 import type { AacConfig } from "../../codecs/aac-config";
 import { AAC, HE_AAC } from "../../codecs/mpeg-decoder";
-import { formatList, tag, u32 } from "../audio-file-format";
+import { f64, formatList, tag, u32 } from "../audio-file-format";
 import type { StreamFormat } from "../audio-file-format";
 import { fileProperties } from "../audio-file-packets";
 import type { FrameCounts, PacketLayout, ReadBytes } from "../audio-file-packets";
@@ -15,17 +15,23 @@ export class PacketPlaces {
   readonly #starts: number[] = [];
   readonly #offsets: number[] = [0];
   #contiguous = true;
+  #ordered = true;
   max = 0;
 
   add(start: number, bytes: number): void {
     const { dataAt, dataSize } = this;
     if (this.count && start !== dataAt + dataSize) this.#contiguous = false;
+    if (this.count && start < this.end) this.#ordered = false;
     this.#starts.push(start);
     this.#offsets.push(dataSize + bytes);
     this.max = Math.max(this.max, bytes);
   }
   get count(): number {
     return this.#starts.length;
+  }
+  /** Whether no packet starts before the end of an earlier one, as a stream needs. */
+  get ordered(): boolean {
+    return this.#ordered;
   }
   get dataAt(): number {
     return this.#starts[0] ?? 0;
@@ -69,17 +75,23 @@ export interface PacketFile {
   readonly counts?: FrameCounts | undefined;
   readonly cookie?: Uint8Array | undefined;
   readonly bitRate?: number | undefined;
+  /** The largest packet the format allows, where the file's own largest is not the limit. */
+  readonly packetLimit?: number;
+  /** Seconds that the file lasts, if not just its valid frames count. */
+  readonly duration?: number;
   /** The sound data, when the file has more of it than the packets. */
   readonly data?: { readonly at: number; readonly size: number };
 }
 
 export function packetRecord(file: PacketFile, read: ReadBytes): AudioFileRecord {
-  const { type, formats, places, counts, cookie, bitRate } = file,
+  const { type, formats, places, counts, cookie, bitRate, packetLimit, duration } = file,
     { count, max } = places,
     format = formats.at(-1) ?? formats[0],
     data = file.data ?? { at: places.dataAt, size: places.dataSize };
   const props = fileProperties(type, format, data.size, data.at, { count, max }, counts, cookie);
   props.set(tag("flst"), formatList(formats));
+  if (packetLimit) props.set(tag("pkub"), u32(Math.max(packetLimit, max)));
+  if (duration) props.set(tag("edur"), f64(duration));
   if (bitRate) props.set(tag("brat"), u32(bitRate));
   return {
     props,

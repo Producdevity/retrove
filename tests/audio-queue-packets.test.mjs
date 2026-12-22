@@ -1,7 +1,7 @@
 import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {audioQueues} from '../src/runtime/audio/queue/audio-queue.ts';
-import {packetItems} from '../src/runtime/audio/queue/audio-queue-packets.ts';
+import {PacketStream} from '../src/runtime/audio/queue/audio-queue-packets.ts';
 import {tag} from '../src/runtime/audio/files/audio-file-format.ts';
 import {read32, write32} from '../src/runtime/memory/guest-memory.ts';
 import {difference, packetsOf} from './audio-signal.mjs';
@@ -45,10 +45,10 @@ async function open(name, {offline = true, format = FORMATS[name]} = {}) {
     },
   };
 }
-const LIMIT = {'stereo.mp3':.02,'mono.aac':.01,'he.aac':.013}, DELAY = {'stereo.mp3':1105,'mono.aac':1024,'he.aac':5057};
+const LIMIT = {'stereo.mp3':.02,'mono.aac':.01,'he.aac':.013}, DELAY = {'stereo.mp3':1105,'mono.aac':1024,'he.aac':4095};
 for (const name of Object.keys(FORMATS)) test(`AudioQueue plays ${name} across buffers as one stream`, async () => {
   const packets = await packetsOf(name), x = await open(name), {rate, channels, frames} = x; assert.equal(x.status,0);
-  const buffers = [x.enqueue(packets.slice(0,5)),x.enqueue(packets.slice(5,6),0,0,true),x.enqueue(packets.slice(6))]; assert.equal(x.call('Start',x.queue,0),0);
+  const buffers = [x.enqueue(packets.slice(0,5)),x.enqueue(packets.slice(5,6),0,0,true),x.enqueue(packets.slice(6))]; assert.equal(x.call('Flush',x.queue),0); assert.equal(x.call('Start',x.queue,0),0);
   const parts = []; for (const wanted of [1,4999,20000,1 << 17]) parts.push(...await x.render(wanted));
   assert.equal(parts.length,packets.length * frames * channels); assert.deepEqual(x.returned,buffers);
   const error = difference(Float32Array.from(parts).subarray(DELAY[name] * channels),{rate,channels,from:2000,to:38000 * rate / 44100}); assert.ok(error < LIMIT[name],`${error}`);
@@ -66,11 +66,11 @@ test('a new stream after a flush starts without what the last one left behind', 
   x.call('Start',x.queue,0); const samples = await x.render(1 << 17), size = 3 * 1152 * 2; assert.deepEqual(samples.subarray(-size),samples.subarray(0,size)); x.close();
 });
 test('long buffers are decoded only as they come due', async () => {
-  const [packet] = await packetsOf('stereo.mp3'); let decoded = 0; const decoder = {channels:1,packetFrames:10,decode:() => new Float32Array(10).fill(++decoded),reset:() => { decoded = 0; }};
-  const items = packetItems(decoder,5,Array.from({length:1000},() => packet),{start:335,frames:9000,silence:2},true);
+  const [packet] = await packetsOf('stereo.mp3'); let decoded = 0; const decoder = {channels:1,packetFrames:10,decode:() => new Float32Array(10).fill(++decoded),delay:0,reset:() => { decoded = 0; }};
+  const items = new PacketStream(decoder).items(5,Array.from({length:1000},() => packet),{start:335,frames:9000,silence:2});
   assert.equal(items.reduce((sum,item) => sum + item.frames,0),9002); assert.deepEqual(items.filter(item => item.last),items.slice(-1)); assert.equal(decoded,0);
-  const first = items[0].samples(); assert.equal(first.length,items[0].frames); assert.deepEqual([...first],[0,0,34,34,34,34,34]);
-  assert.equal(decoded,34); const rest = items.slice(1).flatMap(item => [...item.samples()]); assert.equal(rest.length,items.slice(1).reduce((sum,item) => sum + item.frames,0));
+  const first = items[0].samples(), second = items[1].samples(); assert.equal(first.length,items[0].frames); assert.deepEqual([...first],[0,0]); assert.deepEqual([...second.subarray(0,6)],[34,34,34,34,34,35]);
+  assert.equal(decoded,64); const rest = items.slice(1).flatMap(item => [...item.samples()]); assert.equal(rest.length,items.slice(1).reduce((sum,item) => sum + item.frames,0));
   assert.equal(rest.at(-1),934); assert.equal(decoded,1000);
 });
 test('AudioQueue schedules compressed parts one after the other and returns the buffer once', async () => {
@@ -91,4 +91,21 @@ test('AudioQueue refuses what it cannot decode, with Core Audio errors', async (
   x.cpu.write(At.Value,Uint8Array.of(0x13,0x88)); assert.equal(x.call('SetProperty',x.queue,tag('aqmc'),At.Value,2),0);
   x.cpu.write(At.Value,Uint8Array.of(0x0b,0x88)); assert.equal(x.call('SetProperty',x.queue,tag('aqmc'),At.Value,2),-66675);
   x.close();
+});
+
+test('a loop of HE-AAC packets is seamless, though its decoder is late', async () => {
+  // Core Audio starts this signal at frame 4095, so one more frame is played here. A small remainder makes the end of a round come with the next one.
+  const packets = await packetsOf('he.aac'), x = await open('he.aac'), rounds = 3, end = 300, length = 47104 - 4094 - end;
+  for (let round = 0; round < rounds; round++) { x.enqueue(packets.slice(0,1),2047); x.enqueue(packets.slice(1,12),2047);  x.enqueue(packets.slice(12),0,end); }
+  assert.equal(x.call('Stop',x.queue,0),0); x.call('Start',x.queue,0);
+  const samples = await x.render(1 << 18); assert.equal(samples.length,rounds * length * 2);
+  for (let round = 0; round < rounds; round++) { const error = difference(samples.subarray((round * length + 1) * 2),{rate:44100,channels:2,from:1500,to:38000}); assert.ok(error < .013,`${round}: ${error}`); }
+  assert.equal(x.returned.length,9); x.close();
+});
+test('a stopping queue plays what its decoder still holds before it stops', async () => {
+  const x = await open('he.aac',{offline:false}), buffer = x.enqueue((await packetsOf('he.aac')).slice(0,4)); x.call('Start',x.queue,0); assert.equal(x.call('Stop',x.queue,0),0);
+  await x.audio.pump(); while (x.nodes.length < 2) { x.context.currentTime += .05; await x.audio.pump(); }
+  assert.deepEqual(x.nodes.map(({node}) => node.buffer.data[0].length),[4 * 2048 - 962,962]); assert.equal(x.call('Dispose',x.queue,0),0);
+  x.nodes[0].node.onended(); await x.audio.pump(); assert.deepEqual(x.returned,[buffer]); assert.notEqual(x.call('Flush',x.queue),-66682,'the queue is still there');
+  x.nodes[1].node.onended(); await x.audio.pump(); assert.equal(x.call('Flush',x.queue),-66682);
 });

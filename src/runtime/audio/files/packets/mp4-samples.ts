@@ -32,6 +32,8 @@ export function samplePlaces(tables: Uint8Array, fileBytes: number): PacketPlace
     const at = Table.Entries + chunk * chunkStride,
       inChunk = runs.word(Table.Entries + run * ChunkRun.Bytes + ChunkRun.Samples);
     let start = short ? chunks.word(at) : chunks.wide(at);
+    if (start < 0 || !Number.isSafeInteger(start))
+      throw new AudioFileError(AudioFileStatus.Invalid);
     for (let index = 0; index < inChunk && places.count < samples; index++) {
       const bytes = same || sizes.word(Sizes.Entries + places.count * WORD_BYTES);
       // A file cut short still plays up to where it ends.

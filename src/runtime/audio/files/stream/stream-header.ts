@@ -76,6 +76,7 @@ const arrived =
 async function mp4Info(bytes: Uint8Array): Promise<StreamInfo> {
   const track = await mp4Track(arrived(bytes), Infinity, bytes);
   if (!track) return fail(StreamStatus.UnsupportedFormat);
+  if (!track.places.ordered) return fail(StreamStatus.NotOptimized);
   const { type, formats, places, counts, cookie } = track,
     { count, max, dataAt, dataSize } = places;
   return {

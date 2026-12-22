@@ -10,6 +10,9 @@ import { AudioFileError, AudioFileStatus, type AudioFileRecord } from "./types";
 const PRIMING_AT = 8;
 /** What Core Audio takes AAC to start with where nothing says so (Apple's TN2258). */
 export const AAC_PRIMING = 2112;
+/** Frames that MP3 decoders are late by, which the priming in a file does not count. */
+const MP3_DECODER_DELAY = 529;
+const ADTS = tag("adts");
 
 /** An audio file's samples by frame, decoded on demand. */
 export interface SampleReader {
@@ -33,19 +36,27 @@ function fileFormat(file: AudioFileRecord): { format: QueueFormat; scale: number
   const format = queueFormat(best.subarray(0, ASBD_BYTES));
   return { format, scale: format.rate / plain.rate };
 }
+function fileType(file: AudioFileRecord): number {
+  const type = file.props.get(tag("ffmt"));
+  return type ? bytesView(type).getUint32(0, true) : 0;
+}
 /** The file's playable frames and the priming frames before them. */
 function frameRange(file: AudioFileRecord, { format, scale }: ReturnType<typeof fileFormat>) {
   const packets = file.props.get(tag("pnfo")),
     total = file.count * format.packetFrames;
   if (!packets) {
-    const priming = MPEG_FORMATS.includes(format.id) && format.id !== MP3 ? AAC_PRIMING * scale : 0;
+    // Core Audio plays every frame of a raw ADTS stream, and assumes no priming outside AAC.
+    const assumed =
+        MPEG_FORMATS.includes(format.id) && format.id !== MP3 && fileType(file) !== ADTS,
+      priming = assumed ? AAC_PRIMING * scale : 0;
     return { frames: Math.max(0, total - priming), priming };
   }
   const view = bytesView(packets),
-    priming = view.getInt32(PRIMING_AT, true) * scale;
+    late = format.id === MP3 ? MP3_DECODER_DELAY : 0,
+    priming = Math.max(0, view.getInt32(PRIMING_AT, true)) * scale;
   return {
     frames: Math.max(0, Math.min(Number(view.getBigInt64(0, true)) * scale, total - priming)),
-    priming,
+    priming: priming + late,
   };
 }
 
@@ -55,8 +66,10 @@ function imaDecoder(channels: number): PacketDecoder {
   return {
     channels,
     packetFrames: IMA4_PACKET_FRAMES,
+    delay: 0,
     decode: (packet) => decoder.decode(packet) ?? invalid(),
     configure: () => true,
+    flush: () => new Float32Array(),
     reset: () => {
       decoder = new IMA4Decoder(channels);
     },

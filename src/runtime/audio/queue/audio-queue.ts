@@ -16,10 +16,11 @@ import {
   queueFormat,
   validFormat,
 } from "./audio-queue-format";
+import { PacketStream } from "./audio-queue-packets";
 import type { QueueFormat } from "./audio-queue-format";
 import { newClock, pauseClock, resetClock, startClock } from "./audio-queue-timing";
 import { notifyRunning, propertyImports } from "./audio-queue-properties";
-import { discard, QueueStatus, recycled, startNode, suspend } from "./audio-queue-state";
+import { discard, drained, QueueStatus, recycled, startNode, suspend } from "./audio-queue-state";
 import type { AudioQueue } from "./audio-queue-state";
 
 /** kAudioQueueParam_Volume, the only AudioQueue parameter output queues honor here. */
@@ -60,8 +61,7 @@ function newQueue(
     id,
     f: format,
     ima: format.id === IMA4 ? new IMA4Decoder(format.channels) : null,
-    packets,
-    fresh: true,
+    packets: packets && new PacketStream(packets),
     callback: args(Argument.Callback),
     user: args(Argument.User),
     buffers: new Map(),
@@ -109,6 +109,11 @@ function parameterImports(context: QueueContext): Record<string, QueueImport> {
   };
 }
 
+/** Queues what the decoder still holds; the next buffer starts a new stream. */
+function endStream(queue: AudioQueue): void {
+  if (queue.packets) queue.items.push(...queue.packets.finish());
+}
+
 function transportImports(
   context: QueueContext,
   audio: AudioContextSource,
@@ -136,9 +141,9 @@ function transportImports(
         queue.started = false;
         resetClock(queue, undefined);
       } else {
+        endStream(queue);
         queue.stopping = true;
-        queue.fresh = true;
-        if (!queue.active.size) queue.started = false;
+        if (drained(queue)) queue.started = false;
       }
       return 0;
     }),
@@ -147,13 +152,13 @@ function transportImports(
       suspend(queue);
       return 0;
     }),
-    // The decoders hold no audio back, but what is queued next does not continue this stream.
     _AudioQueueFlush: withQueue((queue) => {
-      queue.fresh = true;
+      endStream(queue);
       return 0;
     }),
     _AudioQueueDispose: withQueue((queue, args) => {
-      if (!args(1) && queue.active.size) {
+      if (!args(1)) endStream(queue);
+      if (!args(1) && !drained(queue)) {
         queue.disposing = true;
         queue.stopping = true;
         return 0;
@@ -192,8 +197,8 @@ export function audioQueues(
   };
   async function service(queue: AudioQueue): Promise<void> {
     for (const item of queue.ended.splice(0)) await recycled(callGuest, queue, item);
-    if (queue.disposing && !queue.active.size) return dispose(queue);
-    if (queue.stopping && !queue.active.size && queue.started) {
+    if (queue.disposing && drained(queue)) return dispose(queue);
+    if (queue.stopping && drained(queue) && queue.started) {
       queue.started = false;
       resetClock(queue, undefined);
     }

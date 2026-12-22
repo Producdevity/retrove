@@ -1,7 +1,8 @@
-import createMpegAudio, { type MpegAudio } from "../../../../web/vendor/mpeg-audio.mjs";
+import type { MpegAudio } from "../../../../web/vendor/mpeg-audio.mjs";
 import { tag } from "../files/audio-file-format";
 import { adtsFrame } from "../files/stream/frames";
 import { parseAacConfig, specificConfigBytes } from "./aac-config";
+import { acquire, put, release } from "./decoder-modules";
 
 export const MP3 = tag(".mp3");
 export const AAC = tag("aac ");
@@ -18,8 +19,13 @@ const MPEG1_MIN_RATE = 32000;
 /** Band replication doubles the rate of the AAC-LC layer, to at most 48 kHz. */
 const MAX_REPLICATED_CORE_RATE = 24000;
 const MP3_MAX_CHANNELS = 2;
-/** Decoders kept for the next stream, because browsers are slow to give up WebAssembly memory. */
-const MAX_IDLE = 4;
+/** Frames that the filters of FAAD2's band replication hold back. */
+const REPLICATION_DELAY = 962;
+/** Raw AAC packets of silence: an element without any spectrum, then the end marker. */
+const Silence = {
+  mono: { bytes: 4, first: 0, last: 0x07 },
+  stereo: { bytes: 7, first: 0x20, last: 0x0e },
+} as const;
 
 export interface PacketFormat {
   readonly id: number;
@@ -31,34 +37,23 @@ export interface PacketDecoder {
   readonly channels: number;
   readonly packetFrames: number;
   /**
+   * Frames by which the samples come later than Core Audio's. Whoever decodes leaves out as many
+   * after opening or resetting, and gets the last ones from `flush`.
+   */
+  readonly delay: number;
+  /**
    * The interleaved samples of the next packet. One that is damaged, or that needs an earlier
    * packet the decoder has not seen, is silent for as long as it would have played.
    */
   decode(packet: Uint8Array): Float32Array;
   /** Takes the stream's magic cookie. False means that the stream cannot be decoded. */
   configure(cookie: Uint8Array): boolean;
+  /** The last `delay` frames of the packets so far. A reset has to follow. */
+  flush(): Float32Array;
   /** Forgets the packets before the next one. */
   reset(): void;
   /** Ends the use of the decoder. */
   close(): void;
-}
-
-const idle: MpegAudio[] = [];
-async function acquire(): Promise<MpegAudio | undefined> {
-  try {
-    return idle.pop() ?? (await createMpegAudio());
-  } catch {
-    return undefined;
-  }
-}
-function release(module: MpegAudio): void {
-  if (idle.length < MAX_IDLE) idle.push(module);
-}
-/** Copies bytes to the module's input. */
-function put(module: MpegAudio, bytes: Uint8Array): boolean {
-  const at = module.input(bytes.length);
-  if (at) new Uint8Array(module.memory.buffer, at, bytes.length).set(bytes);
-  return at !== 0;
 }
 
 /** Raw AAC data never starts with an ADTS sync word, so a packet that does has a header. */
@@ -69,7 +64,9 @@ function withoutHeader(packet: Uint8Array): Uint8Array {
 
 class MpegDecoder implements PacketDecoder {
   readonly channels: number;
+  readonly delay: number;
   packetFrames: number;
+  #coreChannels = 0;
   #module: MpegAudio | undefined;
   #config: Uint8Array | undefined;
   constructor(
@@ -78,6 +75,7 @@ class MpegDecoder implements PacketDecoder {
   ) {
     this.#module = module;
     this.channels = format.channels;
+    this.delay = format.id === HE_AAC ? REPLICATION_DELAY : 0;
     this.packetFrames =
       format.id === HE_AAC
         ? AAC_PACKET_FRAMES * REPLICATED
@@ -108,6 +106,7 @@ class MpegDecoder implements PacketDecoder {
       });
     if (!bytes) return false;
     this.#config = bytes;
+    this.#coreChannels = config.channels;
     this.packetFrames =
       (config.short ? SHORT_AAC_PACKET_FRAMES : AAC_PACKET_FRAMES) * (replicated ? REPLICATED : 1);
     return this.#open();
@@ -146,6 +145,15 @@ class MpegDecoder implements PacketDecoder {
           output[frame * channels + channel] =
             samples[frame * decoded + Math.min(channel, decoded - 1)] ?? 0;
     return output;
+  }
+  flush(): Float32Array {
+    const { bytes, first, last } = this.#coreChannels === 1 ? Silence.mono : Silence.stereo,
+      packet = new Uint8Array(bytes);
+    packet[0] = first;
+    packet[bytes - 1] = last;
+    return this.delay
+      ? this.decode(packet).slice(0, this.delay * this.channels)
+      : new Float32Array();
   }
   /** The frames in the module's output. A module that traps is given up, as its state is unknown. */
   #run(module: MpegAudio, bytes: number): number {

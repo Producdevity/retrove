@@ -1,7 +1,7 @@
 /** Loads the decoder module that scripts/build-mpeg-audio.py makes. */
 const { sin, cos, log, pow } = Math;
 /** A game waits for the decoder, so a download that stalls has to fail at some point. */
-const DOWNLOAD_MILLISECONDS = 20_000;
+const DOWNLOAD_MILLISECONDS = 10_000;
 let compiled;
 
 async function download(address) {

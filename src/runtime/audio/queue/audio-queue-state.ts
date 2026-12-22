@@ -1,6 +1,6 @@
 import type { IMA4Decoder } from "../codecs/ima4";
-import type { PacketDecoder } from "../codecs/mpeg-decoder";
 import type { GuestCall } from "../guest-host";
+import type { PacketStream } from "./audio-queue-packets";
 import type { PcmCodec, QueueFormat } from "./audio-queue-format";
 import type { QueueClock } from "./audio-queue-timing";
 
@@ -47,9 +47,7 @@ export interface AudioQueue {
   f: QueueFormat;
   ima: IMA4Decoder | null;
   /** The decoder of a queue for MP3 or AAC packets. */
-  packets: PacketDecoder | null;
-  /** Whether the next buffer starts a new stream of packets. */
-  fresh: boolean;
+  packets: PacketStream | null;
   callback: number;
   user: number;
   buffers: Map<number, QueueBuffer>;
@@ -78,6 +76,10 @@ export async function recycled(callGuest: GuestCall, queue: AudioQueue, item: Qu
   if (queue.callback) await callGuest(queue.callback, [queue.user, queue.id, item.p]);
 }
 
+/** Whether everything queued has played and every buffer is back with the guest. */
+export const drained = (queue: AudioQueue): boolean =>
+  !queue.active.size && !queue.items.length && !queue.scheduled.size;
+
 function stopNodes(queue: AudioQueue): void {
   for (const node of queue.nodes) {
     node.onended = null;
@@ -94,7 +96,7 @@ export function discard(queue: AudioQueue): void {
   queue.ended = [];
   queue.active.clear();
   queue.time = 0;
-  queue.fresh = true;
+  queue.packets?.restart();
 }
 
 /** Empties the queue and returns the buffers it held, for their callbacks. */
@@ -114,8 +116,13 @@ export function suspend(queue: AudioQueue): void {
 }
 
 export function startNode(queue: AudioQueue, item: QueueItem, context: AudioContext): void {
-  const channels = queue.f.channels,
-    samples = item.samples(),
+  const samples = item.samples();
+  if (!item.frames) {
+    // All of it was trimmed, or plays with the next buffer.
+    queue.ended.push(item);
+    return;
+  }
+  const { channels } = queue.f,
     buffer = context.createBuffer(channels, item.frames, queue.f.rate);
   for (let channel = 0; channel < channels; channel++) {
     const data = buffer.getChannelData(channel);

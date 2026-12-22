@@ -42,18 +42,19 @@ async function open(bytes) {
 const tag4 = word => String.fromCharCode(word >>> 24,word >> 16 & 255,word >> 8 & 255,word & 255);
 
 const EXPECTED = {
-  'stereo.mp3':{type:'MPG3',format:['.mp3',44100,1152,2],count:36,counts:[40000,1105,367]},
-  'mono-vbr.mp3':{type:'MPG3',format:['.mp3',22050,576,1],count:37,counts:[20000,1105,207]},
-  'mono.aac':{type:'adts',format:['aac ',22050,1024,1],count:21},
-  'he.aac':{type:'adts',format:['aac ',22050,1024,2],count:23,list:[['aach',44100,2048],['aac ',22050,1024]]},
+  'stereo.mp3':{type:'MPG3',format:['.mp3',44100,1152,2],count:36,counts:[40000,576,896],apple:[11285,0.940408,96000,314,1052,333]},
+  'mono-vbr.mp3':{type:'MPG3',format:['.mp3',22050,576,1],count:37,counts:[20000,576,736],apple:[2734,0.966531,22629,470,530,202]},
+  'mono.aac':{type:'adts',format:['aac ',22050,1024,1],count:21,apple:[5132,0.975238,42098,347,768,0]},
+  'he.aac':{type:'adts',format:['aac ',22050,1024,2],count:23,list:[['aach',44100,2048],['aac ',22050,1024]],apple:[6409,1.068118,48002,400,1536,0]},
 };
+/** What macOS says of the same files: bcnt, edur, brat, psze, pkub, doff. */
+const facts = x => [x.wide('bcnt'),Number(x.real('edur').toFixed(6)),x.word('brat'),x.word('psze'),x.word('pkub'),x.wide('doff')];
 for (const [name, expected] of Object.entries(EXPECTED)) test(`AudioFile gives the packets and properties of ${name}`, async () => {
   const bytes = await fixture(name), packets = await packetsOf(name), x = await open(bytes); assert.equal(x.status,0);
   assert.deepEqual([tag4(x.word('ffmt')),x.format(),x.wide('pcnt')],[expected.type,expected.format,expected.count]);
   assert.deepEqual(x.list(),expected.list ?? [expected.format.slice(0,3)]);
   assert.equal(x.word('psze'),Math.max(...packets.map(packet => packet.length)));
-  const [, rate, frames] = expected.format, played = expected.counts?.[0] ?? expected.count * frames;
-  assert.ok(Math.abs(x.real('edur') - played / rate) < 1e-9);
+  assert.deepEqual(facts(x),expected.apple);
   if (expected.counts) assert.deepEqual(x.counts(),expected.counts); else assert.equal(x.get('pnfo'),tag('pty?'));
   // Everything, then pieces that end inside a packet.
   const all = await x.packets(0,1000,0x18000); assert.equal(all.result,0); assert.deepEqual(all.packets,packets);
@@ -68,10 +69,10 @@ test('a constant MP3 bit rate is the one its frames name', async () => assert.eq
 test('AudioFile gives the packets, cookie and gapless counts of MPEG-4 files', async () => {
   const x = await open(await fixture('stereo.m4a')); assert.equal(x.status,0);
   assert.deepEqual([tag4(x.word('ffmt')),x.format()],['m4af',['aac ',44100,1024,2]]);
-  const [valid, priming, remainder] = x.counts(); assert.deepEqual([valid,priming],[40000,1024]);
-  assert.equal(valid + priming + remainder,x.wide('pcnt') * 1024); assert.equal(x.get('mgic')[0],3);
+  assert.deepEqual([x.wide('pcnt'),x.counts(),facts(x)],[41,[39998,1024,962],[11104,0.906984,93309,407,407,44]]); assert.equal(x.get('mgic')[0],3);
   const high = await open(await fixture('he.m4a')), adts = await packetsOf('he.aac');
   assert.deepEqual(high.format(),['aac ',22050,1024,2]);
+  assert.deepEqual([high.wide('pcnt'),high.counts(),facts(high)],[23,[23552,0,0],[6248,1.068118,46796,400,400,44]]);
   assert.deepEqual((await high.packets(0,1000,0x18000)).packets,adts);
 });
 test('packets, frames and bytes translate into each other', async () => {

@@ -1,3 +1,4 @@
+import { prepareDecoder } from "../../audio/codecs/decoder-modules";
 import { audioConverters } from "../../audio/converter/imports";
 import { audioFormatImports } from "../../audio/format/imports";
 import { audioFileStreams } from "../../audio/files/stream/imports";
@@ -138,6 +139,7 @@ export function frameworkLayer(
   const io = audioFileIO(context, sys.funcs, objc);
   const fileAudio = audioFiles(cpu, heap, nested, io),
     extendedAudio = extendedAudioFiles(cpu, io);
+  void prepareDecoder(context.image.imports);
   const converters = audioConverters(cpu, heap, nested),
     audioStreams = {
       ...audioFileStreams(cpu, heap, nested),

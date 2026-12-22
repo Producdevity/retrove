@@ -32,6 +32,7 @@ export interface TrackTimes {
 
 function counts(priming: number, valid: number, total: number): FrameCounts | undefined {
   const remainder = total - priming - valid;
+  if (![priming, valid, remainder].every(Number.isSafeInteger)) return undefined;
   if (priming < 0 || valid <= 0 || remainder < 0) return undefined;
   return { valid: BigInt(valid), priming, remainder };
 }
@@ -56,9 +57,9 @@ function commentCounts(userData: Uint8Array, total: number): FrameCounts | undef
     [priming, remainder, valid] = [word(Words.Priming), word(Words.Remainder), word(Words.Valid)];
   // With band replication some encoders count the frames of the doubled rate.
   const scale = (priming + remainder + valid) / total;
-  return scale === 1 || scale === DOUBLED
-    ? counts(priming / scale, valid / scale, total)
-    : undefined;
+  if (scale !== 1 && scale !== DOUBLED) return undefined;
+  const before = Math.round(priming / scale);
+  return counts(before, Math.min(Math.round(valid / scale), total - before), total);
 }
 
 /** The counts that the track's edit list gives, when it is one cut from the samples. */
@@ -70,14 +71,12 @@ function editCounts(edits: Uint8Array, times: TrackTimes): FrameCounts | undefin
   if (fields.entries(Edits.Count, Edits.Entries, entry.bytes) !== 1) return undefined;
   const value = (at: number) => (wide ? fields.wide(at) : fields.word(at)),
     start = value(Edits.Entries + entry.start),
-    frames = (count: number, clock: Clock) => Math.round((count * rate) / clock.scale);
+    frames = (count: number, clock: Clock) => Math.trunc((count * rate) / clock.scale);
   if (start < 0 || start === SHORT_EMPTY) return undefined;
   const priming = frames(start, media),
     left = Math.min(total, frames(ticks, media)) - priming,
     cut = frames(value(Edits.Entries + entry.duration), movie);
-  // The movie clock is coarse, so an edit that ends about where the samples do ends with them.
-  const near = !cut || Math.abs(left - cut) <= Math.ceil(rate / movie.scale);
-  return counts(priming, near ? left : Math.min(left, cut), total);
+  return counts(priming, cut ? Math.min(left, cut) : left, total);
 }
 
 /** The frame counts of an MPEG-4 track, or undefined when the file does not tell them. */

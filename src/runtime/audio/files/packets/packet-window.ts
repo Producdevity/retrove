@@ -33,7 +33,10 @@ function leadPackets(
   return Math.min(index, lead);
 }
 
-/** The samples of a file's packets by frame. It keeps those around the last read, and no others. */
+/**
+ * The samples of a file's packets by frame, where they are in Core Audio. It keeps those around the
+ * last read, and no others.
+ */
 export class PacketWindow {
   #parts: Float32Array[] = [];
   /** The packet that the first part came from. */
@@ -44,12 +47,12 @@ export class PacketWindow {
     private readonly format: number,
   ) {}
 
-  /** Interleaved samples from `start`, which with `count` must lie inside the packets. */
+  /** Interleaved samples from `start`, which with `count` must end less than a packet after the last. */
   async read(start: number, count: number): Promise<Float32Array> {
     const { channels, packetFrames } = this.decoder,
       output = new Float32Array(count * channels);
     for (let done = 0; done < count;) {
-      const frame = start + done,
+      const frame = start + done + this.decoder.delay,
         part = await this.#packet(Math.floor(frame / packetFrames)),
         from = frame % packetFrames,
         length = Math.min(count - done, packetFrames - from);
@@ -71,6 +74,12 @@ export class PacketWindow {
     this.#parts = [];
     await this.#decode(index - lead, lead + BATCH_PACKETS, lead);
   }
+  /** What the decoder held back at the end of the file, then silence. */
+  #tail(): Float32Array {
+    const part = new Float32Array(this.decoder.packetFrames * this.decoder.channels);
+    part.set(this.decoder.flush());
+    return part;
+  }
   /** Decodes packets from `first`, which must follow the last one, and drops the first `lead`. */
   async #decode(first: number, count: number, lead: number): Promise<void> {
     const packets = await readPacketList(
@@ -79,7 +88,9 @@ export class PacketWindow {
         Math.min(count, this.file.count - first),
       ),
       last = this.#parts.at(-1);
-    const parts = packets.map((packet) => this.decoder.decode(packet)).slice(lead);
+    const decoded = packets.map((packet) => this.decoder.decode(packet));
+    if (first + count >= this.file.count) decoded.push(this.#tail());
+    const parts = decoded.slice(lead);
     // Reads overlap by a few frames when the client's rate differs from the file's.
     this.#parts = last && !lead ? [last, ...parts] : parts;
     this.#first = first + lead - (last && !lead ? 1 : 0);
