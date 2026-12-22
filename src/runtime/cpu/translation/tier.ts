@@ -253,6 +253,8 @@ export class TranslatedTier {
     }
     compiled.translation.functions.forEach((translated, offset) => {
       if (replay && !this.#planned.delete(translated.start)) return;
+      // Translated on demand meanwhile, perhaps with an entry this job did not know.
+      if (this.#translated.has(translated.start)) return;
       this.#index.set(translated, (compiled.slots[offset] ?? -1) + 1);
       this.#translated.add(translated.start);
       if (record) this.#profile.record(translated.start);
