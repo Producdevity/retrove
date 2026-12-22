@@ -1,5 +1,9 @@
 import { decodeIMA4, IMA4_PACKET_BYTES, IMA4_PACKET_FRAMES } from "../codecs/ima4";
+import { MPEG_FORMATS } from "../codecs/mpeg-decoder";
+import { sampleReader, type SampleReader } from "../files/sample-reader";
 import type { AudioFileRecord, AudioSource } from "../files/types";
+import { StreamedSound, type PlayerSound } from "./streamed-sound";
+
 const Tag = {
   Format: 0x64666d74,
   PacketInfo: 0x706e666f,
@@ -21,12 +25,16 @@ const PCMFlag = { Float: 1, BigEndian: 2, Signed: 4, Packed: 8, Known: 15 } as c
 const SampleBits = { Byte: 8, Short: 16, Integer: 32, Double: 64 } as const;
 const MAX_DECODED_BYTES = 67108864;
 const MAX_CHANNELS = 8;
+/** Compressed sounds up to this size, about 24 seconds, are held decoded and loop by themselves. */
+const MAX_WHOLE_BYTES = 8388608;
 const MIN_RATE = 1000;
 const MAX_RATE = 384000;
 const ASBD_BYTES = 40;
 const BINARY_RADIX = 2;
 const SIGNATURE_BYTES = 4;
 export type InspectAudioFile = (source: AudioSource) => Promise<AudioFileRecord>;
+const decodedBytes = (frames: number, channels: number): number =>
+  frames * channels * Float32Array.BYTES_PER_ELEMENT;
 function view(bytes: Uint8Array): DataView {
   return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
@@ -74,11 +82,38 @@ function pcm(bytes: Uint8Array, format: DataView, channels: number): Float32Arra
     samples[i] = pcmSample(data, (i * bits) / SampleBits.Byte, bits, flags);
   return samples;
 }
+/** All of a file that is short enough. */
+async function wholeSound(reader: SampleReader, context: BaseAudioContext): Promise<AudioBuffer> {
+  const { rate, channels } = reader.format,
+    buffer = context.createBuffer(channels, reader.frames, rate),
+    samples = await reader.read(0, reader.frames);
+  for (let channel = 0; channel < channels; channel++) {
+    const target = buffer.getChannelData(channel);
+    for (let frame = 0; frame < target.length; frame++)
+      target[frame] = samples[frame * channels + channel] ?? 0;
+  }
+  return buffer;
+}
+/** A file's sound without the frames that only surround it. Long ones are decoded as they play. */
+async function packetSound(file: AudioFileRecord, context: BaseAudioContext): Promise<PlayerSound> {
+  const reader = await sampleReader(file);
+  if (!reader) throw new Error("Unsupported CAF audio codec.");
+  let streamed: StreamedSound | undefined;
+  try {
+    if (!reader.frames) throw new Error("Invalid audio packet frame count.");
+    if (decodedBytes(reader.frames, reader.format.channels) <= MAX_WHOLE_BYTES)
+      return await wholeSound(reader, context);
+    streamed = await StreamedSound.open(reader, context);
+    return streamed;
+  } finally {
+    if (!streamed) reader.close();
+  }
+}
 async function container(
   bytes: Uint8Array,
   context: BaseAudioContext,
   inspect: InspectAudioFile,
-): Promise<AudioBuffer> {
+): Promise<PlayerSound> {
   const file = await inspect({
     size: bytes.length,
     read: async (offset, length) => bytes.subarray(offset, offset + length),
@@ -99,6 +134,9 @@ async function container(
     rate > MAX_RATE
   )
     throw new Error("Unsupported audio stream dimensions.");
+  const packed = file.count * format.getUint32(Field.PacketFrames, true);
+  if (MPEG_FORMATS.includes(id) || decodedBytes(packed, channels) > MAX_DECODED_BYTES)
+    return packetSound(file, context);
   const payload = await file.read(file.dataAt, file.dataSize);
   let samples: Float32Array | null;
   if (id === Tag.IMA4) {
@@ -134,7 +172,7 @@ export async function decodePlayerAudio(
   bytes: Uint8Array,
   context: BaseAudioContext,
   inspect: InspectAudioFile,
-): Promise<AudioBuffer> {
+): Promise<PlayerSound> {
   const signature = String.fromCharCode(...bytes.subarray(0, SIGNATURE_BYTES));
   if (signature === "caff") return container(bytes, context, inspect);
   return context.decodeAudioData(Uint8Array.from(bytes).buffer);

@@ -4,20 +4,14 @@ import { i64 } from "../../../ios/libc/float-words";
 import type { GuestArguments } from "../../../ios/objc/host";
 import type { GuestCall, GuestHeap } from "../../guest-host";
 import { u64 } from "../audio-file-format";
+import { translate, translationBytes } from "../packet-translation";
 import { AudioFileStatus, audioStatus } from "../types";
 import type { AudioFileImport } from "../types";
 import { Packetizer } from "./packetizer";
 import type { Packet } from "./packetizer";
 import { streamInfo, StreamStatus } from "./stream-header";
 import type { StreamInfo } from "./stream-header";
-import {
-  ANNOUNCED,
-  isStreamProperty,
-  READY,
-  streamProperty,
-  translate,
-  translationBytes,
-} from "./stream-properties";
+import { ANNOUNCED, isStreamProperty, READY, streamProperty } from "./stream-properties";
 
 const Open = { Client: 0, Listener: 1, Packets: 2, Hint: 3, Out: 4 } as const;
 const Parse = { Bytes: 1, Data: 2, Flags: 3 } as const;
@@ -198,7 +192,7 @@ function getProperty({ cpu }: Host, stream: Stream, args: GuestArguments, info: 
   if (read32(cpu, size) < value.length) return StreamStatus.BadPropertySize;
   if (fixed && stream.info && stream.packetizer) {
     value = cpu.read(out, fixed).slice();
-    if (!translate(stream.info, stream.packetizer, id, value)) return StreamStatus.ValueUnknown;
+    if (!translate(stream.packetizer, id, value)) return StreamStatus.ValueUnknown;
   }
   cpu.write(out, value);
   write32(cpu, size, value.length);

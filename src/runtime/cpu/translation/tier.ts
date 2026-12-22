@@ -1,7 +1,7 @@
 import { MaxCodeBytes, PageBytes, stateLayout, type StateLayout } from "./layout";
 import { runJob, type TranslationJob } from "./translation-job";
 import { Translator } from "./translator";
-import { ModuleInstaller } from "./module-installer";
+import { ModuleInstaller, type ForeignModule } from "./module-installer";
 import { demandAt } from "./code-range";
 import { GuestPages } from "./guest-pages";
 import { ForeignPages, ForeignQueue, FOREIGN_SLOTS, PageEntries } from "./foreign-pages";
@@ -16,12 +16,12 @@ import { Batch, Coalesce, PROFILE_SAVE_MS, replayLimits } from "./tier-options";
 import { LabelAreas } from "./label-areas";
 import { AheadOfTime, AOT_HOT_ENTRIES, translationAheadEnabled } from "./aot";
 import { TierJobs } from "./tier-jobs";
-import type { TierModule, TierOptions } from "./tier-options";
+import { invalidateCode, unchanged } from "./invalidation";
+import type { PlannedCode, TierModule, TierOptions } from "./tier-options";
 
-export type { TierModule, TierOptions } from "./tier-options";
+export type { PlannedCode, TierModule, TierOptions } from "./tier-options";
 
 const WORD_BYTES = 4;
-const THUMB_BIT = 1;
 const pageOf = (address: number): number => Math.floor(address / PageBytes);
 export class TranslatedTier {
   readonly table = new WebAssembly.Table({ element: "anyfunc", initial: 0 });
@@ -57,7 +57,7 @@ export class TranslatedTier {
   #discovered = false;
   #working = false;
   #closed = false;
-  /** Bumped when executable code is written, so in-flight jobs built from older bytes are dropped. */
+  /** Bumped when executable code is written or flushed, so in-flight jobs built from older bytes are dropped. */
   #epoch = 0;
   readonly #translator = new Translator((job) =>
     runJob(job, (address) => this.pages.word(address)),
@@ -264,18 +264,37 @@ export class TranslatedTier {
     this.#profile.scheduleSave(this.#options.onProfile, PROFILE_SAVE_MS);
   }
   /**
+   * The job that translates the code at `pc`, for an execution worker to translate and compile;
+   * undefined when nothing there can be translated.
+   */
+  planCode(pc: number): PlannedCode | undefined {
+    if (!this.#discovered) this.#discover();
+    if (this.#budget.exceeded || this.#labels.crowded) this.#flush();
+    const demand = demandAt(pc, this.#executable, this.#profile, this.#foreignEntries);
+    if (!demand) return undefined;
+    const job = this.#jobs.build([demand.function], demand.entries, demand.pages);
+    return { pc, range: demand.range, job, epoch: this.#epoch };
+  }
+  /**
+   * Installs a worker's module for `planned`; false when a flush, a write to the executable or to
+   * the bytes the job carries made the plan stale, or the code was installed meanwhile (perhaps
+   * with entries the plan lacks).
+   */
+  adopt(planned: PlannedCode, foreign: ForeignModule): boolean {
+    if (planned.epoch !== this.#epoch || this.#closed || this.entry(planned.pc)) return false;
+    if (!unchanged(this.pages, planned.job.pages)) return false;
+    return this.#place(planned, this.#modules.adopt(foreign).slots[0]);
+  }
+  /**
    * Translates and installs the code at `pc` on the calling thread, for an engine with no
    * interpreter to run it meanwhile. False when nothing was installed for `pc`. With `forWorker`
    * the main thread keeps no instance of the module until it enters the code itself.
    */
   translateNow(pc: number, forWorker = false): boolean {
-    if (!this.#discovered) this.#discover();
-    if (this.#budget.exceeded || this.#labels.crowded) this.#flush();
-    const demand = demandAt(pc, this.#executable, this.#profile, this.#foreignEntries);
-    if (!demand) return false;
-    const { range } = demand,
-      job = this.#jobs.build([demand.function], demand.entries, demand.pages);
-    const [slot] = this.#modules.now(job, forWorker).slots;
+    const planned = this.planCode(pc);
+    return !!planned && this.#place(planned, this.#modules.now(planned.job, forWorker).slots[0]);
+  }
+  #place({ pc, range }: PlannedCode, slot: number | undefined): boolean {
     if (slot === undefined) return false;
     if (!range) return this.#foreign.set(pageOf(pc), slot);
     this.#index.set(range, slot + 1);
@@ -287,27 +306,17 @@ export class TranslatedTier {
   }
   /** Drops translations covering written guest memory; later entries retranslate from new bytes. */
   invalidate(address: number, length: number): void {
-    const end = address + length;
-    for (let page = pageOf(address); page <= pageOf(end - 1); page++)
-      if (this.#foreign.remove(page)) {
-        this.#foreignQueue.forget(page);
-        this.statistics.invalidations++;
-      }
-    const executable = this.#executable;
-    if (!executable || end <= executable.codeStart || address >= executable.codeEnd) return;
-    this.#epoch++;
-    for (const snapshot of this.pages.snapshots(
-      Math.max(address, executable.codeStart),
-      Math.min(end, executable.codeEnd),
-    ))
-      this.#translator.patch(snapshot);
-    for (const range of executable.ranges) {
-      const start = range.start & ~THUMB_BIT;
-      if (range.end <= address || start >= end || !this.#translated.has(range.start)) continue;
-      this.#index.set(range, 0);
-      this.#translated.delete(range.start);
-      this.statistics.invalidations++;
-    }
+    const parts = {
+      foreign: this.#foreign,
+      foreignQueue: this.#foreignQueue,
+      executable: this.#executable,
+      pages: this.pages,
+      translator: this.#translator,
+      index: this.#index,
+      translated: this.#translated,
+      statistics: this.statistics,
+    };
+    if (invalidateCode(parts, address, length)) this.#epoch++;
   }
   close(): void {
     this.#closed = true;
