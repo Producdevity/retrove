@@ -4,7 +4,7 @@ import { scrub } from "./privacy";
 import { sampleReport } from "./sample-session";
 
 const PRIVATE: readonly (readonly [string, string, string])[] = [
-  ["a Mac home folder", "open /Users/yassine/Games/x.ipa", "yassine"],
+  ["a Mac home folder", "open /Users/ada/Games/x.ipa", "ada"],
   ["a Linux home folder", "at /home/ada/app/main.js:3:1", "ada"],
   ["a Windows home folder", String.raw`C:\Users\Ada Lovelace\game`, "Lovelace"],
   ["a saved file", "missing /var/mobile/Documents/ada-save.plist", "ada-save"],
