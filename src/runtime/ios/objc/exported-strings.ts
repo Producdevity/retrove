@@ -17,6 +17,7 @@ import { LocaleKey, LocaleSymbols } from "../foundation/locale-components";
 import { CookieProperty } from "../foundation/networking/cookies";
 import { AuthenticationMethod, ProtectionSpaceType } from "../foundation/networking/credentials";
 import { XML_ERROR_DOMAIN } from "../foundation/xml/types";
+import { TIME_KEYS } from "../media/time/dictionaries";
 import { CoreVideoSymbols } from "../media/core-video-symbols";
 import { AudioSessionSymbols } from "../media/audio-session-symbols";
 import { AvFoundationSymbols } from "../avfoundation/constants";
@@ -171,6 +172,7 @@ export function exportedStringNames(): Map<string, string> {
   add(AudioSessionSymbols);
   add(AvFoundationSymbols);
   add(CoreVideoSymbols);
+  add(TIME_KEYS);
   add(LocaleSymbols);
   add(formatterSymbols());
   add(CFNetworkStrings);

@@ -1,3 +1,4 @@
+import { timeFunctions } from "../media/time/functions";
 import { DataField } from "../foundation/data";
 import { decimalFunctions } from "../foundation/decimal/functions";
 import type { ObjcCore } from "./core";
@@ -44,11 +45,12 @@ export function foundationFunctions(
   const { foundation: objects, input } = frameworks;
   const { string } = strings;
   const separator = decimalSeparator(core);
+  const log = (message: string) =>
+    options.diagnostic("debug", "guest-output", message.slice(0, LOG_LIMIT));
   return {
-    _NSLog: (a: GuestArguments) => {
-      const message = objects.formatted(a(Argument.First), (index) => a(index + 1));
-      options.diagnostic("debug", "guest-output", message.slice(0, LOG_LIMIT));
-    },
+    ...timeFunctions(memory.writeBytes, log),
+    _NSLog: (a: GuestArguments) =>
+      log(objects.formatted(a(Argument.First), (index) => a(index + 1))),
     _CFRetain: (a: GuestArguments) => ownership.retain(a(Argument.First)),
     _CFRelease: (a: GuestArguments) => ownership.release(a(Argument.First)),
     _CFEqual: (a: GuestArguments) => frameworks.equalObjects(a(Argument.First), a(Argument.Second)),
