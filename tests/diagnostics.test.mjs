@@ -19,6 +19,7 @@ test('recovery shows the last durable checkpoint and keeps it through a retry', 
   first.start('original.ipa', {bytes: 1628682780});
   first.event('info', 'IPA', 'Reading executable');
   first.snapshot({pc: '0x1000', phase: 'link'});
+  first.event('info', 'executable', 'Executable hashed', 'ab12');
   first.flush();
   first.event('debug', 'guest', 'Uncheckpointed event');
 
@@ -27,6 +28,7 @@ test('recovery shows the last durable checkpoint and keeps it through a retry', 
   assert.match(reopened.text(), /no recorded exit/);
   assert.match(reopened.text(), /Reading executable/);
   assert.match(reopened.text(), /0x1000/);
+  assert.match(reopened.text(), /^Executable SHA-256: ab12$/m);
   assert.doesNotMatch(reopened.text(), /Uncheckpointed/);
   reopened.start('self-test');
   assert.equal(reopened.previous.id, first.current.id);

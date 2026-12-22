@@ -13,6 +13,9 @@ import { onUserActivation } from "./activation";
 import { BootSequence } from "./boot/sequence";
 import { PlayerDisplay } from "./display";
 import { SessionReport } from "./report";
+import { CrashOffers } from "../diagnostics/crash/offers";
+import { CrashPrompt } from "../diagnostics/crash/prompt";
+import { GameFailure, isCrash } from "./failure";
 import { connectOrientation } from "./orientation";
 import { appProfile } from "../runtime/ios/profiles/app-manifest";
 import { isLandscape } from "../runtime/ios/uikit/screen";
@@ -40,7 +43,11 @@ const overlay = new DebugOverlay(
   element("debug-overlay", HTMLPreElement),
   element("debug-toggle", HTMLButtonElement),
 );
+const HINT = "Open the report for details, or return to your library.";
+const offers = new CrashOffers();
+const crashPrompt = new CrashPrompt(offers);
 let session: PlayerSession | undefined;
+let appName = "The game";
 let imageVisible = false;
 let audioResumeNeeded = false;
 let movieResumeNeeded = false;
@@ -65,11 +72,17 @@ const fail = (error: unknown): void => {
   boot.restore();
   document.body.classList.remove("playing");
   document.body.classList.add("failed");
-  status.textContent = errorMessage(error);
+  const crashed = isCrash(error);
+  status.textContent = crashed ? `${appName} crashed` : errorMessage(error);
   retry.hidden = !(error instanceof DownloadError);
-  detail.textContent = retry.hidden
-    ? "Open the report for details, or return to your library."
-    : "The app has not started, and its saved data is unchanged.";
+  if (retry.hidden) detail.textContent = crashed ? `${errorMessage(error)}\n${HINT}` : HINT;
+  else detail.textContent = "The app has not started, and its saved data is unchanged.";
+};
+/** The session is over and its report complete, so a crash can be offered as an issue. */
+const ended = (error: unknown): void => {
+  fail(error);
+  if (session?.closed || !isCrash(error) || !crashPrompt.offer(report.issue())) return;
+  detail.textContent = errorMessage(error);
 };
 const showImage = (): void => {
   if (imageVisible) return;
@@ -83,19 +96,22 @@ const showImage = (): void => {
 };
 const report = new SessionReport(
   (state) => {
-    if (state.fault) fail(new Error(state.fault));
-    else if (state.frames > 0) showImage();
+    if (state.fault) {
+      if (!session?.closed) fail(new GameFailure(state.fault));
+    } else if (state.frames > 0) showImage();
   },
   (level, area, message, details) => {
     overlay.record({ level, area, message });
     if (level !== "info" || !LOADER_AREAS.has(area) || imageVisible) return;
     if (!boot.signal(area, message, details)) detail.textContent = message;
   },
+  offers,
 );
 const display = new PlayerDisplay(
   (error) => {
-    session?.abort(error);
-    fail(error);
+    const lost = new GameFailure(error.message);
+    session?.abort(lost);
+    fail(lost);
   },
   showImage,
   report.diagnostic,
@@ -118,7 +134,8 @@ async function prepare(): Promise<void> {
   boot.setIcon(app.icon);
   status.textContent = `Opening ${app.name}`;
   document.title = `${app.name} — Retrove`;
-  report.start(app.name);
+  appName = app.name;
+  report.start(app);
   const archive = await openIPA(await library.open(app), report.diagnostic);
   connectOrientation(id, isLandscape(appProfile(archive).orientation));
   display.configure(archive);
@@ -152,7 +169,8 @@ element("back", HTMLAnchorElement).addEventListener("click", (event) => {
 });
 window.addEventListener("pagehide", () => {
   session?.abort();
-  report.store();
+  // Without this a closed tab would look like one that died.
+  report.finish("stopped", "App closed");
 });
 const LEAVE_CONFIRM_MS = 3000;
 const back = element("back", HTMLAnchorElement),
@@ -184,5 +202,11 @@ toolbarToggle.addEventListener("click", () => {
 });
 const stage = element("stage", HTMLElement);
 for (const name of ["gesturestart", "gesturechange", "gestureend", "touchmove", "contextmenu"])
-  stage.addEventListener(name, (event) => event.preventDefault(), { passive: false });
-void prepare().catch(fail);
+  stage.addEventListener(
+    name,
+    (event) => {
+      if (!document.body.classList.contains("failed")) event.preventDefault();
+    },
+    { passive: false },
+  );
+void prepare().catch(ended);

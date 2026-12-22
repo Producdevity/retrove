@@ -271,6 +271,25 @@
   padding: var(--space-3) var(--space-2) var(--space-3) var(--space-3);
   border-radius: var(--radius-l);
 }
+#crash-offer {
+  margin-bottom: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-l);
+}
+#crash-offer h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: var(--text-headline);
+}
+@media (min-width: 700px) {
+  #crash-offer .crash-actions {
+    grid-template-columns: repeat(3, max-content);
+  }
+  #crash-offer .crash-never {
+    grid-column: auto;
+    min-height: 46px;
+  }
+}
 .install-banner img {
   border-radius: 10px;
 }

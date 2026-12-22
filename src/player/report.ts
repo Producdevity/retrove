@@ -1,4 +1,10 @@
+import type { InstalledApplication } from "../domain/application";
 import { connectCopy } from "../diagnostics/clipboard";
+import { browserName } from "../diagnostics/crash/browser-name";
+import { crashIssue, type CrashIssue } from "../diagnostics/crash/issue";
+import type { CrashOffers } from "../diagnostics/crash/offers";
+import { connectReportLink } from "../diagnostics/crash/report-link";
+import { PageEvent, SESSION_AREA } from "../diagnostics/crash/session-text";
 import { DiagnosticRecorder } from "../runtime/diagnostics/diagnostics";
 import type { Diagnostic } from "../runtime/ios/package/ipa";
 import { isRecord } from "../domain/validation";
@@ -42,6 +48,7 @@ export class SessionReport {
   constructor(
     private readonly onProgress: (value: Progress) => void,
     private readonly onMessage: Diagnostic,
+    offers: CrashOffers,
   ) {
     connectCopy(
       element("copy-log", HTMLButtonElement),
@@ -54,8 +61,26 @@ export class SessionReport {
       this.store();
       void shareReport(this.app, this.log.value);
     });
+    connectReportLink(element("report-github", HTMLAnchorElement), {
+      status: element("copy-status", HTMLParagraphElement),
+      offers,
+      issue: () => this.issue(),
+    });
+    document.addEventListener("visibilitychange", () => {
+      this.recorder.event(
+        "info",
+        SESSION_AREA,
+        document.hidden ? PageEvent.Hidden : PageEvent.Shown,
+      );
+      this.store();
+    });
   }
-  start(name: string): void {
+  /** The session so far, as a public issue. */
+  issue(): CrashIssue | undefined {
+    this.store();
+    return crashIssue(this.log.value);
+  }
+  start({ name, version, bundleId }: InstalledApplication): void {
     this.app = name;
     element("report-title", HTMLHeadingElement).textContent = name;
     try {
@@ -65,9 +90,18 @@ export class SessionReport {
     }
     this.recorder.start(name, {
       build: `retrove-${import.meta.env.VITE_RETROVE_REVISION}`,
+      bundleId,
+      version,
+      system: browserName({
+        userAgent: navigator.userAgent,
+        touchPoints: navigator.maxTouchPoints,
+        installed: matchMedia("(display-mode: standalone)").matches,
+      }),
       browser: navigator.userAgent,
       viewport: [innerWidth, innerHeight],
     });
+    // Saved right away, so a page that dies while it loads still leaves a report.
+    this.store();
   }
   diagnostic: Diagnostic = (level, area, message, details) => {
     this.recorder.event(level, area, message, details);

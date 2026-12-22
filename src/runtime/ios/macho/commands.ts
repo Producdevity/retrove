@@ -1,4 +1,4 @@
-import { LoadCommand, readCString, requireFormat, sub, view } from "./format";
+import { LoadCommand, readCString, requireFormat, requireSupported, sub, view } from "./format";
 import type { ImageTables } from "./image";
 import { parseSegment } from "./segment";
 
@@ -87,7 +87,7 @@ function applyCommand(
       break;
     }
     case LoadCommand.Encryption:
-      requireFormat(w(Field.CryptId) === 0, "encrypted executable (cryptid is nonzero)");
+      requireSupported(w(Field.CryptId) === 0, "encrypted executable (cryptid is nonzero)");
       break;
     case LoadCommand.Main:
       requireFormat(

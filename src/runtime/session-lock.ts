@@ -1,6 +1,6 @@
 import { withStorageUse } from "../storage/coordination";
 import type { ApplicationId } from "../domain/application";
-const SESSION_LOCK_PREFIX = "retrove.session:";
+export const SESSION_LOCK_PREFIX = "retrove.session:";
 export async function withApplicationSession<T>(
   id: ApplicationId,
   operation: () => Promise<T>,

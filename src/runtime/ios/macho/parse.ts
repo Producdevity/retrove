@@ -1,7 +1,7 @@
 import { readCommands } from "./commands";
 import { exportAddress } from "./exports";
 import { fixupStream, type FixupMode } from "./fixups";
-import { ARM_CPU_TYPE, requireFormat, sub, view, word } from "./format";
+import { ARM_CPU_TYPE, requireFormat, requireSupported, sub, view, word } from "./format";
 import type { ImageTables, MachOImage } from "./image";
 import { selectSlice } from "./slice";
 import { executable, isPageZero, Protection, SectionType, type Segment } from "./segment";
@@ -97,7 +97,7 @@ export function parseMachO(input: Uint8Array): MachOImage {
   sub(bytes, 0, HEADER_BYTES, "header");
   const d = view(bytes),
     u = (at: number) => word(d, at);
-  requireFormat(
+  requireSupported(
     u(0) === THIN_MAGIC && u(Header.CpuType) === ARM_CPU_TYPE && u(Header.FileType) === MH_EXECUTE,
     "expected 32-bit ARM executable",
   );

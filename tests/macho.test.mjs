@@ -1,6 +1,7 @@
 import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { parseMachO, loadMachO, prepareStartup } from '../src/runtime/ios/macho/macho.ts';
+import { UnsupportedExecutable } from '../src/runtime/ios/macho/format.ts';
 
 function makeFixture({ bind = [], lazy = [], weak = [], rebase = [], exports = [],
   initializer = 0x4300, cryptid = 0, thread = false } = {}) {
@@ -89,6 +90,10 @@ test('honors Apple ld64 backward address deltas encoded as 64-bit unsigned LEB',
 });
 test('rejects encrypted images, malformed ranges and invalid initializers', () => {
   assert.throws(() => parseMachO(makeFixture({ cryptid: 1 }).bytes), /encrypted/);
+  assert.throws(() => parseMachO(makeFixture({ cryptid: 1 }).bytes), UnsupportedExecutable);
+  const arm64 = makeFixture().bytes;
+  new DataView(arm64.buffer, arm64.byteOffset).setUint32(4, 0x0100000c, true);
+  assert.throws(() => parseMachO(arm64), UnsupportedExecutable);
   const f = makeFixture(); f.put(f.data + 32, 0x80000000);
   assert.throws(() => parseMachO(f.bytes), /invalid/);
   assert.throws(() => parseMachO(makeFixture({ bind: [0x11, ...sym('_a'), 0x72, 0x80, 0x20, 0x90, 0] }).bytes), /outside segment/);
