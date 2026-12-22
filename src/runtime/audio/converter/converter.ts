@@ -1,5 +1,6 @@
 import { tag } from "../files/audio-file-format";
 import { decodeFrames, encodeFrames, type PcmLayout } from "./format";
+import { PacketInput } from "./packet-input";
 import { ConversionStream, mixChannels } from "./stream";
 
 /** kAudioConverterQuality_Medium and kAudioConverterSampleRateConverterComplexity_Normal. */
@@ -18,13 +19,13 @@ export interface Filled {
   readonly samples: Float64Array;
 }
 
-/** One AudioConverter: a PCM format pair and the state of its sample-rate converter. */
+/** One AudioConverter: PCM or packets to PCM, and the state of its sample-rate converter. */
 export class Converter {
   readonly #stream: ConversionStream;
   quality = DEFAULT_QUALITY;
   complexity = DEFAULT_COMPLEXITY;
   constructor(
-    readonly input: PcmLayout,
+    readonly input: PcmLayout | PacketInput,
     readonly output: PcmLayout,
   ) {
     this.#stream = new ConversionStream(input.rate, output.rate, input.channels, output.channels);
@@ -35,15 +36,16 @@ export class Converter {
   }
   reset(): void {
     this.#stream.reset();
+    if (this.input instanceof PacketInput) this.input.reset();
+  }
+  close(): void {
+    if (this.input instanceof PacketInput) this.input.close();
   }
 
   /** Converts whole frames at an unchanged rate, with no state. */
-  convertFrames(buffers: readonly Uint8Array[], frames: number): Uint8Array[] {
-    const samples = decodeFrames(this.input, buffers, frames);
-    return encodeFrames(
-      this.output,
-      mixChannels(samples, this.input.channels, this.output.channels),
-    );
+  convertFrames(from: PcmLayout, buffers: readonly Uint8Array[], frames: number): Uint8Array[] {
+    const samples = decodeFrames(from, buffers, frames);
+    return encodeFrames(this.output, mixChannels(samples, from.channels, this.output.channels));
   }
 
   /** Pulls input from `source` until `limit` output frames exist, the source ends or it fails. */

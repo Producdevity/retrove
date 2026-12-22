@@ -1,3 +1,5 @@
+import { StreamedSound, type PlayerSound } from "./streamed-sound";
+
 /** The level AVAudioPlayer reports for silence. */
 export const SILENCE_DB = -160;
 const WINDOW_SECONDS = 0.05;
@@ -15,11 +17,14 @@ export const silentLevels = (channels: number): ChannelLevel[] =>
   Array.from({ length: channels }, () => ({ average: SILENCE_DB, peak: SILENCE_DB }));
 
 /** RMS and peak, in dB full scale, of the short window of each channel that ends at `time`. */
-export function measureLevels(buffer: AudioBuffer, time: number, gain: number): ChannelLevel[] {
+export function measureLevels(buffer: PlayerSound, time: number, gain: number): ChannelLevel[] {
   const end = Math.min(buffer.length, Math.max(1, Math.round(time * buffer.sampleRate))),
     start = Math.max(0, end - Math.round(WINDOW_SECONDS * buffer.sampleRate));
   return Array.from({ length: buffer.numberOfChannels }, (_, channel) => {
-    const samples = buffer.getChannelData(channel).subarray(start, end);
+    const samples =
+      buffer instanceof StreamedSound
+        ? buffer.samples(channel, start, end)
+        : buffer.getChannelData(channel).subarray(start, end);
     let sum = 0,
       peak = 0;
     for (const sample of samples) {
