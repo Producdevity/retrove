@@ -1,0 +1,222 @@
+[strings]
+counted = "xxxxx" (5)
+prefix = "abc" (3)
+part = "ell" (3)
+range = "ello" (4)
+append = "hello world!!!01hello" (21)
+insert = ">>>hello, world!!!01hello<>hello, world!!!01hello<" (50)
+erase = "ello<>hello, world!!!01hello" (28)
+replace = "HHELLO>hello, world!!!01hel---LLO>hello, world!!!01hel---" (57)
+replace range = "zzELLO>hello, world!!!01hel---LLO>hello, world!!!01hel---" (57)
+assign = "qqqqr" (5)
+swap = "xxxxx" (5)
+swapped = "qqqqr" (5)
+grow = "xxxxx..." (8)
+shrink = "xx" (2)
+a.empty() = 1
+copy = "qqq" (3)
+substr = "qqr" (3)
+sum = "qqqqr-abczend" (13)
+s.find("at") = 5
+s.find("at", 6) = 9
+s.find('z') == S::npos = 1
+s.find(S("on")) = 12
+s.rfind("the") = 15
+s.rfind('t', 10) = 10
+s.find_first_of("xyzm") = 19
+s.find_last_of("aeiou") = 20
+s.find_first_not_of("the ") = 4
+s.find_last_not_of("tam") = 18
+s.find("") = 0
+s.rfind("") = 22
+s.find("mat", 20) == S::npos = 1
+s.compare("the cat") > 0 = 1
+s.compare(0, 7, "the cat") = 0
+s.compare(4, 3, S("cot")) < 0 = 1
+s < S("tie") = 1
+s == "the cat" = 0
+S("a") != S("a") = 0
+S("a").compare("a") = 0
+s.compare(4, 3, "catalog", 3) = 0
+a = "a string long enough for the heap" (33)
+b = "A string long enough for the heap" (33)
+c = "a String long enough for the heap" (33)
+view[0] == *view.begin() = 1
+view[view.size()] = 0
+*a.rbegin() = 112
+a.capacity() >= 200 = 1
+reserved = "a string long enough for the heap" (33)
+empty.size() = 0
+other = "x" (1)
+a.size() = 66
+at: out_of_range
+substr: out_of_range
+erase: logic_error
+insert: exception
+append: length_error
+unchanged = "abc" (3)
+[wide strings]
+a.size() = 13
+a == L"Wider string!" = 1
+a.find(L"ring") = 8
+a.rfind(L'r') = 8
+a.compare(L"Wider") > 0 = 1
+b == L"wide st" = 1
+a.substr(6, 6) == L"string" = 1
+a.find_first_of(L"xyzg") = 11
+a.find_last_not_of(L"!g") = 10
+a[1] == L'i' = 1
+a == L"Wizz" = 1
+wide at: out_of_range
+[streams]
+42 -7 3000000000 1234567890123 1 false
+0xff 0XBEEF 010
+      12|12      |-0000012|
+3.14159 2.72 2.500 1.235e+04
+1e+100 0.0001 1.00000 +5 +1.5
+text   abcc(0, 0)
+str = "reset"
+12 -5 3.25 word 31 63 1 1000 (3, -4)
+line = " rest of line"
+in.peek() == 'n' = 1
+in.get() = 110
+rest = "xt"
+in.good() = 1
+in.eof() = 1
+in.fail() = 1
+bad.fail() = 1
+bad.fail() = 1
+value = 7
+a + b = 30
+a = 20
+(long)both.tellp() = 5
+ios_base::failure
+sent = "SCORE: 1500, 0.5
+"
+buffer.syncs() = 1
+redirected = "SCORE: 1500, 0.5
+REDIRECTED"
+none.bad() = 1
+cout    7
+cerr 1.25
+clog
+wcout 9
+std::cin.tie() == &std::cout = 1
+wide.str() == L"w  122.5" = 1
+n = 12
+w == L"ab" = 1
+[files]
+out.is_open() = 1
+first = "first 1"
+number == 2.5 = 1
+count = 3000
+total = 4498500
+in.eof() = 1
+(long)in.tellg() = 13909
+i = 1
+tail = "tail"
+head = "FIRST"
+absent.is_open() = 0
+absent.fail() = 1
+all.str().size() = 13913
+[locales]
+name = "C"
+default = "C"
+classic == std::locale("C") = 1
+std::isalpha('x', classic) = 1
+std::isdigit('x', classic) = 0
+std::toupper('q', classic) = 81
+std::tolower(L'Q', classic) = 113
+runtime_error
+grouped = "1.234.567 1.234,5 ja"
+n = 1234567
+d == 2.5 = 1
+upper = "MIXED"
+ctype.is(std::ctype_base::punct, '!') = 1
+collate.compare(a, a + 5, b, b + 6) = -1
+date = "2014-03-09 13:00 Sunday March"
+std::has_facet<std::num_put<char> >(classic) = 1
+convert.in(state, source, source + 3, from, wide, wide + 4, to) == std::codecvt_base::ok = 1
+to - wide = 3
+wide[2] == L'c' = 1
+[containers]
+set.size() = 387
+digest(set) = 412877
+words.size() = 90
+words["k7"] = 5
+words.lower_bound("k5")->second = 6
+set.size() = 253
+digest(set) = 1971
+many.count(3) = 100
+*set.rbegin() = 994
+*--set.find(*set.rbegin()) = 989
+copy.size() = 90
+copy.begin()->first == "k0" = 1
+digest(v) = 232372
+digest(d) = 499684
+digest(v) = 499684
+l.size() = 100
+l.front() = 99
+digest(l) = 110033
+l.size() = 100
+v[0] = -1
+v.size() = 1998
+v[100] = 1356
+v[3] = 10
+v.back() = 32690
+std::accumulate(v.begin(), v.end(), 0) = 32282280
+top >= q.top() = 1
+(names[0] + names[1] + names[2]).c_str() = "figpearapple"
+std::count(bits.begin(), bits.end(), true) = 1
+digest(bytes) = 150161
+(long)reals[150] = 2571
+set.count() = 4
+set.to_ulong() = 45
+values.sum() = 20
+vector at: out_of_range
+vector resize: length_error
+deque at: out_of_range
+bitset: invalid_argument
+bitset: overflow_error
+[exceptions]
+dynamic_cast<Both*>(base) == &both = 1
+dynamic_cast<Right*>(left)->r = 3
+dynamic_cast<Other*>(base) == 0 = 1
+dynamic_cast<void*>(left) == &both = 1
+dynamic_cast<std::exception*>(other)->what() = "plain"
+bad_cast
+bad_typeid
+typeid(*base) == typeid(Both) = 1
+typeid(*base).name() = "4Both"
+typeid(int).name() = "i"
+typeid(Base).before(typeid(Base)) = 0
+logic_error caught: logic
+length_error caught: length
+domain_error caught: domain
+invalid_argument caught: argument
+range_error caught: range
+overflow_error caught: overflow
+underflow_error caught: underflow
+out_of_range missed
+Plain caught: plain
+e.a = 1
+e->a = 1
+e->what() = "plain"
+private base hidden
+bad_alloc
+::operator new[](tooMuch, std::nothrow) == 0 = 1
+Counted::live = 2
+std::uncaught_exception() = 0
+std::uncaught_exception() = 1
+Counted::live = 1
+Counted::live = 0
+s.c_str() = "second"
+other.what() = "message kept by a copy"
+unexpected handler
+e.what() = "translated"
+new handler
+new handler
+handled = 2
+failure
+local static
+&local() == &local() = 1
