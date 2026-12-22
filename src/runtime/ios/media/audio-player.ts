@@ -5,6 +5,7 @@ import { PlayerTransport } from "../../audio/player/transport";
 import { measureLevels, SILENCE_DB, silentLevels } from "../../audio/player/meters";
 import type { ChannelLevel } from "../../audio/player/meters";
 import type { PlayerOutput } from "../../audio/player/output";
+import type { PlayerSound } from "../../audio/player/streamed-sound";
 const PLAYER_CLASS = "AVAudioPlayer";
 const FINISHED_SELECTOR = "audioPlayerDidFinishPlaying:successfully:";
 const ERROR_DOMAIN = "NSOSStatusErrorDomain";
@@ -14,7 +15,7 @@ interface PlayerHost extends Pick<
 > {
   loadURL(url: number): Promise<Uint8Array | undefined>;
   readData(data: number): Uint8Array;
-  decode(bytes: Uint8Array): Promise<{ buffer: AudioBuffer; output: PlayerOutput }>;
+  decode(bytes: Uint8Array): Promise<{ buffer: PlayerSound; output: PlayerOutput }>;
   error(code: number, domain: string): number;
   send(pointer: number, selector: string, args: number[], optional?: boolean): Promise<HostResult>;
 }
@@ -41,7 +42,7 @@ async function initializePlayer(
     host.destroy(self);
     return 0;
   }
-  let decoded: { buffer: AudioBuffer; output: PlayerOutput };
+  let decoded: { buffer: PlayerSound; output: PlayerOutput };
   try {
     decoded = await host.decode(bytes);
   } catch (failure) {
@@ -149,7 +150,7 @@ export function installAudioPlayers(host: PlayerHost) {
   host.method(PLAYER_CLASS, false, "dealloc", async (self) => {
     const p = players.get(self);
     if (p) {
-      p.transport.stop();
+      p.transport.close();
       players.delete(self);
       await host.release(p.url);
       await host.release(p.data);
@@ -196,7 +197,7 @@ export function installAudioPlayers(host: PlayerHost) {
       playing: [...players.values()].filter((p) => p.transport.playing).length,
     }),
     close(): void {
-      for (const p of players.values()) p.transport.stop();
+      for (const p of players.values()) p.transport.close();
       players.clear();
     },
   };

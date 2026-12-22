@@ -33,8 +33,10 @@ function fileFormat(file: AudioFileRecord): { format: QueueFormat; scale: number
   if (!description) return invalid();
   const plain = queueFormat(description);
   if (!best || !MPEG_FORMATS.includes(plain.id)) return { format: plain, scale: 1 };
-  const format = queueFormat(best.subarray(0, ASBD_BYTES));
-  return { format, scale: format.rate / plain.rate };
+  // By packets, because the rates in a damaged file need not fit each other.
+  const format = queueFormat(best.subarray(0, ASBD_BYTES)),
+    scale = format.packetFrames / plain.packetFrames;
+  return Number.isInteger(scale) ? { format, scale } : invalid();
 }
 function fileType(file: AudioFileRecord): number {
   const type = file.props.get(tag("ffmt"));

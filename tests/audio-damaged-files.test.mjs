@@ -51,3 +51,9 @@ test('no damage makes a file or stream fail without a Core Audio error', async (
   }
   assert.ok(refused > 100 && opened > 300,`${refused} refused, ${opened} opened`);
 });
+test('a CAF file whose rate or packet length is damaged has whole frames, and silence after its packets', async () => {
+  const packets = await packetsOf('mono.aac');
+  const slow = await sampleReader(await inspect(cafOf(packets,{...CAF['mono.aac'],rate:1e-290}))); assert.equal(slow.frames,20000); slow.close();
+  const long = await sampleReader(await inspect(cafOf(await packetsOf('stereo.mp3'),{...CAF['stereo.mp3'],frames:1 << 20,valid:30_000_000}))); assert.equal(long.frames,30_000_000);
+  assert.ok((await long.read(29_999_000,1000)).every(value => value === 0)); assert.ok((await long.read(2000,1000)).some(value => value !== 0)); long.close();
+});

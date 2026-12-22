@@ -47,7 +47,7 @@ export class PacketWindow {
     private readonly format: number,
   ) {}
 
-  /** Interleaved samples from `start`, which with `count` must end less than a packet after the last. */
+  /** Interleaved samples from `start`. There is silence after the last packet. */
   async read(start: number, count: number): Promise<Float32Array> {
     const { channels, packetFrames } = this.decoder,
       output = new Float32Array(count * channels);
@@ -63,6 +63,7 @@ export class PacketWindow {
   }
 
   async #packet(index: number): Promise<Float32Array> {
+    if (index > this.file.count) return new Float32Array();
     const next = this.#first + this.#parts.length;
     if (index < this.#first || index > next) await this.#restart(index);
     else if (index === next) await this.#decode(index, BATCH_PACKETS, 0);

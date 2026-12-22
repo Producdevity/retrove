@@ -1,4 +1,5 @@
 import type { PlayerOutput, PlayerVoice } from "./output";
+import { StreamedSound, type PlayerSound } from "./streamed-sound";
 const PlaybackRate = { Minimum: 0.5, Maximum: 2 } as const;
 export class PlayerTransport {
   private voice: PlayerVoice | undefined;
@@ -12,7 +13,7 @@ export class PlayerTransport {
   private rateEnabled = false;
   private loops = 0;
   constructor(
-    readonly buffer: AudioBuffer,
+    readonly buffer: PlayerSound,
     private readonly output: PlayerOutput,
   ) {}
   get playing(): boolean {
@@ -116,6 +117,11 @@ export class PlayerTransport {
     this.pause();
     this.finished = false;
     this.loopsRemaining = this.loops;
+  }
+  /** Stops for good, and gives up what the sound needs to be decoded. */
+  close(): void {
+    this.stop();
+    if (this.buffer instanceof StreamedSound) this.buffer.close();
   }
   seek(seconds: number): void {
     if (!Number.isFinite(seconds)) return;
