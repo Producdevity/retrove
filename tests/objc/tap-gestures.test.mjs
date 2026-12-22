@@ -42,14 +42,20 @@ async function tapApp(t, configure = async () => {}) {
   const running = x.f('_UIApplicationMain',1,0,0,name).catch(error => { if (!stop.signal.aborted) throw error; });
   const settle = () => Promise.race([running, new Promise(resolve => setTimeout(resolve, 80))]);
   t.onTestFinished(async () => { stop.abort(); await running; });
+  /** Waits for the view to finish its touch, then for anything that follows it. */
+  const touchFinished = async () => {
+    const deadline = performance.now() + 5000;
+    while (!calls.some(([name]) => name === 'ended' || name === 'cancelled') && performance.now() < deadline) await settle();
+    await settle();
+  };
   await settle();
   app.tap = async () => {
     screen.touch('pointerdown', 100, 100);
     screen.touch('pointerup', 100, 100);
-    await settle();
+    await touchFinished();
     return calls.splice(0).map(([name]) => name);
   };
-  return Object.assign(app, {x, screen, settle});
+  return Object.assign(app, {x, screen, settle, touchFinished});
 }
 
 test('a tap calls the recognizer action and cancels the touch in the view', async t => {
@@ -125,7 +131,7 @@ test('a swipe in its direction takes the touch from the view; the other way leav
     app.screen.touch('pointerdown',150,100);
     for (const distance of [20,50,80]) app.screen.touch('pointermove',150 + direction * distance,100);
     app.screen.touch('pointerup',150 + direction * 80,100);
-    await app.settle();
+    await app.touchFinished();
     return app.calls.splice(0).map(([name]) => name);
   };
   assert.deepEqual(await drag(1), ['began','tapped','cancelled']);
