@@ -1,6 +1,7 @@
 import { write32 } from "../../memory/guest-memory";
 import type { GuestImport } from "../libc/guest-imports";
 import { BlockRuntime, type BlockObjects, type NestedCall } from "./block-runtime";
+import { dataImports } from "./dispatch-data";
 import { functionAt, queueAt, type DispatchCpu } from "./dispatch-context";
 import { copiedBlock, jobWork } from "./dispatch-jobs";
 import { groupImports } from "./dispatch-group-imports";
@@ -42,7 +43,8 @@ function createDispatch(
   const inline = new InlineCalls(context, () => threads.stackBottom, hostGate);
   const submissions = new Submissions(context, inline);
   const source = sourceImports(context),
-    object = objectImports(context, source.sources);
+    object = objectImports(context, source.sources),
+    dataObjects = dataImports(context);
   const funcs: Record<string, GuestImport> = {
     __Block_copy: (a) => blocks.copy(a(0)),
     __Block_release: (a) => blocks.release(a(0)),
@@ -59,9 +61,15 @@ function createDispatch(
     ...groupImports(context),
     ...object.funcs,
     ...stateImports(context),
+    ...dataObjects.funcs,
     ...source.funcs,
   };
-  const data = new Map([[MAIN_QUEUE, scheduler.main.handle], ...object.data, ...source.data]);
+  const data = new Map([
+    [MAIN_QUEUE, scheduler.main.handle],
+    ...object.data,
+    ...source.data,
+    ...dataObjects.data,
+  ]);
   return {
     funcs,
     data,

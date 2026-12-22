@@ -9,6 +9,8 @@ export abstract class DispatchObject {
   refs = 1;
   context = 0;
   finalizer = 0;
+  /** Gives back what the object holds, once nothing holds the object. */
+  readonly dispose?: () => Promise<void>;
   constructor(
     readonly handle: number,
     /** Root queues are never deallocated. */
