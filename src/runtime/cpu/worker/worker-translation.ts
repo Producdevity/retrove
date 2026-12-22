@@ -78,7 +78,9 @@ function translatedFunction(value: unknown): value is TranslatedFunction {
     integer(value.end) &&
     typeof value.exportName === "string" &&
     integer(value.labelAddress) &&
-    value.labels instanceof Int32Array
+    value.labels instanceof Int32Array &&
+    Array.isArray(value.exits) &&
+    value.exits.every(integer)
   );
 }
 function workerModule(value: unknown): value is WorkerModule {

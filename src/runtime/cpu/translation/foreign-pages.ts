@@ -1,4 +1,6 @@
 import type { CodeSnapshot } from "./translation-job";
+import type { GuestPages } from "./guest-pages";
+import { stateLayout, type StateLayout } from "./layout";
 import { ForeignProbes } from "./translate";
 
 export const FOREIGN_SLOTS = 1024;
@@ -108,4 +110,11 @@ export class PageEntries {
   clear(): void {
     this.#pages.clear();
   }
+}
+export const tierForeign = ({ arena, region }: GuestPages): number => arena + region.foreign;
+/** The layout before an executable is found: its code index is empty. */
+export function tierLayout(pages: GuestPages): StateLayout {
+  const index = { base: pages.arena + pages.region.index, start: 0, end: 0 },
+    foreign = { base: tierForeign(pages), slots: FOREIGN_SLOTS };
+  return { ...stateLayout(pages.mainState, pages, index), foreign };
 }

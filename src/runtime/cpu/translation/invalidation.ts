@@ -1,4 +1,5 @@
 import { PageBytes } from "./layout";
+import type { CodeWindows } from "./code-windows";
 import type { Executable } from "./executable";
 import type { ForeignPages, ForeignQueue } from "./foreign-pages";
 import type { FunctionIndex } from "./function-index";
@@ -19,6 +20,7 @@ export interface InvalidationParts {
   readonly translator: Translator;
   readonly index: FunctionIndex;
   readonly translated: Set<number>;
+  readonly windows: CodeWindows;
   readonly statistics: TierStatistics;
 }
 
@@ -41,6 +43,7 @@ export function invalidateCode(parts: InvalidationParts, address: number, length
     Math.min(end, executable.codeEnd),
   ))
     parts.translator.patch(snapshot);
+  parts.windows.forget(address, end);
   for (const range of executable.ranges) {
     const start = range.start & ~THUMB_BIT;
     if (range.end <= address || start >= end || !parts.translated.has(range.start)) continue;

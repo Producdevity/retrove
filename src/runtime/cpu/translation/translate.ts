@@ -119,7 +119,13 @@ export function translate(input: TranslationInput): Translation {
     const { decoded, labelAddress, result } = translateFunction(range, input, functionIndex);
     const exportName = "f" + range.start.toString(Hex);
     bodies.push({ type: FunctionType, code: result.code, exportName });
-    translated.push({ ...range, exportName, labelAddress, labels: result.labels });
+    translated.push({
+      ...range,
+      exportName,
+      labelAddress,
+      labels: result.labels,
+      exits: result.unsupportedLeaders,
+    });
     instructions += decoded.length;
     reachable += result.reachable;
     blocks += result.blocks;

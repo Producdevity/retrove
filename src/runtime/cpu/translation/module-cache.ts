@@ -84,7 +84,8 @@ function isFunction(value: unknown): value is TranslatedFunction {
     record(value) &&
     numbers(value, ["start", "end", "labelAddress"]) &&
     typeof value.exportName === "string" &&
-    value.labels instanceof Int32Array
+    value.labels instanceof Int32Array &&
+    Array.isArray(value.exits)
   );
 }
 function isStatistics(value: unknown): value is TranslationStatistics {

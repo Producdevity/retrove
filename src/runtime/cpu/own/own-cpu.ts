@@ -253,7 +253,8 @@ export class OwnCpu implements WorkerCpu {
   /** Translates the code at `pc` on this thread, or throws the fault the run loop would. */
   #ensure(pc: number, tries: number, forWorker = false): void {
     if (this.tier.pages.word(pc & ~(FETCH_BYTES - 1)) === undefined) throw new GuestFetchFault(pc);
-    if (tries >= RETRIES || !this.tier.translateNow(pc, forWorker)) throw new GuestCodeError(pc);
+    const failed = tries >= RETRIES && !this.tier.windows.runs(pc);
+    if (failed || !this.tier.translateNow(pc, forWorker)) throw new GuestCodeError(pc);
   }
   get layout(): StateLayout {
     return this.tier.layout;

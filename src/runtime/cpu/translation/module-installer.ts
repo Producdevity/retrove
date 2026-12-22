@@ -95,11 +95,13 @@ export class ModuleInstaller {
     });
     return { translation, slots };
   }
-  /** Frees every label block; other threads first stop running modules that use them. */
+  /** Frees every table entry and label block; other threads first stop running modules that use them. */
   reset(): void {
     this.#deferred.clear();
     this.parts.options.modules?.flush();
-    this.parts.labels.reset();
+    const { table, labels } = this.parts;
+    for (let slot = 0; slot < table.length; slot++) table.set(slot, null);
+    labels.reset();
   }
   /** Translates on the worker and compiles off the main thread; undefined when `current` turns false. */
   async compile(job: TranslationJob, current: () => boolean): Promise<InstalledModule | undefined> {

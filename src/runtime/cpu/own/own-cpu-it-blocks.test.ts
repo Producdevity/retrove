@@ -1,15 +1,14 @@
 import { expect, test } from "vite-plus/test";
-import { OwnCpu } from "./own-cpu";
-import { Code, Header, image } from "./test-host";
+import { GuestCodeError, OwnCpu } from "./own-cpu";
+import { Code, Header, image, thumbWords } from "./test-host";
 
 const Return = 0x8000;
 /** Runs Thumb code with r0 and r1 = 7 several times, so entries that leave become known; returns r1 of each run. */
 function results(halves: readonly number[], r0: number): number[] {
-  const words = new Uint32Array(Uint16Array.from(halves.concat(halves.length % 2 ? 0 : [])).buffer),
-    cpu = new OwnCpu();
+  const cpu = new OwnCpu();
   cpu.map(Header, 0x2000);
   cpu.map(Return, 0x1000);
-  cpu.write(Header, image([...words]));
+  cpu.write(Header, image(thumbWords(halves)));
   const runs = [0, 1, 2].map(() => {
     cpu.setReg(0, r0);
     cpu.setReg(1, 7);
@@ -41,4 +40,19 @@ test("data that looks like an IT instruction does not make the code after it con
   expect(results([0x2800, 0xd002, 0xf000, 0xf816, 0xbf88, 0x2155, 0x4770], 0)).toEqual([
     0x55, 0x55, 0x55,
   ]);
+});
+
+test("an SVC in an IT block, which no code here handles, stops at the IT instruction before the block runs", () => {
+  // cmp r0, #0; itt ne; movne r1, #1; svcne #0x80; bx lr
+  const cpu = new OwnCpu();
+  cpu.map(Header, 0x2000);
+  cpu.write(Header, image(thumbWords([0x2800, 0xbf1c, 0x2101, 0xdf80, 0x4770])));
+  // It stops whether the condition holds or not: the block leaves as a whole.
+  for (const r0 of [1, 0]) {
+    cpu.setReg(0, r0);
+    cpu.setReg(1, 7);
+    expect(() => cpu.run(Code | 1)).toThrow(new GuestCodeError((Code + 2) | 1));
+    expect(cpu.getReg(1)).toBe(7);
+  }
+  cpu.close();
 });
