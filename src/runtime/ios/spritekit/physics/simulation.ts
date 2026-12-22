@@ -198,7 +198,7 @@ export class Simulation {
     body.resting = !awake;
     body.x = x;
     body.y = y;
-    body.angle += turnBetween(body.angle, angle);
+    body.angle = angle;
     Object.assign(body.traits, { velocityX, velocityY, spin });
   }
   /** Puts the node where its body is, also when only the parent moved. */
@@ -209,8 +209,10 @@ export class Simulation {
     if (!node?.parent || !body.traits.dynamic) return;
     pose.read(node);
     if (!moved && seen.samePlace(pose)) return;
-    const turned = body.angle - pose.angle;
+    const turned = turnBetween(pose.angle, body.angle);
     pose.read(node.parent).place(node, body.x, body.y, turned);
+    // SpriteKit keeps the rotation of a simulated node within half a turn.
+    node.rotation = turnBetween(0, node.rotation);
     seen.copy(pose.read(node));
   }
 

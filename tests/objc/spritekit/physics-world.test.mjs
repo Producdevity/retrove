@@ -123,11 +123,11 @@ test('actions and the app move bodies, and bodies move nested nodes', async t =>
   near(await kit.point(child, 'position'), [10, -30.5], 0.1);
 });
 
-test('rotation counts full turns', async t => {
+test('rotation stays within half a turn', async t => {
   const kit = await physicsKit(t), {scene, run} = await kit.stage();
   const node = await kit.thing(scene, 0, 0, kit.box(10), {...still, angularVelocity: -10});
   await run(120);
-  near(await kit.float(node, 'zRotation'), -20, 0.05);
+  near(await kit.float(node, 'zRotation'), 6 * Math.PI - 20, 0.05);
 });
 
 test('fast bodies stop at static ones, and at others when they are precise', async t => {
@@ -200,4 +200,20 @@ test('deallocated scenes close their worlds and let go of bodies', async t => {
     await kit.send(next, 'release');
   }
   await kit.set(body, {contactTestBitMask: mask(1)});
+});
+
+test('a box that lands flat neither spins nor drifts, and bounces also when slow', async t => {
+  const kit = await physicsKit(t), {scene, run} = await kit.stage(-9.8);
+  await kit.thing(scene, 0, 0, kit.body('bodyWithEdgeFromPoint:toPoint:', -500, 0, 500, 0), {restitution: 0});
+  const nodes = [];
+  for (const [index, restitution] of [0, 0.5, 1].entries()) nodes.push(await kit.thing(scene, index * 100, 200, kit.box(20), {...still, restitution}));
+  await run(60);
+  for (const [index, node] of nodes.entries()) {
+    near((await kit.point(node, 'position'))[0], index * 100, 0.5);
+    near(await kit.float(node, 'zRotation'), 0, 0.02);
+  }
+  await kit.thing(scene, 1000, 1000, kit.box(20, 200), {dynamic: false, affectedByGravity: false});
+  const slow = await kit.thing(scene, 960, 1000, kit.circle(10), {...still, affectedByGravity: false, restitution: 1, velocity: [100, 0]});
+  await run(30);
+  near((await kit.point(await kit.bodyOf(slow), 'velocity'))[0], -100, 1);
 });

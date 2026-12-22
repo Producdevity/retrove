@@ -154,12 +154,22 @@ export class BodyState implements EngineInput {
       armY = at[1] - (pose.y + x * sine + y * cosine);
     return (armX * pushY - armY * pushX) / (POINTS_PER_METER * POINTS_PER_METER);
   }
+  /** Only dynamic bodies have a velocity, and edges are never dynamic. */
+  setDynamic(dynamic: boolean): void {
+    const { traits } = this;
+    traits.dynamic = dynamic && !this.isEdge;
+    if (!traits.dynamic) traits.velocityX = traits.velocityY = traits.spin = 0;
+    this.stale = true;
+    this.#wake(Change.Velocity);
+  }
   setVelocity(x: number, y: number): void {
+    if (!this.traits.dynamic) return;
     this.traits.velocityX = x;
     this.traits.velocityY = y;
     this.#wake(Change.Velocity);
   }
   setSpin(spin: number): void {
+    if (!this.traits.dynamic) return;
     this.traits.spin = spin;
     this.#wake(Change.Velocity);
   }

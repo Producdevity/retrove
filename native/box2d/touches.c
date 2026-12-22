@@ -38,11 +38,11 @@ static bool findContact( b2ShapeId a, b2ShapeId b, b2ContactData* found )
 }
 
 // The impulse that a point passed on in the step. Box2D's total counts what its solver applied
-// twice, once in each of two passes, and leaves out the bounce that follows for fast bodies.
+// again in every round of its two passes, and leaves out the bounce that follows for fast bodies.
 static float impulseOf( const b2ManifoldPoint* point, float bounce, float threshold )
 {
 	float bounced = point->normalVelocity < -threshold ? bounce : 0.0f;
-	return 0.5f * point->totalNormalImpulse * ( 1.0f + bounced );
+	return point->totalNormalImpulse * ( 1.0f + bounced ) / ( 2.0f * CONTACT_ROUNDS );
 }
 
 static void pushTouch( bool begins, b2ShapeId a, b2ShapeId b, b2Vec2 point, b2Vec2 normal, float impulse )
@@ -65,21 +65,20 @@ static bool pushBegin( const World* world, Pair pair )
 	{
 		return false;
 	}
-	b2Vec2 point = b2Vec2_zero;
-	float impulse = 0.0f;
 	bool met = false;
 	float bounce = b2MaxFloat( b2Shape_GetRestitution( pair.a ), b2Shape_GetRestitution( pair.b ) );
 	float threshold = b2World_GetRestitutionThreshold( world->id );
 	for ( int i = 0; i < contact.manifold.pointCount; ++i )
 	{
 		const b2ManifoldPoint* at = contact.manifold.points + i;
-		point = b2MulAdd( point, 1.0f / (float)contact.manifold.pointCount, at->point );
-		impulse += impulseOf( at, bounce, threshold );
 		met = met || at->totalNormalImpulse > 0.0f || at->separation <= B2_LINEAR_SLOP;
 	}
 	if ( met )
 	{
-		pushTouch( true, contact.shapeIdA, contact.shapeIdB, point, contact.manifold.normal, impulse );
+		// SpriteKit tells about one point, also when two flat sides meet.
+		const b2ManifoldPoint* first = contact.manifold.points;
+		float impulse = impulseOf( first, bounce, threshold );
+		pushTouch( true, contact.shapeIdA, contact.shapeIdB, first->point, contact.manifold.normal, impulse );
 	}
 	return met;
 }

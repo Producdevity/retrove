@@ -4,6 +4,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// How often every contact is solved in each pass of the solver.
+#define CONTACT_ROUNDS 3
+
 #define EXPORT( name ) __attribute__( ( export_name( #name ) ) )
 
 // One word of the buffers that the host shares with this module.

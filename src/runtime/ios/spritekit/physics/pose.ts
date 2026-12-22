@@ -1,6 +1,6 @@
 import type { NodeState } from "../nodes/node-state";
 
-/** Where a node is in its scene. Unlike a matrix, this keeps full turns and mirroring apart. */
+/** Where a node is in its scene. Unlike a matrix, this keeps mirroring apart from turning. */
 export class Pose {
   x = 0;
   y = 0;

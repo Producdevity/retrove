@@ -6,6 +6,7 @@
 
 #define MAXIMUM_SPEED 240.0f
 #define SLEEP_SPEED 0.01f
+#define SLOWEST_BOUNCE 0.1f
 
 Words g_input;
 Words g_output;
@@ -54,6 +55,7 @@ EXPORT( createWorld ) World* createWorld( void )
 	b2WorldDef definition = b2DefaultWorldDef();
 	definition.maximumLinearSpeed = MAXIMUM_SPEED;
 	definition.gravity = b2Vec2_zero;
+	definition.restitutionThreshold = SLOWEST_BOUNCE;
 	World* world = aligned_alloc( 32, sizeof( World ) );
 	memset( world, 0, sizeof( World ) );
 	world->id = b2CreateWorld( &definition );
@@ -220,7 +222,7 @@ typedef struct Properties
 	uint32_t collision;
 	uint32_t contact;
 	int32_t precise;
-	int32_t fixedRotation;
+	int32_t ignoresTorque;
 	float density;
 	float friction;
 	float restitution;
@@ -254,8 +256,14 @@ EXPORT( setProperties ) void setProperties( World* world, int slot )
 		}
 	}
 	free( shapes );
-	b2Body_SetFixedRotation( body->id, properties->fixedRotation != 0 );
 	b2Body_ApplyMassFromShapes( body->id );
+	if ( properties->dynamic && properties->ignoresTorque )
+	{
+		// Unlike b2Body_SetFixedRotation this lets the body keep the spin that the app gives it.
+		b2MassData mass = b2Body_GetMassData( body->id );
+		mass.rotationalInertia = 0.0f;
+		b2Body_SetMassData( body->id, mass );
+	}
 	b2Body_SetLinearDamping( body->id, properties->linearDamping );
 	b2Body_SetAngularDamping( body->id, properties->angularDamping );
 	b2Body_SetGravityScale( body->id, properties->gravityScale );

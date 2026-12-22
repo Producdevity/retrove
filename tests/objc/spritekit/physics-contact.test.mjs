@@ -62,6 +62,7 @@ test('the collision mask decides for each body whether it is affected', async t 
   const light = await kit.thing(scene, 60, 100, kit.box(20), {...still, categoryBitMask: mask(2), collisionBitMask: mask(1), density: 100});
   await run(30);
   near(await kit.point(await kit.bodyOf(heavy), 'velocity'), [300, 0], 0.01);
+  near(await kit.float(await kit.bodyOf(light), 'angularVelocity'), 0, 0.1);
   assert.ok((await kit.point(await kit.bodyOf(light), 'velocity'))[0] >= 299);
 });
 
@@ -77,8 +78,10 @@ test('a collision reports its impulse, point and normal', async t => {
     const {point, normal, impulse, nodes} = begins[index], body = await kit.bodyOf(ball);
     const [after] = await kit.point(body, 'velocity');
     assert.ok(after <= 0.1);
-    near(impulse, (await kit.float(body, 'mass')) * (300 - after), impulse * 0.06);
-    near(point, [90, y], 3);
+    // Two flat sides meet in two points, and SpriteKit reports one of them.
+    const corners = index === 1 ? 1 : 2;
+    near(impulse * corners, (await kit.float(body, 'mass')) * (300 - after), impulse * corners * 0.06);
+    near(point, [90, y + (corners === 2 ? Math.sign(point[1] - y) * 10 : 0)], 3);
     near(normal, nodes[0] === other ? [-1, 0] : [1, 0]);
   }
 });

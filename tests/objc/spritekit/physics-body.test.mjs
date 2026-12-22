@@ -4,6 +4,7 @@ import {F, near} from './fixture.mjs';
 import {mask, physicsKit} from './physics-fixture.mjs';
 
 const SQUARE_METER = 150 * 150;
+const still = {linearDamping: 0, angularDamping: 0};
 
 test('a new physics body has the documented defaults', async t => {
   const kit = await physicsKit(t), body = await kit.box(150, 75);
@@ -154,4 +155,27 @@ test('area units are square metres', async t => {
   const kit = await physicsKit(t);
   near(await kit.float(await kit.box(100), 'mass'), 100 * 100 / SQUARE_METER);
   assert.equal(await kit.send(await kit.set(await kit.box(1), {categoryBitMask: mask(-1)}), 'categoryBitMask') >>> 0, 0xffffffff);
+});
+
+test('only dynamic bodies have a velocity', async t => {
+  const kit = await physicsKit(t), {scene, run} = await kit.stage();
+  const node = await kit.thing(scene, 0, 0, kit.box(10), {...still, velocity: [50, 0], angularVelocity: 2}), body = await kit.bodyOf(node);
+  await kit.set(body, {dynamic: false});
+  near(await kit.point(body, 'velocity'), [0, 0]);
+  await kit.set(body, {velocity: [60, 0], angularVelocity: 1});
+  await kit.set(body, {dynamic: true});
+  await run(10);
+  near(await kit.point(node, 'position'), [0, 0]);
+  near(await kit.float(body, 'angularVelocity'), 0);
+});
+
+test('a body that ignores torque keeps the spin it is given', async t => {
+  const kit = await physicsKit(t), {scene, run} = await kit.stage();
+  const node = await kit.thing(scene, 0, 0, kit.box(10), {...still, allowsRotation: false}), body = await kit.bodyOf(node);
+  await kit.send(body, 'applyAngularImpulse:', F(1));
+  await run(10);
+  near(await kit.float(node, 'zRotation'), 0);
+  await kit.set(body, {angularVelocity: 1});
+  await run(60);
+  near(await kit.float(node, 'zRotation'), 1, 0.02);
 });

@@ -138,10 +138,7 @@ function installTraits(host: SkHost, { bodies }: Physics): void {
   properties.flag(
     "dynamic",
     ({ traits }) => traits.dynamic,
-    (body, dynamic) => {
-      change(body, { dynamic: dynamic && !body.isEdge });
-      body.setVelocity(body.velocityX, body.velocityY);
-    },
+    (body, dynamic) => body.setDynamic(dynamic),
     "isDynamic",
   );
   properties.flag(

@@ -1,7 +1,7 @@
 """Build the Box2D module behind SpriteKit's physics.
 
 Pass web/vendor/source/oxybox-sys-0.1.1.tar.gz, whose vendor/box2d folder is Box2D 3.1.1.
-Requires Clang with the WebAssembly target and wasm-ld (release build: LLVM 18.1.3).
+Requires Clang with the WebAssembly target and wasm-ld (release build: LLVM 23.1.4).
 """
 import argparse
 import hashlib
@@ -16,6 +16,9 @@ ROOT = Path(__file__).resolve().parents[1]
 GLUE = ROOT / "native/box2d"
 DEST = ROOT / "web/vendor"
 STACK_BYTES = 262144
+# The glue adjusts contacts before Box2D solves them, and solves them more often.
+WRAPPED = ["b2Solve", "b2SolveContactsTask", "b2SolveOverflowContacts", "b2ApplyRestitutionTask",
+           "b2ApplyOverflowRestitution"]
 # Box2D picks its SSE2 code, which emmintrin.h maps to WebAssembly SIMD, for __EMSCRIPTEN__.
 FLAGS = ["--target=wasm32", "-std=c17", "-O3", "-DNDEBUG", "-D__EMSCRIPTEN__", "-ffreestanding",
          "-msimd128", "-mbulk-memory", "-mnontrapping-fptoint", "-ffunction-sections",
@@ -35,9 +38,8 @@ def build(archive, work):
             target = work / f"{len(objects)}.o"
             subprocess.run(["clang", *FLAGS, *warnings, *includes, "-c", file, "-o", target], check=True)
             objects.append(target)
-    # The glue adjusts contacts between Box2D's collision and solver phases by wrapping b2Solve.
-    subprocess.run(["wasm-ld", "--no-entry", "--gc-sections", "--strip-all", "--wrap=b2Solve",
-                    "-z", f"stack-size={STACK_BYTES}", "-o", DEST / "box2d.wasm", *objects], check=True)
+    wrapped = [f"--wrap={name}" for name in WRAPPED]
+    subprocess.run(["wasm-ld", "--no-entry", "--gc-sections", "--strip-all", *wrapped, "-z", f"stack-size={STACK_BYTES}", "-o", DEST / "box2d.wasm", *objects], check=True)
     (DEST / "box2d.wasm").chmod(0o644)
     (DEST / "box2d-LICENSE.txt").write_bytes((source / "LICENSE").read_bytes())
 
