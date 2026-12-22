@@ -258,7 +258,9 @@ export class ExecutionThread {
       if (!result) continue;
       if (result.reason === "fallback") {
         budget = Math.max(1, this.#view.getInt32(this.#layout.budget, true));
-        tries = result.pc === pc ? tries + 1 : 0;
+        // The main thread can point the index at a newer module than this worker has; fetching
+        // that one is not a retry of code that failed to run.
+        tries = result.pc === pc && this.#ready(pc) ? tries + 1 : 0;
         [pc, missing] = [result.pc, result.missing];
       } else if (result.reason === "budget") [pc, budget, tries] = [result.pc, WORKER_SLICE, 0];
       else pc = result.pc;
