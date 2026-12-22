@@ -205,7 +205,8 @@ export class ScrollViews {
           animation.from[Axis.X] + (animation.to[Axis.X] - animation.from[Axis.X]) * ease,
           animation.from[Axis.Y] + (animation.to[Axis.Y] - animation.from[Axis.Y]) * ease,
         ]);
-        if (progress === 1) {
+        // The delegate may have run the main loop or scrolled elsewhere.
+        if (progress === 1 && state.animation === animation) {
           delete state.animation;
           if (animation.programmatic)
             await this.notify(self, "scrollViewDidEndScrollingAnimation:");
@@ -215,16 +216,18 @@ export class ScrollViews {
           }
         }
       } else if (state.velocity) {
+        const { velocity } = state;
         const factor = Math.pow(state.rate, elapsed),
           distance = (1 - factor) / -Math.log(state.rate),
           offset = this.offset(self);
         const next: Point = [
-            offset[Axis.X] + state.velocity[Axis.X] * distance,
-            offset[Axis.Y] + state.velocity[Axis.Y] * distance,
+            offset[Axis.X] + velocity[Axis.X] * distance,
+            offset[Axis.Y] + velocity[Axis.Y] * distance,
           ],
           clamped = this.clamp(self, next);
         await this.move(self, clamped);
-        state.velocity = [state.velocity[Axis.X] * factor, state.velocity[Axis.Y] * factor];
+        if (state.velocity !== velocity) continue;
+        state.velocity = [velocity[Axis.X] * factor, velocity[Axis.Y] * factor];
         if (
           Math.hypot(...state.velocity) < ScrollTiming.MinimumVelocity ||
           next[Axis.X] !== clamped[Axis.X] ||

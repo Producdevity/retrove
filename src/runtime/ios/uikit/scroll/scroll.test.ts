@@ -4,6 +4,8 @@ import { ScrollInteraction } from "./interaction";
 const SELF = 100;
 function fixture() {
   let now = 0;
+  /** What the delegate does, by selector. */
+  const delegate = new Map<string, () => Promise<void>>();
   const view: ScrollViewState = {
     frame: [0, 0, 100, 200],
     bounds: [0, 0, 100, 200],
@@ -47,6 +49,7 @@ function fixture() {
     },
     send: async (self, selector, args = []) => {
       calls.push({ self, selector, args });
+      await delegate.get(selector)?.();
       return 0;
     },
     parent: () => 0,
@@ -62,6 +65,7 @@ function fixture() {
     state = views.get(SELF);
   state.delegate = 101;
   return {
+    delegate,
     views,
     interaction,
     state,
@@ -158,4 +162,29 @@ test("the release hook sees the offset where the drag ended and its inset change
   x.clock(10_000);
   await x.views.pump(10_000);
   expect(x.views.offset(SELF)[1]).toBe(-60);
+});
+
+test("a delegate that runs the main loop gets the end of the scrolling there, once", async () => {
+  const x = fixture(),
+    ends = () => x.calls.filter((call) => call.selector === "scrollViewDidEndDecelerating:").length;
+  x.state.size = [100, 600];
+  x.delegate.set("scrollViewDidScroll:", async () => {
+    x.delegate.clear();
+    await x.views.pump(10_000);
+    expect(ends()).toBe(1);
+  });
+  Object.assign(x.state, { decelerating: true, velocity: [0, 1] });
+  await x.views.pump(16);
+  expect(ends()).toBe(1);
+  expect(x.state.velocity).toBeUndefined();
+  // The same for the end of an animated page.
+  const animation = { from: [0, 0], to: [0, 200], start: 0 };
+  Object.assign(x.state, { decelerating: true, animation });
+  x.clock(ScrollTiming.Duration);
+  x.delegate.set("scrollViewDidScroll:", async () => {
+    x.delegate.clear();
+    await x.views.pump(1);
+  });
+  await x.views.pump(1);
+  expect(ends()).toBe(2);
 });
