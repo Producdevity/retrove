@@ -40,7 +40,9 @@ export function propertyImports({ cpu, queues }: QueueContext): Record<string, Q
       const queue = queues.get(args(Property.Queue));
       if (!queue) return QueueStatus.Invalid;
       if (args(Property.Id) !== PropertyId.Cookie) return QueueStatus.BadProperty;
-      queue.cookie = cpu.read(args(Property.Data), args(Property.Size));
+      const cookie = cpu.read(args(Property.Data), args(Property.Size));
+      if (queue.packets && !queue.packets.configure(cookie)) return QueueStatus.BadPropertyValue;
+      queue.cookie = cookie;
       return 0;
     },
     _AudioQueueGetPropertySize: (args) => {

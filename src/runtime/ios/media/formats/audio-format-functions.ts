@@ -1,11 +1,11 @@
 import {
   ASBD_BYTES,
   bytesView,
+  formatListItem,
   LINEAR_PCM,
   readDescription,
   tag,
 } from "../../../audio/files/audio-file-format";
-import { formatListItem } from "../../../audio/files/stream/stream-properties";
 import type { CoreFoundationFunction } from "../../foundation/core-foundation/types";
 import type { Argument as Arguments } from "../../libc/float-words";
 import type { MediaHost } from "../objects/media-host";

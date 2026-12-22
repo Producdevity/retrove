@@ -114,3 +114,21 @@ test("player applies enabled playback rates and queues exactly one completion", 
   expect(player.prepare()).toBe(false);
   expect(player.play()).toBe(false);
 });
+test("settings that change nothing leave the voice alone", () => {
+  const { player, output, calls } = fixture();
+  player.numberOfLoops = 3;
+  player.play();
+  output.time = 10.25;
+  player.numberOfLoops = 3;
+  player.rate = 1.5;
+  player.enableRate = false;
+  player.rate = 1;
+  player.enableRate = true;
+  player.rate = 1;
+  expect(calls.length).toBe(1);
+  player.rate = 1.5;
+  expect(calls[1]?.rate).toBe(1.5);
+  player.rate = 1.5;
+  player.enableRate = true;
+  expect(calls.length).toBe(2);
+});
