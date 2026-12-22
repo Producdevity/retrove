@@ -10,6 +10,9 @@ const USERS: readonly string[] = [
   "_AudioConverterNew",
   "_ExtAudioFileOpenURL",
 ];
+/** It leaves most formats to the browser, but no browser knows CAF files. */
+const PLAYER = "_OBJC_CLASS_$_AVAudioPlayer";
+const CAF_FILE = /\.caff?$/i;
 
 const idle: MpegAudio[] = [];
 let retryAt = 0;
@@ -28,9 +31,15 @@ export async function acquire(): Promise<MpegAudio | undefined> {
 export function release(module: MpegAudio): void {
   if (idle.length < MAX_IDLE) idle.push(module);
 }
-/** Starts the download for an app that imports a function which needs it. */
-export async function prepareDecoder(imports: readonly { readonly name: string }[]): Promise<void> {
-  if (!imports.some(({ name }) => USERS.includes(name))) return;
+/** Starts the download for an app whose imports and files show that it needs a decoder. */
+export async function prepareDecoder(
+  imports: readonly { readonly name: string }[],
+  files: Iterable<string>,
+): Promise<void> {
+  const needed =
+    imports.some(({ name }) => USERS.includes(name)) ||
+    (imports.some(({ name }) => name === PLAYER) && [...files].some((path) => CAF_FILE.test(path)));
+  if (!needed) return;
   const module = await acquire();
   if (module) release(module);
 }

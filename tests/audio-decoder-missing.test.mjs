@@ -13,8 +13,9 @@ afterEach(() => vi.useRealTimers());
 
 test('without the decoder module, games get errors at once and a later attempt loads it again', async () => {
   vi.useFakeTimers({toFake:['performance']});
-  await prepareDecoder([{name:'_malloc'},{name:'_AudioFileOpenURL'}]); expect(loads.count).toBe(0);
-  await prepareDecoder([{name:'_malloc'},{name:'_AudioQueueNewOutput'}]); expect(loads.count).toBe(1);
+  await prepareDecoder([{name:'_malloc'},{name:'_AudioFileOpenURL'}],['Payload/a.caf']); expect(loads.count).toBe(0);
+  await prepareDecoder([{name:'_OBJC_CLASS_$_AVAudioPlayer'}],['Payload/a.mp3','Payload/caf']); expect(loads.count).toBe(0);
+  await prepareDecoder([{name:'_malloc'},{name:'_AudioQueueNewOutput'}],[]); expect(loads.count).toBe(1);
   const memory = new Uint8Array(4096), view = new DataView(memory.buffer), cpu = {read:(p,n) => memory.slice(p,p + n),write:(p,v) => memory.set(v,p)}, heap = {alloc:() => 0,zero:() => 0,free() {}};
   const format = (at,words) => { view.setFloat64(at,44100,true); words.forEach((word,i) => write32(cpu,at + 8 + i * 4,word)); };
   format(64,[tag('.mp3'),0,0,1152,0,2,0]); format(128,[tag('lpcm'),12,4,1,4,2,16]); write32(cpu,16,5); write32(cpu,20,5);
@@ -25,4 +26,5 @@ test('without the decoder module, games get errors at once and a later attempt l
   vi.advanceTimersByTime(2_000); expect(await create()).toBe(tag('fmt?')); expect(loads.count).toBe(2);
   const bytes = await fixture('stereo.mp3'), file = await inspectAudioFile(async (at,n) => bytes.subarray(at,at + n),bytes.length);
   expect(file.count).toBe(36); expect(await sampleReader(file)).toBeUndefined(); expect(loads.count).toBe(2);
+  vi.advanceTimersByTime(31_000); await prepareDecoder([{name:'_OBJC_CLASS_$_AVAudioPlayer'}],['Payload/a.mp3','Payload/Music.CAF']); expect(loads.count).toBe(3);
 });

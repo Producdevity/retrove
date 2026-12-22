@@ -48,22 +48,22 @@ export class PlayerTransport {
   }
   set rate(value: number) {
     if (Number.isFinite(value))
-      this.change(() => {
-        this.speed = Math.max(PlaybackRate.Minimum, Math.min(PlaybackRate.Maximum, value));
-      });
+      this.changeRate(
+        Math.max(PlaybackRate.Minimum, Math.min(PlaybackRate.Maximum, value)),
+        this.rateEnabled,
+      );
   }
   get enableRate(): boolean {
     return this.rateEnabled;
   }
   set enableRate(value: boolean) {
-    this.change(() => {
-      this.rateEnabled = value;
-    });
+    this.changeRate(this.speed, value);
   }
   get numberOfLoops(): number {
     return this.loops;
   }
   set numberOfLoops(value: number) {
+    if (value === this.loops) return;
     this.change(() => {
       this.loops = value | 0;
       this.loopsRemaining = this.loops;
@@ -141,6 +141,15 @@ export class PlayerTransport {
   }
   private elapsed(): number {
     return Math.max(0, this.output.time - this.startedAt) * this.effectiveRate();
+  }
+  /** Only a rate that sounds different needs a new voice. */
+  private changeRate(speed: number, enabled: boolean): void {
+    const update = (): void => {
+      this.speed = speed;
+      this.rateEnabled = enabled;
+    };
+    if ((enabled ? speed : 1) === this.effectiveRate()) update();
+    else this.change(update);
   }
   private change(update: () => void): void {
     const playing = this.playing;

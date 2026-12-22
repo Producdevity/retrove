@@ -109,6 +109,12 @@ function parameterImports(context: QueueContext): Record<string, QueueImport> {
   };
 }
 
+/** Whether a queue that is to be disposed of has no more to play, or only a tail nobody will hear. */
+function done(queue: AudioQueue, audio: AudioContextSource): boolean {
+  const plays = queue.started && !queue.offline && audio()?.state === "running";
+  return drained(queue) || (!queue.active.size && !plays);
+}
+
 /** Queues what the decoder still holds; the next buffer starts a new stream. */
 function endStream(queue: AudioQueue): void {
   if (queue.packets) queue.items.push(...queue.packets.finish());
@@ -158,7 +164,7 @@ function transportImports(
     }),
     _AudioQueueDispose: withQueue((queue, args) => {
       if (!args(1)) endStream(queue);
-      if (!args(1) && !drained(queue)) {
+      if (!args(1) && !done(queue, audio)) {
         queue.disposing = true;
         queue.stopping = true;
         return 0;
@@ -197,7 +203,7 @@ export function audioQueues(
   };
   async function service(queue: AudioQueue): Promise<void> {
     for (const item of queue.ended.splice(0)) await recycled(callGuest, queue, item);
-    if (queue.disposing && drained(queue)) return dispose(queue);
+    if (queue.disposing && done(queue, audio)) return dispose(queue);
     if (queue.stopping && drained(queue) && queue.started) {
       queue.started = false;
       resetClock(queue, undefined);

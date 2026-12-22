@@ -1,9 +1,13 @@
-import type { StreamedSound } from "./streamed-sound";
+import type { SoundPart, StreamedSound } from "./streamed-sound";
 
-/** Chunks that wait to play, enough for a page that is busy or in the background. */
-const CHUNKS_AHEAD = 4;
-/** How far ahead of the audio clock a chunk is scheduled at the latest. */
+/** Parts that play or wait to, enough for a page that is busy or in the background. */
+const PARTS_AHEAD = 4;
+/** How far ahead of the audio clock a part is scheduled at the latest. */
 const SCHEDULE_SECONDS = 0.01;
+/** With this much to play the page gets a turn before the next part is decoded. */
+const ENOUGH_SECONDS = 0.5;
+
+const pageTurn = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 export interface StreamPlace {
   /** Clock time at which the sound is at `offset` seconds. */
@@ -35,11 +39,11 @@ export class StreamedVoice {
     this.#frame = Math.min(length, Math.round(place.offset * sampleRate)) % length;
     this.#left = Math.round(place.seconds * sampleRate);
     this.#time = place.when;
-    const opening = sound.ready(this.#frame);
-    if (opening) {
+    const first = sound.ready(this.#frame);
+    if (first) {
       // A start as late as that is not heard, but a missing attack is.
       this.#time = Math.max(place.when, this.#earliest);
-      this.#schedule(opening);
+      this.#schedule(first);
     }
     // Not at once, because the caller has yet to learn about this voice.
     void Promise.resolve().then(() => this.fill());
@@ -50,14 +54,22 @@ export class StreamedVoice {
     const { currentTime } = this.context;
     return currentTime ? currentTime + SCHEDULE_SECONDS : 0;
   }
-  /** Decodes and schedules chunks until enough wait. */
+  get #wanting(): boolean {
+    return !this.#stopped && this.#left > 0 && this.#sources.size < PARTS_AHEAD;
+  }
+  /** Decodes and schedules parts until enough wait. */
   async fill(): Promise<void> {
     if (this.#filling) return;
     this.#filling = true;
     try {
-      while (!this.#stopped && this.#left > 0 && this.#sources.size < CHUNKS_AHEAD) {
-        const buffer = this.sound.ready(this.#frame) ?? (await this.sound.chunk(this.#frame));
-        if (!this.#stopped) this.#schedule(buffer);
+      while (this.#wanting) {
+        this.#skipMissed();
+        const part =
+          this.sound.ready(this.#frame) ??
+          (await this.sound.part(this.#frame, () => !this.#stopped));
+        if (part && !this.#stopped && this.#left > 0) this.#schedule(part);
+        if (this.#wanting && this.#time > this.context.currentTime + ENOUGH_SECONDS)
+          await pageTurn();
       }
     } catch {
       // Nothing more can be read, so what is scheduled ends the sound.
@@ -77,21 +89,29 @@ export class StreamedVoice {
     this.#sources.clear();
   }
 
-  /**
-   * Schedules the next chunk. Sources start and stop on whole frames of the output, each at the
-   * offset that this time has in it, so that chunks join without a gap whatever the rates are.
-   */
-  #schedule(buffer: AudioBuffer): void {
-    const { context, sound, place } = this,
-      frames = Math.min(sound.chunkFrames(this.#frame), this.#left),
-      begin = this.#time,
-      end = begin + frames / sound.sampleRate / place.rate;
-    this.#frame = (this.#frame + frames) % sound.length;
+  /** Moves past what should have played already, after the page stood still for long. */
+  #skipMissed(): void {
+    const { sound, place } = this,
+      speed = sound.sampleRate * place.rate,
+      missed = Math.floor((this.#earliest - this.#time) * speed);
+    if (missed > 0) this.#advance(Math.min(missed, this.#left));
+  }
+  #advance(frames: number): void {
+    this.#frame = (this.#frame + frames) % this.sound.length;
     this.#left -= frames;
-    this.#time = end;
-    const grid = (time: number) => Math.ceil(time * context.sampleRate) / context.sampleRate,
-      start = grid(Math.max(begin, this.#earliest)),
-      stop = grid(end);
+    this.#time += frames / this.sound.sampleRate / this.place.rate;
+  }
+  /**
+   * Schedules the rest of a part. It ends at the very time the next one starts, which browsers
+   * place between two frames of the output; an offset between two frames they would round.
+   */
+  #schedule({ start: partStart, frames, buffer }: SoundPart): void {
+    const { context, sound, place } = this,
+      within = this.#frame - partStart,
+      begin = this.#time;
+    this.#advance(Math.min(frames - within, this.#left));
+    const start = Math.max(begin, this.#earliest),
+      stop = this.#time;
     if (start >= stop) return;
     const source = context.createBufferSource();
     source.buffer = buffer;
@@ -103,9 +123,9 @@ export class StreamedVoice {
       if (this.#left > 0) void this.fill();
       else this.#finish();
     };
-    this.#sources.add(source);
-    source.start(start, (start - begin) * place.rate);
+    source.start(start, within / sound.sampleRate + (start - begin) * place.rate);
     source.stop(stop);
+    this.#sources.add(source);
   }
   #finish(): void {
     if (this.#stopped || this.#filling || this.#left > 0 || this.#sources.size) return;

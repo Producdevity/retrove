@@ -110,3 +110,16 @@ test('a stopping queue plays what its decoder still holds before it stops', asyn
   x.nodes[0].node.onended(); await x.audio.pump(); assert.deepEqual(x.returned,[buffer]); assert.notEqual(x.call('Flush',x.queue),-66682,'the queue is still there');
   x.nodes[1].node.onended(); await x.audio.pump(); assert.equal(x.call('Flush',x.queue),-66682);
 });
+
+for (const name of ['stereo.mp3','he.aac']) test(`a queue of ${name} that plays no more is disposed of without its tail`, async () => {
+  const gone = x => x.call('Flush',x.queue) === -66682, played = async options => {
+    const x = await open(name,options); x.enqueue((await packetsOf(name)).slice(0,4)); x.call('Start',x.queue,0); if (options.offline) { await x.render(1 << 15); return x; }
+    await x.audio.pump(); x.nodes[0].node.onended(); await x.audio.pump(); assert.equal(x.returned.length,1); return x;
+  };
+  const paused = await played({offline:false}); paused.call('Pause',paused.queue); assert.equal(paused.call('Dispose',paused.queue,0),0); assert.ok(gone(paused));
+  const silent = await played({offline:false}); silent.context.state = 'suspended'; silent.call('Dispose',silent.queue,0); assert.ok(gone(silent));
+  const offline = await played({offline:true}); offline.call('Dispose',offline.queue,0); assert.ok(gone(offline));
+  // One that runs plays its tail first, unless it is paused before that has ended.
+  const running = await played({offline:false}); running.call('Dispose',running.queue,0); assert.ok(!gone(running)); running.context.currentTime = .1; await running.audio.pump(); assert.equal(running.nodes.length,2); running.call('Pause',running.queue); await running.audio.pump(); assert.ok(gone(running));
+  const waiting = await open(name,{offline:false}); waiting.enqueue((await packetsOf(name)).slice(0,4)); waiting.call('Dispose',waiting.queue,0); assert.ok(!gone(waiting),'its buffer has yet to play'); waiting.close();
+});

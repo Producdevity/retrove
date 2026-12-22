@@ -1,13 +1,14 @@
 import type { SampleReader } from "../files/sample-reader";
 
 /** Seconds of sound decoded at a time. */
-export const CHUNK_SECONDS = 2;
-/** Frames after a chunk that interpolation at its end looks at. */
+const PART_SECONDS = 2;
+/** Frames after a part that interpolation at its end looks at. */
 const GUARD_FRAMES = 8;
-/** Chunks kept for the level meters: those that play, wait, or have just played. */
-const KEPT_CHUNKS = 6;
+/** Decoded parts to keep, for the level meters and for voices that start again where one was. */
+const KEPT_PARTS = 6;
 
-interface Chunk {
+/** The sound from frame `start` on. The buffer goes on for a few frames after `frames`. */
+export interface SoundPart {
   readonly start: number;
   readonly frames: number;
   readonly buffer: AudioBuffer;
@@ -18,9 +19,10 @@ export class StreamedSound {
   readonly length: number;
   readonly sampleRate: number;
   readonly numberOfChannels: number;
-  #chunks: Chunk[] = [];
   /** The start, which stays decoded so that playing and looping begin at once. */
-  #opening: Chunk | undefined;
+  #opening: SoundPart | undefined;
+  /** Other parts by where they start, the one used last at the end. */
+  readonly #parts = new Map<number, SoundPart>();
   #last: Promise<unknown> = Promise.resolve();
 
   private constructor(
@@ -40,28 +42,44 @@ export class StreamedSound {
   get duration(): number {
     return this.length / this.sampleRate;
   }
-  get #chunkFrames(): number {
-    return Math.round(CHUNK_SECONDS * this.sampleRate);
+  get #partFrames(): number {
+    return Math.round(PART_SECONDS * this.sampleRate);
   }
-  /** Frames from `start` to where the next chunk begins. */
-  chunkFrames(start: number): number {
-    return Math.min(this.#chunkFrames, this.length - start);
+  #partStart(frame: number): number {
+    return frame - (frame % this.#partFrames);
   }
-  /** The chunk at `start`, if it can play without waiting for the decoder. */
-  ready(start: number): AudioBuffer | undefined {
-    return start === 0 ? this.#opening?.buffer : undefined;
+  /** The part that holds `frame`, if it is decoded. */
+  ready(frame: number): SoundPart | undefined {
+    const start = this.#partStart(frame),
+      part = this.#parts.get(start);
+    if (!start) return this.#opening;
+    if (part) this.#keep(part);
+    return part;
   }
-  /** Decodes the chunk at `start`. Reads follow each other, because the decoder has one place. */
-  async chunk(start: number): Promise<AudioBuffer> {
-    const task = this.#last.then(() => this.#decode(start));
+  /**
+   * The part that holds `frame`. Reads follow each other, because the decoder has one place; one
+   * that is no longer `wanted` when its turn comes is left out.
+   */
+  async part(frame: number, wanted: () => boolean): Promise<SoundPart | undefined> {
+    const task = this.#last.then(async () => {
+      const ready = this.ready(frame);
+      if (ready || !wanted()) return ready;
+      const part = await this.#decode(this.#partStart(frame));
+      this.#keep(part);
+      return part;
+    });
     this.#last = task.catch(() => undefined);
-    const chunk = await task;
-    this.#chunks = [...this.#chunks, chunk].slice(-KEPT_CHUNKS);
-    return chunk.buffer;
+    return task;
   }
-  async #decode(start: number): Promise<Chunk> {
+  #keep(part: SoundPart): void {
+    this.#parts.delete(part.start);
+    this.#parts.set(part.start, part);
+    const [oldest] = this.#parts.keys();
+    if (this.#parts.size > KEPT_PARTS && oldest !== undefined) this.#parts.delete(oldest);
+  }
+  async #decode(start: number): Promise<SoundPart> {
     const { numberOfChannels: channels, sampleRate } = this,
-      frames = this.chunkFrames(start),
+      frames = Math.min(this.#partFrames, this.length - start),
       buffer = this.context.createBuffer(channels, frames + GUARD_FRAMES, sampleRate),
       following = Math.min(GUARD_FRAMES, this.length - start - frames),
       samples = await this.reader.read(start, frames + following);
@@ -78,17 +96,14 @@ export class StreamedSound {
 
   /** The samples of a channel between two frames, as far as they are still decoded. */
   samples(channel: number, from: number, to: number): Float32Array {
-    const chunk = [this.#opening, ...this.#chunks].find(
-      (each) => each && to > each.start && to <= each.start + each.frames,
-    );
-    if (!chunk) return new Float32Array();
-    return chunk.buffer
-      .getChannelData(channel)
-      .subarray(Math.max(0, from - chunk.start), to - chunk.start);
+    const start = this.#partStart(to - 1),
+      part = start ? this.#parts.get(start) : this.#opening;
+    if (!part) return new Float32Array();
+    return part.buffer.getChannelData(channel).subarray(Math.max(0, from - start), to - start);
   }
   close(): void {
     this.reader.close();
-    this.#chunks = [];
+    this.#parts.clear();
   }
 }
 
