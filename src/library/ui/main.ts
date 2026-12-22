@@ -9,12 +9,14 @@ import { CrashOffers } from "../../diagnostics/crash/offers";
 import { libraryJournal } from "../../diagnostics/journal";
 import { DiagnosticOperation, failedOperation, observed } from "../../diagnostics/operations";
 import { element } from "../../ui/dom";
+import { GlassIntensity } from "../../ui/glass/intensity";
 import { browserLibrary } from "../browser";
 import { connectCompatibility } from "./api/compatibility";
 import { ApiExplorer } from "./api/explorer";
 import { appDetails } from "./details";
 import { Dock } from "./dock";
 import { Drawer } from "./drawer";
+import { connectGlass } from "./glass-control";
 import { connectCrashNotice } from "./crash-notice";
 import { connectImport } from "./import";
 import { connectInstall } from "./install";
@@ -26,6 +28,7 @@ import { checkDeviceReserve } from "../../runtime/memory/device-budget";
 import { checkDeviceTouch } from "../../runtime/memory/touch-check";
 
 initializeAppearance();
+const glass = new GlassIntensity();
 element("build-id", HTMLSpanElement).textContent = `Build ${BUILD_ID}`;
 libraryJournal.record(DiagnosticOperation.Session, {
   build: String(import.meta.env.VITE_RETROVE_REVISION),
@@ -51,6 +54,7 @@ const launch = (app: InstalledApplication): void => {
   // Replacing keeps no history entry, so a back swipe cannot close the running game.
   location.replace(`/player.html?app=${encodeURIComponent(app.id)}`);
 };
+connectGlass(glass, failure);
 const explorer = new ApiExplorer();
 const compatibility = connectCompatibility(library, explorer, failure);
 const storage = connectSettings(failure, management, () => refresh(), explorer, offers);
@@ -74,7 +78,7 @@ if (
   !(selection instanceof HTMLElement)
 )
   throw new Error("Missing navigation interface.");
-const dock = new Dock({ sidebar, nav });
+const dock = new Dock({ sidebar, nav }, glass);
 const navigate = connectNavigation(new TabBar(nav, selection, () => dock.lens), {
   [Page.Activity]: connectActivity(offers),
   [Page.Settings]: showStorage,

@@ -90,18 +90,8 @@
   z-index: 19;
 }
 @media (prefers-reduced-transparency: reduce) {
-  .glass,
-  .glass[data-glass="webgl"] {
-    background: var(--glass-thick);
-    -webkit-backdrop-filter: blur(40px);
-    backdrop-filter: blur(40px);
-  }
-  .glass.tinted,
-  .glass.tinted[data-glass="webgl"] {
+  .glass.tinted {
     background: var(--tint);
-  }
-  .glass-layer {
-    display: none;
   }
 }
 @media (prefers-contrast: more) {
