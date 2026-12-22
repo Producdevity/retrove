@@ -1,3 +1,4 @@
+import type { Controllers } from "../gamecontroller/controllers";
 import type { TouchUIKit } from "../uikit/touch/touch";
 import type { CoreFoundation } from "../foundation/corefoundation";
 import type { foundation } from "../foundation/foundation";
@@ -29,6 +30,8 @@ export interface LateBindings {
   /** The canvas a view draws into by itself, set once an app uses such a view. */
   viewSurfaces?: (view: number) => HTMLElement | undefined;
   graphics?: GlInvoke;
+  /** The game controllers the main run loop reads. */
+  controllers?: Pick<Controllers, "start" | "pump" | "pumpNested" | "close">;
 }
 export interface LateServices {
   readonly bindings: LateBindings;
