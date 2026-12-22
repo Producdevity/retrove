@@ -89,6 +89,7 @@ export interface TouchParams {
   copyBlock: (block: number) => Promise<number>;
   releaseBlock: (block: number) => Promise<void>;
   movieVideo?: ((view: number) => HTMLElement | null | undefined) | undefined;
+  viewSurface?: ((view: number) => HTMLElement | undefined) | undefined;
   glPresented?: (() => boolean) | undefined;
 }
 

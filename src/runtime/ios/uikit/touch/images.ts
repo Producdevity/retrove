@@ -141,6 +141,7 @@ export function installImages(ctx: TouchContext): void {
     displayBounds: geo.displayBounds,
     clip: geo.clip,
     movieVideo: ctx.movieVideo,
+    viewSurface: ctx.viewSurface,
     uiColor: (pointer: number) => services.uiColors.peek()?.rgba(pointer),
     uiPattern: (pointer: number) => services.uiColors.peek()?.patterns.get(pointer),
     glLayer: (pointer: number) => !!lookup(read(pointer), "setDrawableProperties:"),

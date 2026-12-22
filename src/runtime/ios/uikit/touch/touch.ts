@@ -10,6 +10,7 @@ import { installGestures } from "../gesture/bindings";
 import type { UIImages } from "../image/uikit-images";
 import { installImages } from "./images";
 import { describeScene } from "./scene";
+import type { Fonts } from "../fonts";
 import { createServices, createTouchState, classPointer, NO_ARGUMENTS } from "./context";
 import type { TouchBase, TouchContext, TouchParams, UiContext } from "./context";
 import { installConversions } from "./conversions";
@@ -86,6 +87,7 @@ export interface TouchUIKit {
   readonly images: UIImages;
   readonly colors: ReturnType<UiContext["services"]["uiColors"]["get"]>;
   readonly screenScale: number;
+  readonly fonts: Fonts;
   readonly webViews: ReturnType<UiContext["services"]["webViews"]["get"]>;
   readonly drawableGeometry: TouchContext["geo"]["drawableGeometry"];
   readonly snapshot: () => unknown;
@@ -161,6 +163,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
     images: services.imageViews.get(),
     colors: services.uiColors.get(),
     screenScale: ctx.phoneScreen.scale,
+    fonts: services.textViews.get().text.fonts,
     webViews: services.webViews.get(),
     drawableGeometry: ctx.geo.drawableGeometry,
     snapshot: () => ({

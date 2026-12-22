@@ -26,6 +26,8 @@ export interface LateBindings {
   movies?: MoviePlayers;
   /** The video element an AVPlayerLayer shows, for the compositor to place. */
   layerVideos?: (layer: number) => HTMLElement | undefined;
+  /** The canvas a view draws into by itself, set once an app uses such a view. */
+  viewSurfaces?: (view: number) => HTMLElement | undefined;
   graphics?: GlInvoke;
 }
 export interface LateServices {

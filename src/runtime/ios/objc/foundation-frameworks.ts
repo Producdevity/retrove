@@ -50,6 +50,7 @@ function installInput(core: ObjcCore, application: Application): TouchUIKit {
     screen: application.profile.screen,
     movieVideo: (view: number) =>
       late.movies().videoForView(view) ?? late.bindings.layerVideos?.(view),
+    viewSurface: (view: number) => late.bindings.viewSurfaces?.(view),
     currentThread: ownership.threadId,
     sendStructure: structureSender(core),
     callBlock: (block, args) =>

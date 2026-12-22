@@ -18,6 +18,7 @@ import {
   type Placement,
 } from "./image-placement";
 import type { ImagesHost, ImageViewData } from "./image-types";
+import { ViewSurfaces } from "./view-surfaces";
 
 const NODE_STYLE =
   "position:absolute;pointer-events:none;background:transparent;transform-origin:0 0";
@@ -27,6 +28,7 @@ export class ImageCompositor {
   readonly nodes = new Map<number, HTMLCanvasElement>();
   readonly #placements = new PlacementCache<Placement>();
   readonly #styles = new StyleCache();
+  readonly #surfaces = new ViewSurfaces(() => this.host.mediaHost, this.#styles);
 
   constructor(
     private readonly host: ImagesHost,
@@ -36,6 +38,7 @@ export class ImageCompositor {
 
   close(): void {
     for (const node of this.nodes.values()) node.remove();
+    this.#surfaces.close();
     this.nodes.clear();
     this.store.images.clear();
     this.#placements.clear();
@@ -43,6 +46,7 @@ export class ImageCompositor {
   removeView(view: number): void {
     this.nodes.get(view)?.remove();
     this.nodes.delete(view);
+    this.#surfaces.remove(view);
     this.#placements.forget(view);
   }
 
@@ -61,6 +65,7 @@ export class ImageCompositor {
       });
     }
     hideStaleMovies(media, pass.placed);
+    this.#surfaces.removeStale();
     const graphics = media.querySelector<HTMLCanvasElement>("canvas[data-graphics]");
     if (graphics) graphics.style.zIndex = pass.glOrder ? String(pass.glOrder) : "";
     for (const [view, node] of this.nodes) {
@@ -117,6 +122,9 @@ export class ImageCompositor {
     const video = host.movieVideo?.(view);
     if (video && vw > 0 && vh > 0)
       placeVideo(pass, video, view, state, here, host.clip?.(view) ?? "none");
+    const surface = host.viewSurface?.(view);
+    if (surface && vw > 0 && vh > 0)
+      this.#surfaces.place(pass, surface, view, state, here, host.clip?.(view) ?? "none");
     // GL content sits in the view order at its EAGL layer, so views behind it stay behind the game.
     if (state.layer && host.glLayer?.(state.layer)) pass.glOrder = pass.order++;
     if (state.layer) await this.#visit(pass, state.layer, here);

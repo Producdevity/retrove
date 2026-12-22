@@ -159,6 +159,8 @@ export interface ImagesHost extends Pick<
   uiPattern?(color: number): number | undefined;
   glLayer?(layer: number): boolean;
   movieVideo?: ((view: number) => HTMLElement | null | undefined) | undefined;
+  /** A canvas the view draws into by itself, shown above its background and below its subviews. */
+  viewSurface?: ((view: number) => HTMLElement | undefined) | undefined;
 }
 
 export function context2d(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
