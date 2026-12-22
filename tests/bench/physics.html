@@ -1,0 +1,75 @@
+<!doctype html>
+<!-- Measures SpriteKit's physics. Run `npx vp dev` and open http://127.0.0.1:8088/tests/bench/physics.html -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Physics benchmark</title>
+<style>
+  body { font: 16px system-ui; margin: 2rem; }
+  td, th { padding: 0.2rem 1rem 0.2rem 0; text-align: right; font-variant-numeric: tabular-nums; }
+</style>
+<h1>Physics benchmark</h1>
+<p>Boxes and balls fall into a pile, 600 frames of 1/60 s. Times are milliseconds for each frame,
+  with the exchange of positions, velocities and contacts between the engine and the nodes.</p>
+<table><thead><tr><th>Bodies<th>Mean<th>95 %<th>Slowest<th>Awake at the end<th>Contacts told</thead><tbody></tbody></table>
+<p id="state">Running…</p>
+<script type="module">
+  import { NodeState, newContent } from "/src/runtime/ios/spritekit/nodes/node-state.ts";
+  import { BodyState } from "/src/runtime/ios/spritekit/physics/body.ts";
+  import { createEngineWorld } from "/src/runtime/ios/spritekit/physics/engine.ts";
+  import { Simulation } from "/src/runtime/ios/spritekit/physics/simulation.ts";
+
+  const FRAMES = 600, WIDTH = 1024, SIZE = 20;
+  const quiet = { entered() {}, left() {}, parted() {} };
+  let made = 0;
+  function place(scene, x, y, shapes, traits = {}) {
+    const node = new NodeState(++made, undefined), body = new BodyState(made);
+    Object.assign(node, { x, y, parent: scene, body });
+    scene.children.push(node);
+    body.setShapes(shapes);
+    Object.assign(body.traits, traits);
+    body.node = node;
+    return body;
+  }
+  function square(half) {
+    return { kind: "polygon", points: [[-half, -half], [half, -half], [half, half], [-half, half]] };
+  }
+  async function measure(count) {
+    const scene = new NodeState(++made, newContent("scene")), simulation = new Simulation(await createEngineWorld(), quiet);
+    const bodies = [place(scene, 0, 0, [{ kind: "edges", points: [[0, 0], [WIDTH, 0], [WIDTH, 9000], [0, 9000]], closed: true }], { contact: 0xffffffff })];
+    const columns = Math.floor(WIDTH / (SIZE * 1.5));
+    for (let index = 0; index < count; index++)
+      bodies.push(place(scene, SIZE + (index % columns) * SIZE * 1.5 + index % 7, 40 + Math.floor(index / columns) * SIZE * 1.5,
+        [index % 2 ? square(SIZE / 2) : { kind: "circle", center: [0, 0], radius: SIZE / 2 }]));
+    const times = [];
+    let told = 0;
+    const started = performance.now();
+    for (let frame = 0; frame < FRAMES; frame++) {
+      const before = performance.now();
+      simulation.follow(bodies, scene, []);
+      simulation.step(2, 0, -9.8);
+      told += simulation.contacts.take().length;
+      times.push(performance.now() - before);
+    }
+    const mean = (performance.now() - started) / FRAMES;
+    times.sort((a, b) => a - b);
+    const awake = bodies.filter(body => body.traits.dynamic && !body.resting).length;
+    if (bodies.some(({ node }) => !(node.y > -SIZE))) throw new Error("A body fell through the floor");
+    simulation.close();
+    return { count, mean, high: times[Math.floor(FRAMES * 0.95)], slowest: times.at(-1), awake, told };
+  }
+  const results = [];
+  try {
+    await measure(100); // Lets the browser compile first.
+    for (const count of [100, 300, 500, 1000]) {
+      const result = await measure(count);
+      results.push(result);
+      const row = document.querySelector("tbody").insertRow();
+      for (const value of [result.count, result.mean.toFixed(3), result.high.toFixed(3), result.slowest.toFixed(3), result.awake, result.told]) row.insertCell().textContent = value;
+      await new Promise(requestAnimationFrame);
+    }
+    document.querySelector("#state").textContent = "Done";
+  } catch (error) {
+    document.querySelector("#state").textContent = String(error);
+  }
+  globalThis.results = results;
+</script>

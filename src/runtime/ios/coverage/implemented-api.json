@@ -1598,7 +1598,7 @@
     },
     "SKNode": {
       "parent": "UIResponder",
-      "instance": "actionForKey: addChild: alpha calculateAccumulatedFrame childNodeWithName: children containsPoint: convertPoint:fromNode: convertPoint:toNode: copyWithZone: dealloc encodeWithCoder: enumerateChildNodesWithName:usingBlock: frame hasActions inParentHierarchy: initWithCoder: insertChild:atIndex: intersectsNode: isHidden isPaused isUserInteractionEnabled name nextResponder nodeAtPoint: nodesAtPoint: parent position removeActionForKey: removeAllActions removeAllChildren removeChildrenInArray: removeFromParent runAction: runAction:completion: runAction:withKey: scene setAlpha: setHidden: setName: setPaused: setPosition: setScale: setSpeed: setUserData: setUserInteractionEnabled: setXScale: setYScale: setZPosition: setZRotation: speed userData xScale yScale zPosition zRotation",
+      "instance": "actionForKey: addChild: alpha calculateAccumulatedFrame childNodeWithName: children containsPoint: convertPoint:fromNode: convertPoint:toNode: copyWithZone: dealloc encodeWithCoder: enumerateChildNodesWithName:usingBlock: frame hasActions inParentHierarchy: initWithCoder: insertChild:atIndex: intersectsNode: isHidden isPaused isUserInteractionEnabled name nextResponder nodeAtPoint: nodesAtPoint: parent physicsBody position removeActionForKey: removeAllActions removeAllChildren removeChildrenInArray: removeFromParent runAction: runAction:completion: runAction:withKey: scene setAlpha: setHidden: setName: setPaused: setPhysicsBody: setPosition: setScale: setSpeed: setUserData: setUserInteractionEnabled: setXScale: setYScale: setZPosition: setZRotation: speed userData xScale yScale zPosition zRotation",
       "class": "node"
     },
     "SKPayment": {
@@ -1614,6 +1614,51 @@
     "SKPaymentTransaction": {
       "parent": "NSObject",
       "instance": "dealloc downloads error originalTransaction payment transactionDate transactionIdentifier transactionReceipt transactionState",
+      "class": ""
+    },
+    "SKPhysicsBody": {
+      "parent": "NSObject",
+      "instance": "affectedByGravity allContactedBodies allowsRotation angularDamping angularVelocity applyAngularImpulse: applyForce: applyForce:atPoint: applyImpulse: applyImpulse:atPoint: applyTorque: area categoryBitMask collisionBitMask contactTestBitMask copyWithZone: dealloc density encodeWithCoder: friction initWithCoder: isDynamic isResting joints linearDamping mass node restitution setAffectedByGravity: setAllowsRotation: setAngularDamping: setAngularVelocity: setCategoryBitMask: setCollisionBitMask: setContactTestBitMask: setDensity: setDynamic: setFriction: setLinearDamping: setMass: setResting: setRestitution: setUsesPreciseCollisionDetection: setVelocity: usesPreciseCollisionDetection velocity",
+      "class": "bodyWithBodies: bodyWithCircleOfRadius: bodyWithCircleOfRadius:center: bodyWithEdgeChainFromPath: bodyWithEdgeFromPoint:toPoint: bodyWithEdgeLoopFromPath: bodyWithEdgeLoopFromRect: bodyWithPolygonFromPath: bodyWithRectangleOfSize: bodyWithRectangleOfSize:center:"
+    },
+    "SKPhysicsContact": {
+      "parent": "NSObject",
+      "instance": "bodyA bodyB collisionImpulse contactNormal contactPoint dealloc",
+      "class": ""
+    },
+    "SKPhysicsJoint": {
+      "parent": "NSObject",
+      "instance": "bodyA bodyB dealloc encodeWithCoder: reactionForce reactionTorque setBodyA: setBodyB:",
+      "class": ""
+    },
+    "SKPhysicsJointFixed": {
+      "parent": "SKPhysicsJoint",
+      "instance": "initWithCoder:",
+      "class": "jointWithBodyA:bodyB:anchor:"
+    },
+    "SKPhysicsJointLimit": {
+      "parent": "SKPhysicsJoint",
+      "instance": "initWithCoder: maxLength setMaxLength:",
+      "class": "jointWithBodyA:bodyB:anchorA:anchorB:"
+    },
+    "SKPhysicsJointPin": {
+      "parent": "SKPhysicsJoint",
+      "instance": "frictionTorque initWithCoder: lowerAngleLimit rotationSpeed setFrictionTorque: setLowerAngleLimit: setRotationSpeed: setShouldEnableLimits: setUpperAngleLimit: shouldEnableLimits upperAngleLimit",
+      "class": "jointWithBodyA:bodyB:anchor:"
+    },
+    "SKPhysicsJointSliding": {
+      "parent": "SKPhysicsJoint",
+      "instance": "initWithCoder: lowerDistanceLimit setLowerDistanceLimit: setShouldEnableLimits: setUpperDistanceLimit: shouldEnableLimits upperDistanceLimit",
+      "class": "jointWithBodyA:bodyB:anchor:axis:"
+    },
+    "SKPhysicsJointSpring": {
+      "parent": "SKPhysicsJoint",
+      "instance": "damping frequency initWithCoder: setDamping: setFrequency:",
+      "class": "jointWithBodyA:bodyB:anchorA:anchorB:"
+    },
+    "SKPhysicsWorld": {
+      "parent": "NSObject",
+      "instance": "addJoint: bodyAlongRayStart:end: bodyAtPoint: bodyInRect: contactDelegate dealloc encodeWithCoder: enumerateBodiesAlongRayStart:end:usingBlock: enumerateBodiesAtPoint:usingBlock: enumerateBodiesInRect:usingBlock: gravity initWithCoder: removeAllJoints removeJoint: setContactDelegate: setGravity: setSpeed: speed",
       "class": ""
     },
     "SKProduct": {
@@ -1643,7 +1688,7 @@
     },
     "SKScene": {
       "parent": "SKEffectNode",
-      "instance": "anchorPoint backgroundColor convertPointFromView: convertPointToView: didChangeSize: didEvaluateActions didMoveToView: didSimulatePhysics initWithSize: scaleMode setAnchorPoint: setBackgroundColor: setScaleMode: setSize: size update: view willMoveFromView:",
+      "instance": "anchorPoint backgroundColor convertPointFromView: convertPointToView: didChangeSize: didEvaluateActions didMoveToView: didSimulatePhysics initWithSize: physicsWorld scaleMode setAnchorPoint: setBackgroundColor: setScaleMode: setSize: size update: view willMoveFromView:",
       "class": "sceneWithSize:"
     },
     "SKShapeNode": {

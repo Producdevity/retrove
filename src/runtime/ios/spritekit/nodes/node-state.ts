@@ -5,6 +5,8 @@ import { catalogFont } from "../../uikit/font-catalog";
 import { defaultFont, type Font } from "../../uikit/fonts";
 import type { ActionRunner } from "../actions/runner";
 import { BlendMode, HALF, HorizontalAlignment, ScaleMode, VerticalAlignment } from "../constants";
+import type { BodyState } from "../physics/body";
+import type { PhysicsWorld } from "../physics/physics-world";
 import type { Raster } from "../render/rasters";
 import type { TextureState } from "../textures/store";
 import type { ViewState } from "../view/view-state";
@@ -88,6 +90,8 @@ export interface SceneContent extends EffectFields {
   anchorY: number;
   scaleMode: number;
   background: RGBA;
+  /** The retained SKPhysicsWorld, made when it is first needed. */
+  physics: PhysicsWorld | undefined;
   /** The view that presents the scene. */
   view: ViewState | undefined;
 }
@@ -171,6 +175,7 @@ export function newContent(kind: ContentKind): NodeContent {
         anchorY: 0,
         scaleMode: ScaleMode.Fill,
         background: [SCENE_GRAY, SCENE_GRAY, SCENE_GRAY, 1],
+        physics: undefined,
         view: undefined,
       };
   }
@@ -192,6 +197,8 @@ export class NodeState {
   interactive: boolean;
   /** The retained NSMutableDictionary, or nil. */
   userData = 0;
+  /** The body behind the retained SKPhysicsBody. */
+  body: BodyState | undefined;
   parent: NodeState | undefined;
   readonly children: NodeState[] = [];
   /** Actions in the order they were added. */
