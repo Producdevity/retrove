@@ -2,6 +2,7 @@ import type { GuestMemory } from "../../memory/guest-memory";
 import { read32, write32 } from "../../memory/guest-memory";
 import type { GuestArguments } from "../../ios/objc/host";
 import type { GuestCall, GuestHeap } from "../guest-host";
+import { DESCRIPTION_BYTES, describedPackets } from "../packet-descriptions";
 import {
   decodeSamples,
   pcmCodec,
@@ -10,8 +11,9 @@ import {
   FORMAT_BYTES,
 } from "./audio-queue-format";
 import { QueueStatus, recycled } from "./audio-queue-state";
+import { packetItems, type Kept } from "./audio-queue-packets";
 import { nextStartFrames } from "./audio-queue-timing";
-import type { AudioQueue } from "./audio-queue-state";
+import type { AudioQueue, QueueBuffer, QueueItem } from "./audio-queue-state";
 
 export type QueueImport = (args: GuestArguments) => number | Promise<number>;
 export interface QueueContext {
@@ -27,12 +29,13 @@ const Header = {
   Length: 8,
   Descriptions: 16,
   DescriptionsAt: 20,
+  DescriptionCount: 24,
   Size: 28,
 } as const;
 const AllocateArgument = { Capacity: 1, Count: 2, Output: 2, DescribedOutput: 3 } as const;
+const EnqueueArgument = { Count: 2, Descriptions: 3 } as const;
 const RenderArgument = { Buffer: 2, Frames: 3 } as const;
 const BUFFER_SLACK = 3;
-const DESCRIPTION_BYTES = 16;
 const WORD_BYTES = 4;
 const BYTE_BITS = 8;
 
@@ -51,7 +54,7 @@ function allocate(context: QueueContext, args: GuestArguments, described: boolea
   write32(cpu, pointer + Header.Data, data);
   write32(cpu, pointer + Header.Descriptions, count);
   write32(cpu, pointer + Header.DescriptionsAt, desc);
-  queue.buffers.set(pointer, { cap: capacity, data, desc });
+  queue.buffers.set(pointer, { cap: capacity, data, desc, descriptions: count });
   write32(cpu, output, pointer);
   return 0;
 }
@@ -66,11 +69,45 @@ export interface Placement {
 const IMMEDIATE: Placement = { trimStart: 0, trimEnd: 0, startFrame: undefined, now: undefined };
 const MAX_PADDING_SECONDS = 60;
 
-/** Queues a buffer; the audio is decoded now, so Prime has nothing left to wait for. */
+/** The packet descriptions a caller names; without any, those of the buffer count. */
+export interface PacketList {
+  readonly count: number;
+  readonly descriptions: number;
+}
+
+/** The packets of a buffer, or undefined when nothing says where they are. */
+function bufferPackets(
+  { cpu }: QueueContext,
+  pointer: number,
+  buffer: QueueBuffer,
+  given: PacketList,
+  bytes: Uint8Array,
+): Uint8Array[] | undefined {
+  if (given.count && given.descriptions)
+    return describedPackets(cpu, given.descriptions, given.count, bytes);
+  const count = read32(cpu, pointer + Header.DescriptionCount);
+  return count && buffer.desc && count <= buffer.descriptions
+    ? describedPackets(cpu, buffer.desc, count, bytes)
+    : undefined;
+}
+
+/** The items for `kept` of samples that are decoded already. */
+function sampleItem(queue: AudioQueue, p: number, decoded: Float32Array, kept: Kept): QueueItem {
+  const { channels } = queue.f,
+    samples = new Float32Array((kept.silence + kept.frames) * channels);
+  samples.set(
+    decoded.subarray(kept.start * channels, (kept.start + kept.frames) * channels),
+    kept.silence * channels,
+  );
+  return { p, frames: kept.silence + kept.frames, last: true, pos: 0, samples: () => samples };
+}
+
+/** Queues a buffer. PCM and IMA4 are decoded now, packets when they are due. */
 export function enqueueBuffer(
   context: QueueContext,
   queue: AudioQueue | undefined,
   pointer: number,
+  given: PacketList,
   placement: Placement = IMMEDIATE,
 ): number {
   const buffer = queue?.buffers.get(pointer);
@@ -79,22 +116,27 @@ export function enqueueBuffer(
   const length = read32(context.cpu, pointer + Header.Length);
   if (!length) return QueueStatus.EmptyBuffer;
   if (length > buffer.cap) return QueueStatus.Invalid;
-  const decoded = decodeSamples(queue.f, context.cpu.read(buffer.data, length), queue.ima);
-  if (!decoded?.length) return QueueStatus.Codec;
-  const { channels } = queue.f,
-    kept = decoded.length / channels - placement.trimStart - placement.trimEnd;
-  if (kept <= 0) return QueueStatus.EmptyBuffer;
+  const bytes = context.cpu.read(buffer.data, length),
+    packets = queue.packets && bufferPackets(context, pointer, buffer, given, bytes),
+    decoded = queue.packets ? null : decodeSamples(queue.f, bytes, queue.ima);
+  if (queue.packets && !packets) return QueueStatus.Invalid;
+  if (!packets && !decoded?.length) return QueueStatus.Codec;
+  const total =
+      packets && queue.packets
+        ? packets.length * queue.packets.packetFrames
+        : (decoded?.length ?? 0) / queue.f.channels,
+    frames = total - placement.trimStart - placement.trimEnd;
+  if (frames <= 0) return QueueStatus.EmptyBuffer;
   const next = nextStartFrames(queue, placement.now),
-    padding = placement.startFrame === undefined ? 0 : Math.round(placement.startFrame) - next;
-  const silence = Math.max(0, Math.min(padding, queue.f.rate * MAX_PADDING_SECONDS)),
-    samples = new Float32Array((silence + kept) * channels);
-  samples.set(
-    decoded.subarray(placement.trimStart * channels, (placement.trimStart + kept) * channels),
-    silence * channels,
-  );
-  queue.items.push({ p: pointer, samples, pos: 0 });
+    padding = placement.startFrame === undefined ? 0 : Math.round(placement.startFrame) - next,
+    silence = Math.max(0, Math.min(padding, queue.f.rate * MAX_PADDING_SECONDS)),
+    kept = { start: placement.trimStart, frames, silence };
+  if (packets && queue.packets) {
+    queue.items.push(...packetItems(queue.packets, pointer, packets, kept, queue.fresh));
+    queue.fresh = false;
+  } else if (decoded) queue.items.push(sampleItem(queue, pointer, decoded, kept));
   queue.active.add(pointer);
-  queue.clock.enqueued += silence + kept;
+  queue.clock.enqueued += silence + frames;
   return 0;
 }
 
@@ -136,10 +178,11 @@ async function offlineRender(context: QueueContext, args: GuestArguments): Promi
     wanted = frames * format.channels;
   let written = 0;
   for (let item = queue.items[0]; written < wanted && item; item = queue.items[0]) {
-    const end = Math.min(item.samples.length, item.pos + wanted - written);
+    const samples = item.samples(),
+      end = Math.min(samples.length, item.pos + wanted - written);
     while (item.pos < end)
-      codec.set(view, (written++ * format.bits) / BYTE_BITS, item.samples[item.pos++] ?? 0);
-    if (item.pos === item.samples.length) {
+      codec.set(view, (written++ * format.bits) / BYTE_BITS, samples[item.pos++] ?? 0);
+    if (item.pos === samples.length) {
       queue.items.shift();
       await recycled(callGuest, queue, item);
     }
@@ -156,7 +199,11 @@ export function bufferImports(context: QueueContext): Record<string, QueueImport
     _AudioQueueAllocateBuffer: (args) => allocate(context, args, false),
     _AudioQueueAllocateBufferWithPacketDescriptions: (args) => allocate(context, args, true),
     _AudioQueueSetOfflineRenderFormat: (args) => setOfflineFormat(context, args),
-    _AudioQueueEnqueueBuffer: (args) => enqueueBuffer(context, queues.get(args(0)), args(1)),
+    _AudioQueueEnqueueBuffer: (args) =>
+      enqueueBuffer(context, queues.get(args(0)), args(1), {
+        count: args(EnqueueArgument.Count),
+        descriptions: args(EnqueueArgument.Descriptions),
+      }),
     _AudioQueueFreeBuffer: (args) => {
       const queue = queues.get(args(0)),
         pointer = args(1);

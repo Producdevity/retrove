@@ -2,6 +2,8 @@ import type { GuestMemory } from "../../memory/guest-memory";
 import { write32 } from "../../memory/guest-memory";
 import type { GuestArguments } from "../../ios/objc/host";
 import { IMA4Decoder } from "../codecs/ima4";
+import { MPEG_FORMATS, openPacketDecoder } from "../codecs/mpeg-decoder";
+import type { PacketDecoder } from "../codecs/mpeg-decoder";
 import type { AudioContextSource, GuestCall, GuestHeap } from "../guest-host";
 import { controlImports } from "./audio-queue-control";
 import { bufferImports } from "./audio-queue-buffers";
@@ -14,6 +16,7 @@ import {
   queueFormat,
   validFormat,
 } from "./audio-queue-format";
+import type { QueueFormat } from "./audio-queue-format";
 import { newClock, pauseClock, resetClock, startClock } from "./audio-queue-timing";
 import { notifyRunning, propertyImports } from "./audio-queue-properties";
 import { discard, QueueStatus, recycled, startNode, suspend } from "./audio-queue-state";
@@ -26,18 +29,39 @@ const Argument = { Format: 0, Callback: 1, User: 2, Output: 6 } as const;
 const Parameter = { Value: 2 } as const;
 const floatBits = new DataView(new ArrayBuffer(Float32Array.BYTES_PER_ELEMENT));
 
-function newOutput(context: QueueContext, args: GuestArguments, next: () => number): number {
+function newOutput(
+  context: QueueContext,
+  args: GuestArguments,
+  next: () => number,
+): number | Promise<number> {
   const { cpu, queues } = context;
   const output = args(Argument.Output);
   if (!args(Argument.Format) || !output) return QueueStatus.Invalid;
   write32(cpu, output, 0);
   const format = queueFormat(cpu.read(args(Argument.Format), FORMAT_BYTES));
-  if (!validFormat(format) || (!pcmCodec(format) && !imaFormat(format))) return QueueStatus.Codec;
-  const id = next();
-  queues.set(id, {
+  if (!validFormat(format)) return QueueStatus.Codec;
+  const add = (packets: PacketDecoder | null): number => {
+    if (!packets && !pcmCodec(format) && !imaFormat(format)) return QueueStatus.Codec;
+    const id = next();
+    queues.set(id, newQueue(id, format, packets, args));
+    write32(cpu, output, id);
+    return 0;
+  };
+  return MPEG_FORMATS.includes(format.id) ? openPacketDecoder(format).then(add) : add(null);
+}
+
+function newQueue(
+  id: number,
+  format: QueueFormat,
+  packets: PacketDecoder | null,
+  args: GuestArguments,
+): AudioQueue {
+  return {
     id,
     f: format,
     ima: format.id === IMA4 ? new IMA4Decoder(format.channels) : null,
+    packets,
+    fresh: true,
     callback: args(Argument.Callback),
     user: args(Argument.User),
     buffers: new Map(),
@@ -57,9 +81,7 @@ function newOutput(context: QueueContext, args: GuestArguments, next: () => numb
     output: undefined,
     offline: null,
     cookie: undefined,
-  });
-  write32(cpu, output, id);
-  return 0;
+  };
 }
 
 function parameterImports(context: QueueContext): Record<string, QueueImport> {
@@ -115,6 +137,7 @@ function transportImports(
         resetClock(queue, undefined);
       } else {
         queue.stopping = true;
+        queue.fresh = true;
         if (!queue.active.size) queue.started = false;
       }
       return 0;
@@ -124,8 +147,11 @@ function transportImports(
       suspend(queue);
       return 0;
     }),
-    // The supported packet decoders have no internal delay.
-    _AudioQueueFlush: withQueue(() => 0),
+    // The decoders hold no audio back, but what is queued next does not continue this stream.
+    _AudioQueueFlush: withQueue((queue) => {
+      queue.fresh = true;
+      return 0;
+    }),
     _AudioQueueDispose: withQueue((queue, args) => {
       if (!args(1) && queue.active.size) {
         queue.disposing = true;
@@ -151,6 +177,7 @@ export function audioQueues(
   function dispose(queue: AudioQueue): void {
     queues.delete(queue.id);
     discard(queue);
+    queue.packets?.close();
     queue.output?.disconnect();
     for (const pointer of queue.buffers.keys()) heap.free(pointer);
     queue.buffers.clear();
