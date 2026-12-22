@@ -61,9 +61,9 @@ function installReadings(
     "naturalSize",
     Object.assign(
       (self: number, _args: unknown, destination: number) => {
-        const { video } = context.state(self);
-        host.write(destination, floatBits(video?.videoWidth ?? 0));
-        host.write(destination + WORD_BYTES, floatBits(video?.videoHeight ?? 0));
+        const size = context.state(self).picture?.size;
+        host.write(destination, floatBits(size?.width ?? 0));
+        host.write(destination + WORD_BYTES, floatBits(size?.height ?? 0));
       },
       { stret: true as const },
     ),

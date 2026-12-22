@@ -128,6 +128,7 @@ export function applicationMain(parts: MainLoopParts): (args: GuestArguments) =>
     let loopToken = 0,
       ended = () => {};
     try {
+      application.awake.start();
       core.late.bindings.controllers?.start();
       await launch(parts, visibility, principal, delegate);
       // The loop turns many times per frame; one guest token serves every turn's pool.
@@ -153,6 +154,7 @@ export function applicationMain(parts: MainLoopParts): (args: GuestArguments) =>
     } finally {
       ended();
       guest.heap.free(loopToken);
+      application.awake.close();
       application.lifecycle.close();
       frameworks.input.disconnect();
       core.late.bindings.controllers?.close();

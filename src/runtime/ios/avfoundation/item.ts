@@ -42,6 +42,7 @@ function createItem(host: AvHost, registry: AvRegistry, self: number, asset: num
   const media: ItemMedia = new ItemMedia({
     video: host.createVideo(),
     source: assetState.source.href(),
+    picture: assetState.source.picture(),
     resume: (needed) => host.resume.set(media, needed),
     diagnostic: (message, details) => host.note(message, details),
   });
@@ -234,8 +235,8 @@ export function installItems(host: AvHost, registry: AvRegistry): void {
     false,
     "presentationSize",
     structureMethod((self, _args, destination) => {
-      const { surface } = registry.item(self).media;
-      writeSize(host, destination, surface.videoWidth, surface.videoHeight);
+      const { size } = registry.item(self).media;
+      writeSize(host, destination, size.width, size.height);
     }),
   );
   host.method(AvClass.Item, false, "dealloc", async (self) => {

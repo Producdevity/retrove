@@ -7,6 +7,8 @@ export class Controller {
   playerIndex = PLAYER_UNSET;
   /** Unknown until the first read, so a button held since before then is no press. */
   startHeld: boolean | undefined;
+  /** The axes and buttons when the player last did something with them. */
+  readonly counted: number[] = [];
   readonly paused: HandlerSlot = { block: 0 };
   /** The newest state of the hardware, as an extended gamepad. */
   readonly values = new Float32Array(FieldCount.Extended);

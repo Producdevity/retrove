@@ -5,6 +5,7 @@ import {
   type LocalNotifications,
 } from "../uikit/application/local-notifications";
 import { installRemoteNotifications } from "../uikit/application/remote-notifications";
+import { ScreenAwake } from "../uikit/application/screen-awake";
 import { installStatusBar, type StatusBarState } from "../uikit/application/status-bar";
 import { installURLOpening, openInBrowser } from "../uikit/application/url-opening";
 import type { ObjcCore } from "./core";
@@ -18,7 +19,6 @@ const APPLICATION = "UIApplication";
 export interface ApplicationState {
   application: number;
   delegate: number;
-  idleDisabled: boolean;
   networkActivity: boolean;
   shakeToEdit: boolean;
   badge: number;
@@ -26,6 +26,7 @@ export interface ApplicationState {
 export interface Application {
   readonly state: ApplicationState;
   readonly lifecycle: ApplicationLifecycle;
+  readonly awake: ScreenAwake;
   readonly profile: AppProfile;
   readonly statusBar: StatusBarState;
   readonly notifications: LocalNotifications;
@@ -48,6 +49,13 @@ function applicationLifecycle(core: ObjcCore, state: ApplicationState): Applicat
     },
   });
 }
+function screenAwake({ options, late }: ObjcCore): ScreenAwake {
+  const page = options.mediaHost?.ownerDocument ?? globalThis.document,
+    navigator = page?.defaultView?.navigator ?? globalThis.navigator;
+  const awake = new ScreenAwake(navigator, page, options.diagnostic);
+  late.bindings.awake = awake;
+  return awake;
+}
 /** The UIApplication accessors, URL opening and the app profile's status bar. */
 export function installApplication(core: ObjcCore): Application {
   const { registry, strings, messenger, ipa } = core;
@@ -55,21 +63,21 @@ export function installApplication(core: ObjcCore): Application {
   const state: ApplicationState = {
     application: 0,
     delegate: 0,
-    idleDisabled: false,
     networkActivity: false,
     shakeToEdit: true,
     badge: 0,
   };
-  const lifecycle = applicationLifecycle(core, state);
+  const lifecycle = applicationLifecycle(core, state),
+    awake = screenAwake(core);
   method(APPLICATION, true, "sharedApplication", () => state.application);
   method(APPLICATION, false, "applicationState", () => lifecycle.state);
   method(APPLICATION, false, "delegate", () => state.delegate);
   method(APPLICATION, false, "setDelegate:", (_, args) => {
     state.delegate = args(0);
   });
-  method(APPLICATION, false, "isIdleTimerDisabled", () => Number(state.idleDisabled));
+  method(APPLICATION, false, "isIdleTimerDisabled", () => Number(awake.idleTimerDisabled));
   method(APPLICATION, false, "setIdleTimerDisabled:", (_, args) => {
-    state.idleDisabled = Boolean(args(0));
+    awake.idleTimerDisabled = Boolean(args(0));
   });
   method(APPLICATION, false, "isNetworkActivityIndicatorVisible", () =>
     Number(state.networkActivity),
@@ -99,7 +107,7 @@ export function installApplication(core: ObjcCore): Application {
     array: (values) => core.late.input().array([...values]),
     application: () => state,
   });
-  return { state, lifecycle, profile, statusBar, notifications };
+  return { state, lifecycle, awake, profile, statusBar, notifications };
 }
 export interface ApplicationServices {
   readonly later: (task: () => Promise<void>) => void;
