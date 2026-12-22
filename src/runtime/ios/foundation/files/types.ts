@@ -44,6 +44,8 @@ export interface FileManagerHost {
   readonly entries: (dictionary: number) => ReadonlyArray<readonly [number, number]>;
   readonly isKind: (self: number, className: string) => boolean;
   readonly currentLoop: () => number;
+  /** Whether something registered in these modes takes part in a run of the loop in `mode`. */
+  readonly inMode: (loop: number, registered: ReadonlySet<string>, mode: string) => boolean;
   readonly addLoopSource: (source: LoopSource) => void;
   readonly blocks: () => DispatchService;
   readonly threads?: ThreadService | undefined;

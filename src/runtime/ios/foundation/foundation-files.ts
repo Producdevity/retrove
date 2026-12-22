@@ -12,7 +12,7 @@ import { installFileCoordinators } from "./files/file-coordinator-methods";
 import { installFileWrappers } from "./files/file-wrapper-methods";
 import { HostFiles } from "./files/host-files";
 import { installMoveAndLinks } from "./files/manager-links";
-import { installFileStreams } from "./files/streams";
+import { installFileStreams } from "./files/stream-methods";
 import { installDirectoryMethods } from "./files/manager-directories";
 import { installItemMethods } from "./files/manager-items";
 import { installManagerExtras } from "./files/manager-extras";

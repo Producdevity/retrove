@@ -56,9 +56,7 @@ export class HandleActivities implements LoopSource {
   private active(loop: number, mode: string): [number, Activity][] {
     return [...this.running].filter(
       ([, activity]) =>
-        activity.loop === loop &&
-        (activity.modes.has(mode) ||
-          (mode === RunLoopMode.Default && activity.modes.has(RunLoopMode.Common))),
+        activity.loop === loop && this.files.host.inMode(loop, activity.modes, mode),
     );
   }
   waiting(loop: number, mode: string): boolean {

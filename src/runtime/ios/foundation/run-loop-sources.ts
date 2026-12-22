@@ -152,6 +152,16 @@ export class RunLoopSources {
   stop(loop: number): void {
     this.loop(loop).stopped = true;
   }
+  isStopped(loop: number): boolean {
+    return this.loop(loop).stopped;
+  }
+  /** Whether the loop was asked to stop, which the run that answers clears. */
+  takeStop(loop: number): boolean {
+    const state = this.loop(loop),
+      { stopped } = state;
+    state.stopped = false;
+    return stopped;
+  }
   wake(loop: number): void {
     this.loop(loop).woken = true;
   }
@@ -255,10 +265,7 @@ export class RunLoopSources {
     };
     if (resuming) await observers.afterWaiting(run.loop, run.mode);
     else await observers.entry(run.loop, run.mode);
-    if (state.stopped) {
-      state.stopped = false;
-      return finish(RunLoopResult.Stopped);
-    }
+    if (this.takeStop(run.loop)) return finish(RunLoopResult.Stopped);
     const handled = await this.service(run);
     if (handled && run.once) return finish(RunLoopResult.HandledSource);
     if (!this.alive(run)) return finish(RunLoopResult.Finished);

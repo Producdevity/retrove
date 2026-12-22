@@ -116,7 +116,9 @@ function installSynchronization(core: ObjcCore, input: TouchUIKit): PortRunLoops
   return installPorts({
     ...host,
     hasPendingSource: (loop, mode) =>
-      late.runLoopTurns().pending(loop, mode) || late.runLoopSources().signaled(loop, mode),
+      late.runLoopSources().isStopped(loop) ||
+      late.runLoopTurns().pending(loop, mode) ||
+      late.runLoopSources().signaled(loop, mode),
     hasRunLoopSource: (loop, mode) =>
       late.runLoopSources().has(loop, mode) || late.runLoopTurns().alive(loop, mode),
     pollSources: (loop, mode, resumed) =>
@@ -124,6 +126,7 @@ function installSynchronization(core: ObjcCore, input: TouchUIKit): PortRunLoops
         const { delivered, refreshed } = await late.runLoopTurns().poll(loop, mode);
         return delivered || (resumed && refreshed);
       }),
+    takeStop: (loop) => late.runLoopSources().takeStop(loop),
     runningMode: (loop) => late.runLoopSources().mode(loop),
     send: messenger.send,
     waitMethod,

@@ -1,11 +1,14 @@
 import type { GuestMemory } from "../../memory/guest-memory";
 import type { FoundationHost, HostResult } from "../objc/host";
+import type { RunLoopModes } from "./run-loop-modes";
 
 export interface SelectorCall {
   readonly target: number;
   readonly name: string;
   readonly arg: number;
   readonly at: number;
+  /** The run loop modes the call is made in. */
+  readonly modes: ReadonlySet<string>;
   readonly delayed?: boolean;
   /** Made with performSelector:target:argument:order:modes:, which has its own cancelling. */
   readonly ordered?: boolean;
@@ -43,6 +46,10 @@ export interface RunLoopHost {
     body: () => Promise<unknown>,
   ) => Promise<unknown>;
   readonly threadIdentity: (thread: number) => number;
+  readonly commonModes: RunLoopModes;
+  readonly text: FoundationHost["text"];
+  /** The strings of an NSArray; none for nil. */
+  readonly modeNames: (array: number) => string[];
   /** The run loop of `thread`, or of the current thread. */
   readonly runLoop: (thread?: number) => number;
 }

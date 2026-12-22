@@ -1,4 +1,5 @@
 import { doubleBits } from "../abi/scalars";
+import { RunLoopModes } from "../foundation/run-loop-modes";
 import { DISPLAY_INTERVAL_MS } from "../uikit/application/display-refresh";
 import type { ObjcCore } from "./core";
 import type { HostMethod } from "./host";
@@ -19,6 +20,9 @@ export interface DisplayLink {
 export interface DisplayLinks {
   readonly displays: Map<number, DisplayLink>;
   readonly getRunLoop: (thread?: number) => number;
+  /** The run loop of a thread that has asked for one. */
+  readonly knownRunLoop: (thread: number) => number | undefined;
+  readonly commonModes: RunLoopModes;
 }
 /** NSRunLoop instances per thread and CADisplayLink on the main run loop at 60 Hz. */
 export function installDisplayLinks(core: ObjcCore): DisplayLinks {
@@ -93,5 +97,10 @@ export function installDisplayLinks(core: ObjcCore): DisplayLinks {
     display(self).paused = Boolean(args(0));
   });
   method(DISPLAY_LINK, false, "isPaused", (self) => Number(display(self).paused));
-  return { displays, getRunLoop };
+  return {
+    displays,
+    getRunLoop,
+    knownRunLoop: (thread) => runLoops.get(thread),
+    commonModes: new RunLoopModes(),
+  };
 }

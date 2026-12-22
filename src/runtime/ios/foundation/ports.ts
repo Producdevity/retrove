@@ -9,12 +9,14 @@ const MACH_PORT_CLASS = "NSMachPort";
 const RUN_LOOP_CLASS = "NSRunLoop";
 const MILLISECONDS_PER_SECOND = 1000;
 export interface PortHost extends FoundationHost {
-  /** Whether something other than a port has work for the loop now. */
+  /** Whether something other than a port has work for the loop now, or asked it to stop. */
   hasPendingSource(loop: number, mode: string): boolean;
   /** Whether something other than a port keeps the loop alive in this mode. */
   hasRunLoopSource(loop: number, mode: string): boolean;
   /** Delivers what is ready; `resumed` when the loop has waited since the run began. */
   pollSources(loop: number, mode: string, resumed: boolean): Promise<boolean>;
+  /** Whether CFRunLoopStop was called since the last run that ended for it. */
+  takeStop(loop: number): boolean;
   /** The mode another way of running the loop has it in. */
   runningMode(loop: number): string | undefined;
   send(self: number, name: string, args?: number[]): Promise<HostResult>;
@@ -85,7 +87,7 @@ export class PortRunLoops {
   private hasSource(loop: number, mode: string): boolean {
     return this.hasPort(loop, mode) || this.host.hasRunLoopSource(loop, mode);
   }
-  /** Handles one source or waits for the date; timers fire meanwhile without ending the run. */
+  /** Handles one source, or waits for the date or a stop; timers fire without ending the run. */
   async run(
     loop: number,
     mode: number,
@@ -97,15 +99,19 @@ export class PortRunLoops {
       this.waiting.delete(loop);
       this.modes.delete(loop);
     }
-    const previous = this.modes.get(loop);
+    const previous = this.modes.get(loop),
+      entered = resumed || this.hasSource(loop, name);
+    let handled = false;
     this.modes.set(loop, name);
     try {
-      if (await this.host.pollSources(loop, name, resumed)) return 1;
+      handled = await this.host.pollSources(loop, name, resumed);
     } finally {
       if (previous === undefined) this.modes.delete(loop);
       else this.modes.set(loop, previous);
     }
-    if (!this.hasSource(loop, name)) return Number(resumed);
+    const stopped = this.host.takeStop(loop);
+    if (handled) return 1;
+    if (stopped || !this.hasSource(loop, name)) return Number(entered);
     const deadline = await runDeadline((...message) => this.host.send(...message), date);
     if (Date.now() >= deadline) return 1;
     this.modes.set(loop, name);

@@ -35,28 +35,27 @@ export interface NestedUI {
   readonly started: () => boolean;
   /** Whether a display refresh has passed since the last pump. */
   readonly ready: () => boolean;
-  /** Pumps timers, events and drawing at most twice per refresh; true when it did. */
+  /** Pumps animations, events and drawing at most twice per refresh; true when it did. */
   readonly pump: () => Promise<boolean>;
 }
 /**
- * Games that run their own loop with CFRunLoopRunInMode still get timers, delayed performs,
- * touches and UIKit drawing on the main thread: all are sources in the default and common modes.
+ * Games that run their own loop with CFRunLoopRunInMode still get touches and UIKit drawing on the
+ * main thread: both are sources in the default and common modes. Until the application is active
+ * only animations move, but a refresh still counts as a turn, as launching has sources of its own.
  */
 export function nestedUIPump(core: ObjcCore, application: Application): NestedUI {
   let nestedUIAt = -Infinity,
     nestedUIBusy = false;
+  const started = () => application.state.application !== 0;
   const pump = async (): Promise<boolean> => {
     const now = performance.now();
-    if (
-      nestedUIBusy ||
-      !application.lifecycle.active ||
-      now - nestedUIAt < DISPLAY_INTERVAL_MS * NESTED_UI_REFRESHES
-    )
+    if (nestedUIBusy || !started() || now - nestedUIAt < DISPLAY_INTERVAL_MS * NESTED_UI_REFRESHES)
       return false;
     nestedUIAt = now;
     nestedUIBusy = true;
     try {
-      await core.late.scheduler().pump();
+      await core.late.scheduler().animate();
+      if (!application.lifecycle.active) return true;
       await core.late.input().pumpAlerts();
       await core.late.input().pump();
       await core.late.bindings.controllers?.pumpNested();
@@ -66,11 +65,9 @@ export function nestedUIPump(core: ObjcCore, application: Application): NestedUI
     return true;
   };
   return {
-    started: () => application.state.application !== 0,
+    started,
     ready: () =>
-      application.lifecycle.active &&
-      !nestedUIBusy &&
-      performance.now() - nestedUIAt >= DISPLAY_INTERVAL_MS,
+      started() && !nestedUIBusy && performance.now() - nestedUIAt >= DISPLAY_INTERVAL_MS,
     pump,
   };
 }

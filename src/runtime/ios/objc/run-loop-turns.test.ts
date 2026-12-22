@@ -1,24 +1,18 @@
 import { expect, test, vi } from "vite-plus/test";
 import { LoopSources } from "../foundation/loop-sources";
 import { RunLoopMode } from "../foundation/ports";
-import type { RunLoop } from "../foundation/runloop";
 import { runLoopTurns } from "./run-loop-turns";
 
 const LOOP = 64;
 function fixture(thread: number) {
-  const state = { started: false, ready: false, due: Infinity };
-  const pumpLoop = vi.fn(async (_loop: number) => {});
-  const scheduler: RunLoop = {
-    later: () => {},
-    unscheduleTimer: async () => {},
+  const state = { started: false, ready: false, due: Infinity, performed: false };
+  const pumpLoop = vi.fn(async (_loop: number, _mode: string) => state.performed);
+  const scheduler = {
     pollThread: async () => false,
     hasThreadSource: () => false,
-    pending: () => 0,
-    timerDue: () => undefined,
-    scheduledTimers: () => [],
-    pump: async () => {},
     pumpLoop,
     nextDue: () => state.due,
+    waiting: () => state.due < Infinity,
   };
   const pump = vi.fn(async () => true);
   const turns = runLoopTurns(
@@ -29,7 +23,7 @@ function fixture(thread: number) {
 }
 
 test("the main run loop has sources once the application runs, and turns with the display", async () => {
-  const { state, turns, pump, pumpLoop } = fixture(1);
+  const { state, turns, pump } = fixture(1);
   expect(turns.alive(LOOP, RunLoopMode.Default)).toBe(false);
   state.started = true;
   expect(turns.alive(LOOP, RunLoopMode.Default)).toBe(true);
@@ -44,7 +38,18 @@ test("the main run loop has sources once the application runs, and turns with th
   });
   expect(await turns.poll(LOOP, "GameMode")).toEqual({ delivered: false, refreshed: false });
   expect(pump).toHaveBeenCalledTimes(1);
-  expect(pumpLoop).not.toHaveBeenCalled();
+});
+
+test("the main run loop fires timers and performs in every mode, before the application runs too", async () => {
+  const { state, turns, pumpLoop } = fixture(1);
+  for (const mode of [RunLoopMode.Default, "GameMode"]) {
+    state.due = 0;
+    expect(turns.alive(LOOP, mode)).toBe(true);
+    expect(turns.pending(LOOP, mode)).toBe(true);
+    state.performed = true;
+    expect((await turns.poll(LOOP, mode)).delivered).toBe(true);
+    expect(pumpLoop).toHaveBeenLastCalledWith(LOOP, mode);
+  }
 });
 
 test("another thread's run loop lives on its timers and never pumps UIKit", async () => {
@@ -57,6 +62,6 @@ test("another thread's run loop lives on its timers and never pumps UIKit", asyn
   state.due = 0;
   expect(turns.pending(LOOP, RunLoopMode.Default)).toBe(true);
   await turns.poll(LOOP, RunLoopMode.Default);
-  expect(pumpLoop).toHaveBeenCalledWith(LOOP);
+  expect(pumpLoop).toHaveBeenCalledWith(LOOP, RunLoopMode.Default);
   expect(pump).not.toHaveBeenCalled();
 });

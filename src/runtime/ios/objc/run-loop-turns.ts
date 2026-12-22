@@ -4,10 +4,14 @@ import type { RunLoop } from "../foundation/runloop";
 import type { NestedUI } from "./application-main";
 import { MAIN_THREAD } from "./object-ownership";
 
-const TIMER_MODES = new Set<string>([RunLoopMode.Default, RunLoopMode.Common]);
+/** The modes UIKit has its sources in. */
+const UI_MODES = new Set<string>([RunLoopMode.Default, RunLoopMode.Common]);
 
 interface TurnParts {
-  readonly scheduler: RunLoop;
+  readonly scheduler: Pick<
+    RunLoop,
+    "pollThread" | "hasThreadSource" | "pumpLoop" | "nextDue" | "waiting"
+  >;
   readonly sources: LoopSources;
   readonly threadId: () => number;
 }
@@ -23,26 +27,28 @@ export function runLoopTurns(
   { scheduler, sources, threadId }: TurnParts,
   nestedUI: NestedUI,
 ): RunLoopTurns {
-  const onMain = () => threadId() === MAIN_THREAD;
+  const hasUI = (mode: string) => threadId() === MAIN_THREAD && UI_MODES.has(mode);
   return {
     async poll(loop, mode) {
-      const delivered = await scheduler.pollThread(threadId(), mode);
-      let refreshed = false;
-      if (TIMER_MODES.has(mode)) {
-        if (onMain()) refreshed = await nestedUI.pump();
-        else await scheduler.pumpLoop(loop);
-      }
-      return { delivered: (await sources.pump(loop, mode)) || delivered, refreshed };
+      const polled = await scheduler.pollThread(threadId(), loop, mode);
+      const performed = await scheduler.pumpLoop(loop, mode);
+      const refreshed = hasUI(mode) && (await nestedUI.pump());
+      return { delivered: (await sources.pump(loop, mode)) || polled || performed, refreshed };
     },
     pending(loop, mode) {
-      if (scheduler.hasThreadSource(threadId(), mode) || sources.ready(loop, mode)) return true;
-      if (!TIMER_MODES.has(mode)) return false;
-      return onMain() ? nestedUI.ready() : scheduler.nextDue(loop) <= performance.now();
+      return (
+        scheduler.hasThreadSource(threadId(), loop, mode) ||
+        sources.ready(loop, mode) ||
+        scheduler.nextDue(loop, mode) <= performance.now() ||
+        (hasUI(mode) && nestedUI.ready())
+      );
     },
     alive(loop, mode) {
-      if (sources.waiting(loop, mode)) return true;
-      if (!TIMER_MODES.has(mode)) return false;
-      return (onMain() && nestedUI.started()) || scheduler.nextDue(loop) < Infinity;
+      return (
+        sources.waiting(loop, mode) ||
+        scheduler.waiting(loop, mode) ||
+        (hasUI(mode) && nestedUI.started())
+      );
     },
   };
 }

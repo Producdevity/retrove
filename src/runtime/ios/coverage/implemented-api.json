@@ -1503,7 +1503,7 @@
     },
     "NSStream": {
       "parent": "NSObject",
-      "instance": "close dealloc delegate open propertyForKey: removeFromRunLoop:forMode: retrove_deliverStreamEvent scheduleInRunLoop:forMode: setDelegate: setProperty:forKey: streamError streamStatus",
+      "instance": "close dealloc delegate open propertyForKey: removeFromRunLoop:forMode: scheduleInRunLoop:forMode: setDelegate: setProperty:forKey: streamError streamStatus",
       "class": ""
     },
     "NSString": {

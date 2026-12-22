@@ -10,12 +10,10 @@ import {
   type RunLoopQueries,
 } from "../foundation/run-loop-source-functions";
 import { allocatorDenied } from "../foundation/core-foundation/allocator";
-import { RunLoopModes } from "../foundation/run-loop-modes";
 import { runLoopObserverFunctions } from "../foundation/run-loop-observer-functions";
 import { RunLoopObservers } from "../foundation/run-loop-observers";
 import { RunLoopSources } from "../foundation/run-loop-sources";
 import { runLoopUntil } from "../foundation/run-loop-until";
-import { RunLoopTimerModes } from "../foundation/run-loop-timer-modes";
 import { foundationRunLoop, type RunLoop } from "../foundation/runloop";
 import { installAudioPlayers } from "../media/audio-player";
 import { installMusicPlayer } from "../media/music-player";
@@ -105,7 +103,7 @@ function installSources(
   nestedUI: NestedUI,
 ): { sources: RunLoopSources; observers: RunLoopObservers } {
   const { memory, ownership, messenger, guest, late, strings, registry } = core;
-  const commonModes = new RunLoopModes();
+  const { commonModes } = displays;
   const observers = new RunLoopObservers(
     {
       ...standardHost(core),
@@ -134,16 +132,6 @@ function installSources(
     pending: (loop, mode) => turns.pending(loop, mode),
     hasPort: (loop, mode) => frameworks.ports.hasPort(loop, mode) || turns.alive(loop, mode),
   }));
-  const timers = new RunLoopTimerModes({
-    commonModes,
-    timerDue: (timer) => scheduler.timerDue(timer),
-    scheduledTimers: (loop) => scheduler.scheduledTimers(loop),
-    addTimer: async (loop, timer, mode) => {
-      await messenger.send(loop, "addTimer:forMode:", [timer, mode]);
-    },
-    removeTimer: (timer) => scheduler.unscheduleTimer(timer),
-    text: strings.text,
-  });
   const queries: RunLoopQueries = {
     copyModes: async (names) => {
       const list = await messenger.send(registry.names.get("NSMutableArray") ?? 0, "array");
@@ -163,7 +151,7 @@ function installSources(
     runLoopObserverFunctions({
       sources,
       observers,
-      timers,
+      timers: scheduler.timers,
       commonModes,
       write: memory.write,
       denied: (allocator) =>
@@ -258,7 +246,7 @@ export function installRunLoopServices(
   displays: DisplayLinks,
   nestedUI: NestedUI,
 ): RunLoopServices {
-  const { registry, messenger, memory, guest, late } = core;
+  const { registry, messenger, memory, guest, late, strings } = core;
   const { audioPlayers, accelerometer, deviceOrientation } = installMedia(core, frameworks);
   const scheduler = (late.bindings.scheduler = foundationRunLoop({
     ...standardHost(core),
@@ -272,7 +260,16 @@ export function installRunLoopServices(
     threadIdentity: frameworks.foundation.threadIdentity,
     getDispatch: late.dispatch,
     runLoop: displays.getRunLoop,
+    commonModes: displays.commonModes,
+    text: strings.text,
+    modeNames: (array) => (array ? frameworks.input.items(array).map(strings.text) : []),
   }));
+  guest.threads?.onExit?.(async (thread) => {
+    const loop = displays.knownRunLoop(thread);
+    await scheduler.forget(thread, loop);
+    if (loop !== undefined) await frameworks.foundation.loopSources.forget(loop);
+    messenger.forgetThread(thread);
+  });
   const { sources: runLoopSources, observers: runLoopObservers } = installSources(
     core,
     frameworks,

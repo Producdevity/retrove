@@ -4,7 +4,7 @@ import type { RunLoopObservers } from "./run-loop-observers";
 import { OBSERVER_CONTEXT_WORDS } from "./run-loop-observers";
 import type { RunLoopModes } from "./run-loop-modes";
 import type { RunLoopSources } from "./run-loop-sources";
-import type { RunLoopTimerModes } from "./run-loop-timer-modes";
+import type { RunLoopTimers } from "./run-loop-timers";
 import { WORD_BYTES } from "../abi/scalars";
 
 type Arguments = (index: number) => number;
@@ -15,7 +15,7 @@ const WithHandler = { Block: 4 } as const;
 export interface ObserverFunctionParts {
   readonly sources: RunLoopSources;
   readonly observers: RunLoopObservers;
-  readonly timers: RunLoopTimerModes;
+  readonly timers: RunLoopTimers;
   readonly commonModes: RunLoopModes;
   readonly write: (address: number, value: number) => void;
   /** Whether an allocator argument is kCFAllocatorNull, which can never allocate an object. */
@@ -80,12 +80,14 @@ export function runLoopObserverFunctions(
       if (!commonModes.add(loop, mode)) return;
       await sources.registerCommonMode(loop, mode);
       observers.registerCommonMode(loop, mode);
+      timers.registerCommonMode(loop, mode);
     },
     _CFRunLoopPerformBlock: (a) =>
       observers.queue(a(Argument.First), a(Argument.Second), a(Argument.Third)),
-    _CFRunLoopAddTimer: (a) => timers.add(a(Argument.First), a(Argument.Second), a(Argument.Third)),
+    _CFRunLoopAddTimer: (a) =>
+      timers.add(a(Argument.First), a(Argument.Second), sources.modeName(a(Argument.Third))),
     _CFRunLoopRemoveTimer: (a) =>
-      timers.remove(a(Argument.First), a(Argument.Second), a(Argument.Third)),
+      timers.remove(a(Argument.First), a(Argument.Second), sources.modeName(a(Argument.Third))),
     _CFRunLoopContainsTimer: (a) =>
       Number(
         timers.contains(a(Argument.First), a(Argument.Second), sources.modeName(a(Argument.Third))),
