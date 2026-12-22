@@ -1,5 +1,6 @@
 import type { GuestCPU } from "../../cpu/cpu";
 import { GuestLandingPad } from "../../cxx/landing-pad";
+import { GuestWords } from "../objc/host";
 import { read32 } from "../../memory/guest-memory";
 import { registerValue, type StepResult, type WaitPoll } from "../threads/thread-types";
 import type { GuestThreads } from "../threads/threads";
@@ -148,6 +149,10 @@ export class HostCalls {
     this.#account(site, value, failed);
     if (typeof value === "object" && value !== null) {
       if (value instanceof GuestLandingPad) return { pc: value.pc, unwind: value };
+      if (value instanceof GuestWords) {
+        value.words.forEach((word, register) => this.cpu.setReg(register, word));
+        return { pc: site.lr };
+      }
       if ("exit" in value) throw new GuestExit(registerValue(value.exit));
       if ("threadExit" in value) return { done: true, value: registerValue(value.threadExit) };
       // A resumed import re-enters through its gate with r0 set to the wait's value.

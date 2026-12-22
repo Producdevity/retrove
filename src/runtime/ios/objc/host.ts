@@ -8,6 +8,10 @@ export interface GuestJump {
 export interface HostWait {
   wait(): unknown;
 }
+/** A result that fills the argument registers from r0, such as a complex double. */
+export class GuestWords {
+  constructor(readonly words: readonly number[]) {}
+}
 export type HostResult = number | bigint | void | GuestJump | HostWait | GuestLandingPad;
 export type HostMethod = (
   self: number,
