@@ -14,6 +14,15 @@ export const SkClass = {
   Effect: "SKEffectNode",
   Emitter: "SKEmitterNode",
   Keyframes: "SKKeyframeSequence",
+  Body: "SKPhysicsBody",
+  World: "SKPhysicsWorld",
+  Contact: "SKPhysicsContact",
+  Joint: "SKPhysicsJoint",
+  PinJoint: "SKPhysicsJointPin",
+  FixedJoint: "SKPhysicsJointFixed",
+  SlidingJoint: "SKPhysicsJointSliding",
+  SpringJoint: "SKPhysicsJointSpring",
+  LimitJoint: "SKPhysicsJointLimit",
 } as const;
 
 export const BlendMode = {

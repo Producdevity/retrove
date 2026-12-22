@@ -17,6 +17,8 @@ export class Presenter {
     private readonly links: FrameLinks,
     /** Runs the actions, and what else moves by itself, of a scene. */
     private readonly animate: (scene: NodeState, seconds: number) => Promise<void>,
+    /** Runs the physics of a scene. */
+    private readonly simulate: (scene: NodeState, seconds: number) => Promise<void>,
     /** Draws the view's scenes; the counterpart of the update half of a frame. */
     private readonly render: (view: ViewState) => Promise<void>,
   ) {}
@@ -137,6 +139,7 @@ export class Presenter {
       await this.#tell(scene, "update:", [...doubleWords(time)]);
       if (shown()) await this.animate(scene, seconds);
       if (shown()) await this.#tell(scene, "didEvaluateActions");
+      if (shown()) await this.simulate(scene, seconds);
       if (shown()) await this.#tell(scene, "didSimulatePhysics");
     } finally {
       await this.host.release(pointer);

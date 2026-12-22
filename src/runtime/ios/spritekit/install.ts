@@ -7,6 +7,7 @@ import { ActionScheduler } from "./actions/scheduler";
 import { Sounds } from "./actions/sounds";
 import { installActionCoding } from "./archiving/actions";
 import { NodeCoding } from "./archiving/nodes";
+import { installPhysicsCoding } from "./archiving/physics";
 import { installTextureCoding } from "./archiving/textures";
 import { SkClass } from "./constants";
 import { spriteKitHost, type SkHost } from "./host";
@@ -21,6 +22,10 @@ import { NodeStore } from "./nodes/store";
 import { installEmitters } from "./particles/bindings";
 import { Emitters } from "./particles/emitters";
 import { KeyframeStore } from "./particles/keyframe-bindings";
+import { installBodies } from "./physics/body-bindings";
+import { installJoints, JOINT_CLASSES } from "./physics/joint-bindings";
+import { installWorlds } from "./physics/world-bindings";
+import { Physics } from "./physics/worlds";
 import { Rasterizer } from "./render/rasters";
 import { installTextureAtlases } from "./textures/atlas-bindings";
 import { installTextures, TextureMaker } from "./textures/bindings";
@@ -49,6 +54,11 @@ const CLASSES: readonly (readonly [string, string])[] = [
   [SkClass.Atlas, "NSObject"],
   [SkClass.Transition, "NSObject"],
   [SkClass.View, "UIView"],
+  [SkClass.Body, "NSObject"],
+  [SkClass.World, "NSObject"],
+  [SkClass.Contact, "NSObject"],
+  [SkClass.Joint, "NSObject"],
+  ...JOINT_CLASSES,
 ];
 
 /** Drops what the content of a deallocated node retained. */
@@ -78,7 +88,7 @@ async function releaseContent(host: SkHost, node: NodeState, emitters: Emitters)
   }
 }
 
-/** SpriteKit as iOS 7.1 has it, except for physics, video and Core Image filters. */
+/** SpriteKit as iOS 7.1 has it, except for video and Core Image filters. */
 export function installSpriteKit(core: ObjcCore, service: ServiceHost): void {
   const host = spriteKitHost(core, service);
   for (const [name, parent] of CLASSES) host.hostClass(name, parent);
@@ -105,15 +115,21 @@ export function installSpriteKit(core: ObjcCore, service: ServiceHost): void {
   };
   keyframes.install();
   installEmitters(host, store, textures, keyframes, emitters);
-  installNode(host, store, finder, geometry, scheduler, (node) =>
-    releaseContent(host, node, emitters),
-  );
+  const physics = new Physics(host);
+  installNode(host, store, finder, geometry, scheduler, async (node) => {
+    await physics.release(node);
+    await releaseContent(host, node, emitters);
+  });
+  installBodies(host, store, physics);
+  installJoints(host, physics);
+  installWorlds(host, store, physics);
   installActions(host, store, actions, scheduler);
   installSprites(host, store, sprites, textures, maker);
   installLabels(host, store, () => input().fonts);
   installShapes(host, store);
   installGroups(host, store);
-  new NodeCoding(host, store, sprites).install();
+  new NodeCoding(host, store, sprites, physics).install();
+  installPhysicsCoding(host, physics);
   installTextureCoding(host, textures);
   installActionCoding(host, actions);
 
@@ -127,6 +143,7 @@ export function installSpriteKit(core: ObjcCore, service: ServiceHost): void {
       await scheduler.evaluate(scene, seconds);
       await emitters.advanceAll(scene, seconds);
     },
+    (scene, seconds) => physics.simulate(scene, seconds),
     (view) => views.render(view, presenter.extent(view)),
   );
   links.install((view) => presenter.frame(views.of(view)));
