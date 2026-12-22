@@ -40,6 +40,7 @@ test("recognises engines by the classes, imports and text of the executable", ()
       { text: ["N7cocos2d8DirectorE", "14b2PolygonShape"] },
       ["cocos2d-x: certain", "Box2D: certain"],
     ],
+    [{ text: ["/CookedIPhone/UE3CommandLine.txt"] }, ["Unreal Engine 3: certain"]],
     [{ imports: scene }, ["SpriteKit: certain"]],
     [{ imports: [{ name: "_SKVersion", library: SPRITEKIT }] }, ["SpriteKit: likely"]],
     [{ text: ["CCDirector", "SKScene"] }, []],

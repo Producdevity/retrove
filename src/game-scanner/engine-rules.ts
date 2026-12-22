@@ -48,7 +48,7 @@ export const ENGINE_RULES: readonly EngineRule[] = [
   }),
   engine("Unreal Engine 4", { file: /(?:^|\/)ue4commandline\.txt$/iu }),
   likely(engine("Unreal Engine 4", { file: /^cookeddata\/.+\.pak$/iu })),
-  engine("Unreal Engine 3", { file: /(?:^|\/)CookedIPhone\//iu }),
+  engine("Unreal Engine 3", { file: /(?:^|\/)CookedIPhone\//iu }, { text: "/CookedIPhone/" }),
   likely(engine("Unreal Engine 3", { file: /\.xxx$/iu })),
   engine("cocos2d", { defines: "CCDirector" }),
   engine(
