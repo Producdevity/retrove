@@ -5,7 +5,7 @@ import {app, run, summary} from './harness.mjs';
 /**
  * Loading and stutter benchmark on a generated app; runs only with RETROVE_BENCH set:
  *   RETROVE_BENCH=1 npx vp test run tests/loading/benchmark.test.mjs
- * RETROVE_BENCH=load,wait,busy,frames,budget,flush,wide picks scenarios (all for every one); each stays under a minute.
+ * RETROVE_BENCH=load,wait,busy,frames,budget,flush,wide,tight picks scenarios (all for every one); each stays under a minute.
  */
 const which = (process.env.RETROVE_BENCH ?? '').split(',');
 const enabled = which[0] !== '';
@@ -27,6 +27,9 @@ const SCENARIOS = {
     codeBudget: 5 << 20, modes: ['one thread', 'one thread, full flush']},
   /** The same with three times the code in use all along, about two thirds of the budget. */
   wide: {program: {workers: 0, perThread: 2000, shared: 300, chain: 3, size: 40, rounds: 20, mainWork: 'load'},
+    codeBudget: 5 << 20, modes: ['one thread', 'one thread, full flush']},
+  /** The same with more code in use all along than the budget holds. */
+  tight: {program: {workers: 0, perThread: 2000, shared: 600, chain: 3, size: 40, rounds: 20, mainWork: 'load'},
     codeBudget: 5 << 20, modes: ['one thread', 'one thread, full flush']},
 };
 /** Runs per mode (RETROVE_BENCH_REPEAT); each column reports its median. */
