@@ -53,7 +53,7 @@ static void threading() {
   for (std::thread& worker : workers) worker.join();
   SHOW(total); SHOW(workers[0].joinable());
   std::once_flag once; int calls = 0; for (int i = 0; i < 3; ++i) std::call_once(once, [&] { ++calls; }); SHOW(calls);
-  std::unique_lock<std::mutex> held(mutex); SHOW(ready.wait_for(held, std::chrono::milliseconds(5)) == std::cv_status::timeout); held.unlock();
+  std::unique_lock<std::mutex> held(mutex); SHOW(ready.wait_for(held, std::chrono::milliseconds(5), [] { return false; })); held.unlock();
   std::timed_mutex timed; timed.lock(); bool got = true; std::thread([&] { got = timed.try_lock_for(std::chrono::milliseconds(5)); }).join(); SHOW(got); timed.unlock();
   std::recursive_mutex recursive; recursive.lock(); SHOW(recursive.try_lock()); recursive.unlock(); recursive.unlock();
   try { held.lock(); held.lock(); } catch (const std::system_error& e) { SHOW(e.code() == std::errc::resource_deadlock_would_occur); }

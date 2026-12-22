@@ -22,7 +22,7 @@ std::to_wstring(7) == L"7" = 1
 total = 1234
 workers[0].joinable() = 0
 calls = 1
-ready.wait_for(held, std::chrono::milliseconds(5)) == std::cv_status::timeout = 1
+ready.wait_for(held, std::chrono::milliseconds(5), [] { return false; }) = 0
 got = 0
 recursive.try_lock() = 1
 e.code() == std::errc::resource_deadlock_would_occur = 1
