@@ -14,6 +14,7 @@ const blockSize = (bytes: number): number =>
  */
 export class LabelAreas {
   #next: number;
+  #resets = 0;
   readonly #free = new Map<number, number[]>();
   constructor(
     private readonly arena: number,
@@ -43,8 +44,13 @@ export class LabelAreas {
     const used = this.#next - this.region.labels;
     return used > (this.region.bytes - this.region.labels) / CROWDED_DIVISOR;
   }
+  /** Counts resets: a block handed out before the last one may belong to another module now. */
+  get resets(): number {
+    return this.#resets;
+  }
   /** Every module was dropped, so no block is referenced any more. */
   reset(): void {
+    this.#resets++;
     this.#next = this.region.labels;
     this.#free.clear();
   }

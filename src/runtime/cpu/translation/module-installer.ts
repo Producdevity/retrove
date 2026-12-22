@@ -124,9 +124,13 @@ export class ModuleInstaller {
     statistics.translateMs += elapsedMs;
     if (cached) statistics.cachedModules++;
     statistics.unsupported += translation.statistics.unsupported;
-    const label = this.#imports(translation);
+    const { labels } = this.parts,
+      resets = labels.resets,
+      label = this.#imports(translation);
     const compiled = await instantiateTranslation(translation, label.imports, statistics);
-    return current() ? this.#install(translation, compiled, label) : undefined;
+    if (current()) return this.#install(translation, compiled, label);
+    if (labels.resets === resets) labels.free(label.block, label.labelBytes);
+    return undefined;
   }
   /**
    * Translates and compiles on the calling thread. With `forWorker` and execution workers on, the
