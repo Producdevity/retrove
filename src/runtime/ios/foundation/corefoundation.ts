@@ -27,6 +27,7 @@ import { characterSetFunctions } from "./core-foundation/character-set-functions
 import { percentFunctions } from "./core-foundation/percent";
 import { stringExtraFunctions } from "./core-foundation/string-extra-functions";
 import { stringEdits } from "./core-foundation/string-edits";
+import { stringTransforms } from "./core-foundation/string-transform-functions";
 import { stringQueries, stringSearches } from "./core-foundation/string-queries";
 import { stringFunctions } from "./core-foundation/strings";
 import { uuidFunctions } from "./core-foundation/uuid";
@@ -77,6 +78,7 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
       ...stringQueries(host, (pointer) => collections.array(pointer)),
       ...stringSearches(host),
       ...stringEdits(host),
+      ...stringTransforms(host),
       ...stringExtraFunctions(host, allocators.release),
       ...percentFunctions(host),
       ...uuidFunctions(host),

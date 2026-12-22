@@ -1,6 +1,7 @@
-import { Open } from "../../libc/files/constants";
+import { Open, Whence } from "../../libc/files/constants";
 import { Argument } from "../../objc/host";
 import { DataField } from "../data";
+import { StreamProperty } from "../foundation-symbols";
 import { ErrorDomain } from "../host/constants";
 import type { HostFiles } from "./host-files";
 import { installStreamFactories } from "./stream-factories";
@@ -11,9 +12,9 @@ export const INPUT = "NSInputStream";
 export const OUTPUT = "NSOutputStream";
 const DELIVER = "retrove_deliverStreamEvent";
 const FAILED = -1;
+const WORD_BITS = 32;
 const FILE_PERMISSIONS = 0o644;
 const OUT_OF_MEMORY = 12;
-const MEMORY_KEY = "NSStreamDataWrittenToMemoryStreamKey";
 /** NSStreamStatus. */
 const Status = { NotOpen: 0, Open: 2, AtEnd: 5, Closed: 6, Error: 7 } as const;
 /** NSStreamEvent. */
@@ -136,10 +137,13 @@ export class Streams {
     return state.status === Status.Open && !state.sink?.full;
   }
   /** An autoreleased snapshot of the bytes a memory stream holds, or 0 for any other property. */
-  property(self: number, key: number): number {
+  async property(self: number, key: number): Promise<number> {
     const { host } = this.files;
+    if (key && host.text(key) === StreamProperty.FileOffset) return this.fileOffset(self);
     const bytes =
-      key && host.text(key) === MEMORY_KEY ? this.get(self).sink?.contents() : undefined;
+      key && host.text(key) === StreamProperty.DataWritten
+        ? this.get(self).sink?.contents()
+        : undefined;
     if (!bytes) return 0;
     const pointer = host.heap.alloc(Math.max(1, bytes.length));
     try {
@@ -148,6 +152,26 @@ export class Streams {
     } finally {
       host.heap.free(pointer);
     }
+  }
+  private async fileOffset(self: number): Promise<number> {
+    const { descriptor } = this.get(self);
+    if (descriptor < 0) return 0;
+    const offset = await this.files.invoke("_lseek", descriptor, 0, 0, Whence.Current);
+    return offset < 0 ? 0 : this.files.host.property(offset);
+  }
+  /** Moves an open file stream; every other property belongs to sockets, which are not available. */
+  async setProperty(self: number, value: number, key: number): Promise<number> {
+    const { host } = this.files;
+    const state = this.get(self);
+    if (!key || !value || host.text(key) !== StreamProperty.FileOffset || state.descriptor < 0)
+      return 0;
+    const offset = await host.send(value, "longLongValue");
+    if (typeof offset !== "bigint" || offset < BigInt(0)) return 0;
+    const low = Number(BigInt.asUintN(WORD_BITS, offset)),
+      high = Number(offset >> BigInt(WORD_BITS));
+    if ((await this.files.invoke("_lseek", state.descriptor, low, high, Whence.Set)) < 0) return 0;
+    if (state.status === Status.AtEnd) state.status = Status.Open;
+    return 1;
   }
   /** The path of a file URL as an NSString, or 0 for any other URL. */
   async filePath(url: number): Promise<number> {
@@ -247,7 +271,9 @@ function installStreamLifecycle(files: HostFiles, streams: Streams): void {
   method(STREAM, false, "propertyForKey:", (self, args) =>
     streams.property(self, args(Argument.First)),
   );
-  method(STREAM, false, "setProperty:forKey:", () => 0);
+  method(STREAM, false, "setProperty:forKey:", (self, args) =>
+    streams.setProperty(self, args(Argument.First), args(Argument.Second)),
+  );
   method(STREAM, false, DELIVER, (self) => streams.deliver(self));
   method(STREAM, false, "dealloc", (self) => streams.destroy(self));
 }

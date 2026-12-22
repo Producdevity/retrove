@@ -4,6 +4,7 @@ import { installDirectoryEnumerator } from "./directory-enumerator";
 import { ERROR_INSTANCE_BYTES, installErrors } from "./errors";
 import { installFileAttributeReader } from "./file-attribute-reader";
 import { installFileAttributes } from "./file-attributes";
+import { DEFAULT_PROTECTION } from "./file-protection";
 import { installDataURLReaders } from "./file-url-readers";
 import { archiveWriter, installDataReads, installDataWrites } from "./files/data-files";
 import { installFileHandles } from "./files/file-handles";
@@ -59,6 +60,7 @@ function installAttributes(files: HostFiles): void {
     ...host,
     error: files.makeError,
     stat: (path) => files.status(path),
+    protection: async (path) => (await host.sys.protection(path)) ?? DEFAULT_PROTECTION,
   });
 }
 

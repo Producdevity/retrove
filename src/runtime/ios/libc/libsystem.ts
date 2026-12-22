@@ -47,6 +47,7 @@ export interface SystemImports {
   readonly finalizers: Finalizer[];
   readonly symbols: SymbolResolver;
   readonly setMetadata: FileImports["setMetadata"];
+  readonly protection: FileImports["protection"];
   readonly closeFiles: FileImports["closeFiles"];
 }
 
@@ -222,6 +223,7 @@ export function systemImports(
     finalizers,
     symbols,
     setMetadata: (...args) => files.setMetadata(...args),
+    protection: (path) => files.protection(path),
     closeFiles: () => files.closeFiles(),
   };
 }

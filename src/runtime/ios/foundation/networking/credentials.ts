@@ -12,11 +12,16 @@ export const AuthenticationMethod = {
   Basic: "NSURLAuthenticationMethodHTTPBasic",
   Digest: "NSURLAuthenticationMethodHTTPDigest",
   ServerTrust: "NSURLAuthenticationMethodServerTrust",
+  ClientCertificate: "NSURLAuthenticationMethodClientCertificate",
+  HTMLForm: "NSURLAuthenticationMethodHTMLForm",
+  NTLM: "NSURLAuthenticationMethodNTLM",
+  Negotiate: "NSURLAuthenticationMethodNegotiate",
 } as const;
 export const ProtectionSpaceType = {
   HTTP: "http",
   HTTPS: "https",
-  HTTPProxy: "NSURLProtectionSpaceHTTPProxy",
+  FTP: "ftp",
+  SOCKS: "SOCKS",
 } as const;
 
 interface Credential {

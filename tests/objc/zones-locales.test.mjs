@@ -57,7 +57,7 @@ test('locales list ISO codes, split identifiers and name their components', asyn
   assert.equal(await name('kCFLocaleCountryCodeKey', 'NL'), 'Netherlands');
   assert.equal(await x.send(english, 'displayNameForKey:value:', await str('kCFLocaleCountryCodeKey'), 0), 0);
   const value = (self, key) => str(key).then(async k => text(await x.send(self, 'objectForKey:', k)));
-  assert.deepEqual([await value(german, 'kCFLocaleDecimalSeparatorKey'), await value(german, 'kCFLocaleGroupingSeparatorKey'), await value(dutch, 'kCFLocaleCurrencyCodeKey')], [',', '.', 'EUR']);
+  assert.deepEqual([await value(german, 'kCFLocaleDecimalSeparatorKey'), await value(german, 'kCFLocaleGroupingSeparatorKey'), await value(dutch, 'currency')], [',', '.', 'EUR']);
   assert.equal(await value(english, 'kCFLocaleCurrencySymbolKey'), '$');
   assert.equal(await value(english, 'kCFLocaleMeasurementSystemKey'), 'U.S.');
   const metric = async self => x.send(await x.send(self, 'objectForKey:', await str('kCFLocaleUsesMetricSystemKey')), 'boolValue');

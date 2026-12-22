@@ -12,7 +12,8 @@ import {
   lineDirection,
   usesMetricSystem,
 } from "../locale-data";
-import { LocaleKey, localeComponent } from "../locale-components";
+import { LocaleKey, localeComponent, localeKeywords } from "../locale-components";
+import { quotationMark } from "../quotation-marks";
 import { languageTag } from "../calendar/symbols";
 import type { Locales } from "./install-json-locale";
 import type { FoundationContext } from "./types";
@@ -22,6 +23,7 @@ const COMPONENT_KEYS = [
   LocaleKey.LanguageCode,
   LocaleKey.ScriptCode,
   LocaleKey.CountryCode,
+  LocaleKey.VariantCode,
 ] as const;
 const DISPLAY_TYPES: Readonly<Record<string, "language" | "region" | "script" | "currency">> = {
   [LocaleKey.Identifier]: "language",
@@ -58,7 +60,7 @@ export function installLocaleExtras(ctx: FoundationContext, locales: Locales): v
       const value = localeComponent(identifier, key);
       if (value !== undefined) fields[key] = value;
     }
-    return h.property(fields);
+    return h.property({ ...fields, ...Object.fromEntries(localeKeywords(identifier)) });
   });
   method(LOCALE, true, "localeIdentifierFromComponents:", (_self, args) => {
     const fields = args(0) ? h.unbox(args(0)) : undefined;
@@ -67,7 +69,12 @@ export function installLocaleExtras(ctx: FoundationContext, locales: Locales): v
     const parts = COMPONENT_KEYS.map((key) => record[key]).filter(
       (value): value is string => typeof value === "string" && value.length > 0,
     );
-    return ctx.string(parts.join("_"));
+    const names: readonly string[] = COMPONENT_KEYS;
+    const keywords = Object.entries(record)
+      .filter(([key, value]) => !names.includes(key) && typeof value === "string")
+      .map(([key, value]) => `${key}=${String(value)}`)
+      .sort();
+    return ctx.string(parts.join("_") + (keywords.length ? `@${keywords.join(";")}` : ""));
   });
   method(LOCALE, false, "displayNameForKey:value:", (self, args) => {
     const type = DISPLAY_TYPES[text(args(Argument.First))];
@@ -81,7 +88,14 @@ export function installLocaleExtras(ctx: FoundationContext, locales: Locales): v
     const key = args(0) ? text(args(0)) : "";
     if (key === LocaleKey.UsesMetricSystem)
       return h.number(usesMetricSystem(localeComponent(identifier, LocaleKey.CountryCode)));
-    const value = localeComponent(identifier, key);
-    return value === undefined ? 0 : ctx.string(value);
+    if (key === LocaleKey.ExemplarCharacterSet)
+      throw new Error("NSLocaleExemplarCharacterSet is not implemented.");
+    const value =
+      key === LocaleKey.Calendar
+        ? localeComponent(identifier, LocaleKey.CalendarIdentifier)
+        : (localeComponent(identifier, key) ?? quotationMark(languageTag(identifier), key));
+    if (value === undefined) return 0;
+    if (key !== LocaleKey.Calendar) return ctx.string(value);
+    return ctx.send(h.classPointer("NSCalendar"), "calendarWithIdentifier:", [ctx.string(value)]);
   });
 }

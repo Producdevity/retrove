@@ -7,6 +7,8 @@ import type { FileMetadata } from "../file-attributes";
 export interface FileSystemServices {
   readonly funcs: Readonly<Record<string, SystemImport>>;
   readonly setMetadata: (path: string, update: FileMetadata) => Promise<number>;
+  /** The data protection class recorded for a saved file, if one was. */
+  readonly protection: (path: string) => Promise<string | undefined>;
 }
 export interface FileManagerHost {
   readonly cpu: GuestMemory;

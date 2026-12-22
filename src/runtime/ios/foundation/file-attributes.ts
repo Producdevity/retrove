@@ -1,14 +1,28 @@
 import { Argument, type FoundationHost, type HostResult } from "../objc/host";
+import { isProtection, PROTECTION_KEY } from "./file-protection";
+
 export interface FileMetadata {
   readonly modified?: number;
   readonly created?: number;
   readonly permissions?: number;
+  /** The data protection class last asked for. */
+  readonly protection?: string;
 }
 const Attribute = {
+  Protection: PROTECTION_KEY,
   Modified: "NSFileModificationDate",
   Created: "NSFileCreationDate",
   Permissions: "NSFilePosixPermissions",
 } as const;
+/** Attributes the file system maintains itself; asking to set them changes nothing. */
+const MAINTAINED: readonly string[] = [
+  "NSFileType",
+  "NSFileSize",
+  "NSFileReferenceCount",
+  "NSFileSystemNumber",
+  "NSFileSystemFileNumber",
+  "NSFileDeviceIdentifier",
+];
 const Status = { Invalid: 22, Unsupported: 45 } as const;
 const MILLISECONDS_PER_SECOND = 1000;
 const MAX_PERMISSIONS = 0o7777;
@@ -32,8 +46,15 @@ async function date(host: AttributeHost, value: number): Promise<number | undefi
 async function attributes(host: AttributeHost, pointer: number): Promise<FileMetadata | number> {
   if (pointer && !host.isKind(pointer, "NSDictionary")) return Status.Invalid;
   let modified: number | undefined, created: number | undefined, permissions: number | undefined;
+  let protection: string | undefined;
   for (const [key, value] of host.entries(pointer)) {
-    switch (host.text(key)) {
+    const name = host.text(key);
+    if (MAINTAINED.includes(name)) continue;
+    switch (name) {
+      case Attribute.Protection:
+        protection = host.isKind(value, "NSString") ? host.text(value) : "";
+        if (!isProtection(protection)) return Status.Invalid;
+        break;
       case Attribute.Modified:
         modified = await date(host, value);
         if (modified === undefined) return Status.Invalid;
@@ -57,6 +78,7 @@ async function attributes(host: AttributeHost, pointer: number): Promise<FileMet
     ...(modified === undefined ? {} : { modified }),
     ...(created === undefined ? {} : { created }),
     ...(permissions === undefined ? {} : { permissions }),
+    ...(protection === undefined ? {} : { protection }),
   };
 }
 export function installFileAttributes(host: AttributeHost): void {

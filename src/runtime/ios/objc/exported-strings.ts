@@ -13,9 +13,9 @@ import { FoundationErrorSymbol } from "../foundation/errors";
 import { ExceptionSymbols } from "../foundation/exceptions";
 import { PreferencesSymbol } from "../foundation/core-foundation/preferences-functions";
 import { formatterSymbols } from "../foundation/core-foundation/formatter-keys";
-import { LocaleKey, LocaleSymbols } from "../foundation/locale-components";
-import { CookieProperty } from "../foundation/networking/cookies";
-import { AuthenticationMethod, ProtectionSpaceType } from "../foundation/networking/credentials";
+import { FoundationSymbols } from "../foundation/foundation-symbols";
+import { CoreSymbols } from "../foundation/core-foundation/core-symbols";
+import { LocaleSymbols } from "../foundation/locale-components";
 import { XML_ERROR_DOMAIN } from "../foundation/xml/types";
 import { CoreVideoSymbols } from "../media/core-video-symbols";
 import { AudioSessionSymbols } from "../media/audio-session-symbols";
@@ -71,7 +71,6 @@ const SELF_NAMED = [
   "UIScreenDidDisconnectNotification",
   "kCGColorSpaceExtendedRange",
   "NSPOSIXErrorDomain",
-  "NSStreamDataWrittenToMemoryStreamKey",
   "NSCocoaErrorDomain",
   "NSMachErrorDomain",
   "NSFilePosixPermissions",
@@ -79,8 +78,6 @@ const SELF_NAMED = [
   "NSFileType",
   "NSFileTypeDirectory",
   "NSFileTypeRegular",
-  ...Object.values(AuthenticationMethod),
-  ProtectionSpaceType.HTTPProxy,
   CLOUD_STORE_CHANGED,
   DEFAULTS_CHANGED,
 ] as const;
@@ -102,9 +99,6 @@ const FILES_AND_METADATA = [
   "NSFileCreationDate",
   "NSFileSystemFreeSize",
   "NSFileSystemSize",
-  "NSMetadataItemFSContentChangeDateKey",
-  "NSMetadataItemFSNameKey",
-  "NSMetadataItemURLKey",
   "NSMetadataQueryDidFinishGatheringNotification",
   "NSMetadataQueryDidStartGatheringNotification",
   "NSMetadataQueryDidUpdateNotification",
@@ -121,12 +115,6 @@ const FILES_AND_METADATA = [
   "NSURLUbiquitousItemDownloadingStatusCurrent",
   "NSURLUbiquitousItemDownloadingStatusKey",
   "NSURLUbiquitousItemHasUnresolvedConflictsKey",
-] as const;
-const ATTRIBUTES = [
-  ["NSURLProtectionSpaceHTTP", ProtectionSpaceType.HTTP],
-  ["NSURLProtectionSpaceHTTPS", ProtectionSpaceType.HTTPS],
-  ...Object.entries(CookieProperty).map(([name, value]) => [`NSHTTPCookie${name}`, value] as const),
-  ["NSGregorianCalendar", "gregorian"],
 ] as const;
 const symbol = (name: string) => `_${name}`;
 /** Exported NSString symbols and the text each one holds, in the order later entries override. */
@@ -175,8 +163,8 @@ export function exportedStringNames(): Map<string, string> {
   add(formatterSymbols());
   add(CFNetworkStrings);
   add(SystemConfigurationStrings);
-  for (const value of [...Object.values(LocaleKey), ...PreferencesSymbol])
-    names.set(symbol(value), value);
+  add({ ...FoundationSymbols, ...CoreSymbols });
+  for (const value of PreferencesSymbol) names.set(symbol(value), value);
   for (const [name, value] of Object.entries(BundleKey)) names.set(`_kCFBundle${name}Key`, value);
   for (const name of [...SELF_NAMED, ...UIKIT_SELF_NAMED, ...SERVICE_SELF_NAMED])
     names.set(symbol(name), name);
@@ -184,7 +172,6 @@ export function exportedStringNames(): Map<string, string> {
   for (const [name, value] of RENAMED) names.set(symbol(name), value);
   for (const name of GAME_SERVICES) names.set(symbol(name), name);
   for (const name of [...FILES_AND_METADATA, ...UrlResourceKeys]) names.set(symbol(name), name);
-  for (const [name, value] of ATTRIBUTES) names.set(symbol(name), value);
   for (const name of [
     ...Object.values(MovieNotification),
     ...Object.values(MovieUserInfo),

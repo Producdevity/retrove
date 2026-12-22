@@ -1,7 +1,24 @@
+import { NETWORK_SELF_NAMED } from "./constant-names";
+
 /** CFNetwork CFString constants; each value matches the string Apple's framework exports. */
 export const CFNetworkStrings: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(NETWORK_SELF_NAMED.map((name) => [`_${name}`, name])),
   _kCFHTTPVersion1_0: "HTTP/1.0",
   _kCFHTTPVersion1_1: "HTTP/1.1",
+  _kCFHTTPAuthenticationSchemeDigest: "Digest",
+  _kCFHTTPAuthenticationSchemeNegotiate: "Negotiate",
+  _kCFHTTPAuthenticationSchemeNegotiate2: "Nego2",
+  _kCFHTTPAuthenticationSchemeXMobileMeAuthToken: "X-MobileMe-AuthToken",
+  _kCFNetworkProxiesHTTPEnable: "HTTPEnable",
+  _kCFNetworkProxiesHTTPPort: "HTTPPort",
+  _kCFNetworkProxiesHTTPProxy: "HTTPProxy",
+  _kCFNetworkProxiesProxyAutoConfigEnable: "ProxyAutoConfigEnable",
+  _kCFNetworkProxiesProxyAutoConfigURLString: "ProxyAutoConfigURLString",
+  _kCFStreamPropertyFTPProxyHost: "FTPProxy",
+  _kCFStreamPropertyFTPProxyPort: "FTPPort",
+  _kCFStreamPropertyProxyLocalBypass: "ExcludeSimpleHostnames",
+  _kCFURLErrorFailingURLErrorKey: "NSErrorFailingURLKey",
+  _kCFURLErrorFailingURLStringErrorKey: "NSErrorFailingURLStringKey",
   _kCFErrorDomainCFNetwork: "kCFErrorDomainCFNetwork",
   _kCFHTTPAuthenticationSchemeBasic: "Basic",
   _kCFHTTPAuthenticationSchemeNTLM: "NTLM",
@@ -44,6 +61,7 @@ export const CFNetworkIntegers: Readonly<Record<string, number>> = {
   _kCFStreamErrorDomainSSL: 3,
   _kCFStreamErrorDomainHTTP: 4,
   _kCFStreamErrorDomainSOCKS: 5,
+  _kCFStreamErrorDomainFTP: 6,
   _kCFStreamErrorDomainNetServices: NET_SERVICES_ERROR_DOMAIN,
   _kCFStreamErrorDomainMach: 11,
   _kCFStreamErrorDomainNetDB: 12,

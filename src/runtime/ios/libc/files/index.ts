@@ -8,7 +8,7 @@ import { descriptorImports } from "./descriptor-imports";
 import { duplicateImports } from "./duplicate-imports";
 import { FileError } from "./errno";
 import { FileSystem } from "./file-system";
-import { setMetadata } from "./namespace";
+import { setMetadata, storedProtection } from "./namespace";
 import { funopenImports } from "./funopen";
 import { copyfileImports } from "./copyfile-imports";
 import { directoryExtraImports } from "./directory-extras";
@@ -39,6 +39,8 @@ export interface DescriptorTable {
 }
 export interface FileServices {
   setMetadata(path: string, update: FileMetadata): Promise<number>;
+  /** The data protection class recorded for a saved file, if one was. */
+  protection(path: string): Promise<string | undefined>;
   writeBytes(fd: number, bytes: Uint8Array): Promise<number>;
   descriptors: DescriptorTable;
   closeFiles(): Promise<void>;
@@ -66,6 +68,15 @@ function services(fs: FileSystem): FileServices {
       } catch (error) {
         if (error instanceof FileError) return error.errno;
         throw error;
+      } finally {
+        fs.heap.free(pointer);
+      }
+    },
+    async protection(path) {
+      const pointer = fs.heap.string(path);
+      try {
+        const { home } = fs.locate(pointer);
+        return home ? await storedProtection(fs, home) : undefined;
       } finally {
         fs.heap.free(pointer);
       }

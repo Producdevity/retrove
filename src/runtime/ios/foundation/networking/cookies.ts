@@ -1,10 +1,11 @@
-import { doubleFromBigInt } from "../../abi/scalars";
 import { Argument } from "../../objc/host";
 import type { FoundationContext } from "../host/types";
+import { cookieFromProperties, propertiesOf } from "./cookie-properties";
 
 const COOKIE = "NSHTTPCookie";
 const SECOND_MS = 1000;
 const SEPARATOR = "; ";
+const DECIMAL = 10;
 /** The comma between two folded Set-Cookie headers, not the one inside an Expires date. */
 const FOLDED_HEADERS = /,(?=\s*[^;,=\s]+=)/u;
 export const CookieProperty = {
@@ -16,6 +17,11 @@ export const CookieProperty = {
   Secure: "Secure",
   OriginURL: "OriginURL",
   MaximumAge: "Max-Age",
+  Comment: "Comment",
+  CommentURL: "CommentURL",
+  Discard: "Discard",
+  Port: "Port",
+  Version: "Version",
 } as const;
 
 export interface Cookie {
@@ -27,7 +33,21 @@ export interface Cookie {
   readonly expires: number | undefined;
   readonly secure: boolean;
   readonly httpOnly: boolean;
+  /** Zero for a Netscape cookie, one for an RFC 2965 cookie. */
+  readonly version: number;
+  readonly discard: boolean;
+  readonly comment: string | undefined;
+  readonly commentURL: string | undefined;
+  readonly ports: readonly number[];
 }
+const now = (): number => Date.now() / SECOND_MS;
+/** The ports of a Port attribute such as "80,8080". */
+export const portList = (text: string | undefined): number[] =>
+  (text ?? "")
+    .replaceAll('"', "")
+    .split(",")
+    .map((port) => Number.parseInt(port, DECIMAL))
+    .filter((port) => port > 0);
 
 export function parseCookies(header: string, url: URL, now: number): Cookie[] {
   const cookies: Cookie[] = [];
@@ -52,6 +72,11 @@ export function parseCookies(header: string, url: URL, now: number): Cookie[] {
       expires: age ? now + Number(age) : Number.isNaN(date) ? undefined : date,
       secure: values.has("secure"),
       httpOnly: values.has("httponly"),
+      version: Number(values.get("version") === "1"),
+      discard: values.has("discard"),
+      comment: values.get("comment"),
+      commentURL: values.get("commenturl"),
+      ports: portList(values.get("port")),
     });
   }
   return cookies;
@@ -87,11 +112,11 @@ export function installCookies(ctx: FoundationContext): void {
     return h.property(value ? { Cookie: value } : {});
   });
   method(COOKIE, true, "cookieWithProperties:", async (_, args) => {
-    const cookie = await fromProperties(ctx, args(Argument.First));
+    const cookie = await cookieFromProperties(ctx, now(), args(Argument.First));
     return cookie ? create(cookie) : 0;
   });
   method(COOKIE, false, "initWithProperties:", async (self, args) => {
-    const cookie = await fromProperties(ctx, args(Argument.First));
+    const cookie = await cookieFromProperties(ctx, now(), args(Argument.First));
     if (cookie) cookies.set(self, cookie);
     else ctx.destroy(self);
     return cookie ? self : 0;
@@ -104,47 +129,26 @@ export function installCookies(ctx: FoundationContext): void {
   });
   method(COOKIE, false, "isSecure", (self) => Number(get(self).secure));
   method(COOKIE, false, "isHTTPOnly", (self) => Number(get(self).httpOnly));
-  method(COOKIE, false, "isSessionOnly", (self) => Number(get(self).expires === undefined));
-  method(COOKIE, false, "version", () => 0);
+  method(COOKIE, false, "isSessionOnly", (self) =>
+    Number(get(self).discard || get(self).expires === undefined),
+  );
+  method(COOKIE, false, "version", (self) => get(self).version);
+  method(COOKIE, false, "comment", (self) => {
+    const { comment } = get(self);
+    return comment === undefined ? 0 : string(comment);
+  });
+  method(COOKIE, false, "commentURL", (self) => {
+    const { commentURL } = get(self);
+    return commentURL && URL.canParse(commentURL) ? h.url(new URL(commentURL)) : 0;
+  });
+  method(COOKIE, false, "portList", (self) => {
+    const { ports } = get(self);
+    return ports.length ? h.property(ports) : 0;
+  });
+  method(COOKIE, false, "properties", (self) => propertiesOf(ctx, get(self)));
   method(COOKIE, false, "copy", ctx.retain);
   method(COOKIE, false, "dealloc", (self) => {
     cookies.delete(self);
     ctx.destroy(self);
   });
-}
-const now = (): number => Date.now() / SECOND_MS;
-
-/** Builds a cookie from NSHTTPCookie property keys; a name, value, path and host are required. */
-async function fromProperties(
-  ctx: FoundationContext,
-  properties: number,
-): Promise<Cookie | undefined> {
-  const { text } = ctx;
-  const values = new Map(ctx.h.entries(properties).map(([key, value]) => [text(key), value]));
-  const read = (key: string): string | undefined => {
-    const value = values.get(key);
-    return value && ctx.isKind(value, "NSString") ? text(value) : undefined;
-  };
-  const name = read(CookieProperty.Name),
-    value = read(CookieProperty.Value),
-    path = read(CookieProperty.Path),
-    origin = ctx.state.urls.get(values.get(CookieProperty.OriginURL) ?? 0),
-    domain = read(CookieProperty.Domain) ?? origin?.hostname;
-  if (!name || value === undefined || !path || !domain) return undefined;
-  const date = values.get(CookieProperty.Expires),
-    age = read(CookieProperty.MaximumAge);
-  let expires = age ? now() + Number(age) : undefined;
-  if (date && !age) {
-    const seconds = await ctx.send(date, "timeIntervalSince1970");
-    if (typeof seconds === "bigint") expires = doubleFromBigInt(seconds);
-  }
-  return {
-    name,
-    value,
-    domain,
-    path,
-    expires,
-    secure: values.has(CookieProperty.Secure),
-    httpOnly: false,
-  };
 }

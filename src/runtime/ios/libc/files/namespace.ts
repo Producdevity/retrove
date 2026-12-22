@@ -116,6 +116,14 @@ export async function setMetadata(
   });
 }
 
+export function storedProtection(fs: FileSystem, home: string): Promise<string | undefined> {
+  return fs.run("readonly", async ({ paths, inodes }) => {
+    const item = await paths.get(home);
+    if (!item || item.dir) return item?.protection;
+    return (await storedInode(inodes, entryInode(item))).protection;
+  });
+}
+
 export async function makeDirectory(fs: FileSystem, address: number): Promise<number> {
   const home = fs.locate(address).home;
   if (home === undefined) raise(Errno.ReadOnly);
