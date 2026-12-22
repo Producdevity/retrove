@@ -68,27 +68,16 @@ function watchPage(nav: HTMLElement, changed: () => void): () => void {
   };
 }
 
-/** Creates the two glass layers of the phone dock; loaded only where refraction runs. */
-export function mountGlass(
-  controls: DockControls,
-  initial: RefractingLevel,
-  lost: () => void,
-): DockLayers {
-  let level = initial;
-  const { sidebar, nav } = controls;
-  const chrome = (element: Element): boolean =>
+function chrome(element: Element): boolean {
+  return (
     element instanceof HTMLCanvasElement ||
     element instanceof HTMLDialogElement ||
-    element.classList.contains("top-edge");
-  const dock = new GlassLayer(
-    new BackdropPainter(document.body, (element) => chrome(element) || element === sidebar),
-    { ...MATERIAL, refraction: BARS[level].refraction },
-    false,
-    lost,
-    sidebar,
+    element.classList.contains("top-edge")
   );
-  // The lens magnifies the bar and its labels, not the page the bar floats over.
-  const lens = new GlassLayer(
+}
+/** The lens magnifies the bar and its labels, not the page the bar floats over. */
+function lensLayer({ sidebar, nav }: DockControls, lost: () => void): GlassLayer {
+  return new GlassLayer(
     new BackdropPainter(
       document.body,
       (element) => chrome(element) || element.classList.contains("selection"),
@@ -99,6 +88,33 @@ export function mountGlass(
     lost,
     sidebar,
   );
+}
+/** Makes a second layer; when the browser has no context left for it, the first gives up its own. */
+function besides(first: GlassLayer, make: () => GlassLayer): GlassLayer {
+  try {
+    return make();
+  } catch (error) {
+    first.destroy();
+    throw error;
+  }
+}
+
+/** Creates the two glass layers of the phone dock; loaded only where refraction runs. */
+export function mountGlass(
+  controls: DockControls,
+  initial: RefractingLevel,
+  lost: () => void,
+): DockLayers {
+  let level = initial;
+  const { sidebar, nav } = controls;
+  const dock = new GlassLayer(
+    new BackdropPainter(document.body, (element) => chrome(element) || element === sidebar),
+    { ...MATERIAL, refraction: BARS[level].refraction },
+    false,
+    lost,
+    sidebar,
+  );
+  const lens = besides(dock, () => lensLayer(controls, lost));
   const compact = matchMedia(COMPACT);
   const sync = (): void => {
     const { tint, frost } = BARS[level];

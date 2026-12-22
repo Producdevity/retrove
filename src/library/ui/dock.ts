@@ -5,6 +5,8 @@ import type { DockControls, DockLayers } from "./glass-dock";
 
 const RETRY_MS = 1_000;
 const MAX_RESTARTS = 3;
+/** A context that lasted this long was fine; losing it says nothing about the browser. */
+const STEADY_MS = 60_000;
 
 /**
  * Real refraction for the floating controls on phones, loaded only where it runs. At the frosted
@@ -14,6 +16,7 @@ export class Dock {
   private layers: DockLayers | undefined;
   private active = false;
   private restarts = 0;
+  private mountedAt = 0;
   private supported: boolean | undefined;
   constructor(
     private readonly controls: DockControls,
@@ -55,6 +58,7 @@ export class Dock {
   }
   private lost(): void {
     this.release();
+    if (performance.now() - this.mountedAt > STEADY_MS) this.restarts = 0;
     if (++this.restarts > MAX_RESTARTS) {
       this.intensity.refuse();
       return;
@@ -71,16 +75,16 @@ export class Dock {
       return;
     }
     this.active = true;
-    import("./glass-dock").then(
-      ({ mountGlass }) => {
+    import("./glass-dock")
+      .then(({ mountGlass }) => {
         // The level may have changed, or gone back to frosted, while this loaded.
         const { level } = this.intensity;
         if (!this.active || this.layers || level === GlassLevel.Frosted) return;
         this.layers = mountGlass(this.controls, level, () => this.lost());
-      },
-      () => {
+        this.mountedAt = performance.now();
+      })
+      .catch(() => {
         this.active = false;
-      },
-    );
+      });
   }
 }

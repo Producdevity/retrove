@@ -15,7 +15,10 @@
           glass = localStorage.getItem("retrove.glass");
         } catch {}
         const root = document.documentElement;
-        if (glass) root.dataset.glassLevel = glass;
+        const reduced = ["transparency", "motion"].some(
+          (setting) => matchMedia(`(prefers-reduced-${setting}: reduce)`).matches,
+        );
+        if (reduced || glass) root.dataset.glassLevel = reduced ? "0" : glass;
         if (preference === "light" || preference === "dark") root.dataset.theme = preference;
         const dark =
           preference === "dark" ||

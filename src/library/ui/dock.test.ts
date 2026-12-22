@@ -7,6 +7,7 @@ import { Dock } from "./dock";
 const glass = vi.hoisted(() => ({
   mounted: [] as number[],
   live: 0,
+  failures: 0,
   restyled: [] as number[],
   lose: [] as (() => void)[],
 }));
@@ -16,6 +17,7 @@ vi.mock("./glass-dock", () => ({
       glass.live += 1;
       return { destroy: () => (glass.live -= 1), wake: () => undefined };
     };
+    if (glass.failures-- > 0) throw new Error("no WebGL context");
     glass.mounted.push(level);
     glass.lose.push(lost);
     return {
@@ -28,13 +30,14 @@ vi.mock("./glass-dock", () => ({
 }));
 const BOTH = 2;
 const ATTEMPTS = 4;
+const A_WHILE_MS = 61_000;
 class FakeElement {}
 vi.stubGlobal("HTMLElement", FakeElement);
 const controls = { sidebar: new HTMLElement(), nav: new HTMLElement() };
 const loaded = (): Promise<void> => vi.dynamicImportSettled();
 
 beforeEach(() => {
-  Object.assign(glass, { mounted: [], live: 0, restyled: [], lose: [] });
+  Object.assign(glass, { mounted: [], live: 0, failures: 0, restyled: [], lose: [] });
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -103,5 +106,30 @@ describe("the WebGL contexts of the dock", () => {
     }
     expect([intensity.limit, glass.live]).toEqual([GlassLimit.Browser, 0]);
     expect(glass.mounted).toHaveLength(ATTEMPTS);
+  });
+  it("come back however often they are lost after working for a while", async () => {
+    glassHost();
+    const intensity = new GlassIntensity();
+    new Dock(controls, intensity);
+    await loaded();
+    vi.useFakeTimers();
+    for (let loss = 0; loss < ATTEMPTS + 1; loss++) {
+      await vi.advanceTimersByTimeAsync(A_WHILE_MS);
+      glass.lose.at(-1)?.();
+      await vi.runAllTimersAsync();
+      await loaded();
+    }
+    expect([intensity.limit, glass.live]).toEqual([undefined, BOTH]);
+  });
+  it("are tried again at the next change when the browser could not make them", async () => {
+    glassHost();
+    const intensity = new GlassIntensity();
+    glass.failures = 1;
+    new Dock(controls, intensity);
+    await loaded();
+    expect(glass.live).toBe(0);
+    intensity.choose(GlassLevel.Clear);
+    await loaded();
+    expect(glass.mounted).toEqual([GlassLevel.Clear]);
   });
 });
