@@ -17,11 +17,12 @@ import { missingFunction } from "./missing-function";
 import type { CompiledModule, TierOptions } from "./tier-options";
 import type { TierStatistics } from "./tier-statistics";
 import { labelBlockBytes, runJob, type TranslationJob } from "./translation-job";
-import type { Translation } from "./translation-types";
+import type { TranslatedFunction, Translation } from "./translation-types";
+import { countCompiled } from "../../diagnostics/compiled-code";
 import type { Translator } from "./translator";
 
 export interface InstalledModule {
-  readonly translation: Translation;
+  readonly translation: Pick<Translation, "functions">;
   /** Function table slot of each translated function, in order. */
   readonly slots: readonly number[];
 }
@@ -41,6 +42,16 @@ interface InstallerParts {
 }
 const noHost = (): number => 0;
 
+/** A module another thread translated and compiled from one of this tier's jobs. */
+export interface ForeignModule {
+  readonly module: WebAssembly.Module;
+  readonly functions: readonly TranslatedFunction[];
+  readonly wasmBytes: number;
+  readonly unsupported: number;
+  /** Milliseconds the other thread spent translating and compiling it. */
+  readonly translateMs: number;
+  readonly compileMs: number;
+}
 /** Turns jobs into installed functions: translation, a label block, compilation and table slots. */
 export class ModuleInstaller {
   readonly #arena: WebAssembly.Global;
@@ -63,7 +74,10 @@ export class ModuleInstaller {
       host: this.parts.options.host ?? noHost,
     };
   }
-  #imports(translation: Translation): { block: number; imports: TranslationImports } {
+  #imports(translation: Pick<Translation, "functions">): {
+    block: number;
+    imports: TranslationImports;
+  } {
     const block = this.parts.labels.allocate(labelBlockBytes(translation));
     if (block === undefined) throw new Error("Translated label area is full.");
     return { block, imports: this.#env(block) };
@@ -110,17 +124,38 @@ export class ModuleInstaller {
     statistics.unsupported += translation.statistics.unsupported;
     const { block, imports } = this.#imports(translation);
     if (forWorker && this.parts.options.modules)
-      return this.#defer(translation, compileTranslation(translation, statistics), block);
+      return this.#defer(
+        translation,
+        translation.wasm.length,
+        compileTranslation(translation, statistics),
+        block,
+      );
     return this.#install(
       translation,
       instantiateTranslationNow(translation, imports, statistics),
       block,
     );
   }
-  #defer(translation: Translation, module: WebAssembly.Module, block: number): InstalledModule {
+  /** Records a module an execution worker compiled; like `now` for workers, without the work. */
+  adopt(foreign: ForeignModule): InstalledModule {
+    const statistics = this.parts.statistics;
+    statistics.workerModules++;
+    statistics.workerTranslateMs += foreign.translateMs + foreign.compileMs;
+    statistics.unsupported += foreign.unsupported;
+    statistics.wasmBytes += foreign.wasmBytes;
+    countCompiled(foreign.wasmBytes);
+    const { block } = this.#imports(foreign);
+    return this.#defer(foreign, foreign.wasmBytes, foreign.module, block);
+  }
+  #defer(
+    translation: Pick<Translation, "functions">,
+    bytes: number,
+    module: WebAssembly.Module,
+    block: number,
+  ): InstalledModule {
     const { table, pages, budget, statistics } = this.parts;
     this.#missing ??= missingFunction(this.#env(0), this.parts.layout());
-    budget.add(translation.wasm.length);
+    budget.add(bytes);
     const slots = reserveTranslation(table, pages.bytes, translation, block, this.#missing);
     const compiled = {
       module,

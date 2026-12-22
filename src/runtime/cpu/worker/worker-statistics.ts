@@ -16,6 +16,14 @@ export interface WorkerThreadStatistics {
   readonly compiledCodeRequests: number;
   /** Code requests that retranslated a function (fallback retries and unlabelled entries). */
   readonly retranslationCodeRequests: number;
+  /** Main-thread milliseconds spent translating, compiling and sending requested code. */
+  readonly codeMs: number;
+  /** Worker milliseconds spent waiting for requested code; minus `codeMs`, the time the request sat unanswered. */
+  readonly codeWaitMs: number;
+  readonly maxCodeWaitMs: number;
+  /** Code requests the worker translated and compiled itself, and those whose translation failed there. */
+  readonly workerTranslations: number;
+  readonly workerTranslationErrors: number;
   /** Worker milliseconds spent running translated code. */
   readonly executeMs: number;
   /** Imports workers answered themselves. */
@@ -41,6 +49,11 @@ export function emptyTotals(): Totals {
     codeRequests: 0,
     compiledCodeRequests: 0,
     retranslationCodeRequests: 0,
+    codeMs: 0,
+    codeWaitMs: 0,
+    maxCodeWaitMs: 0,
+    workerTranslations: 0,
+    workerTranslationErrors: 0,
     executeMs: 0,
     localCalls: 0,
     heapMisses: 0,
@@ -52,7 +65,8 @@ export function addThread(
   thread: RemoteThread,
   reserve: HeapReserve | undefined,
 ): void {
-  const { calls, totalMs, maxMs, executeMs, localCalls } = thread.channel.statistics;
+  const { calls, totalMs, maxMs, executeMs, localCalls, codeWaitMs, maxCodeWaitMs } =
+    thread.channel.statistics;
   totals.threads++;
   totals.hostCalls += calls;
   totals.roundTripMs += totalMs;
@@ -61,6 +75,11 @@ export function addThread(
   totals.codeRequests += thread.codeRequests;
   totals.compiledCodeRequests += thread.compiledCodeRequests;
   totals.retranslationCodeRequests += thread.retranslationCodeRequests;
+  totals.codeMs += thread.codeMs;
+  totals.codeWaitMs += codeWaitMs;
+  totals.maxCodeWaitMs = Math.max(totals.maxCodeWaitMs, maxCodeWaitMs);
+  totals.workerTranslations += thread.workerTranslations;
+  totals.workerTranslationErrors += thread.workerTranslationErrors;
   totals.executeMs += executeMs;
   totals.localCalls += localCalls;
   totals.heapMisses += reserve?.misses ?? 0;

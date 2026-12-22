@@ -17,6 +17,13 @@ const MIN_NESTED_FRAME = 32;
 /** Guest call boundary room below the raw startup stack. */
 const BASE_FRAME = 32;
 const SLICE_INSTRUCTIONS = 65536;
+/** A slice that meets new code ends after this long, so the page draws and answers between translations. */
+const TRANSLATING_SLICE_MS = 8;
+const SLICE = {
+  until: RETURN,
+  count: SLICE_INSTRUCTIONS,
+  translatingMs: TRANSLATING_SLICE_MS,
+} as const;
 const SERVICE_INTERVAL_MS = 4;
 const YIELD_INTERVAL_MS = 16;
 /** Worker time a blocked caller gives runnable threads per wait poll. */
@@ -215,12 +222,11 @@ export class GuestRunner {
       return calls.finishPending();
     }
     let result;
-    if (state.cpuSlices % THREAD_TIMING_STRIDE)
-      result = cpu.run(pc, { until: RETURN, count: SLICE_INSTRUCTIONS });
+    if (state.cpuSlices % THREAD_TIMING_STRIDE) result = cpu.run(pc, SLICE);
     else {
       // One slice in THREAD_TIMING_STRIDE is timed: reading the clock on every slice costs more than the estimate is worth.
       const started = performance.now();
-      result = cpu.run(pc, { until: RETURN, count: SLICE_INSTRUCTIONS });
+      result = cpu.run(pc, SLICE);
       const thread = threads.funcs._pthread_self();
       state.threadCpuMs.set(
         thread,

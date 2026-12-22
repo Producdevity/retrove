@@ -67,6 +67,10 @@ export class GlassLayer {
     this.canvas.remove();
     this.backdrop.width = this.backdrop.height = 0;
   }
+  restyle(material: Partial<LiquidGlassV2Material>): void {
+    this.renderer.setMaterial(material, false);
+    this.wake();
+  }
   set(id: string, target: GlassTarget): void {
     if (!this.targets.has(id)) target.element.dataset["glass"] = "webgl";
     this.targets.set(id, target);

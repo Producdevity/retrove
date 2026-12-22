@@ -1,0 +1,72 @@
+/* A slider with a few stops, laid out like the system's brightness and text size sliders. */
+.glass-level {
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border-top: 1px solid var(--separator);
+}
+.glass-level label {
+  font: var(--text-body);
+}
+.slider {
+  --filled: 0.5;
+  --thumb: 28px;
+  display: block;
+  width: 100%;
+  height: var(--control);
+  margin: 0;
+  appearance: none;
+  background: none;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+.slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(var(--tint) 0 0) no-repeat var(--fill-strong);
+  /* The fill ends under the middle of the thumb. */
+  background-size: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--filled)) 100%;
+}
+.slider::-moz-range-track {
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--fill-strong);
+}
+.slider::-moz-range-progress {
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--tint);
+}
+.slider::-webkit-slider-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: calc((6px - var(--thumb)) / 2);
+  appearance: none;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow:
+    0 2px 8px rgb(0 0 0 / 22%),
+    0 0 0 0.5px rgb(0 0 0 / 8%);
+}
+.slider::-moz-range-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 0;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow:
+    0 2px 8px rgb(0 0 0 / 22%),
+    0 0 0 0.5px rgb(0 0 0 / 8%);
+}
+.slider:focus-visible {
+  outline: 3px solid var(--focus);
+  border-radius: var(--radius-m);
+}
+.slider:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.slider-ends {
+  display: flex;
+  justify-content: space-between;
+  color: var(--ink-2);
+  font: var(--text-footnote);
+}

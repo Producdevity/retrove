@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { build, type Plugin } from "vite-plus";
 import { ExecutionMessage, type ExecutionPort } from "../protocol";
+import { UNREADABLE_TRANSLATION } from "../worker-translation";
 
 const ENTRY = "retrove-node-execution-worker";
 const RESOLVED = "\0" + ENTRY;
@@ -50,6 +51,9 @@ export function nodeExecutionPort(code: string): ExecutionPort {
     },
     listen: (handler) => {
       worker.on("message", handler);
+      worker.on("messageerror", () => {
+        handler(UNREADABLE_TRANSLATION);
+      });
       worker.on("error", (error) => {
         handler({ type: ExecutionMessage.Failed, message: String(error) });
       });

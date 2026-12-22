@@ -20,6 +20,9 @@ export interface TierStatistics {
   deferredModules: number;
   /** Deferred modules the main thread later instantiated because it entered their code. */
   materializedModules: number;
+  /** Modules an execution worker translated and compiled for code it asked for, and its milliseconds doing so. */
+  workerModules: number;
+  workerTranslateMs: number;
   /** Ahead-of-time chunks of the executable, and how many are in the module cache. */
   aotChunks: number;
   aotPrepared: number;
@@ -46,6 +49,8 @@ export function emptyStatistics(): TierStatistics {
     flushes: 0,
     deferredModules: 0,
     materializedModules: 0,
+    workerModules: 0,
+    workerTranslateMs: 0,
     aotChunks: 0,
     aotPrepared: 0,
     stackUnwinds: 0,
