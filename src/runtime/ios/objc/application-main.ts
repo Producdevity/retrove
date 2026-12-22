@@ -50,6 +50,7 @@ export function nestedUIPump(core: ObjcCore, application: Application): () => Pr
       await core.late.scheduler().pump();
       await core.late.input().pumpAlerts();
       await core.late.input().pump();
+      await core.late.bindings.controllers?.pumpNested();
     } finally {
       nestedUIBusy = false;
     }
@@ -88,6 +89,7 @@ async function loopTurn(parts: MainLoopParts, time: number): Promise<void> {
   if (lifecycle.active) await input.pump();
   await runLoop.accelerometer.pump(lifecycle.active);
   await runLoop.deviceOrientation.pump(lifecycle.active);
+  await core.late.bindings.controllers?.pump(lifecycle.active);
   for (const [pointer, display] of [...displays.displays]) {
     if (
       !lifecycle.active ||
@@ -168,6 +170,7 @@ export function applicationMain(parts: MainLoopParts): (args: GuestArguments) =>
       delegate = args(MainArgument.Delegate) ? strings.text(args(MainArgument.Delegate)) : null;
     let loopToken = 0;
     try {
+      core.late.bindings.controllers?.start();
       await launch(parts, visibility, principal, delegate);
       // The loop turns many times per frame; one guest token serves every turn's pool.
       loopToken = memory.zero(LOOP_TOKEN_BYTES);
@@ -192,6 +195,7 @@ export function applicationMain(parts: MainLoopParts): (args: GuestArguments) =>
       guest.heap.free(loopToken);
       application.lifecycle.close();
       frameworks.input.disconnect();
+      core.late.bindings.controllers?.close();
     }
     throw new Error(
       "UIApplication launched without a supported event source (key window or CADisplayLink)",
