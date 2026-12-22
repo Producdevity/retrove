@@ -38,6 +38,9 @@ export function recvFrom(
   socket: LoopbackSocket,
   a: (index: number) => number,
 ): SocketResult {
+  // Other threads own the registers once the call waits.
+  const into = a(Transfer.Address),
+    sizeAt = a(Transfer.AddressLength);
   let source: number | undefined;
   const result = network.recv(
     socket,
@@ -49,8 +52,6 @@ export function recvFrom(
     },
   );
   const report = (count: unknown): void => {
-    const into = a(Transfer.Address),
-      sizeAt = a(Transfer.AddressLength);
     if (typeof count !== "number" || count < 0 || !into || !sizeAt) return;
     const address =
       socket.type === SOCK_DGRAM

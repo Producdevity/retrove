@@ -17,7 +17,10 @@ function callbackFailure(fs: FileSystem): never {
 }
 
 function callbackDevice(fs: FileSystem, callGuest: CallGuest, a: (n: number) => number) {
-  const cookie = a(Callback.Cookie);
+  // The callbacks run in later calls, whose arguments are others.
+  const cookie = a(Callback.Cookie),
+    seek = a(Callback.Seek),
+    close = a(Callback.Close);
   const transfer = (callback: number) => async (pointer: number, count: number) => {
     if (!callback) raise(Errno.BadDescriptor);
     const done =
@@ -28,15 +31,15 @@ function callbackDevice(fs: FileSystem, callGuest: CallGuest, a: (n: number) => 
     read: transfer(a(Callback.Read)),
     write: transfer(a(Callback.Write)),
     async close() {
-      if (a(Callback.Close)) await callGuest(a(Callback.Close), [cookie]);
+      if (close) await callGuest(close, [cookie]);
     },
   };
-  if (a(Callback.Seek))
+  if (seek)
     device.seek = async (distance, origin) => {
       const wide = BigInt.asUintN(INT64_BITS, distance);
       const low = Number(BigInt.asUintN(Number(WORD_BITS), wide)),
         high = Number(wide >> WORD_BITS);
-      const position = await callGuest(a(Callback.Seek), [cookie, low, high, origin]);
+      const position = await callGuest(seek, [cookie, low, high, origin]);
       return position >>> 0 === SEEK_FAILED ? callbackFailure(fs) : BigInt(position >>> 0);
     };
   return device;

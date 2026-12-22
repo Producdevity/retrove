@@ -69,13 +69,17 @@ export class MachMessages {
   ) {}
 
   readonly call: SystemImport = (a) => {
-    const options = a(Arg.Options);
+    // Read before the send can wait: other threads own the registers by the time it goes on.
+    const message = a(Arg.Message),
+      options = a(Arg.Options),
+      sendSize = a(Arg.SendSize),
+      room = a(Arg.ReceiveSize),
+      name = a(Arg.Name),
+      timeout = a(Arg.Timeout);
     const receive = () =>
-      options & Option.Receive
-        ? this.#receive(a(Arg.Message), options, a(Arg.ReceiveSize), a(Arg.Name), a(Arg.Timeout))
-        : 0;
+      options & Option.Receive ? this.#receive(message, options, room, name, timeout) : 0;
     if (!(options & Option.Send)) return receive();
-    const sent = this.#send(a(Arg.Message), options, a(Arg.SendSize), a(Arg.Timeout));
+    const sent = this.#send(message, options, sendSize, timeout);
     if (typeof sent === "number") return sent || receive();
     let next: number | HostWait | undefined;
     return {

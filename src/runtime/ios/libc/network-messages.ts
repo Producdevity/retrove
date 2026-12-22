@@ -50,6 +50,11 @@ function afterwards(result: SocketResult, finish: (count: number) => void): Sock
   };
 }
 
+/** Read before the call can wait: other threads own the registers by the time it goes on. */
+function messageArguments(a: GuestArguments): readonly [number, number, number] {
+  return [a(Message.Socket), a(Message.Header), a(Message.Flags)];
+}
+
 /** sendmsg, recvmsg and shutdown on the loopback sockets. */
 export function messageImports(
   cpu: GuestMemory,
@@ -58,11 +63,11 @@ export function messageImports(
 ): Record<string, GuestImport> {
   /** One buffer stands in for the vectors, so a datagram stays whole. */
   const transfer = (
-    a: GuestArguments,
+    header: number,
     run: (buffer: number, list: readonly Span[], size: number) => SocketResult,
     done: (count: number, buffer: number, list: readonly Span[]) => void,
   ): SocketResult => {
-    const list = readSpans(cpu, a(Message.Header));
+    const list = readSpans(cpu, header);
     if (!list) return network.fail(Errno.MessageSize);
     const size = list.reduce((sum, span) => sum + span.size, 0),
       buffer = heap.alloc(Math.max(1, size));
@@ -72,22 +77,22 @@ export function messageImports(
       heap.free(buffer);
     });
   };
-  const send: GuestImport = (a) =>
-    network.check(a(Message.Socket), (socket) =>
+  const send: GuestImport = (a) => {
+    const [descriptor, header, flags] = messageArguments(a);
+    return network.check(descriptor, (socket) =>
       transfer(
-        a,
+        header,
         (buffer, list, size) => {
           let at = buffer;
           for (const span of list) {
             if (span.size) cpu.write(at, cpu.read(span.at, span.size).slice());
             at += span.size;
           }
-          const header = a(Message.Header);
           const words = [
-            a(Message.Socket),
+            descriptor,
             buffer,
             size,
-            a(Message.Flags),
+            flags,
             read32(cpu, header + Header.Name),
             read32(cpu, header + Header.NameLength),
           ];
@@ -96,21 +101,15 @@ export function messageImports(
         () => undefined,
       ),
     );
-  const receive: GuestImport = (a) =>
-    network.check(a(Message.Socket), (socket) =>
+  };
+  const receive: GuestImport = (a) => {
+    const [descriptor, header, flags] = messageArguments(a);
+    return network.check(descriptor, (socket) =>
       transfer(
-        a,
+        header,
         (buffer, _list, size) => {
-          const header = a(Message.Header),
-            name = read32(cpu, header + Header.Name);
-          const words = [
-            a(Message.Socket),
-            buffer,
-            size,
-            a(Message.Flags),
-            name,
-            name && header + Header.NameLength,
-          ];
+          const name = read32(cpu, header + Header.Name);
+          const words = [descriptor, buffer, size, flags, name, name && header + Header.NameLength];
           return recvFrom(cpu, network, socket, (index) => words[index] ?? 0);
         },
         (count, buffer, list) => {
@@ -121,11 +120,12 @@ export function messageImports(
             if (size > 0) cpu.write(span.at, cpu.read(at, size).slice());
             at += Math.max(0, size);
           }
-          write32(cpu, a(Message.Header) + Header.ControlLength, 0);
-          write32(cpu, a(Message.Header) + Header.Flags, 0);
+          write32(cpu, header + Header.ControlLength, 0);
+          write32(cpu, header + Header.Flags, 0);
         },
       ),
     );
+  };
   return {
     _sendmsg: send,
     _recvmsg: receive,

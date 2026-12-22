@@ -106,6 +106,18 @@ test("reentrant lgamma stores its sign through the pointer", () => {
   expect(sign()).toBe(1);
 });
 
+test("64-bit shifts take the low byte of the count, as ARM's register shifts do", () => {
+  const value = 0x8000_0000_1234_5678n,
+    shifts = ["__ashldi3", "__lshrdi3", "__ashrdi3"],
+    results = (count: number) => shifts.map((name) => call(name, [...wide(value), count]));
+  expect(results(0)).toEqual([value, value, value]);
+  expect(results(32)).toEqual([0x1234_5678_0000_0000n, 0x8000_0000n, 0xffff_ffff_8000_0000n]);
+  expect(results(63)).toEqual([0n, 1n, 0xffff_ffff_ffff_ffffn]);
+  // 255 shifts everything out; 256 has a low byte of 0 and shifts nothing.
+  expect(results(0xffff_ffff)).toEqual([0n, 0n, 0xffff_ffff_ffff_ffffn]);
+  expect(results(256)).toEqual([value, value, value]);
+});
+
 test("compiler-rt's 64-bit helpers", () => {
   const minus = wide(-5n);
   expect(call("__ashldi3", [...wide(3n), 40])).toBe(3n << 40n);

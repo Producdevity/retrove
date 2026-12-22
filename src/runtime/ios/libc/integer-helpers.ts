@@ -13,6 +13,9 @@ const HALF_MASK = 0xffff;
 /** How compiler-rt reports a comparison. */
 const Order = { Less: 0, Equal: 1, Greater: 2 } as const;
 
+/** ARM shifts by the low byte of a register, and 32 or more leaves nothing but the sign. */
+const SHIFT_MASK = 0xff;
+const shift = (a: (n: number) => number): bigint => BigInt(a(AFTER_WIDE) & SHIFT_MASK);
 const wide = (value: bigint): bigint => BigInt.asUintN(WIDE_BITS, value);
 const digits = (value: bigint, bits: number): string => value.toString(RADIX).padStart(bits, "0");
 const leadingZeros = (value: bigint, bits: number): number =>
@@ -48,9 +51,9 @@ function integerPower(base: number, exponent: number, round: (x: number) => numb
 /** compiler-rt's integer, integer power and half-precision helpers, which libSystem exports. */
 export function integerHelperImports(): Record<string, MathImport> {
   const funcs: Record<string, MathImport> = {
-    ___ashldi3: (a) => wide(u64(a, 0) << BigInt(a(AFTER_WIDE))),
-    ___lshrdi3: (a) => u64(a, 0) >> BigInt(a(AFTER_WIDE)),
-    ___ashrdi3: (a) => wide(i64(a, 0) >> BigInt(a(AFTER_WIDE))),
+    ___ashldi3: (a) => wide(u64(a, 0) << shift(a)),
+    ___lshrdi3: (a) => u64(a, 0) >> shift(a),
+    ___ashrdi3: (a) => wide(i64(a, 0) >> shift(a)),
     ___muldi3: (a) => wide(u64(a, 0) * u64(a, AFTER_WIDE)),
     ___negdi2: (a) => wide(-u64(a, 0)),
     ___cmpdi2: (a) => compare(i64(a, 0), i64(a, AFTER_WIDE)),
