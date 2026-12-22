@@ -12,7 +12,33 @@ export class TextureState {
   loading: Promise<TextureImage> | undefined;
   /** The texture this one was cut from, which later cuts also refer to. */
   original: TextureState | undefined;
-  constructor(readonly resolve: () => Promise<TextureImage>) {}
+  /** The retained SKTexture this one was cut from, or nil. */
+  source = 0;
+  constructor(
+    readonly resolve: () => Promise<TextureImage>,
+    readonly origin: TextureOrigin,
+  ) {}
+}
+/** Where a texture's image comes from, so that an archive can name it. */
+export interface TextureOrigin {
+  /** The atlas or, without one, the bundle has the image; without a name it is only pixels. */
+  readonly atlas?: string | undefined;
+  readonly name?: string | undefined;
+  /** The part of the image the texture covers, in unit coordinates. */
+  readonly rect?: Readonly<Box> | undefined;
+}
+/** The part of an image inside `rect`, in unit coordinates. */
+export function cutImage(
+  { pixels, frame, width, height }: TextureImage,
+  rect: Readonly<Box>,
+): TextureImage {
+  const [, , partWidth, partHeight] = rect;
+  return {
+    pixels,
+    frame: subframe(frame, rect),
+    width: width * partWidth,
+    height: height * partHeight,
+  };
 }
 
 /** The part of the pixels a frame covers, from the bottom left in unit coordinates. */
@@ -36,8 +62,12 @@ export class TextureStore {
     const texture = this.#textures.get(pointer);
     return texture ?? this.host.invalid("The object is not an SKTexture");
   }
-  attach(pointer: number, resolve: () => Promise<TextureImage>): TextureState {
-    const texture = new TextureState(resolve);
+  attach(
+    pointer: number,
+    resolve: () => Promise<TextureImage>,
+    origin: TextureOrigin,
+  ): TextureState {
+    const texture = new TextureState(resolve, origin);
     this.#textures.set(pointer, texture);
     return texture;
   }
@@ -54,18 +84,13 @@ export class TextureStore {
   }
   /** An image that covers `rect` of another texture, in unit coordinates. */
   async part(texture: TextureState, rect: Readonly<Box>): Promise<TextureImage> {
-    const { pixels, frame, width, height } = await this.load(texture.original ?? texture);
-    const [, , partWidth, partHeight] = rect;
-    return {
-      pixels,
-      frame: subframe(frame, rect),
-      width: width * partWidth,
-      height: height * partHeight,
-    };
+    return cutImage(await this.load(texture.original ?? texture), rect);
   }
-  forget(pointer: number): void {
+  /** Drops a deallocated texture; returns the texture it was cut from, which it retained. */
+  forget(pointer: number): number {
     const texture = this.#textures.get(pointer);
     this.#textures.delete(pointer);
     if (texture?.image) this.library.release(texture.image.pixels);
+    return texture?.source ?? 0;
   }
 }

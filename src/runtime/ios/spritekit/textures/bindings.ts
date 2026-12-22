@@ -6,7 +6,7 @@ import { replyLater } from "../../services/host";
 import { WHOLE_FRAME } from "./frame";
 import type { TextureImage } from "./library";
 import { TexturePixels } from "./pixels";
-import { pixelRect, type TextureState, type TextureStore } from "./store";
+import { pixelRect, type TextureOrigin, type TextureState, type TextureStore } from "./store";
 
 const CLASS = SkClass.Texture;
 const RECT_WORDS = 4;
@@ -32,18 +32,19 @@ export class TextureMaker {
   ) {}
   make(
     resolve: () => Promise<TextureImage>,
+    origin: TextureOrigin,
     self = this.host.classNamed(CLASS),
   ): [number, TextureState] {
     const pointer = this.host.alloc(self);
-    const texture = this.textures.attach(pointer, resolve);
+    const texture = this.textures.attach(pointer, resolve, origin);
     return [this.host.autorelease(pointer), texture];
   }
   named(name: string, self?: number): number {
-    return this.make(() => this.textures.library.named(name), self)[0];
+    return this.make(() => this.textures.library.named(name), { name }, self)[0];
   }
   /** A texture of pixels that exist already. */
   of(pixels: TexturePixels, scale: number, self?: number): number {
-    return this.make(async () => pixelImage(pixels, scale), self)[0];
+    return this.make(async () => pixelImage(pixels, scale), {}, self)[0];
   }
 }
 
@@ -92,13 +93,11 @@ function installFactories(host: SkHost, textures: TextureStore, maker: TextureMa
       float(args, SIZE_WORDS),
       float(args, SIZE_WORDS + 1),
     ];
-    const pointer = host.retain(args(RECT_WORDS)),
+    const pointer = args(RECT_WORDS),
       source = textures.of(pointer);
-    const [part, state] = maker.make(async () => {
-      const image = await textures.part(source, rect);
-      await host.release(pointer);
-      return image;
-    }, self);
+    const origin = { ...source.origin, rect };
+    const [part, state] = maker.make(() => textures.part(source, rect), origin, self);
+    state.source = host.retain(pointer);
     state.filtering = source.filtering;
     state.original = source.original ?? source;
     return part;
@@ -166,9 +165,10 @@ export function installTextures(host: SkHost, textures: TextureStore, maker: Tex
   host.method(CLASS, false, "preloadWithCompletionHandler:", (self, args) =>
     preload(host, textures, [textures.of(self)], args(0)),
   );
-  host.method(CLASS, false, "copy", (self) => host.retain(self));
+  host.method(CLASS, false, "copyWithZone:", (self) => host.retain(self));
   host.method(CLASS, false, "dealloc", async (self) => {
-    textures.forget(self);
+    const source = textures.forget(self);
+    if (source) await host.release(source);
     await host.deallocAs("NSObject", self);
   });
 }

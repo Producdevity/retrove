@@ -28,7 +28,8 @@ export function installTextureAtlases(
     const atlas = atlasOf(self),
       name = host.text(args(0));
     const entry = findEntry(atlas.entries, name);
-    return maker.make(async () => (entry ? library.image(atlas, entry) : library.missing(name)))[0];
+    const image = async () => (entry ? library.image(atlas, entry) : library.missing(name));
+    return maker.make(image, { atlas: atlas.name, name })[0];
   });
   host.method(CLASS, false, "textureNames", (self) => {
     const names = new Set(atlasOf(self).entries.map(({ name }) => displayName(name)));

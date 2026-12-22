@@ -15,6 +15,7 @@ export interface TextureImage {
   readonly height: number;
 }
 export interface Atlas {
+  readonly name: string;
   readonly folder: string;
   readonly entries: readonly AtlasEntry[];
 }
@@ -78,6 +79,12 @@ export class TextureLibrary {
       height: packed.height / scale,
     };
   }
+  /** An image of an atlas by their names. */
+  async packed(atlasName: string, name: string): Promise<TextureImage> {
+    const atlas = await this.atlas(atlasName),
+      entry = atlas && findEntry(atlas.entries, name);
+    return atlas && entry ? this.image(atlas, entry) : this.missing(name);
+  }
   async #inAnyAtlas(name: string): Promise<TextureImage | undefined> {
     for (const folder of await (this.#folders ??= this.#listAtlases())) {
       const atlas = await this.#open(folder);
@@ -109,7 +116,7 @@ export class TextureLibrary {
     const name = folder.slice(folder.lastIndexOf("/") + 1, -ATLAS_FOLDER.length);
     const path = `${folder}/${name}.plist`;
     const atlas = ipa.has(path)
-      ? { folder, entries: parseAtlas(parsePlist(await ipa.read(path))) }
+      ? { name, folder, entries: parseAtlas(parsePlist(await ipa.read(path))) }
       : undefined;
     this.#atlases.set(folder, atlas);
     return atlas;

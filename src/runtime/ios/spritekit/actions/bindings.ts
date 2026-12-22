@@ -32,7 +32,7 @@ function installActionObject(host: SkHost, actions: ActionObjects): void {
   host.method(CLASS, false, "reversedAction", async (self) =>
     host.autorelease(await actions.derive(self, (spec) => reversedSpec(copySpec(spec)))),
   );
-  host.method(CLASS, false, "copy", (self) => actions.copy(self));
+  host.method(CLASS, false, "copyWithZone:", (self) => actions.copy(self));
   host.method(CLASS, false, "dealloc", async (self) => {
     await actions.forget(self);
     await host.deallocAs("NSObject", self);

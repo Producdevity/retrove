@@ -5,6 +5,9 @@ import { installActions } from "./actions/bindings";
 import { actionEnvironment } from "./actions/environment";
 import { ActionScheduler } from "./actions/scheduler";
 import { Sounds } from "./actions/sounds";
+import { installActionCoding } from "./archiving/actions";
+import { NodeCoding } from "./archiving/nodes";
+import { installTextureCoding } from "./archiving/textures";
 import { SkClass } from "./constants";
 import { spriteKitHost, type SkHost } from "./host";
 import { installNode, NodeFinder } from "./nodes/bindings";
@@ -88,6 +91,9 @@ export function installSpriteKit(core: ObjcCore, service: ServiceHost): void {
   installLabels(host, store, () => input().fonts);
   installShapes(host, store);
   installGroups(host, store);
+  new NodeCoding(host, store, sprites).install();
+  installTextureCoding(host, textures);
+  installActionCoding(host, actions);
 
   const views = new Views(host, rasterizer),
     links = new FrameLinks(host),

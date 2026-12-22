@@ -89,6 +89,33 @@ function mapInner(body: ActionBody, map: (spec: ActionSpec) => ActionSpec): Acti
       return body;
   }
 }
+/** A copy with every object and block an action uses replaced by what the mappers return. */
+export function mapObjects(
+  spec: ActionSpec,
+  object: (pointer: number) => number,
+  block: (pointer: number) => number,
+): ActionSpec {
+  const inner = (action: ActionSpec) => mapObjects(action, object, block);
+  const { body } = spec;
+  switch (body.kind) {
+    case "textures":
+      return { ...spec, body: { ...body, textures: body.textures.map(object) } };
+    case "texture":
+      return { ...spec, body: { ...body, texture: object(body.texture) } };
+    case "perform":
+      return { ...spec, body: { ...body, target: object(body.target) } };
+    case "child":
+      return {
+        ...spec,
+        body: { ...body, action: inner(body.action), source: object(body.source) },
+      };
+    case "custom":
+    case "block":
+      return { ...spec, body: { ...body, block: block(body.block) } };
+    default:
+      return { ...spec, body: mapInner(body, inner) };
+  }
+}
 export function sequenceDuration(actions: readonly ActionSpec[]): number {
   return actions.reduce((sum, action) => sum + action.duration, 0);
 }

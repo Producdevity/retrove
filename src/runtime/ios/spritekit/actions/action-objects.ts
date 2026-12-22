@@ -34,6 +34,10 @@ export class ActionObjects {
     >,
   ) {}
 
+  /** The objects and blocks an action uses. */
+  uses(pointer: number): Required<ActionUses> {
+    return this.#get(pointer);
+  }
   spec(pointer: number): ActionSpec {
     return this.#get(pointer).spec;
   }
