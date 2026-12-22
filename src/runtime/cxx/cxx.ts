@@ -6,7 +6,7 @@ import { read32, readCStringBytes, write32, type GuestMemory } from "../memory/g
 import { memoryMathImports } from "./cxx-math";
 import { CowStrings, EMPTY_REP_SYMBOL, gnuStringImports, TERMINAL_SYMBOL } from "./gnu-string";
 import { gnuContainerImports } from "./gnu-tree";
-import type { GuestLandingPad } from "./landing-pad";
+import { operatorNewImports } from "./operator-new";
 import { randomShuffleImports } from "./random-shuffle";
 import { sjljExceptions, type SjljExceptions, type SjljUnwind } from "./sjlj";
 
@@ -15,7 +15,7 @@ const Arg = { First: 0, Second: 1, Third: 2 } as const;
 
 export type CxxImport = (a: GuestArguments) => unknown;
 export type CxxImports = Partial<
-  Pick<SjljExceptions, "raiseStandard" | "objcType" | "throwObjC">
+  Pick<SjljExceptions, "raiseStandard" | "objcType" | "throwObjC" | "adopt">
 > & {
   readonly funcs: Record<string, CxxImport>;
   readonly data: Map<string, number>;
@@ -31,23 +31,9 @@ function exactDivide(a: number, b: number): number {
   return Math.trunc(a / b);
 }
 
-function runtimeImports(
-  cpu: GuestMemory,
-  heap: Pick<GuestHeap, "alloc">,
-  currentThread: () => number,
-  exceptions: SjljExceptions | undefined,
-): Record<string, CxxImport> {
+function runtimeImports(cpu: GuestMemory, currentThread: () => number): Record<string, CxxImport> {
   const top = new Map<number, number>();
-  const newObject = (a: GuestArguments): number | GuestLandingPad => {
-    const ptr = heap.alloc(Math.max(1, a(Arg.First)));
-    if (!ptr && exceptions) return exceptions.raiseStandard("St9bad_alloc");
-    if (!ptr)
-      throw new Error("C++ operator new exhausted guest memory (bad_alloc unwinding unsupported)");
-    return ptr;
-  };
   return {
-    __Znwm: newObject,
-    __Znam: newObject,
     __Unwind_SjLj_Register: (a) => {
       const thread = currentThread(),
         p = a(Arg.First);
@@ -89,10 +75,11 @@ export function cxxImports(
   unwind?: SjljUnwind,
 ): CxxImports {
   const exceptions = unwind && sjljExceptions(cpu, heap, unwind);
-  const funcs: Record<string, CxxImport> = runtimeImports(cpu, heap, currentThread, exceptions);
+  const funcs: Record<string, CxxImport> = runtimeImports(cpu, currentThread);
   // libm and compiler-rt functions of their arguments alone; execution workers run the same ones.
   Object.assign(
     funcs,
+    operatorNewImports(heap, exceptions),
     pureMathImports(),
     memoryMathImports(cpu),
     randomShuffleImports(currentThread),

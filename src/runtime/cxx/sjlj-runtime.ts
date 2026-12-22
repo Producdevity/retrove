@@ -2,17 +2,16 @@ import type { GuestHeap } from "../ios/libc/guest-imports";
 import type { GuestArguments } from "../ios/objc/host";
 import type { GuestCall, HostGate } from "../ios/objc/runtime-types";
 import { read32, write32, type GuestMemory } from "../memory/guest-memory";
-import { callSite, Frame, type CallSite } from "./exception-table";
+import { EXCEPTION_HEADER, ExceptionStore, type GuestException } from "./exception-store";
+import { callSite, Frame } from "./exception-table";
 import type { ExceptionMatcher, ExceptionObjc } from "./exception-matcher";
 import { GuestLandingPad } from "./landing-pad";
 import type { CxxTypeInfo } from "./type-info";
 
-/** Bytes before each thrown object; the guest passes this header address to the unwinder. */
-export const EXCEPTION_HEADER = 32;
-const RESERVE_BYTES = 256;
 const STANDARD_OBJECT_BYTES = 8;
 const WORD_BYTES = 4;
 const HEX = 16;
+const NON_THROWING = "C++ exception crossed a non-throwing call";
 const UNCAUGHT_OBJC = "Uncaught guest Objective-C exception";
 const Personality = { Version: 0, Actions: 1, Exception: 4, Context: 5 } as const;
 const PERSONALITY_VERSION = 1;
@@ -30,31 +29,25 @@ export interface SjljUnwind {
   readonly hostGate: HostGate;
   readonly objc: () => ExceptionObjc;
 }
-type Pad = CallSite & { readonly frame: number };
-interface GuestException {
-  readonly object: number;
-  readonly header: number;
-  handlers: number;
-  type: number;
-  destroy: number;
-  objcObject?: number;
-  pads: Pad[];
-  adjusted: number | undefined;
+
+/** No handler accepts an exception: the C++ runtime calls std::terminate with it caught. */
+export class UncaughtException extends Error {
+  constructor(
+    message: string,
+    readonly header: number,
+  ) {
+    super(message);
+  }
 }
 
-/** Thrown exceptions, the catch stack of each guest thread and the two-phase SjLj unwinder. */
+/** The two-phase SjLj unwinder and the C++ runtime calls that throw, catch and share exceptions. */
 export class SjljRuntime {
   readonly #memory: GuestMemory;
-  readonly #heap: GuestHeap;
   readonly #unwind: SjljUnwind;
   readonly #types: CxxTypeInfo;
   readonly #matcher: ExceptionMatcher;
   readonly #thread: () => number;
-  readonly #exceptions = new Map<number, GuestException>();
-  readonly #caught = new Map<number, GuestException[]>();
-  // Like libc++abi's emergency exception allocator, retain a small buffer so
-  // operator new can still throw bad_alloc after the primary heap is full.
-  readonly #reserve: number;
+  readonly store: ExceptionStore;
   constructor(
     memory: GuestMemory,
     heap: GuestHeap,
@@ -63,12 +56,11 @@ export class SjljRuntime {
     matcher: ExceptionMatcher,
   ) {
     this.#memory = memory;
-    this.#heap = heap;
     this.#unwind = unwind;
     this.#types = types;
     this.#matcher = matcher;
     this.#thread = unwind.threads.funcs._pthread_self;
-    this.#reserve = heap.zero(RESERVE_BYTES);
+    this.store = new ExceptionStore(memory, heap, this.#thread);
   }
   #read(address: number): number {
     return read32(this.#memory, address);
@@ -76,60 +68,33 @@ export class SjljRuntime {
   #write(address: number, value: number): void {
     write32(this.#memory, address, value);
   }
-  exceptionFor(header: number): GuestException {
-    const e = this.#exceptions.get(header);
-    if (!e) throw new Error("Unknown guest C++ exception");
-    return e;
-  }
-  #free(header: number): void {
-    if (!this.#exceptions.delete(header)) return;
-    if (header !== this.#reserve) this.#heap.free(header);
-  }
-  allocate(bytes: number): number {
-    const size = EXCEPTION_HEADER + Math.max(1, bytes);
-    let header = this.#heap.zero(size);
-    const reserve = this.#reserve;
-    if (!header && size <= RESERVE_BYTES && reserve && !this.#exceptions.has(reserve)) {
-      header = reserve;
-      this.#memory.write(header, new Uint8Array(size));
-    }
-    if (!header) throw new Error("Guest heap exhausted allocating C++ exception");
-    const object = header + EXCEPTION_HEADER;
-    this.#exceptions.set(header, {
-      object,
-      header,
-      handlers: 0,
-      type: 0,
-      destroy: 0,
-      pads: [],
-      adjusted: undefined,
-    });
-    return object;
-  }
-  free(object: number): void {
-    this.#free(object - EXCEPTION_HEADER);
-  }
   throw(object: number, type: number, destroy: number): GuestLandingPad {
-    const e = this.exceptionFor(object - EXCEPTION_HEADER);
+    const e = this.store.find(object - EXCEPTION_HEADER);
     e.type = type;
     e.destroy = destroy;
+    e.references = 1;
     return this.#initialize(e);
   }
   #initialize(exception: GuestException): GuestLandingPad {
     exception.pads = [];
+    this.store.countUncaught(1);
     const seen = new Set<number>();
     for (let frame = this.#unwind.threads.unwindTop; frame; frame = this.#read(frame)) {
       if (seen.has(frame)) throw new Error("Cyclic C++ unwind frames");
       seen.add(frame);
       if (!this.#read(frame + Frame.Personality)) continue;
       const result = callSite(this.#memory, this.#matcher, frame, exception);
+      if (result?.terminate) throw new UncaughtException(NON_THROWING, exception.header);
       if (!result || (!result.cleanup && !result.handler)) continue;
       exception.pads.push({ ...result, frame });
       if (result.handler) return this.resume(exception);
     }
     if (exception.objcObject !== undefined)
       throw new Error(`${UNCAUGHT_OBJC} at 0x${exception.objcObject.toString(HEX)}`);
-    throw new Error(`Uncaught guest C++ exception of type ${this.#matcher.nameOf(exception.type)}`);
+    throw new UncaughtException(
+      `Uncaught guest C++ exception of type ${this.#matcher.nameOf(exception.type)}`,
+      exception.header,
+    );
   }
   resume(exception: GuestException): GuestLandingPad {
     const next = exception.pads.shift();
@@ -148,42 +113,61 @@ export class SjljRuntime {
     );
   }
   beginCatch(header: number): number | undefined {
-    const e = this.exceptionFor(header),
-      id = this.#thread();
-    const stack = this.#caught.get(id) ?? [];
-    if (!stack.length || stack.at(-1) !== e) stack.push(e);
-    this.#caught.set(id, stack);
+    const e = this.store.find(header);
+    this.store.push(e);
+    this.store.countUncaught(-1);
     if (e.handlers < 0) e.handlers = -e.handlers;
     e.handlers++;
     return e.adjusted;
   }
   async endCatch(): Promise<void> {
-    const stack = this.#caught.get(this.#thread()),
-      e = stack?.at(-1);
-    if (!stack || !e) throw new Error("Guest ended a C++ catch outside a handler");
+    const e = this.store.current();
+    if (!e) throw new Error("Guest ended a C++ catch outside a handler");
     const rethrown = e.handlers < 0;
     e.handlers += rethrown ? 1 : -1;
     if (e.handlers) return;
-    stack.pop();
-    if (!stack.length) this.#caught.delete(this.#thread());
-    if (!rethrown) {
-      if (e.destroy) await this.#unwind.nested(e.destroy, [e.object]);
-      if (e.objcObject !== undefined) await this.#unwind.objc().releaseObject(e.objcObject);
-      this.#free(e.header);
-    }
+    this.store.pop();
+    if (rethrown) return;
+    if (e.primary) this.store.free(e.header);
+    await this.#release(e.primary ?? e);
+  }
+  async #release(e: GuestException): Promise<void> {
+    if (--e.references > 0) return;
+    if (e.destroy) await this.#unwind.nested(e.destroy, [e.object]);
+    if (e.objcObject !== undefined) await this.#unwind.objc().releaseObject(e.objcObject);
+    this.store.free(e.header);
   }
   rethrow(): GuestLandingPad {
-    const e = this.#caught.get(this.#thread())?.at(-1);
+    const e = this.store.current();
     if (!e) throw new Error("Guest rethrew outside a C++ catch");
     e.handlers = -e.handlers;
     return this.#initialize(e);
   }
+  /** std::current_exception: the caught object, with a reference the exception_ptr owns. */
+  capture(): number {
+    const e = this.store.current(),
+      primary = e?.primary ?? e;
+    if (!primary) return 0;
+    primary.references++;
+    return primary.object;
+  }
+  retain(object: number): void {
+    if (object) this.store.find(object - EXCEPTION_HEADER).references++;
+  }
+  async release(object: number): Promise<void> {
+    if (object) await this.#release(this.store.find(object - EXCEPTION_HEADER));
+  }
+  /** std::rethrow_exception: throws the shared object again under a header of its own. */
+  rethrowShared(object: number): GuestLandingPad {
+    return this.#initialize(this.store.dependent(this.store.find(object - EXCEPTION_HEADER)));
+  }
   personality(a: GuestArguments): number {
     if (a(Personality.Version) !== PERSONALITY_VERSION) return Reason.FatalPhase1;
     const flags = a(Personality.Actions),
-      e = this.exceptionFor(a(Personality.Exception)),
+      e = this.store.find(a(Personality.Exception)),
       frame = a(Personality.Context);
     const result = callSite(this.#memory, this.#matcher, frame, e);
+    if (result?.terminate) throw new UncaughtException(NON_THROWING, e.header);
     if (!result) return Reason.ContinueUnwind;
     if (flags & Action.Search) return result.handler ? Reason.HandlerFound : Reason.ContinueUnwind;
     if (
@@ -199,17 +183,18 @@ export class SjljRuntime {
   raiseStandard(name: string, message = 0): GuestLandingPad {
     const standard = this.#types.standard.get(name);
     if (!standard) throw new Error(`Unknown standard C++ exception ${name}`);
-    const object = this.allocate(STANDARD_OBJECT_BYTES);
+    const object = this.store.allocate(STANDARD_OBJECT_BYTES);
     this.#write(object, standard.vptr);
-    this.#write(object + WORD_BYTES, message || standard.text);
-    return this.throw(object, standard.type, 0);
+    this.#write(object + WORD_BYTES, this.#types.message(message) || standard.text);
+    return this.throw(object, standard.type, standard.destroy);
   }
   async throwObjC(object: number, uncaught: () => Promise<void>): Promise<GuestLandingPad> {
-    const payload = this.allocate(WORD_BYTES);
+    const payload = this.store.allocate(WORD_BYTES);
     this.#write(payload, object);
-    const e = this.exceptionFor(payload - EXCEPTION_HEADER);
+    const e = this.store.find(payload - EXCEPTION_HEADER);
     e.objcObject = this.#unwind.objc().retainObject(object);
     e.type = this.#types.objcId;
+    e.references = 1;
     try {
       return this.#initialize(e);
     } catch (error) {
