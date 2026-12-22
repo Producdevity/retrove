@@ -2,7 +2,6 @@ import { getLane, setLane } from "./emit-float";
 import type { Emitter } from "./emitter";
 import { doubleLanes, vectorLanes } from "./lanes";
 import type { ElementBits } from "./vector-instruction";
-import { Op } from "./wasm-opcodes";
 import { Signed, Simd, Unsigned, type SimdOp, type SimdOpName } from "./wasm-simd";
 
 export const VectorBytes = 16;
@@ -25,7 +24,17 @@ export const bytes = (at: (index: number) => number): number[] =>
 
 /** Copies up to four 32-bit lanes into a 128-bit local; with `clear` missing lanes are zero. */
 export function gather(e: Emitter, lanes: readonly number[], target: number, clear = false): void {
-  const { c } = e;
+  const { c } = e,
+    words = c.wordsOf(target);
+  if (words) {
+    words.forEach((word, k) => {
+      const lane = lanes[k];
+      if (lane === undefined) c.i32(0);
+      else getLane(e, lane);
+      c.set(word);
+    });
+    return;
+  }
   if (clear) c.simd(Simd.Const, ...bytes(() => 0));
   lanes.forEach((lane, k) => {
     getLane(e, lane);
@@ -36,9 +45,10 @@ export function gather(e: Emitter, lanes: readonly number[], target: number, cle
 }
 /** Stores the vector on the stack into 32-bit lanes. */
 export function scatter(e: Emitter, lanes: readonly number[], temp: number): void {
-  e.c.set(temp);
+  const words = e.c.set(temp).wordsOf(temp);
   lanes.forEach((lane, k) => {
-    e.c.get(temp).simd(Simd.I32Extract, k);
+    if (words) e.c.get(words[k] ?? 0);
+    else e.c.get(temp).simd(Simd.I32Extract, k);
     setLane(e, lane);
   });
 }
@@ -75,7 +85,7 @@ export const splatOne = (e: Emitter, bits: ElementBits): void => splat(e, bits, 
 /** Shifts the vector on the stack right; a shift by the element size leaves zero or the sign. */
 export function shiftRight(e: Emitter, bits: ElementBits, unsigned: boolean, amount: number): void {
   if (unsigned && amount >= bits) {
-    e.c.op(Op.Drop);
+    e.c.dropVector();
     splat(e, bits, ZERO);
     return;
   }

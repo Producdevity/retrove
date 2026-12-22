@@ -1,3 +1,4 @@
+import { vi } from "vite-plus/test";
 import { i32Global } from "../install";
 import { stateLayout } from "../layout";
 import { translate, type FunctionRange } from "../translate";
@@ -6,10 +7,13 @@ import {
   CpsrFlags,
   DataBytes,
   DataStart,
+  FpSaturationShift,
   LaneCount,
   type CpuState,
   type Outcome,
 } from "./cpu-state";
+import { Code } from "../wasm-code";
+import { Type } from "../wasm-opcodes";
 import { powerOfTwo } from "./encoding";
 
 const WORD_BYTES = 4;
@@ -34,6 +38,23 @@ const layout = stateLayout(
 type Run = (state: CpuState) => Outcome;
 const isEntry = (value: unknown): value is (pc: number) => number => typeof value === "function";
 
+/** Runs `emit` and throws if it emitted WebAssembly SIMD. */
+function withoutSimd<T>(emit: () => T): T {
+  const operations = vi.spyOn(Code.prototype, "simd"),
+    loads = vi.spyOn(Code.prototype, "simdMemory"),
+    locals = vi.spyOn(Code.prototype, "local");
+  try {
+    const result = emit();
+    if (operations.mock.calls.length || loads.mock.calls.length)
+      throw new Error("SIMD operation in code for engines without it");
+    if (locals.mock.calls.some(([type]) => type === Type.V128))
+      throw new Error("128-bit local in code for engines without them");
+    return result;
+  } finally {
+    for (const spy of [operations, loads, locals]) spy.mockRestore();
+  }
+}
+
 /** The translator, running each case as a function of its own in one shared memory. */
 export class TranslatedCpu {
   readonly #memory = new WebAssembly.Memory({ initial: MEMORY_PAGES });
@@ -41,6 +62,7 @@ export class TranslatedCpu {
   constructor(
     readonly codeStart: number,
     readonly code: Uint8Array,
+    readonly simd = true,
   ) {}
   #word(address: number): number | undefined {
     const at = address - this.codeStart;
@@ -56,6 +78,7 @@ export class TranslatedCpu {
       isCode: (address: number) => this.#word(address & ~(WORD_BYTES - 1)) !== undefined,
       entries: [],
       stopPC: NO_STOP,
+      simd: this.simd,
       layout,
       labelAddress: ({ start, end }: FunctionRange) => {
         const address = labels;
@@ -64,7 +87,8 @@ export class TranslatedCpu {
       },
     };
     const functions = ranges.map(({ start, end }) => ({ start, end }));
-    const translation = translate({ ...input, functions });
+    const run = () => translate({ ...input, functions }),
+      translation = this.simd ? run() : withoutSimd(run);
     const refused = new Set(translation.statistics.unsupportedExecutable);
     const { instance } = await WebAssembly.instantiate(translation.wasm, {
       env: {
@@ -123,6 +147,7 @@ export class TranslatedCpu {
       data: new Uint8Array(this.#memory.buffer.slice(DataStart, DataStart + DataBytes)),
       cpsr: (cpsr & CpsrFlags) >>> 0,
       fpscr: flags(layout.fpFlags),
+      saturated: ((take(layout.fpscr) >>> FpSaturationShift) & 1) === 1,
       pc,
     };
   }

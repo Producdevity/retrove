@@ -9,7 +9,12 @@ export const DataStart = 0x20_0000;
 export const DataMiddle = 0x20_0200;
 /** N, Z, C, V, Q and GE[3:0]. */
 export const CpsrFlags = 0xf80f_0000;
+/**
+ * N, Z, C and V. The cumulative saturation bit QC is compared nowhere: translated code never sets it, because finding
+ * out whether an element saturated would slow down every saturating instruction. `saturation.test.ts` records this.
+ */
 export const FpFlags = 0xf000_0000;
+export const FpSaturationShift = 27;
 const GE_AND_FLAGS_SHIFT = 16;
 const WORD_BYTES = 4;
 const QUARTER = 4;
@@ -26,6 +31,8 @@ export interface CpuState {
 export interface Outcome extends CpuState {
   /** Continuation address with the Thumb bit; -1 when the CPU refused the instruction. */
   readonly pc: number;
+  /** FPSCR.QC; a known difference that `differences` does not report. */
+  readonly saturated: boolean;
 }
 
 const HEX = 16;

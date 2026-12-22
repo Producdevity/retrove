@@ -1,5 +1,6 @@
 import type { Executable } from "./executable";
 import { relativeLayout, type StateLayout } from "./layout";
+import { simdSupported } from "./simd-support";
 import { STOP_PC } from "./tier-options";
 import { buildJob, type CodeSnapshot, type TranslationJob } from "./translation-job";
 import type { FunctionRange } from "./translation-types";
@@ -35,6 +36,7 @@ export class TierJobs {
       code: pages.length ? undefined : code,
       cacheKey,
       shared: this.shared,
+      simd: simdSupported(),
     });
   }
   /** One job per batch of the functions an earlier launch translated. */

@@ -12,7 +12,7 @@ const Base = 0;
 const D = 16;
 const Middle = DataMiddle - DataStart;
 
-/** Runs each ARM word from its own random state. */
+/** Runs each ARM word from its own random state, with and without WebAssembly SIMD. */
 async function run(
   words: readonly number[],
   check: (k: number, before: CpuState, after: CpuState) => void,
@@ -20,16 +20,18 @@ async function run(
   const code = new Uint8Array(4 * words.length + 0x1000),
     view = new DataView(code.buffer);
   words.forEach((word, k) => view.setUint32(4 * k, word, true));
-  const cpu = new TranslatedCpu(Start, code),
-    runs = await cpu.load(words.map((_, k) => ({ start: Start + 4 * k, end: Start + 4 * k + 4 }))),
-    random = new Random(7);
-  words.forEach((word, k) => {
-    const before = randomState(random, "integer"),
-      runner = runs.get(Start + 4 * k);
-    before.core[Base] = DataMiddle;
-    if (!runner) throw new Error("Unsupported " + word.toString(16));
-    check(k, before, runner(before));
-  });
+  const ranges = words.map((_, k) => ({ start: Start + 4 * k, end: Start + 4 * k + 4 }));
+  for (const simd of [true, false]) {
+    const runs = await new TranslatedCpu(Start, code, simd).load(ranges),
+      random = new Random(7);
+    words.forEach((word, k) => {
+      const before = randomState(random, "integer"),
+        runner = runs.get(Start + 4 * k);
+      before.core[Base] = DataMiddle;
+      if (!runner) throw new Error("Unsupported " + word.toString(16));
+      check(k, before, runner(before));
+    });
+  }
 }
 const halves = (state: CpuState) => new Uint16Array(state.lanes.buffer.slice(0));
 const dataHalves = (state: CpuState) => new Uint16Array(state.data.buffer.slice(0));

@@ -108,6 +108,16 @@ export class Code {
     return this;
   }
 
+  /** Drops a 128-bit value. */
+  dropVector(): this {
+    return this.op(Op.Drop);
+  }
+
+  /** The four i32 locals of a 128-bit local, where the engine has no 128-bit values. */
+  wordsOf(_vector: number): readonly number[] | undefined {
+    return undefined;
+  }
+
   /** 128-bit load; the alignment hint is always 1 byte. */
   simdMemory(opcode: number, offset = 0): this {
     this.body.byte(SimdPrefix).unsigned(opcode).unsigned(0).unsigned(offset);

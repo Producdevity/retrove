@@ -134,4 +134,5 @@ function element(f: Fields, small: number) {
 }
 
 compareWithUnicorn("NEON instructions in ARM code", neonForms);
+compareWithUnicorn("NEON instructions in ARM code without WebAssembly SIMD", neonForms, false);
 compareWithUnicorn("NEON instructions in Thumb code", neonForms.map(thumbVector));

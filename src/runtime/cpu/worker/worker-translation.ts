@@ -67,7 +67,8 @@ function translationJob(value: unknown): value is TranslationJob {
     record(value.layout) &&
     integer(value.stopPC) &&
     Array.isArray(value.pages) &&
-    typeof value.shared === "boolean"
+    typeof value.shared === "boolean" &&
+    typeof value.simd === "boolean"
   );
 }
 function translatedFunction(value: unknown): value is TranslatedFunction {

@@ -10,6 +10,7 @@ import {
   DataBytes,
   DataStart,
   FpFlags,
+  FpSaturationShift,
   type CpuState,
   type Outcome,
 } from "./cpu-state";
@@ -107,6 +108,7 @@ export class ReferenceCpu {
       cpsr: (cpsr & CpsrFlags) >>> 0,
       fpscr: (this.#get(uc.ARM_REG_FPSCR) & FpFlags) >>> 0,
       pc: refused ? Refused : pc >>> 0,
+      saturated: ((this.#get(uc.ARM_REG_FPSCR) >>> FpSaturationShift) & 1) === 1,
     };
   }
   /**

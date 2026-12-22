@@ -2,6 +2,7 @@ import { WordBytes, type InstructionSize } from "./bits";
 import type { Instruction } from "./instruction";
 import type { StateLayout } from "./layout";
 import type { FunctionRange, TranslationInput } from "./translation-types";
+import { ScalarCode } from "./scalar-code";
 import { Code } from "./wasm-code";
 import { Type } from "./wasm-opcodes";
 import { CachedRegisters } from "./state-helpers";
@@ -36,7 +37,7 @@ const NoLabel = -1;
 
 /** Per-function emission state: the Wasm locals that cache guest state and the control-flow bookkeeping. */
 export class Emitter {
-  readonly c = new Code(Parameters);
+  readonly c: Code;
   readonly registers: readonly number[];
   readonly flags: FlagLocals;
   readonly fpFlags: FlagLocals;
@@ -80,6 +81,7 @@ export class Emitter {
     readonly input: TranslationInput,
     readonly functionIndex: (address: number) => number | undefined,
   ) {
+    this.c = input.simd === false ? new ScalarCode(Parameters) : new Code(Parameters);
     const i32 = () => this.c.local(Type.I32);
     const flags = (): FlagLocals => ({ n: i32(), z: i32(), c: i32(), v: i32() });
     this.registers = Array.from({ length: Locals.Registers }, i32);

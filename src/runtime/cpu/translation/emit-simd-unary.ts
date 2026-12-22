@@ -110,7 +110,7 @@ function unary(e: Emitter, op: SimdUnaryOp, bits: ElementBits, source: number): 
 }
 function compareZero(e: Emitter, op: SimdUnaryOp, bits: ElementBits, source: number): void {
   const swapped = op === "lt" || op === "le";
-  if (swapped) e.c.op(Op.Drop);
+  if (swapped) e.c.dropVector();
   splat(e, bits, ZERO);
   if (swapped) e.c.get(source);
   apply(e, op === "eq" ? "eq" : op === "gt" || op === "lt" ? "gt" : "ge", bits);

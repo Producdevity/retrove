@@ -9,6 +9,8 @@ const WORD_BYTES = 4;
 const PAIR = 2;
 /** Shared-memory modules import a different memory type, so they keep slots of their own. */
 const SHARED_SLOT = "+shared";
+/** Modules for engines without WebAssembly SIMD, which an update or another setting can add. */
+const SCALAR_SLOT = "+scalar";
 
 /** A module with digests of its job and of the guest bytes it read, both checked before reuse. */
 interface CachedModule {
@@ -24,6 +26,7 @@ function describe(job: TranslationJob): string {
   return JSON.stringify({
     format: ModuleFormat,
     shared: job.shared,
+    simd: job.simd,
     functions: job.functions,
     entries: job.entries,
     layout: job.layout,
@@ -129,7 +132,8 @@ export class ModuleCache {
     const db = job.cacheKey === undefined ? undefined : await this.#ready;
     if (!db) return runJob(job, word);
     const began = performance.now(),
-      key = this.#prefix + job.cacheKey + (job.shared ? SHARED_SLOT : ""),
+      kind = (job.shared ? SHARED_SLOT : "") + (job.simd ? "" : SCALAR_SLOT),
+      key = this.#prefix + job.cacheKey + kind,
       inputs = await sha256(new TextEncoder().encode(describe(job)));
     const stored = await this.#database
       .get(TranslationStore.Modules, key)

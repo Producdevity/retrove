@@ -51,6 +51,10 @@ interface Case {
 /** Results for the instructions sharing one label. */
 interface Tally {
   cases: number;
+  /** Encodings Unicorn does not run, which are not compared. */
+  refused: number;
+  /** Refused encodings that the translator does run; most are UNDEFINED or missing in Unicorn. */
+  unchecked: number;
   /** Encodings Unicorn runs that the translator does not support. */
   unsupported: number;
   wrong: number;
@@ -61,6 +65,8 @@ interface DifferentialOptions {
   readonly seed: number;
   readonly encodings: number;
   readonly states: number;
+  /** Translate for an engine with WebAssembly SIMD. */
+  readonly simd: boolean;
 }
 
 function drawFields(form: Form, random: Random): Fields | undefined {
@@ -159,7 +165,7 @@ async function runDifferential(options: DifferentialOptions): Promise<ReadonlyMa
     code = new Uint8Array(CODE_BYTES);
   const cases = placeCases(options, random, code);
   const reference = await ReferenceCpu.open(CODE_START, CODE_BYTES),
-    subject = new TranslatedCpu(CODE_START, code);
+    subject = new TranslatedCpu(CODE_START, code, options.simd);
   reference.write(CODE_START, code);
   const runs = new Map(await subject.load(cases.filter((c) => !c.form.branches)));
   // A module links branches between its functions, so a branch gets a module of its own.
@@ -172,7 +178,10 @@ async function runDifferential(options: DifferentialOptions): Promise<ReadonlyMa
       tally = tallies.get(name) ?? emptyTally();
     tallies.set(name, tally);
     tally.cases++;
-    if (!c.count && !runsAlone(reference, c, caseState(c, random))) continue;
+    if (!c.count && !runsAlone(reference, c, caseState(c, random))) {
+      refuse(tally, runs.has(c.start));
+      continue;
+    }
     const run = runs.get(c.start);
     for (let k = 0; k < options.states; k++) {
       const state = caseState(c, random),
@@ -187,8 +196,19 @@ async function runDifferential(options: DifferentialOptions): Promise<ReadonlyMa
 function runsAlone(reference: ReferenceCpu, c: Case, state: CpuState): boolean {
   return reference.run(c.start + HALF_BYTES, c.end, 1, state).pc !== REFUSED;
 }
-const emptyTally = (): Tally => ({ cases: 0, unsupported: 0, wrong: 0, examples: [] });
+const emptyTally = (): Tally => ({
+  cases: 0,
+  refused: 0,
+  unchecked: 0,
+  unsupported: 0,
+  wrong: 0,
+  examples: [],
+});
 
+function refuse(tally: Tally, translated: boolean): void {
+  tally.refused++;
+  if (translated) tally.unchecked++;
+}
 /** Records one comparison; false when more states of the case would not tell more. */
 function tallyCase(
   tally: Tally,
@@ -200,7 +220,10 @@ function tallyCase(
   const note = (lines: readonly string[]) => {
     if (tally.examples.length < EXAMPLES) tally.examples.push(describe(c, state, lines));
   };
-  if (expected.pc === REFUSED) return false;
+  if (expected.pc === REFUSED) {
+    refuse(tally, !!actual);
+    return false;
+  }
   if (!actual) {
     tally.unsupported++;
     note(["unsupported"]);
@@ -218,27 +241,42 @@ const Default = { Seed: 1, Encodings: 3000, States: 4, ReportLines: 100 } as con
 const rounds = Number(process.env["RETROVE_DIFFERENTIAL"] ?? 1);
 const TIMEOUT_PER_ROUND = 60_000;
 
+/** Lists what a run could not compare. */
+function reportRefused(title: string, tallies: readonly (readonly [string, Tally])[]): void {
+  const sum = (key: "cases" | "refused" | "unchecked", of = tallies) =>
+    of.reduce((all, [, tally]) => all + tally[key], 0);
+  const names = [...new Set(tallies.filter(([, t]) => t.unchecked).map(([name]) => name))];
+  console.info(
+    `${title}: ${sum("cases")} encodings, ${sum("refused")} refused by Unicorn, ` +
+      `${sum("unchecked")} of these translated without a check`,
+    ...names.map((name) => {
+      const own = tallies.filter(([other]) => other === name);
+      return `\n  ${name}: ${sum("unchecked", own)} of ${sum("cases", own)}`;
+    }),
+  );
+}
+
 /**
  * Declares a test that runs generated encodings of `forms` as translated code and on Unicorn from the same registers,
  * flags, vector registers and memory, and expects the same outcome. The tables avoid encodings the manual leaves
- * UNPREDICTABLE, and encodings Unicorn does not run are skipped.
+ * UNPREDICTABLE. Encodings Unicorn does not run cannot be compared; a run started by hand lists them. With `simd`
+ * false it compares the code for engines without WebAssembly SIMD.
  */
-export function compareWithUnicorn(title: string, forms: readonly Form[]): void {
-  const encodings = Math.ceil(Default.Encodings / forms.length);
+export function compareWithUnicorn(title: string, forms: readonly Form[], simd = true): void {
+  const encodings = Math.ceil(Default.Encodings / forms.length),
+    states = Default.States;
   test(
     title,
     async () => {
-      const lines: string[] = [];
-      for (let round = 0; round < rounds; round++) {
-        const seed = Default.Seed + round;
-        const tallies = await runDifferential({ forms, seed, encodings, states: Default.States });
-        for (const [name, { cases, wrong, unsupported, examples }] of tallies)
-          if (wrong || unsupported)
-            lines.push(
-              `${name}: ${wrong} wrong, ${unsupported} unsupported of ${cases}`,
-              ...examples,
-            );
-      }
+      const all: (readonly [string, Tally])[] = [];
+      for (let seed = Default.Seed; seed < Default.Seed + rounds; seed++)
+        all.push(...(await runDifferential({ forms, seed, encodings, states, simd })));
+      if (process.env["RETROVE_DIFFERENTIAL"]) reportRefused(title, all);
+      const lines = all.flatMap(([name, { cases, wrong, unsupported, examples }]) =>
+        wrong || unsupported
+          ? [`${name}: ${wrong} wrong, ${unsupported} unsupported of ${cases}`, ...examples]
+          : [],
+      );
       expect(lines.slice(0, Default.ReportLines)).toEqual([]);
     },
     TIMEOUT_PER_ROUND * rounds,
