@@ -2,10 +2,18 @@ import { ExceptionName, GuestRaise } from "../exceptions";
 import { Open, Whence } from "../../libc/files/constants";
 import { Argument } from "../../objc/host";
 import { DataField } from "../data";
+import type { HostWait } from "../../libc/guest-imports";
+import type { DescriptorDevice } from "../../libc/files/types";
+import { runTransfer } from "./device-transfers";
+import { installHandleActivities } from "./file-handle-activities";
 import { installHandleSources } from "./file-handle-sources";
+import { installHandleWatches } from "./file-handle-watches";
+import { installPipes } from "./pipes";
 import { IO_CHUNK_BYTES, type HostFiles } from "./host-files";
 
 const CLASS = "NSFileHandle";
+const READ_FAILED = "NSFileHandle read failed";
+const WRITE_FAILED = "NSFileHandle write failed";
 const NO_LIMIT = Number.MAX_SAFE_INTEGER;
 /** The descriptor of fileHandleWithNullDevice, which reads nothing and discards writes. */
 export const NULL_DEVICE = -1;
@@ -56,19 +64,71 @@ export class FileHandles {
       throw new GuestRaise(ExceptionName.FileHandleOperation, "NSFileHandle seek failed");
     return BigInt(offset);
   }
-  async read(self: number, limit: number): Promise<number> {
+  /** The pipe or socket behind the handle; files have none. */
+  device(self: number): DescriptorDevice | undefined {
+    const descriptor = this.descriptor(self);
+    return descriptor === NULL_DEVICE ? undefined : this.files.host.sys.device?.(descriptor);
+  }
+  readable(self: number): boolean {
+    return this.device(self)?.readable?.() ?? true;
+  }
+  writable(self: number): boolean {
+    return this.device(self)?.writable?.() ?? true;
+  }
+  /** Up to `limit` bytes; from a pipe or socket, `once` takes what has arrived. */
+  async read(self: number, limit: number, once = false): Promise<number | HostWait> {
     const { host } = this.files;
-    const descriptor = this.descriptor(self),
-      chunks: Uint8Array[] = [];
+    const device = this.device(self);
+    if (!device) return this.data(await this.#readFile(this.descriptor(self), limit));
+    const chunks: Uint8Array[] = [];
+    const buffer = host.heap.alloc(IO_CHUNK_BYTES);
+    let left = limit;
+    try {
+      const result = await runTransfer({
+        step: () => device.read(buffer, Math.min(IO_CHUNK_BYTES, left)),
+        moved: (count) => {
+          if (count) chunks.push(host.cpu.read(buffer, count).slice());
+          left -= count;
+          return count > 0 && left > 0 && !once;
+        },
+        finish: () => {
+          host.heap.free(buffer);
+          return this.data(chunks);
+        },
+        failure: READ_FAILED,
+      });
+      return result;
+    } catch (error) {
+      host.heap.free(buffer);
+      throw error;
+    }
+  }
+  /** What a ready handle holds: the rest of a file, or the bytes that reached a device. */
+  async available(self: number): Promise<Uint8Array> {
+    const data = await this.read(self, NO_LIMIT, true);
+    if (typeof data !== "number") throw new Error("NSFileHandle read before data was available");
+    const { read, cpu } = this.files.host;
+    return cpu.read(read(data + DataField.Bytes), read(data + DataField.Length)).slice();
+  }
+  /** An autoreleased handle for the next connection a listening socket holds. */
+  async accept(self: number): Promise<number> {
+    const { host } = this.files;
+    const descriptor = await this.files.invoke("_accept", this.descriptor(self));
+    if (descriptor < 0)
+      throw new GuestRaise(ExceptionName.FileHandleOperation, "NSFileHandle accept failed");
+    return host.autorelease(this.adopt(host.alloc(this.files.className(CLASS)), descriptor, true));
+  }
+  async #readFile(descriptor: number, limit: number): Promise<Uint8Array[]> {
+    const { host } = this.files;
+    const chunks: Uint8Array[] = [];
     let total = 0;
-    if (descriptor === NULL_DEVICE) return this.#data(chunks, total);
+    if (descriptor === NULL_DEVICE) return chunks;
     const buffer = host.heap.alloc(IO_CHUNK_BYTES);
     try {
       while (total < limit) {
         const wanted = Math.min(IO_CHUNK_BYTES, limit - total);
         const count = await this.files.invoke("_read", descriptor, buffer, wanted);
-        if (count < 0)
-          throw new GuestRaise(ExceptionName.FileHandleOperation, "NSFileHandle read failed");
+        if (count < 0) throw new GuestRaise(ExceptionName.FileHandleOperation, READ_FAILED);
         if (!count) break;
         chunks.push(host.cpu.read(buffer, count).slice());
         total += count;
@@ -76,10 +136,11 @@ export class FileHandles {
     } finally {
       host.heap.free(buffer);
     }
-    return this.#data(chunks, total);
+    return chunks;
   }
-  #data(chunks: readonly Uint8Array[], total: number): number {
+  data(chunks: readonly Uint8Array[]): number {
     const { host } = this.files;
+    const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
     const pointer = host.heap.alloc(Math.max(1, total));
     try {
       let at = pointer;
@@ -92,16 +153,26 @@ export class FileHandles {
       host.heap.free(pointer);
     }
   }
-  async write(self: number, data: number): Promise<void> {
+  async write(self: number, data: number): Promise<void | HostWait> {
     const { host } = this.files;
     const descriptor = this.descriptor(self);
     if (!data || descriptor === NULL_DEVICE) return;
     const source = host.read(data + DataField.Bytes),
       length = host.read(data + DataField.Length);
-    for (let at = 0; at < length;) {
+    const device = this.device(self);
+    let at = 0;
+    if (device) {
+      const result = await runTransfer({
+        step: () => device.write(source + at, length - at),
+        moved: (count) => (at += count) < length,
+        finish: () => 0,
+        failure: WRITE_FAILED,
+      });
+      return typeof result === "number" ? undefined : result;
+    }
+    while (at < length) {
       const count = await this.files.invoke("_write", descriptor, source + at, length - at);
-      if (count <= 0)
-        throw new GuestRaise(ExceptionName.FileHandleOperation, "NSFileHandle write failed");
+      if (count <= 0) throw new GuestRaise(ExceptionName.FileHandleOperation, WRITE_FAILED);
       at += count;
     }
   }
@@ -118,8 +189,16 @@ export function installFileHandles(files: HostFiles): void {
   ] as const)
     host.method(CLASS, true, selector, (_, args) => handles.open(args(Argument.First), flags));
   installHandleSources(files, handles);
-  for (const selector of ["readDataToEndOfFile", "availableData"])
-    host.method(CLASS, false, selector, (self) => handles.read(self, NO_LIMIT));
+  installPipes(files, handles);
+  const activities = installHandleActivities(files, handles),
+    watches = installHandleWatches(files, handles);
+  const close = async (self: number) => {
+    await activities.cancel(self);
+    await watches.clear(self);
+    await handles.close(self);
+  };
+  host.method(CLASS, false, "readDataToEndOfFile", (self) => handles.read(self, NO_LIMIT));
+  host.method(CLASS, false, "availableData", (self) => handles.read(self, NO_LIMIT, true));
   host.method(CLASS, false, "readDataOfLength:", (self, args) =>
     handles.read(self, args(Argument.First)),
   );
@@ -144,9 +223,9 @@ export function installFileHandles(files: HostFiles): void {
     await handles.seek(self, low, high, Whence.Set);
   });
   host.method(CLASS, false, "fileDescriptor", (self) => handles.descriptor(self));
-  host.method(CLASS, false, "closeFile", (self) => handles.close(self));
+  host.method(CLASS, false, "closeFile", close);
   host.method(CLASS, false, "dealloc", async (self) => {
-    await handles.close(self);
+    await close(self);
     host.destroy(self);
   });
 }

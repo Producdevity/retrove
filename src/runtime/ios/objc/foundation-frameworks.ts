@@ -24,6 +24,7 @@ import { structureSender } from "./structure-send";
 import { isKind, standardHost } from "./core";
 import { characterSetData } from "./character-set-data";
 import { systemServices } from "./system-services";
+import { fileLoopServices } from "./file-loop-services";
 import type { DisplayLinks } from "./display-links";
 import type { HostMethod, HostResult } from "./host";
 import { requiredGate } from "./runtime-types";
@@ -114,15 +115,17 @@ function installSynchronization(core: ObjcCore, input: TouchUIKit): PortRunLoops
     ...host,
     hasPendingSource: (loop, mode) =>
       late.scheduler().hasThreadSource(ownership.threadId(), mode) ||
+      late.foundation().loopSources.ready(loop, mode) ||
       !!late.bindings.runLoopSources?.signaled(loop, mode),
-    hasRunLoopSource: (loop, mode) => !!late.bindings.runLoopSources?.has(loop, mode),
+    hasRunLoopSource: (loop, mode) =>
+      !!late.bindings.runLoopSources?.has(loop, mode) ||
+      late.foundation().loopSources.waiting(loop, mode),
     pollSources: (loop, mode) => {
       const deliver = async () => {
         const delivered = await late.scheduler().pollThread(ownership.threadId(), mode);
-        return (await late.foundation().pollConnections(loop, mode)) || delivered;
+        return (await late.foundation().loopSources.pump(loop, mode)) || delivered;
       };
-      const sources = late.bindings.runLoopSources;
-      return sources ? sources.turn(loop, mode, deliver) : deliver();
+      return late.bindings.runLoopSources?.turn(loop, mode, deliver) ?? deliver();
     },
     send: messenger.send,
     waitMethod,
@@ -277,6 +280,7 @@ export function installFoundationFrameworks(
     makeString: strings.makeString,
     entries: objects.archiveEntries,
     isKind: (pointer: number, name: string) => isKind(core, pointer, name),
+    ...fileLoopServices(core, objects, displays),
   }));
   const security = securityImports({
     entries: (pointer) => cf.dictionaryEntries(pointer) ?? objects.archiveEntries(pointer),

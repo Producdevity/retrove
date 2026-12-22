@@ -30,6 +30,9 @@ export interface DescriptorDevice {
   read(pointer: number, count: number): TransferResult | Promise<TransferResult>;
   write(pointer: number, count: number): TransferResult | Promise<TransferResult>;
   close(): void | Promise<void>;
+  /** Whether a read or a write would not have to wait; devices that never wait leave them out. */
+  readable?(): boolean;
+  writable?(): boolean;
   seek?(distance: bigint, origin: number): bigint | Promise<bigint>;
 }
 export interface LargeAsset {

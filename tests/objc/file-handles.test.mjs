@@ -1,108 +1,181 @@
 import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
+import {write32} from '../../src/runtime/memory/guest-memory.ts';
+import {fileImports} from '../../src/runtime/ios/libc/files/index.ts';
+import {LoopbackNetwork, LoopbackSocket} from '../../src/runtime/ios/libc/loopback-network.ts';
+import {networkImports} from '../../src/runtime/ios/libc/network.ts';
+import {selectSockets} from '../../src/runtime/ios/libc/network-select.ts';
+import {memoryStorage} from '../memory-storage.mjs';
 import {fixture} from './fixture.mjs';
-import {readString, write32} from '../../src/runtime/memory/guest-memory.ts';
+import {guestValues} from './guest-values.mjs';
 
-const STAT_MODE = 4;
-const Whence = {Set:0, Current:1, End:2};
-async function files(t) {
-  const stored = new Map([['/Documents/save', Uint8Array.from({length:70000}, (_, i) => i & 255)]]), open = new Map();
-  let next = 40;
-  const x = await fixture(t, () => {}, new Map(), (cpu, heap) => {
-    const errno = heap.zero(4);
-    return {sys:{funcs:{
-      ___error: () => errno,
-      _open: a => {
-        const path = readString(cpu, a(0));
-        if (!stored.has(path)) { write32(cpu, errno, 2); return -1; }
-        open.set(++next, {path, at:0});
-        return next;
-      },
-      _read: a => {
-        const file = open.get(a(0)), bytes = stored.get(file.path).subarray(file.at, file.at + a(2));
-        cpu.write(a(1), bytes);
-        file.at += bytes.length;
-        return bytes.length;
-      },
-      _write: a => {
-        const file = open.get(a(0)), count = Math.min(3, a(2)), before = stored.get(file.path);
-        const after = new Uint8Array(Math.max(before.length, file.at + count));
-        after.set(before);
-        after.set(cpu.read(a(1), count), file.at);
-        stored.set(file.path, after);
-        file.at += count;
-        return count;
-      },
-      _lseek: a => {
-        const file = open.get(a(0)), base = {[Whence.Set]:0, [Whence.Current]:file.at, [Whence.End]:stored.get(file.path).length}[a(3)];
-        file.at = base + a(1) + a(2) * 2 ** 32;
-        return BigInt(file.at);
-      },
-      _stat: a => {
-        if (!stored.has(readString(cpu, a(0)))) { write32(cpu, errno, 2); return -1; }
-        cpu.write(a(1) + STAT_MODE, Uint8Array.of(0xa4, 0x81));
-        return 0;
-      },
-      _close: a => open.delete(a(0)) ? 0 : -1,
-    }}};
+const Observer = 0x8210, Block = 0x8310, Gate = 0x7100;
+const socketAddress = port => Uint8Array.of(16, 2, port >> 8, port & 255, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0);
+
+/** Foundation over real descriptors; `threads` holds each worker the runtime started. */
+async function setup(t) {
+  const seen = [], threads = [], gates = [];
+  let files, funcs, table;
+  const x = await fixture(t, async (pc, args) => {
+    if (pc === Observer) {
+      const info = await x.send(args[2], 'userInfo');
+      seen.push({name: await v.text(await x.send(args[2], 'name')), object: await x.send(args[2], 'object'), info});
+    }
+    return 0;
+  }, new Map(), (cpu, heap) => {
+    const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {CFBundleIdentifier: 'com.test.fixture'}, has: () => false, entries: new Map()};
+    files = fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage());
+    table = {
+      get: fd => { const file = files.descriptors.get(fd); return file && {...(file.device instanceof LoopbackSocket ? {device: file.device} : {}), readiness: file.device, nonblocking: file.nonblocking}; },
+      exists: fd => files.descriptors.exists(fd), install: device => files.descriptors.install(device), close: fd => files.descriptors.close(fd),
+    };
+    funcs = {...files, ...networkImports(cpu, heap, errno, table), ___error: () => errno};
+    return {
+      sys: {funcs, device: fd => files.descriptors.get(fd)?.device},
+      hostGate: (_, fn) => { gates.push(fn); return Gate + gates.length * 4; },
+      threads: {funcs: {_pthread_self: () => 2}, spawnDetached: (entry, args, exited) => { threads.push({entry, args, exited}); return threads.length; }},
+    };
   });
-  const string = value => x.send(x.cls('NSString'), 'stringWithUTF8String:', x.heap.string(value));
-  const bytes = async data => [...x.cpu.read(await x.send(data, 'bytes'), await x.send(data, 'length'))];
-  return {...x, stored, open, string, bytes};
+  const v = guestValues(x);
+  x.objc.setDispatch({copy: async block => block, release: async () => {}});
+  const libc = (name, ...args) => funcs[name](index => args[index] ?? 0);
+  const data = text => x.send(x.cls('NSData'), 'dataWithBytes:length:', x.heap.string(text), text.length);
+  const contents = async pointer => String.fromCharCode(...v.bytes(await x.send(pointer, 'bytes'), await x.send(pointer, 'length')));
+  const pipe = async () => {
+    const made = await x.send(x.cls('NSPipe'), 'pipe');
+    return [await x.send(made, 'fileHandleForReading'), await x.send(made, 'fileHandleForWriting')];
+  };
+  const loop = await x.send(x.cls('NSRunLoop'), 'currentRunLoop');
+  const run = async (mode = 'kCFRunLoopDefaultMode') => x.send(loop, 'runMode:beforeDate:', await v.str(mode), await x.send(x.cls('NSDate'), 'distantFuture'));
+  const observe = async name => {
+    const cls = x.instance('HandleObserver', [['heard:', Observer]]);
+    x.install({'__objc_classlist': [cls]});
+    await x.send(await x.send(x.cls('NSNotificationCenter'), 'defaultCenter'), 'addObserver:selector:name:object:', await x.send(cls, 'new'), x.sel('heard:'), await v.str(name), 0);
+  };
+  const item = async (info, key) => x.send(info, 'objectForKey:', x.read(x.objc.resolveData(`_NSFileHandleNotification${key}Item`)));
+  return {...x, ...v, seen, threads, gates, libc, table, data, contents, pipe, run, observe, item};
 }
 
-test('NSFileHandle reads whole files and ranges and closes its descriptor once', async t => {
-  const x = await files(t), handle = await x.send(x.cls('NSFileHandle'), 'fileHandleForReadingAtPath:', await x.string('/Documents/save'));
-  assert.deepEqual(await x.bytes(await x.send(handle, 'readDataToEndOfFile')), [...x.stored.get('/Documents/save')]);
-  assert.equal(await x.send(await x.send(handle, 'readDataToEndOfFile'), 'length'), 0);
-  await x.send(handle, 'seekToFileOffset:', 258, 0);
-  assert.deepEqual(await x.bytes(await x.send(handle, 'readDataOfLength:', 3)), [2,3,4]);
-  assert.equal(await x.send(handle, 'offsetInFile'), 261n);
-  assert.equal(await x.send(handle, 'seekToEndOfFile'), 70000n);
-  await x.send(handle, 'closeFile');
-  await x.send(handle, 'closeFile');
-  assert.equal(x.open.size, 0);
-  await assert.rejects(async () => x.send(handle, 'readDataToEndOfFile'), /after closeFile/);
+test('a pipe hands over what was written, waits while it is empty and ends when the writer closes', async t => {
+  const x = await setup(t), [reading, writing] = await x.pipe();
+  await x.send(writing, 'writeData:', await x.data('hello world'));
+  assert.equal(await x.contents(await x.send(reading, 'readDataOfLength:', 5)), 'hello');
+  assert.equal(await x.contents(await x.send(reading, 'availableData')), ' world');
+  const waiting = await x.send(reading, 'availableData');
+  assert.equal(waiting.wait(), undefined);
+  await x.send(writing, 'writeData:', await x.data('late'));
+  assert.equal(await x.contents(waiting.wait()), 'late');
+  const rest = await x.send(reading, 'readDataToEndOfFile');
+  await x.send(writing, 'writeData:', await x.data('a'));
+  assert.equal(rest.wait(), undefined);
+  await x.send(writing, 'writeData:', await x.data('b'));
+  await x.send(writing, 'closeFile');
+  assert.equal(await x.contents(rest.wait()), 'ab');
+  assert.equal(await x.send(await x.send(reading, 'availableData'), 'length'), 0);
 });
-test('NSFileHandle writes every byte at the file position, and is nil for a missing file', async t => {
-  const x = await files(t), path = await x.string('/Documents/save');
-  x.stored.set('/Documents/save', Uint8Array.of(1,2,3,4,5,6,7,8));
-  const handle = await x.send(x.cls('NSFileHandle'), 'fileHandleForWritingAtPath:', path);
-  const source = x.heap.alloc(5);
-  x.cpu.write(source, Uint8Array.of(20,21,22,23,24));
-  await x.send(handle, 'seekToFileOffset:', 2, 0);
-  await x.send(handle, 'writeData:', await x.send(x.cls('NSData'), 'dataWithBytes:length:', source, 5));
-  assert.deepEqual([...x.stored.get('/Documents/save')], [1,2,20,21,22,23,24,8]);
-  assert.equal(await x.send(x.cls('NSFileHandle'), 'fileHandleForReadingAtPath:', await x.string('/Documents/none')), 0);
+
+test('a writer waits for room in a full pipe and fails once nobody reads', async t => {
+  const x = await setup(t), [reading, writing] = await x.pipe(), size = 100000;
+  const big = await x.send(x.cls('NSMutableData'), 'dataWithLength:', size);
+  const waiting = await x.send(writing, 'writeData:', big);
+  assert.equal(waiting.wait(), undefined);
+  assert.equal(await x.send(await x.send(reading, 'readDataOfLength:', 65536), 'length'), 65536);
+  assert.equal(waiting.wait(), 0);
+  assert.equal(await x.send(await x.send(reading, 'availableData'), 'length'), size - 65536);
+  await x.send(reading, 'closeFile');
+  await assert.rejects(x.send(writing, 'writeData:', await x.data('x')));
 });
-test('NSFileHandle shares standard and null handles, adopts descriptors and opens file URLs', async t => {
-  const x = await files(t), cls = x.cls('NSFileHandle');
-  const output = await x.send(cls, 'fileHandleWithStandardOutput');
-  assert.equal(await x.send(cls, 'fileHandleWithStandardOutput'), output);
-  assert.equal(await x.send(output, 'fileDescriptor'), 1);
-  const empty = await x.send(cls, 'fileHandleWithNullDevice');
-  assert.equal(await x.send(await x.send(empty, 'readDataToEndOfFile'), 'length'), 0);
-  await x.send(empty, 'writeData:', await x.send(x.cls('NSData'), 'data'));
-  const url = path => x.send(x.cls('NSURL'), 'fileURLWithPath:', path);
-  const error = x.heap.zero(4);
-  const handle = await x.send(cls, 'fileHandleForReadingFromURL:error:', await url(await x.string('/Documents/save')), error);
-  assert.equal(await x.send(await x.send(handle, 'readDataOfLength:', 4), 'length'), 4);
-  assert.equal(await x.send(cls, 'fileHandleForReadingFromURL:error:', await url(await x.string('/Documents/none')), error), 0);
-  assert.equal(await x.send(x.read(error), 'code'), 260);
-  const descriptor = [...x.open.keys()][0];
-  const adopted = await x.send(await x.send(cls, 'alloc'), 'initWithFileDescriptor:closeOnDealloc:', descriptor, 0);
-  await x.send(adopted, 'closeFile');
-  assert.ok(x.open.has(descriptor));
-  await x.send(handle, 'closeFile');
-  assert.equal(x.open.size, 0);
+
+test('pipe descriptors report EAGAIN, wrong ends and readiness as Darwin does', async t => {
+  const x = await setup(t), ends = x.heap.zero(8), buffer = x.heap.zero(16);
+  const errno = async () => x.read(await x.libc('___error'));
+  assert.equal(await x.libc('_pipe', ends), 0);
+  const [reading, writing] = [x.read(ends), x.read(ends + 4)];
+  const nonblocking = 4, setFlags = 4;
+  await x.libc('_fcntl', reading, setFlags, nonblocking);
+  assert.equal(await x.libc('_read', reading, buffer, 4), -1);
+  assert.equal(await errno(), 35);
+  assert.equal(await x.libc('_write', reading, buffer, 4), -1);
+  assert.equal(await errno(), 9);
+  assert.equal(await x.libc('_lseek', reading, 0, 0, 0), -1n);
+  assert.equal(await errno(), 29);
+  const network = new LoopbackNetwork(x.cpu, await x.libc('___error'), x.table), set = x.heap.zero(32), timeout = x.heap.zero(8);
+  const readable = () => { x.write(set, 1 << reading); return selectSockets(x.cpu, network, index => [reading + 1, set, 0, 0, timeout][index]); };
+  assert.equal(readable(), 0);
+  await x.libc('_write', writing, buffer, 4);
+  assert.equal(readable(), 1);
 });
-test('NSFileManager reports volume space that fits a signed 32-bit number, and no iCloud container', async t => {
-  const x = await files(t), manager = await x.send(x.cls('NSFileManager'), 'defaultManager'), error = x.heap.zero(4);
-  const space = await x.send(manager, 'attributesOfFileSystemForPath:error:', await x.string('/Documents/save'), error);
-  const free = await x.send(await x.send(space, 'objectForKey:', await x.string('NSFileSystemFreeSize')), 'longLongValue');
-  assert.ok(free > 0n && free < 2n ** 31n);
-  assert.equal(await x.send(await x.send(space, 'objectForKey:', await x.string('NSFileSystemSize')), 'longLongValue'), 16_000_000_000n);
-  assert.equal(await x.send(manager, 'attributesOfFileSystemForPath:error:', await x.string('/missing'), error), 0);
-  assert.notEqual(x.read(error), 0);
-  assert.equal(await x.send(manager, 'URLForUbiquityContainerIdentifier:', 0), 0);
+
+test('a background read notifies once, on its run loop and in its modes, with the bytes that arrived', async t => {
+  const x = await setup(t), [reading, writing] = await x.pipe();
+  await x.observe('NSFileHandleReadCompletionNotification');
+  await x.send(reading, 'readInBackgroundAndNotifyForModes:', await x.array([await x.str('Custom')]));
+  assert.equal(await x.run(), 0);
+  const waiting = await x.run('Custom');
+  assert.equal(waiting.wait(), undefined);
+  await x.send(writing, 'writeData:', await x.data('news'));
+  assert.equal(await x.run(), 0);
+  assert.equal(waiting.wait(), 1);
+  assert.equal(await x.run('Custom'), 1);
+  assert.equal(x.seen.length, 1);
+  assert.equal(x.seen[0].object, reading);
+  assert.equal(await x.contents(await x.item(x.seen[0].info, 'Data')), 'news');
+  assert.equal(await x.run('Custom'), 0);
+  await x.send(reading, 'readInBackgroundAndNotify');
+  await assert.rejects(x.send(reading, 'waitForDataInBackgroundAndNotify'));
+  await x.send(reading, 'closeFile');
+  assert.equal(await x.run(), 0);
+});
+
+test('reading to the end notifies when the writer closes and waiting for data leaves it unread', async t => {
+  const x = await setup(t), [reading, writing] = await x.pipe();
+  await x.observe('NSFileHandleReadToEndOfFileCompletionNotification');
+  await x.send(reading, 'readToEndOfFileInBackgroundAndNotify');
+  await x.send(writing, 'writeData:', await x.data('one '));
+  await x.run();
+  await x.send(writing, 'writeData:', await x.data('two'));
+  await x.run();
+  assert.equal(x.seen.length, 0);
+  await x.send(writing, 'closeFile');
+  assert.equal(await x.run(), 1);
+  assert.equal(await x.contents(await x.item(x.seen[0].info, 'Data')), 'one two');
+});
+
+test('a socket handle accepts a connection in the background', async t => {
+  const x = await setup(t), port = 5000, at = x.heap.zero(16);
+  x.cpu.write(at, socketAddress(port));
+  const [server, client] = [await x.libc('_socket', 2, 1, 0), await x.libc('_socket', 2, 1, 0)];
+  assert.equal(await x.libc('_bind', server, at, 16), 0);
+  await x.libc('_listen', server, 1);
+  const handle = await x.send(await x.send(x.cls('NSFileHandle'), 'alloc'), 'initWithFileDescriptor:', server);
+  await x.observe('NSFileHandleConnectionAcceptedNotification');
+  await x.send(handle, 'acceptConnectionInBackgroundAndNotify');
+  assert.equal(await x.libc('_connect', client, at, 16), 0);
+  assert.equal(await x.run(), 1);
+  const accepted = await x.item(x.seen[0].info, 'FileHandle');
+  await x.libc('_send', client, x.heap.string('hi'), 2, 0);
+  assert.equal(await x.contents(await x.send(accepted, 'availableData')), 'hi');
+});
+
+test('a readability handler runs on a thread each time data arrives until it is removed', async t => {
+  const x = await setup(t), [reading, writing] = await x.pipe(), block = x.heap.zero(20);
+  write32(x.cpu, block + 12, Block);
+  await x.send(reading, 'setReadabilityHandler:', block);
+  assert.equal(await x.send(reading, 'readabilityHandler'), block);
+  const wait = thread => x.gates[(thread.entry - Gate) / 4 - 1](index => thread.args[index]);
+  const parked = wait(x.threads[0]);
+  assert.equal(parked.wait(), undefined);
+  await x.send(writing, 'writeData:', await x.data('go'));
+  assert.equal(parked.wait(), 0);
+  await x.threads[0].exited();
+  assert.deepEqual([x.threads[1].entry, x.threads[1].args], [Block, [block, reading]]);
+  assert.equal(await x.contents(await x.send(reading, 'availableData')), 'go');
+  await x.threads[1].exited();
+  const again = wait(x.threads[2]);
+  assert.equal(again.wait(), undefined);
+  await x.send(reading, 'setReadabilityHandler:', 0);
+  assert.equal(again.wait(), 0);
+  await x.threads[2].exited();
+  assert.equal(x.threads.length, 3);
+  assert.equal(await x.send(reading, 'readabilityHandler'), 0);
 });

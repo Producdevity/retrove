@@ -217,6 +217,20 @@ class URLConnections {
     }
     return handled;
   }
+  private scheduled(loop: number, mode: string): Connection[] {
+    return [...this.connections.values()].filter(
+      (connection) =>
+        connection.pending && !connection.delivering && this.matches(connection, loop, mode),
+    );
+  }
+  waiting(loop: number, mode: string): boolean {
+    return this.scheduled(loop, mode).length > 0;
+  }
+  ready(loop: number, mode: string): boolean {
+    return this.scheduled(loop, mode).some(
+      (connection) => !connection.transfer || connection.events.length > 0,
+    );
+  }
   pending(): number {
     return [...this.connections.values()].filter((c) => c.pending).length;
   }

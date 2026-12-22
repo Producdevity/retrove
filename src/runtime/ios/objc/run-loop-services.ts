@@ -118,10 +118,13 @@ function installSources(
       const thread = ownership.threadId(),
         delivered = await scheduler.pollThread(thread, mode);
       if (thread === MAIN_THREAD && UI_MODES.has(mode)) await pumpNestedUI();
-      return (await frameworks.foundation.pollConnections(loop, mode)) || delivered;
+      return (await frameworks.foundation.loopSources.pump(loop, mode)) || delivered;
     },
-    pending: (_, mode) => scheduler.hasThreadSource(ownership.threadId(), mode),
-    hasPort: (loop, mode) => frameworks.ports.hasPort(loop, mode),
+    pending: (loop, mode) =>
+      scheduler.hasThreadSource(ownership.threadId(), mode) ||
+      frameworks.foundation.loopSources.ready(loop, mode),
+    hasPort: (loop, mode) =>
+      frameworks.ports.hasPort(loop, mode) || frameworks.foundation.loopSources.waiting(loop, mode),
   }));
   const timers = new RunLoopTimerModes({
     commonModes,

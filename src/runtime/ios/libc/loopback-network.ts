@@ -1,5 +1,6 @@
 import { readString, write32, type GuestMemory } from "../../memory/guest-memory";
 import { Errno } from "./bsd-errno";
+import type { DescriptorDevice } from "./files/types";
 import type { HostWait } from "./guest-imports";
 import { isLoopbackIp, LOCAL_ADDRESS, type SocketAddress } from "./network-addresses";
 
@@ -16,9 +17,15 @@ const MSG_DONTWAIT = 0x80;
 export type SocketResult = number | HostWait;
 type Poll = () => number | undefined;
 
+export interface SocketDescriptor {
+  readonly device?: LoopbackSocket;
+  /** What select asks about any descriptor that can wait. */
+  readonly readiness?: Pick<DescriptorDevice, "readable" | "writable">;
+  readonly nonblocking?: boolean;
+}
 export interface DescriptorTable {
   setNonblocking(fd: number, nonblocking: boolean): void;
-  get(fd: number): { device?: LoopbackSocket; nonblocking?: boolean } | undefined;
+  get(fd: number): SocketDescriptor | undefined;
   exists(fd: number): boolean;
   install(device: LoopbackSocket): number;
   close(fd: number): Promise<unknown>;
@@ -50,6 +57,15 @@ export class LoopbackSocket {
   }
   write(pointer: number, length: number): SocketResult {
     return this.network.send(this, pointer, length, 0);
+  }
+  readable(): boolean {
+    return Boolean(this.rx.length || this.eof || this.pending.length);
+  }
+  writable(): boolean {
+    return (
+      this.type === SOCK_DGRAM ||
+      Boolean(!this.listening && this.peer && this.peer.pendingBytes < WINDOW_BYTES)
+    );
   }
   async close(): Promise<void> {
     this.closed = true;

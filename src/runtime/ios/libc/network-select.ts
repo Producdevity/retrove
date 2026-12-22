@@ -2,7 +2,7 @@ import { read32, type GuestMemory } from "../../memory/guest-memory";
 import { WORD_BYTES } from "../abi/scalars";
 import { Errno } from "./bsd-errno";
 import type { HostWait } from "./guest-imports";
-import { SOCK_DGRAM, WINDOW_BYTES, type LoopbackNetwork } from "./loopback-network";
+import type { LoopbackNetwork } from "./loopback-network";
 
 const FD_SETSIZE = 1024;
 const FD_WORD_BITS = 32;
@@ -29,14 +29,9 @@ function deadlineOf(cpu: GuestMemory, timeout: number): number {
 
 function ready(network: LoopbackNetwork, kind: number, fd: number): boolean {
   if (kind === SetKind.Error) return false;
-  const socket = network.socketOf(fd);
-  if (!socket) return true;
-  if (kind === SetKind.Read)
-    return Boolean(socket.rx.length || socket.eof || socket.pending.length);
-  return (
-    socket.type === SOCK_DGRAM ||
-    Boolean(!socket.listening && socket.peer && socket.peer.pendingBytes < WINDOW_BYTES)
-  );
+  const descriptor = network.table.get(fd),
+    readiness = descriptor?.readiness ?? descriptor?.device;
+  return (kind === SetKind.Read ? readiness?.readable?.() : readiness?.writable?.()) ?? true;
 }
 
 export function selectSockets(

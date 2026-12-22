@@ -16,6 +16,7 @@ import { walkImports } from "./directory-walk";
 import { globImports } from "./glob-imports";
 import { lockImports } from "./lock-imports";
 import { attributeImports, pathExtraImports } from "./path-extras-imports";
+import { pipeImports } from "./pipe";
 import { positionalImports } from "./positional-imports";
 import { temporaryImports } from "./temporary-imports";
 import { volumeImports } from "./volume-imports";
@@ -121,6 +122,7 @@ export function fileImports(
   const funcs: Record<string, GuestImport> = {
     ...descriptorImports(fs),
     ...duplicateImports(fs),
+    ...pipeImports(fs),
     ...directoryImports(fs),
     ...streamLifecycleImports(fs),
     ...streamIoImports(fs),

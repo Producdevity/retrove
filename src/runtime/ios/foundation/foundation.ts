@@ -45,6 +45,7 @@ import {
   type FoundationContext,
   type FoundationParams,
 } from "./host/types";
+import { LoopSources } from "./loop-sources";
 import { installKeyValues } from "./key-values";
 import { installUrlComponents } from "./url-components/bindings";
 import { installURLProtocol } from "./url-protocol/bindings";
@@ -142,6 +143,8 @@ export function foundation(params: FoundationParams) {
   const ctx: FoundationContext = { ...base, h: createHelpers(base) };
   const { operations, connections, threadIdentity } = installAll(ctx);
   const { h, state } = ctx;
+  const loopSources = new LoopSources();
+  loopSources.add(connections);
   const dates = ctx.late.dates.get();
   return {
     threadIdentity,
@@ -164,12 +167,12 @@ export function foundation(params: FoundationParams) {
     associated: h.associated,
     newUUID: h.newUUID,
     uuidString: h.uuidString,
-    pollConnections: (loop: number, mode: string) => connections.pump(loop, mode),
+    loopSources,
     operationsChanged: (self: number) => operations.changed(self),
-    pending: () => state.mainRequests.length + connections.pending() + operations.pending(),
+    pending: () => state.mainRequests.length + loopSources.pending() + operations.pending(),
     async pollMain(): Promise<void> {
       await operations.pump(true);
-      await connections.pump(ctx.getRunLoop(1), RunLoopMode.Default);
+      await loopSources.pump(ctx.getRunLoop(1), RunLoopMode.Default);
       for (const request of state.mainRequests.splice(0)) await request();
     },
   };

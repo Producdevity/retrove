@@ -15,7 +15,7 @@ import { TASK } from "./mach-imports";
 import { PAGE_BYTES } from "./darwin-memory";
 import { dynamicLoaderImports, type LoaderImage } from "./dynamic-loader";
 import { fileImports, type FileImports } from "./files";
-import type { BundleArchive, DiagnosticSink } from "./files/types";
+import type { BundleArchive, DescriptorDevice, DiagnosticSink } from "./files/types";
 import type { ScanFiles } from "./scan";
 import { guestZlibStreams, type HostGate } from "./guest-zlib";
 import { gzipImports } from "./gzip";
@@ -48,6 +48,7 @@ export interface SystemImports {
   readonly symbols: SymbolResolver;
   readonly setMetadata: FileImports["setMetadata"];
   readonly protection: FileImports["protection"];
+  readonly device: (descriptor: number) => DescriptorDevice | undefined;
   readonly closeFiles: FileImports["closeFiles"];
 }
 
@@ -64,6 +65,15 @@ function guestWord(
   return pointer;
 }
 
+function fileServices(files: FileImports) {
+  return {
+    setMetadata: (...args: Parameters<FileImports["setMetadata"]>) => files.setMetadata(...args),
+    protection: (path: string) => files.protection(path),
+    device: (descriptor: number) => files.descriptors.get(descriptor)?.device,
+    closeFiles: () => files.closeFiles(),
+  };
+}
+
 function socketTable(files: FileImports): DescriptorTable {
   return {
     get(fd) {
@@ -71,6 +81,7 @@ function socketTable(files: FileImports): DescriptorTable {
       if (!file) return undefined;
       return {
         ...(file.device instanceof LoopbackSocket ? { device: file.device } : {}),
+        ...(file.device ? { readiness: file.device } : {}),
         ...(file.nonblocking === undefined ? {} : { nonblocking: file.nonblocking }),
       };
     },
@@ -222,8 +233,6 @@ export function systemImports(
     funcs,
     finalizers,
     symbols,
-    setMetadata: (...args) => files.setMetadata(...args),
-    protection: (path) => files.protection(path),
-    closeFiles: () => files.closeFiles(),
+    ...fileServices(files),
   };
 }
