@@ -9,6 +9,8 @@ const FILES = [
   "texture2ddecoder.wasm",
   "sqlite3.mjs",
   "sqlite3.wasm",
+  "box2d.mjs",
+  "box2d.wasm",
 ] as const;
 const HASH_LENGTH = 16;
 export function runtimeVendors(): Plugin {
