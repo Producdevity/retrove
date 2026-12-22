@@ -6,7 +6,7 @@ import { GcClass, GcNotification } from "./constants";
 import { Controller } from "./controller";
 import { Discovery } from "./discovery";
 import type { ControllerObjects } from "./objects";
-import { hasSticks, inUse, readStandard, STANDARD_MAPPING, startPressed } from "./standard-layout";
+import { hasSticks, readStandard, STANDARD_MAPPING, startPressed, used } from "./standard-layout";
 import { vendorName } from "./vendor-name";
 
 /** How early a nested run loop, which turns more often than the display, may read again. */
@@ -33,7 +33,7 @@ export class Controllers {
     private readonly pads: BrowserPads,
     private readonly diagnostic: Diagnostic,
     /** Called for each frame in which the player uses a controller. */
-    private readonly used: () => void,
+    private readonly onUse: () => void,
   ) {
     this.discovery = new Discovery(objects);
   }
@@ -127,7 +127,7 @@ export class Controllers {
       const pad = pads.find((candidate) => candidate?.index === index);
       if (pad) readStandard(pad, controller.next);
       else controller.next.fill(0);
-      if (pad && inUse(pad, controller.next)) this.used();
+      if (pad && used(pad, controller.counted)) this.onUse();
       this.host.retain(controller.pointer);
       try {
         await this.#move(controller);

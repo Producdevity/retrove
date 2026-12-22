@@ -36,8 +36,10 @@ test('an app keeps the screen on while it disables the idle timer', async t => {
 test('a controller keeps the screen on only once it is used', async t => {
   const locks = wakeLocks(t), gamepads = browser(), app = await controllerApp(t, {gamepads});
   const pad = gamepads.connect(0);
+  pad.axes[0] = 0.12;
+  press(pad, 3);
   await app.frames(3);
-  assert.equal(locks.requests, 0, 'a controller that lies there is no activity');
+  assert.equal(locks.requests, 0, 'a controller that lies there is no activity, with a worn stick and a button held down');
   press(pad, 0);
   await app.frames(5);
   assert.deepEqual(locks, {held: 1, requests: 1});

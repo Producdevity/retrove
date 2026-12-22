@@ -37,6 +37,8 @@ const STICKS = [Field.LeftStickX, Field.LeftStickY, Field.RightStickX, Field.Rig
 const DEAD_ZONE = 0.1;
 const PRESS_LIMIT = 0.1;
 const RELEASE_LIMIT = 0.05;
+/** How far a stick moves when a player moves it. */
+const MOVEMENT = 0.1;
 
 function pressure(pad: BrowserPad, index: number): number {
   const button = pad.buttons[index];
@@ -65,8 +67,21 @@ export function readStandard(pad: BrowserPad, values: Float32Array): void {
   }
 }
 export const startPressed = (pad: BrowserPad): boolean => pressure(pad, Button.Start) > 0;
-/** Whether the player holds or presses anything, also a button that iOS 7 does not know. */
-export const inUse = (pad: BrowserPad, values: Float32Array): boolean =>
-  pad.buttons.some(({ pressed }) => pressed) || values.some((value) => value !== 0);
+/**
+ * Whether the player has done something since the state in `counted`, which then becomes the new
+ * one. A stick that rests off its centre, or a button that something holds down, is no use of it.
+ */
+export function used(pad: BrowserPad, counted: number[]): boolean {
+  const { axes, buttons } = pad,
+    first = counted.length === 0;
+  const changed =
+    axes.some((value, index) => Math.abs(value - (counted[index] ?? 0)) >= MOVEMENT) ||
+    buttons.some(({ pressed }, index) => Number(pressed) !== counted[axes.length + index]);
+  if (!changed) return false;
+  for (const [index, value] of axes.entries()) counted[index] = value;
+  for (const [index, { pressed }] of buttons.entries())
+    counted[axes.length + index] = Number(pressed);
+  return !first;
+}
 /** Whether the controller has all that a GCExtendedGamepad promises. */
 export const hasSticks = (pad: BrowserPad): boolean => pad.axes.length >= STANDARD_AXES;
