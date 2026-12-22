@@ -40,6 +40,8 @@ export class LoopbackSocket {
   closed = false;
   listening = false;
   eof = false;
+  /** Whether shutdown ended this side's sending. */
+  finished = false;
   pendingBytes = 0;
   backlog = 0;
   remote: number | undefined;
@@ -66,6 +68,16 @@ export class LoopbackSocket {
       this.type === SOCK_DGRAM ||
       Boolean(!this.listening && this.peer && this.peer.pendingBytes < WINDOW_BYTES)
     );
+  }
+  /** Later reads see the end of the stream, and data still queued is dropped. */
+  endReading(): void {
+    this.eof = true;
+    this.rx.length = this.sources.length = this.pendingBytes = 0;
+  }
+  /** The peer reads what was already sent, then the end of the stream. */
+  endWriting(): void {
+    this.finished = true;
+    if (this.peer) this.peer.eof = true;
   }
   async close(): Promise<void> {
     this.closed = true;
@@ -194,6 +206,7 @@ export class LoopbackNetwork {
     flags: number,
     target = socket.remote,
   ): SocketResult {
+    if (socket.finished) return this.fail(Errno.BrokenPipe);
     const destination =
       socket.type === SOCK_DGRAM ? this.bound.get(portKey(SOCK_DGRAM, target)) : socket.peer;
     if (!destination || destination.closed)

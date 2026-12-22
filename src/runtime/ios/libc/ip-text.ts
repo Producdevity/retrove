@@ -1,6 +1,7 @@
 const IPV4_OCTETS = 4;
 const IPV4_HALF = 2;
 const IPV6_GROUPS = 8;
+const GROUP_BYTES = 2;
 const MAX_COMPRESSION_SPLIT = 2;
 const OCTET_MAX = 255;
 const HEX_RADIX = 16;
@@ -9,6 +10,9 @@ const BYTE_MASK = 0xff;
 const DECIMAL_OCTET = /^(?:0|[1-9][0-9]{0,2})$/;
 const HEX_GROUP = /^[0-9a-fA-F]{1,4}$/;
 const COMPRESSION = "::";
+const MAPPED_PREFIX_GROUPS = 5;
+const COMPATIBLE_PREFIX_GROUPS = 6;
+const OCTET_PAIR_MAX = 0xffff;
 
 const pack = (bytes: number[]): number =>
   bytes.reduce((value, byte) => (value << BYTE_BITS) | byte, 0);
@@ -55,4 +59,32 @@ export function parseIpv6(text: string): number[] | null {
     group >> BYTE_BITS,
     group & BYTE_MASK,
   ]);
+}
+
+/** The first longest run of two or more zero groups, which "::" replaces. */
+function zeroRun(groups: readonly number[]): { start: number; length: number } {
+  let best = { start: 0, length: 1 };
+  for (let start = 0; start < groups.length; start++) {
+    let end = start;
+    while (groups[end] === 0) end++;
+    if (end - start > best.length) best = { start, length: end - start };
+    start = Math.max(start, end);
+  }
+  return best;
+}
+
+/** inet_ntop(AF_INET6): lower-case groups, with an IPv4 tail for compatible and mapped addresses. */
+export function ipv6Text(bytes: Uint8Array): string {
+  const groups = Array.from(
+    { length: IPV6_GROUPS },
+    (_, index) =>
+      ((bytes[index * GROUP_BYTES] ?? 0) << BYTE_BITS) | (bytes[index * GROUP_BYTES + 1] ?? 0),
+  );
+  const { start, length } = zeroRun(groups);
+  const hex = groups.map((group) => group.toString(HEX_RADIX));
+  if (length === 1) return hex.join(":");
+  const mapped = length === MAPPED_PREFIX_GROUPS && groups[MAPPED_PREFIX_GROUPS] === OCTET_PAIR_MAX;
+  if (start === 0 && (length === COMPATIBLE_PREFIX_GROUPS || mapped))
+    hex.splice(-IPV4_HALF, IPV4_HALF, Array.from(bytes.slice(-IPV4_OCTETS)).join("."));
+  return `${hex.slice(0, start).join(":")}${COMPRESSION}${hex.slice(start + length).join(":")}`;
 }

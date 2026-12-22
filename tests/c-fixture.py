@@ -1,4 +1,4 @@
-"""Build the armv7 programs that run against the guest libxml2 and libbz2.
+"""Build the armv7 C programs that run against the guest libxml2 and libbz2, and libSystem.
 
 Usage: python3 tests/c-fixture.py INPUTS
 
@@ -6,6 +6,8 @@ INPUTS is the directory scripts/build-guest-cxx.py takes. Each program of tests/
 compiled twice from the library's upstream headers: as Thumb code that imports the library, into
 tests/fixtures/c-*.ipa, and natively together with the library's own sources, whose output becomes
 tests/c-libraries/expected-*.txt. The native build needs a C compiler and zlib.
+
+tests/c-system checks its own results, and becomes tests/fixtures/c-system.ipa.
 """
 import argparse
 import importlib.util
@@ -71,6 +73,13 @@ def main():
             expected = native(files, units, libraries, out)
             (HERE / f"c-libraries/expected-{name}.txt").write_bytes(expected)
             print(name, len(program))
+        out = work / "system-program"
+        out.mkdir()
+        files = sorted((HERE / "c-system").glob("*.c"))
+        image = cxx.compiled(files, [*headers, "-x", "c"], out)
+        program = cxx.executable(image, "/usr/lib/libobjc.A.dylib", linked=lambda _: False)
+        cxx.package("c-system", program, HERE / "fixtures/c-system.ipa")
+        print("system", len(program))
 
 
 if __name__ == "__main__":

@@ -115,7 +115,8 @@ export async function assemble(
   const frameworks = frameworkLayer(context, system, remoteGraphics);
   const { funcs, words } = collectFunctions(context, system, frameworks, remoteGraphics);
   let load: LoadedImage | undefined;
-  funcs.set("_longjmp", system.jumps.longjmp);
+  for (const name of ["_longjmp", "__longjmp", "_siglongjmp"])
+    funcs.set(name, system.jumps.longjmp);
   funcs.set(
     "dyld_stub_binder",
     lazyBinder(context, () => load),

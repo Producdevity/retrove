@@ -12,7 +12,7 @@ import {
   sockaddrBytes,
   storeSocketAddress,
 } from "./network-addresses";
-import { parseIpv4, parseIpv6 } from "./ip-text";
+import { ipv6Text, parseIpv4, parseIpv6 } from "./ip-text";
 import type { LoopbackNetwork, LoopbackSocket } from "./loopback-network";
 
 const Request = {
@@ -22,11 +22,11 @@ const Request = {
   ReadableBytes: 0x4004667f,
   NonBlocking: 0x8004667e,
 } as const;
-const LOOPBACK_NAME = "lo0";
+export const LOOPBACK_NAME = "lo0";
 const INTERFACE_NAME_BYTES = 16;
 const INTERFACE_REQUEST_BYTES = INTERFACE_NAME_BYTES + SOCKADDR_BYTES;
 export const LOOPBACK_FLAGS = 0x8049;
-const IPV4_TEXT_BYTES = 16;
+const IPV6_BYTES = 16;
 const BYTE_BITS = 8;
 const BYTE_MASK = 0xff;
 const IPV4_OCTETS = 4;
@@ -40,6 +40,11 @@ export const ipv4Text = (ip: number): string =>
   Array.from({ length: IPV4_OCTETS }, (_, index) => (ip >>> (index * BYTE_BITS)) & BYTE_MASK).join(
     ".",
   );
+
+function addressText(cpu: GuestMemory, family: number, source: number): string | undefined {
+  if (family === AF_INET) return ipv4Text(read32(cpu, source));
+  return family === AF_INET6 ? ipv6Text(cpu.read(source, IPV6_BYTES)) : undefined;
+}
 
 function writeSocketAddress(
   cpu: GuestMemory,
@@ -112,6 +117,14 @@ function control(
   return network.fail(Errno.InappropriateIoctl);
 }
 
+const swapHalf: GuestImport = (a) =>
+  ((a(0) & BYTE_MASK) << BYTE_BITS) | ((a(0) >>> BYTE_BITS) & BYTE_MASK);
+const swapWord: GuestImport = (a) => {
+  const view = new DataView(new ArrayBuffer(WORD_BYTES));
+  view.setUint32(0, a(0), true);
+  return view.getUint32(0, false);
+};
+
 /** Socket names, interface requests and the inet_aton, inet_pton and inet_ntop conversions. */
 export function interfaceImports(
   cpu: GuestMemory,
@@ -130,6 +143,10 @@ export function interfaceImports(
         writeSocketAddress(cpu, network, a, peerAddress(socket)),
       ),
     _ioctl: (a) => network.check(a(Ioctl.Descriptor), (socket) => control(cpu, network, socket, a)),
+    _htonl: swapWord,
+    _ntohl: swapWord,
+    _htons: swapHalf,
+    _ntohs: swapHalf,
     _inet_aton: (a) => {
       const address = ipv4(network.text(a(0)));
       if (address === null) return 0;
@@ -148,9 +165,10 @@ export function interfaceImports(
     },
     _inet_ntop: (a) => {
       const fail = (code: number) => (network.fail(code), 0);
-      if (a(Print.Family) !== AF_INET) return fail(Errno.AddressFamilyUnsupported);
-      const bytes = encoder.encode(ipv4Text(read32(cpu, a(Print.Source))) + "\0");
-      if (a(Print.Size) < Math.min(bytes.length, IPV4_TEXT_BYTES)) return fail(Errno.NoSpace);
+      const text = addressText(cpu, a(Print.Family), a(Print.Source));
+      if (text === undefined) return fail(Errno.AddressFamilyUnsupported);
+      const bytes = encoder.encode(`${text}\0`);
+      if (a(Print.Size) < bytes.length) return fail(Errno.NoSpace);
       cpu.write(a(Print.Output), bytes);
       return a(Print.Output);
     },

@@ -2,6 +2,7 @@ export const Errno = {
   NotPermitted: 1,
   NoEntry: 2,
   NoSuchProcess: 3,
+  TooBig: 7,
   NoChild: 10,
   Access: 13,
   Exists: 17,

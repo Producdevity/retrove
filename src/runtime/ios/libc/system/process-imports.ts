@@ -9,6 +9,11 @@ export function lifecycleImports(
   finalizers: Finalizer[],
   cpu: GuestMemory,
 ): Record<string, SystemImport> {
+  /** _exit runs no exit handlers. */
+  const immediately: SystemImport = (a) => {
+    finalizers.length = 0;
+    return { exit: a(0) | 0 };
+  };
   const guardsInProgress = new Map<number, number>();
   return {
     ___cxa_atexit: (a) => {
@@ -42,6 +47,8 @@ export function lifecycleImports(
       throw new Error("Guest called abort()");
     },
     _exit: (a) => ({ exit: a(0) | 0 }),
+    __exit: immediately,
+    __Exit: immediately,
   };
 }
 

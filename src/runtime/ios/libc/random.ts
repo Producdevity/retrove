@@ -23,6 +23,12 @@ export class DarwinRandom {
     this.rear = 0;
     for (let index = 0; index < STATE_WORDS * WARMUP_CYCLES; index++) this.next();
   }
+  /** Fills the whole state from the system's entropy, which no 32-bit seed can reproduce. */
+  randomize(): void {
+    crypto.getRandomValues(this.state);
+    this.front = SEPARATION;
+    this.rear = 0;
+  }
   next(): number {
     const value = (this.word(this.front) + this.word(this.rear)) >>> 0;
     this.state[this.front] = value;
@@ -41,6 +47,9 @@ export function randomImports() {
   return {
     _srandom: (args: GuestArguments): void => {
       random.seed(args(0));
+    },
+    _srandomdev: (): void => {
+      random.randomize();
     },
     _random: (): number => random.next(),
   };

@@ -1,7 +1,8 @@
 import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {darwinSystem} from '../src/runtime/ios/libc/darwin-system.ts';
-import {machImports,TASK} from '../src/runtime/ios/libc/mach-imports.ts';
+import {machImports} from '../src/runtime/ios/libc/mach-imports.ts';
+import {TASK_PORT as TASK} from '../src/runtime/ios/libc/mach/constants.ts';
 import {darwinAlgorithms} from '../src/runtime/ios/libc/darwin-algorithms.ts';
 import {formatImports} from '../src/runtime/ios/libc/format-imports.ts';
 import {formatDarwin} from '../src/runtime/ios/libc/format.ts';
@@ -21,7 +22,7 @@ function memory() {
 const args=(...words)=>i=>words[i]??0;
 
 test('Darwin iPhone profile reports guest memory and preserves sysctl size semantics',()=>{
-  const {cpu,heap}=memory(),errno=heap.zero(4),f={...darwinSystem(cpu,heap,errno),...machImports(cpu,heap,()=>1)};
+  const {cpu,heap}=memory(),errno=heap.zero(4),f={...darwinSystem(cpu,heap,errno),...machImports({cpu,heap,threadID:()=>1,threadExists:id=>id===1,mappings:{}})};
   const out=heap.zero(128),size=heap.zero(4),machine=heap.string('hw.machine');
   assert.equal(f._sysconf(args(29)),4096);
   assert.equal(f._sysctlbyname(args(machine,0,size)),0);

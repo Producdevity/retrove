@@ -11,7 +11,7 @@ import { libcData } from "./libc-data";
 import { darwinAlgorithms } from "./darwin-algorithms";
 import { darwinSystem } from "./darwin-system";
 import { fenvData } from "./fenv";
-import { TASK } from "./mach-imports";
+import { TASK_PORT } from "./mach/constants";
 import { PAGE_BYTES } from "./darwin-memory";
 import { dynamicLoaderImports, type LoaderImage } from "./dynamic-loader";
 import { fileImports, type FileImports } from "./files";
@@ -25,14 +25,14 @@ import { LoopbackSocket } from "./loopback-network";
 import { networkImports, type DescriptorTable } from "./network";
 import { networkNameImports } from "./network-names";
 import { scanImports } from "./scan";
-import { virtualMemoryImports } from "./vm";
+import { anonymousMappings, virtualMemoryImports } from "./vm";
 import { allocationImports, byteImports, stringBlockImports } from "./system/memory-imports";
 import { errorImports } from "./system/error-imports";
 import { localeImports } from "./system/locale-imports";
 import { atomicImports, lifecycleImports } from "./system/process-imports";
 import { posixImports } from "./system/posix-imports";
 import { timeImports } from "./system/time-imports";
-import { extraLibcImports } from "./libc-extras";
+import { extraLibcImports, type ExtraServices } from "./libc-extras";
 import { streamLockImports } from "./stream-locks";
 import type { CallGuest, Finalizer, SystemCpu, SystemImport } from "./system/types";
 import type { GuestArguments } from "../objc/host";
@@ -112,6 +112,8 @@ function scanFiles(cpu: GuestMemory, files: FileImports, data: Map<string, numbe
   };
 }
 
+const executablePath = (ipa: BundleArchive): string => `/${ipa.executablePath ?? ""}`;
+
 function executableName(ipa: BundleArchive): string | undefined {
   const name = ipa.info?.CFBundleExecutable;
   return typeof name === "string" ? name : undefined;
@@ -141,7 +143,7 @@ function networkServices(
 function installData(cpu: SystemCpu, heap: Heap, data: Map<string, number>): void {
   const guard = crypto.getRandomValues(new Uint32Array(1));
   guestWord(cpu, heap, data, "___stack_chk_guard", (guard[0] ?? 0) & STACK_GUARD_MASK);
-  guestWord(cpu, heap, data, "_mach_task_self_", TASK);
+  guestWord(cpu, heap, data, "_mach_task_self_", TASK_PORT);
   guestWord(cpu, heap, data, "_vm_page_size", PAGE_BYTES);
   guestWord(cpu, heap, data, "_vm_page_mask", PAGE_BYTES - 1);
   guestWord(cpu, heap, data, "_vm_page_shift", Math.log2(PAGE_BYTES));
@@ -171,6 +173,21 @@ function staticData(cpu: SystemCpu, heap: Heap): ReadonlyMap<string, number> {
     ["_in6addr_any", heap.zero(IPV6_BYTES)],
     ["_in6addr_loopback", loopback],
   ]);
+}
+
+function extraServices(
+  files: FileImports,
+  ipa: BundleArchive,
+  data: ReadonlyMap<string, number>,
+  diagnostic: DiagnosticSink | undefined,
+  log: (message: string) => void,
+): ExtraServices {
+  return {
+    data,
+    programName: () => executableName(ipa) ?? "app",
+    writeBytes: (fd, bytes) => files.writeBytes(fd, bytes),
+    log: (message) => (diagnostic ? diagnostic("debug", "guest-output", message) : log(message)),
+  };
 }
 
 /** Darwin's memmove and memcpy share one overlap-safe implementation. */
@@ -214,17 +231,19 @@ export function systemImports(
   const symbols: SymbolResolver = { resolve: undefined };
   const ownFiles: Record<string, GuestImport> = files;
   const formatFiles = formatSink(files, ownFiles);
+  const memory = virtualMemoryImports(cpu, errno);
   const posixFiles = {
+    mappings: anonymousMappings(memory),
     descriptorExists: (fd: number) => files.descriptors.exists(fd),
     programName: executableName(ipa) ?? "",
   };
   const funcs: Record<string, SystemImport> = {
-    ...virtualMemoryImports(cpu, errno),
-    ...darwinSystem(cpu, heap, errno),
+    ...memory,
+    ...darwinSystem(cpu, heap, errno, executablePath(ipa)),
     ...darwinAlgorithms(cpu, callGuest),
     ...scanImports(cpu, heap, scanFiles(cpu, files, data)),
     ...backtraceImports(cpu, heap, errno, image, executableName(ipa)),
-    ...dynamicLoaderImports(cpu, heap, callGuest, image, `/${ipa.executablePath ?? ""}`),
+    ...dynamicLoaderImports(cpu, heap, callGuest, image, executablePath(ipa)),
     ...networkServices(cpu, heap, errno, files, data),
     ...calendarImports(cpu, heap, errno, threadID),
     ...allocationImports(cpu, heap),
@@ -242,11 +261,7 @@ export function systemImports(
     ...lifecycleImports(threadID, finalizers, cpu),
     ...commonLibcImports(cpu, heap, errno, finalizers, symbols),
     ...formatImports(cpu, heap, errno, formatFiles, log),
-    ...extraLibcImports(cpu, heap, errno, {
-      data,
-      programName: () => executableName(ipa) ?? "app",
-      writeBytes: (fd, bytes) => files.writeBytes(fd, bytes),
-    }),
+    ...extraLibcImports(cpu, heap, errno, extraServices(files, ipa, data, diagnostic, log)),
     ...streamLockImports(threadID),
     ...ownFiles,
   };

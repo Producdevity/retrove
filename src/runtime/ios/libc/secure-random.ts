@@ -60,6 +60,9 @@ export function secureRandomImports(host: RandomHost, entropy: EntropySource = b
       fill(destination, length);
       return 0;
     },
+    // The pool is always filled by the system's generator: neither call can improve it.
+    _arc4random_stir: (): void => undefined,
+    _arc4random_addrandom: (): void => undefined,
     _arc4random: () => random.next(),
     _arc4random_uniform: (args: GuestArguments) => random.uniform(args(0) >>> 0),
     _arc4random_buf: (args: GuestArguments): void => {

@@ -1,6 +1,7 @@
 import type { GuestArguments } from "../objc/host";
 import { GuestLayout } from "../../memory/guest-layout";
 import { write32, type GuestMemory } from "../../memory/guest-memory";
+import type { Mappings } from "./mach/memory";
 
 const PAGE = 4096;
 const LOW: number = GuestLayout.MappingLow;
@@ -10,6 +11,7 @@ const MAP_TYPE_MASK = 3;
 const MAP_TYPES: readonly number[] = [MapFlag.Private, MapFlag.Shared];
 const MAP_FLAG_MASK = 0x1253;
 const PROTECTION_MASK = 7;
+const READ_WRITE = 3;
 const MAP_FAILED = 0xffff_ffff;
 const Errno = { NoMemory: 12, NoDevice: 19, Invalid: 22 } as const;
 const Argument = {
@@ -31,10 +33,21 @@ export interface VirtualMemoryCpu extends GuestMemory {
   unmap(address: number, size: number): void;
 }
 
-export function virtualMemoryImports(
-  cpu: VirtualMemoryCpu,
-  errno: number,
-): Record<"_mmap" | "_munmap", (a: GuestArguments) => number> {
+type MappingImports = Record<"_mmap" | "_munmap", (a: GuestArguments) => number>;
+
+/** Mach's view of the mappings mmap keeps, so either call can release what the other made. */
+export function anonymousMappings(imports: MappingImports): Mappings {
+  return {
+    map(hint, size) {
+      const values = [hint, size, READ_WRITE, MapFlag.Anonymous | MapFlag.Private];
+      const address = imports._mmap((index) => values[index] ?? 0);
+      return address === MAP_FAILED ? undefined : address;
+    },
+    unmap: (address, size) => imports._munmap((index) => (index ? size : address)) === 0,
+  };
+}
+
+export function virtualMemoryImports(cpu: VirtualMemoryCpu, errno: number): MappingImports {
   let areas: Area[] = []; // Sorted, disjoint half-open anonymous mappings.
   function fail(code: number): number {
     write32(cpu, errno, code);

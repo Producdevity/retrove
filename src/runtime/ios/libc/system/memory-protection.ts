@@ -21,7 +21,7 @@ const pageDown = (address: number): number => address - (address % PAGE_BYTES);
 const pageUp = (address: number): number => Math.ceil(address / PAGE_BYTES) * PAGE_BYTES;
 
 /** Whether every page of the range is mapped. */
-function mapped(cpu: GuestMemory, address: number, length: number): boolean {
+export function mapped(cpu: GuestMemory, address: number, length: number): boolean {
   const end = address + length;
   try {
     for (let page = pageDown(address); page < end; page += PAGE_BYTES)

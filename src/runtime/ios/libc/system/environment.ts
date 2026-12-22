@@ -1,4 +1,5 @@
-import { readString } from "../../../memory/guest-memory";
+import { readString, write32, type GuestMemory } from "../../../memory/guest-memory";
+import { WORD_BYTES } from "../../abi/scalars";
 import { GuestProcess } from "../../platform";
 import { Errno } from "../bsd-errno";
 import type { GuestHeap } from "../guest-imports";
@@ -13,6 +14,8 @@ const Argument = { Overwrite: 2 } as const;
 export class Environment {
   readonly #values = new Map<string, string>(Object.entries(GuestProcess.Environment));
   readonly #pointers = new Map<string, number>();
+  /** The word that holds environ, and the memory to keep its list current in. */
+  #block: { readonly cpu: GuestMemory; readonly pointer: number } | undefined;
   constructor(private readonly heap: GuestHeap) {}
   get(name: string): number {
     const value = this.#values.get(name);
@@ -24,6 +27,23 @@ export class Environment {
     }
     return pointer;
   }
+  /** The address of environ, whose list follows every later change. */
+  block(cpu: GuestMemory): number {
+    if (!this.#block) {
+      this.#block = { cpu, pointer: this.heap.zero(WORD_BYTES) };
+      this.#publish();
+    }
+    return this.#block.pointer;
+  }
+  #publish(): void {
+    if (!this.#block) return;
+    const { cpu, pointer } = this.#block,
+      list = this.heap.zero((this.#values.size + 1) * WORD_BYTES);
+    [...this.#values].forEach(([name, value], index) =>
+      write32(cpu, list + index * WORD_BYTES, this.heap.string(name + ASSIGNMENT + value)),
+    );
+    write32(cpu, pointer, list);
+  }
   set(name: string, value: string, overwrite: boolean): void {
     if (!overwrite && this.#values.has(name)) return;
     this.#values.set(name, value);
@@ -33,9 +53,10 @@ export class Environment {
     this.#values.delete(name);
     this.#release(name);
   }
-  /** The old value stays allocated: a caller may still hold it, as on Darwin. */
+  /** The old value and list stay allocated: a caller may still hold them, as on Darwin. */
   #release(name: string): void {
     this.#pointers.delete(name);
+    this.#publish();
   }
 }
 

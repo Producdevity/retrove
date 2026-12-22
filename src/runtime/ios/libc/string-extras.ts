@@ -1,10 +1,12 @@
-import { move, read32, write32, type GuestMemory } from "../../memory/guest-memory";
+import { fill, move, read32, write32, type GuestMemory } from "../../memory/guest-memory";
+import { Errno } from "./bsd-errno";
 import { i64 } from "./float-words";
 import type { GuestHeap, GuestImport } from "./guest-imports";
 import { asciiLower } from "./rune-locale";
 import { GuestStrings, Width } from "./string-units";
 
 const BYTE_MASK = 0xff;
+const RSIZE_MAX = 0x7fff_ffff;
 const ONE = 1n;
 const WIDE_BITS = 64;
 const WORD_BITS = 32;
@@ -101,13 +103,21 @@ export function stringExtraImports(
   };
 }
 
-/** Byte-range functions: bcmp, bcopy, memmem, memccpy and swab. */
+/** Byte-range functions: memset_s, bcmp, bcopy, memmem, memccpy and swab. */
 export function byteExtraImports(cpu: GuestMemory): Record<string, GuestImport> {
   return {
     _bcmp: (a) => {
       const left = bytesOf(cpu, a(0), a(Arg.Third)),
         right = bytesOf(cpu, a(Arg.Second), a(Arg.Third));
       return Number(left.some((value, index) => value !== right[index]));
+    },
+    _memset_s: (a) => {
+      const room = a(Arg.Second),
+        wanted = a(Arg.Fourth);
+      if (!a(0)) return Errno.Invalid;
+      if (room > RSIZE_MAX) return Errno.TooBig;
+      fill(cpu, a(0), a(Arg.Third) & BYTE_MASK, Math.min(room, wanted));
+      return wanted > room ? Errno.Overflow : 0;
     },
     _bcopy: (a) => {
       move(cpu, a(Arg.Second), a(0), a(Arg.Third));

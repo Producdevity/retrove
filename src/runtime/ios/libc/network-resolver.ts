@@ -4,7 +4,7 @@ import { Argument } from "../objc/host";
 import { Errno } from "./bsd-errno";
 import { UINT32_MAX, type GuestHeap, type GuestImport } from "./guest-imports";
 import { serviceByName } from "./network-databases";
-import { ipv4Text, LOOPBACK_FLAGS } from "./network-interfaces";
+import { ipv4Text, LOOPBACK_FLAGS, LOOPBACK_NAME } from "./network-interfaces";
 import { AF_INET, ipv4, LOCAL_ADDRESS, SOCKADDR_BYTES, sockaddrBytes } from "./network-addresses";
 import { SOCK_DGRAM, SOCK_STREAM } from "./loopback-network";
 
@@ -44,6 +44,9 @@ const IFADDRS_ADDRESS = 32;
 const IFADDRS_MASK = 48;
 const NETMASK_FIRST_BYTE = 255;
 const LOOPBACK_INDEX = 1;
+/** struct if_nameindex: one entry, the zeroed terminator, then the name. */
+const IF_NAMEINDEX_BYTES = 20;
+const IF_NAMEINDEX_NAME = 16;
 const HOSTENT_BYTES = 296;
 const Hostent = {
   Name: 0,
@@ -131,8 +134,37 @@ function interfaceImports(
   fail: (errno: number) => number,
 ): Record<string, GuestImport> {
   const interfaces = new Set<number>();
+  const release: GuestImport = (a) => {
+    if (interfaces.delete(a(0))) heap.free(a(0));
+  };
   return {
-    _if_nametoindex: (a) => (readString(cpu, a(0)) === "lo0" ? LOOPBACK_INDEX : 0),
+    _if_nametoindex: (a) => {
+      if (readString(cpu, a(0)) === LOOPBACK_NAME) return LOOPBACK_INDEX;
+      fail(Errno.NoDevice);
+      return 0;
+    },
+    _if_indextoname: (a) => {
+      if (a(0) !== LOOPBACK_INDEX) {
+        fail(Errno.NoDevice);
+        return 0;
+      }
+      cpu.write(a(1), encoder.encode(LOOPBACK_NAME + "\0"));
+      return a(1);
+    },
+    _if_nameindex: () => {
+      const list = heap.zero(IF_NAMEINDEX_BYTES),
+        name = list + IF_NAMEINDEX_NAME;
+      if (!list) {
+        fail(Errno.NoMemory);
+        return 0;
+      }
+      write32(cpu, list, LOOPBACK_INDEX);
+      write32(cpu, list + WORD_BYTES, name);
+      cpu.write(name, encoder.encode(LOOPBACK_NAME + "\0"));
+      interfaces.add(list);
+      return list;
+    },
+    _if_freenameindex: release,
     _getifaddrs: (a) => {
       if (!a(0)) return fail(Errno.BadAddress);
       const pointer = heap.zero(IFADDRS_BYTES);
@@ -140,7 +172,7 @@ function interfaceImports(
       const name = pointer + IFADDRS_NAME,
         address = pointer + IFADDRS_ADDRESS,
         mask = pointer + IFADDRS_MASK;
-      cpu.write(name, encoder.encode("lo0\0"));
+      cpu.write(name, encoder.encode(LOOPBACK_NAME + "\0"));
       cpu.write(address, sockaddrBytes(LOCAL_ADDRESS, 0));
       cpu.write(mask, sockaddrBytes(NETMASK_FIRST_BYTE, 0));
       [0, name, LOOPBACK_FLAGS, address, mask, 0, 0].forEach((value, index) => {
@@ -150,9 +182,7 @@ function interfaceImports(
       write32(cpu, a(0), pointer);
       return 0;
     },
-    _freeifaddrs: (a) => {
-      if (interfaces.delete(a(0))) heap.free(a(0));
-    },
+    _freeifaddrs: release,
   };
 }
 
