@@ -9,6 +9,7 @@ export const ConverterStatus = {
   InvalidInputSize: tag("insz"),
   InvalidOutputSize: tag("otsz"),
   BadPropertySize: tag("!siz"),
+  RequiresPacketDescriptions: tag("!pkd"),
 } as const;
 
 const Flag = { Float: 1, BigEndian: 2, Signed: 4, Packed: 8, NonInterleaved: 32 } as const;

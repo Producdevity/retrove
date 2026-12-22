@@ -3,6 +3,7 @@ import { read32, write32 } from "../../memory/guest-memory";
 import type { GuestArguments } from "../../ios/objc/host";
 import {
   FORMAT_BYTES,
+  formatBytes,
   LINEAR_PCM,
   pcmCodec,
   queueFormat,
@@ -71,13 +72,17 @@ function clientFormat(description: Uint8Array): ClientFormat | undefined {
   return codec && validFormat(format) ? { description, format, codec, planar } : undefined;
 }
 
+/** The best format the file decodes to, which for HE-AAC is not the format of its AAC-LC layer. */
+const fileFormat = ({ reader, record }: ExtendedFile): Uint8Array | undefined =>
+  reader ? formatBytes(reader.format) : record.props.get(tag("dfmt"));
+
 function propertyValue(file: ExtendedFile, id: number): Uint8Array | undefined {
   const { props } = file.record;
   switch (id) {
     case PropertyId.FileFormat:
-      return props.get(tag("dfmt"));
+      return fileFormat(file);
     case PropertyId.ClientFormat:
-      return file.client?.description ?? props.get(tag("dfmt"));
+      return file.client?.description ?? fileFormat(file);
     case PropertyId.FileFrames:
       return file.reader && u64(BigInt(file.reader.frames));
     case PropertyId.FilePacketBytes:
@@ -109,7 +114,7 @@ class ExtendedFiles {
         opened.size,
       );
       record.close = () => opened.close?.() ?? Promise.resolve();
-      const reader = sampleReader(record),
+      const reader = await sampleReader(record),
         stream = reader && new ClientStream(reader);
       this.#files.set(++this.#next, { record, reader, stream, client: undefined });
       write32(this.cpu, output, this.#next);
@@ -125,6 +130,7 @@ class ExtendedFiles {
     const file = this.#files.get(handle);
     if (!file) return AudioFileStatus.Parameter;
     this.#files.delete(handle);
+    file.reader?.close();
     await file.record.close?.();
     return 0;
   }
@@ -197,8 +203,7 @@ class ExtendedFiles {
       frames = args(Read.Frames),
       list = args(Read.Buffers);
     if (!file || !frames || !list) return AudioFileStatus.Parameter;
-    const client =
-      file.client ?? clientFormat(file.record.props.get(tag("dfmt")) ?? new Uint8Array());
+    const client = file.client ?? clientFormat(fileFormat(file) ?? new Uint8Array());
     if (!client || !file.stream) return ExtendedStatus.InvalidDataFormat;
     const buffers = this.#buffers(list, client);
     if (!buffers) return AudioFileStatus.Parameter;

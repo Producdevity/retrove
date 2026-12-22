@@ -14,6 +14,8 @@ import {
 } from "./audio-queue-timing";
 
 const Enqueue = {
+  PacketCount: 2,
+  Packets: 3,
   TrimStart: 4,
   TrimEnd: 5,
   Start: 8,
@@ -24,10 +26,10 @@ const Time = { Timeline: 1, Stamp: 2, Discontinuity: 3 } as const;
 const FIRST_TIMELINE = 1;
 
 function frameCount(queue: AudioQueue): number {
-  let samples = 0;
+  let frames = 0;
   for (const item of [...queue.scheduled.values(), ...queue.items])
-    samples += item.samples.length - item.pos;
-  return samples / queue.f.channels;
+    frames += item.frames - item.pos / queue.f.channels;
+  return frames;
 }
 
 /** The buffer, timeline and clock functions beyond plain enqueue, start and stop. */
@@ -50,8 +52,9 @@ export function controlImports(
       const stamp = args(Enqueue.Start),
         startFrame = stamp ? readStamp(cpu, stamp) : undefined,
         actual = args(Enqueue.ActualStart),
+        packets = { count: args(Enqueue.PacketCount), descriptions: args(Enqueue.Packets) },
         at = nextStartFrames(queue, now());
-      const status = enqueueBuffer(context, queue, args(1), {
+      const status = enqueueBuffer(context, queue, args(1), packets, {
         trimStart: args(Enqueue.TrimStart),
         trimEnd: args(Enqueue.TrimEnd),
         startFrame,

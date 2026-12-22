@@ -25,6 +25,13 @@ const Caf = {
 const Wave = { Channels: 2, Rate: 4, FrameBytes: 12, Bits: 14 } as const;
 const CafFlag = { Float: 1, BigEndian: 2 } as const;
 const AsbdFlag = { Float: 1, BigEndian: 2, Signed: 4, Packed: 8 } as const;
+const LAYOUT_TAG_AT = 40;
+export const FORMAT_ITEM_BYTES = 44;
+/** kAudioChannelLayoutTag_Mono and _Stereo; other channel counts have several layouts. */
+const LayoutTag = { Mono: 0x640001, Stereo: 0x650002 } as const;
+const LAYOUT_TAGS: readonly number[] = [0, LayoutTag.Mono, LayoutTag.Stereo];
+/** kAudioChannelLayoutTag_Unknown, which takes the channel count in its low half. */
+const UNKNOWN_LAYOUT = 0xffff0000;
 const WAVE_PCM = 1;
 const WAVE_FLOAT = 3;
 const BITS_PER_BYTE = 8;
@@ -69,6 +76,25 @@ export function streamDescription(format: StreamFormat): Uint8Array {
     format.bits,
   ].forEach((value, index) => view.setUint32(ASBD_FIELDS_AT + index * FIELD_BYTES, value, true));
   return bytes;
+}
+/** One AudioFormatListItem for `format`. */
+export function formatListItem(format: StreamFormat): Uint8Array {
+  const item = new Uint8Array(FORMAT_ITEM_BYTES);
+  item.set(streamDescription(format));
+  bytesView(item).setUint32(
+    LAYOUT_TAG_AT,
+    LAYOUT_TAGS[format.channels] ?? UNKNOWN_LAYOUT + format.channels,
+    true,
+  );
+  return item;
+}
+
+/** An array of AudioFormatListItem, best format first. */
+export function formatList(formats: readonly StreamFormat[]): Uint8Array {
+  const list = new Uint8Array(formats.length * FORMAT_ITEM_BYTES);
+  for (const [index, format] of formats.entries())
+    list.set(formatListItem(format), index * FORMAT_ITEM_BYTES);
+  return list;
 }
 /** Reads an AudioStreamBasicDescription. */
 export function readDescription(bytes: Uint8Array): StreamFormat {
