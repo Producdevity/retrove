@@ -49,6 +49,14 @@ test("imports beyond the host's load the library that defines them", async () =>
   expect(await selected(program([SPLIT]))).toEqual(["libc++abi", "libstdc++"]);
 });
 
+test("a C library loads alone, by the file an app links", async () => {
+  const xml = ["_xmlFree", "/usr/lib/libxml2.2.dylib"] satisfies [string, string];
+  const unpack = ["_BZ2_bzDecompress", "/usr/lib/libbz2.1.0.dylib"] satisfies [string, string];
+  expect(await selected(program(xml))).toEqual(["libxml2"]);
+  expect(await selected(program(xml, unpack))).toEqual(["libxml2", "libbz2"]);
+  expect(await selected(program(["_xmlFree"]))).toEqual([]);
+});
+
 function installed(libraries: readonly NamedLibrary[], links: Partial<LibraryLinks> = {}) {
   const memory = new DataView(new ArrayBuffer(BASE + PAGE * 8)),
     protections: number[][] = [];

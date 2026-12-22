@@ -6,6 +6,8 @@ export const KEPT_FILES: readonly string[] = [
   "cxxabi-armv7.bin",
   "libcxx-armv7.bin",
   "libstdcxx-armv7.bin",
+  "libxml2-armv7.bin",
+  "libbz2-armv7.bin",
   "implemented-api.json",
 ];
 export const KEPT_CACHE = "retrove.kept";

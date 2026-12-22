@@ -137,8 +137,15 @@ def export_trie(symbols):
         size = len(root)
 
 
-def executable(image, library, exported=()):
-    """An MH_EXECUTE file: headers, the image, then dyld's rebase, bind and export tables."""
+def is_cxx(name):
+    return name.startswith(("__Z", "___cxa", "___dynamic"))
+
+
+def executable(image, library, exported=(), linked=is_cxx):
+    """An MH_EXECUTE file: headers, the image, then dyld's rebase, bind and export tables.
+
+    `linked` tells the names that come from `library`; libSystem has the others.
+    """
     data = image.data_start
     for at in image.rebases:
         image._put(at, image._word(at) + BASE + HEADERS)
@@ -151,7 +158,7 @@ def executable(image, library, exported=()):
         rebase += b"\x22" + uleb(at - data) + b"\x51"
     bind = b"\x51"
     for name, places in sorted(image.imports.items()):
-        bind += (b"\x11" if name.startswith(("__Z", "___cxa", "___dynamic")) else b"\x12")
+        bind += (b"\x11" if linked(name) else b"\x12")
         bind += b"\x40" + name.encode() + b"\0"
         for at in places:
             segment_index = b"\x72" + uleb(at - data) if at >= data else b"\x71" + uleb(HEADERS + at)

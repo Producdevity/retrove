@@ -1,5 +1,5 @@
 import { keptFile } from "../../../pwa/kept-files";
-import { isCxxSymbol } from "../../cxx/library/names";
+import { isLibrarySymbol } from "../../cxx/library/names";
 import { selectLibraries } from "../../cxx/library/select";
 import { openIPA } from "../package/ipa";
 import type { MachOImage } from "../macho/image";
@@ -51,10 +51,10 @@ export async function ipaCompatibility(archive: Blob): Promise<Compatibility> {
   const [{ reference, surface }, image] = await Promise.all([catalog(), executable(archive)]);
   return compatibility(reference, surface, apiUsage(image));
 }
-/** Downloads the C++ libraries an app will need, so that even its first start can be offline. */
+/** Downloads the guest libraries an app will need, so that even its first start can be offline. */
 export async function keepLibraries(archive: Blob): Promise<void> {
   const image = await executable(archive);
-  if (!image.imports.some(({ name }) => isCxxSymbol(name))) return;
+  if (!image.imports.some(isLibrarySymbol)) return;
   const { symbols } = await implemented();
   await selectLibraries(image, (name) => symbols.has(name));
 }

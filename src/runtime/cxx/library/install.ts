@@ -19,7 +19,7 @@ export interface LibraryLinks {
   readonly host: (name: string, library: LibraryName) => number;
 }
 
-/** The guest C++ libraries of one run, placed in guest memory and bound to each other. */
+/** The guest libraries of one run, placed in guest memory and bound to each other. */
 export class GuestLibraries {
   readonly exports = new Map<string, number>();
   readonly initializers: number[] = [];

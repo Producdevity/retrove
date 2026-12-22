@@ -154,7 +154,7 @@ function importLookup(context: ImportContext, layers: Layers): ImportLookup {
   };
 }
 
-/** Places the guest C++ libraries; their definitions then take precedence over the host's. */
+/** Places the guest libraries; their definitions then take precedence over the host's. */
 function installLibraries(
   context: ImportContext,
   layers: Layers,
@@ -169,7 +169,8 @@ function installLibraries(
     },
   });
   for (const library of layers.libraries) guest.install(library);
-  if (layers.libraries.length) layers.system.cxx.adopt?.(guest.exports);
+  if (layers.libraries.some(({ name }) => name === "libc++abi"))
+    layers.system.cxx.adopt?.(guest.exports);
   return guest;
 }
 

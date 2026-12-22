@@ -1,0 +1,19 @@
+BZ2_bzlibVersion() = "1.0.6, 6-Sept-2010"
+BZ2_bzBuffToBuffCompress(packed, &length, plain, SIZE, 9, 0, 0) = 0
+length = 95289
+BZ2_bzDecompressInit(&stream, 0, 0) = 0
+code = 4
+calls = 124
+stream.total_in_lo32 == length = 1
+stream.total_out_lo32 = 200000
+BZ2_bzDecompressEnd(&stream) = 0
+memcmp(plain, restored, SIZE) = 0
+BZ2_bzBuffToBuffDecompress(restored, &size, packed, length, 0, 0) = 0
+size = 200000
+BZ2_bzBuffToBuffDecompress(restored, &size, packed, length, 1, 0) = -8
+BZ2_bzBuffToBuffDecompress(restored, &size, packed, length, 0, 0) = -8
+BZ2_bzBuffToBuffDecompress(restored, &size, plain, SIZE, 0, 0) = -5
+BZ2_bzwrite(file, "hello bzip2", 11) = 11
+BZ2_bzread(file, line, sizeof line) = 11
+line = "hello bzip2"
+BZ2_bzerror(file, &code) = "OK"
