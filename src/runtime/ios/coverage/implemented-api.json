@@ -951,9 +951,14 @@
       "instance": "allowsKeyedCoding containsValueForKey: decodeBytesWithReturnedLength: decodeDataObject decodeObject decodeObjectOfClass:forKey: decodeObjectOfClasses:forKey: decodeValueOfObjCType:at: encodeBytes:length: encodeConditionalObject: encodeDataObject: encodeObject: encodeRootObject: encodeValueOfObjCType:at: requiresSecureCoding systemVersion versionForClassName:",
       "class": ""
     },
+    "NSComparisonPredicate": {
+      "parent": "NSPredicate",
+      "instance": "comparisonPredicateModifier customSelector initWithLeftExpression:rightExpression:customSelector: initWithLeftExpression:rightExpression:modifier:type:options: leftExpression options predicateOperatorType rightExpression",
+      "class": "predicateWithLeftExpression:rightExpression:customSelector: predicateWithLeftExpression:rightExpression:modifier:type:options:"
+    },
     "NSCompoundPredicate": {
       "parent": "NSPredicate",
-      "instance": "",
+      "instance": "compoundPredicateType initWithType:subpredicates: subpredicates",
       "class": "andPredicateWithSubpredicates: notPredicateWithSubpredicate: orPredicateWithSubpredicates:"
     },
     "NSCondition": {
@@ -1035,6 +1040,11 @@
       "parent": "NSObject",
       "instance": "callStackReturnAddresses callStackSymbols dealloc description initWithName:reason:userInfo: name raise reason userInfo",
       "class": "exceptionWithName:reason:userInfo: raise:format:"
+    },
+    "NSExpression": {
+      "parent": "NSObject",
+      "instance": "allowEvaluation arguments collection constantValue copy copyWithZone: dealloc description expressionBlock expressionType expressionValueWithObject:context: function hash isEqual: keyPath leftExpression operand predicate predicateFormat rightExpression variable",
+      "class": "expressionForAggregate: expressionForAnyKey expressionForBlock:arguments: expressionForConstantValue: expressionForEvaluatedObject expressionForFunction:arguments: expressionForFunction:selectorName:arguments: expressionForIntersectSet:with: expressionForKeyPath: expressionForMinusSet:with: expressionForSubquery:usingIteratorVariable:predicate: expressionForUnionSet:with: expressionForVariable: expressionWithFormat: expressionWithFormat:argumentArray: expressionWithFormat:arguments:"
     },
     "NSFileHandle": {
       "parent": "NSObject",
@@ -1308,8 +1318,8 @@
     },
     "NSPredicate": {
       "parent": "NSObject",
-      "instance": "copy copyWithZone: dealloc evaluateWithObject:",
-      "class": "predicateWithBlock: predicateWithFormat: predicateWithFormat:argumentArray: predicateWithValue:"
+      "instance": "allowEvaluation copy copyWithZone: dealloc description evaluateWithObject: evaluateWithObject:substitutionVariables: hash isEqual: predicateFormat predicateWithSubstitutionVariables:",
+      "class": "predicateWithBlock: predicateWithFormat: predicateWithFormat:argumentArray: predicateWithFormat:arguments: predicateWithValue:"
     },
     "NSProcessInfo": {
       "parent": "NSObject",

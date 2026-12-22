@@ -1,48 +1,21 @@
-/** Supplies the values behind %@, %K and %d while a predicate format is parsed. */
-export interface FormatArguments {
-  object(): number;
-  keyPath(): string;
-  number(conversion: string): number | bigint;
-}
-export type Operand =
-  | { readonly kind: "literal"; readonly value: string | number | bigint | boolean | null }
-  | { readonly kind: "object"; readonly pointer: number }
-  | { readonly kind: "path"; readonly path: string }
-  | { readonly kind: "self" }
-  | { readonly kind: "list"; readonly items: readonly Operand[] };
-export const COMPARISONS = [
-  "==",
-  "!=",
-  "<",
-  "<=",
-  ">",
-  ">=",
-  "BEGINSWITH",
-  "ENDSWITH",
-  "CONTAINS",
-  "LIKE",
-  "MATCHES",
-  "IN",
-  "BETWEEN",
-] as const;
-export type Comparison = (typeof COMPARISONS)[number];
-export type Quantifier = "ANY" | "ALL" | "NONE";
-export type Expression =
-  | { readonly kind: "constant"; readonly value: boolean }
-  | { readonly kind: "not"; readonly child: Expression }
-  | { readonly kind: "and" | "or"; readonly children: readonly Expression[] }
-  | {
-      readonly kind: "compare";
-      readonly operator: Comparison;
-      readonly left: Operand;
-      readonly right: Operand;
-      readonly quantifier?: Quantifier | undefined;
-      readonly ignoresCase: boolean;
-      readonly ignoresDiacritics: boolean;
-    };
+import { FORMAT_FUNCTIONS } from "./function-names";
+import {
+  COMPARISONS,
+  Option,
+  type Element,
+  type Expression,
+  type Operand,
+  type Quantifier,
+  type SetOperation,
+} from "./nodes";
+import {
+  PredicateSyntaxError,
+  pathOperand,
+  tokenize,
+  type FormatArguments,
+  type Token,
+} from "./tokens";
 
-const TOKEN =
-  /\s+|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|%(?:@|K|(?:ll|l|h|q)?[diuxfgeEG])|\[[cdn]+\]|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|[=!<>]=|=[<>]|<>|&&|\|\||[#@]?[A-Za-z_][\w]*(?:\.@?[A-Za-z_]\w*)*|[=<>!(){},-]/uy;
 const SYMBOL_ALIASES = new Map([
   ["=", "=="],
   ["<>", "!="],
@@ -61,22 +34,34 @@ const LITERALS = new Map<string, boolean | null>([
   ["NIL", null],
   ["NULL", null],
 ]);
-const QUANTIFIERS: readonly Quantifier[] = ["ANY", "ALL", "NONE"];
+const ARITHMETIC = new Map([
+  ["+", "add:to:"],
+  ["-", "from:subtract:"],
+  ["*", "multiply:by:"],
+  ["/", "divide:by:"],
+  ["**", "raise:toPower:"],
+]);
+const SET_OPERATIONS: readonly SetOperation[] = ["UNION", "INTERSECT", "MINUS"];
+const ELEMENTS: readonly Element[] = ["FIRST", "LAST", "SIZE"];
+const OPTION_LETTERS = new Map<string, number>([
+  ["c", Option.Case],
+  ["d", Option.Diacritic],
+  ["n", Option.Normalized],
+  ["l", Option.Locale],
+]);
+const QUANTIFIERS = ["ANY", "ALL", "NONE"];
+/** What can only follow a value, so that "(a + b) > 3" is not read as a grouped predicate. */
+const AFTER_VALUE: readonly string[] = [
+  ...COMPARISONS,
+  ...ARITHMETIC.keys(),
+  ...SET_OPERATIONS,
+  "[",
+];
 const SELF_PREFIX = /^SELF\./iu;
+const PATH_SUFFIX = /^\.@?[a-z_]/iu;
 
-function tokenize(format: string): string[] {
-  const tokens: string[] = [];
-  TOKEN.lastIndex = 0;
-  while (TOKEN.lastIndex < format.length) {
-    const at = TOKEN.lastIndex,
-      match = TOKEN.exec(format);
-    if (!match) throw new Error(`Unable to parse the predicate format at ${at}: "${format}"`);
-    if (match[0].trim()) tokens.push(match[0]);
-  }
-  return tokens;
-}
-const keyword = (token: string | undefined): string => {
-  const upper = token?.toUpperCase() ?? "";
+const keyword = (token: Token | undefined): string => {
+  const upper = token?.text.toUpperCase() ?? "";
   return SYMBOL_ALIASES.get(upper) ?? upper;
 };
 const unquoted = (token: string): string =>
@@ -85,18 +70,23 @@ const unquoted = (token: string): string =>
     .replace(/\\(?:([nrt])|([\s\S]))/gu, (_, control?: string, other?: string) =>
       control ? ({ n: "\n", r: "\r", t: "\t" }[control] ?? "") : (other ?? ""),
     );
+const call = (name: string, ...items: Operand[]): Operand => ({ kind: "function", name, items });
+function negated(operand: Operand): Operand {
+  if (operand.kind === "literal" && typeof operand.value === "number")
+    return { ...operand, value: -operand.value };
+  return call("multiply:by:", operand, { kind: "literal", value: -1 });
+}
 
 class Parser {
   private index = 0;
   constructor(
     private readonly format: string,
-    private readonly tokens: readonly string[],
-    private readonly args: FormatArguments,
+    private readonly tokens: readonly Token[],
   ) {}
   private fail(): never {
-    throw new Error(`Unable to parse the predicate format "${this.format}"`);
+    throw new PredicateSyntaxError(this.format);
   }
-  private accept(...words: string[]): string | undefined {
+  private accept(...words: readonly string[]): string | undefined {
     const word = keyword(this.tokens[this.index]);
     if (!words.includes(word)) return undefined;
     this.index++;
@@ -105,10 +95,14 @@ class Parser {
   private expect(word: string): void {
     if (!this.accept(word)) this.fail();
   }
-  parse(): Expression {
-    const expression = this.either();
-    if (this.index !== this.tokens.length) this.fail();
-    return expression;
+  private finished<T>(result: T): T {
+    return this.index === this.tokens.length ? result : this.fail();
+  }
+  predicate(): Expression {
+    return this.finished(this.either());
+  }
+  value(): Operand {
+    return this.finished(this.operand());
   }
   private either(): Expression {
     const children = [this.both()];
@@ -116,71 +110,163 @@ class Parser {
     return group("or", children);
   }
   private both(): Expression {
-    const children = [this.negated()];
-    while (this.accept("AND")) children.push(this.negated());
+    const children = [this.negation()];
+    while (this.accept("AND")) children.push(this.negation());
     return group("and", children);
   }
-  private negated(): Expression {
-    return this.accept("NOT") ? { kind: "not", child: this.negated() } : this.primary();
+  private negation(): Expression {
+    return this.accept("NOT") ? { kind: "not", child: this.negation() } : this.primary();
   }
   private primary(): Expression {
-    if (this.accept("(")) {
-      const inner = this.either();
-      this.expect(")");
-      return inner;
-    }
+    const grouped = this.grouped();
+    if (grouped) return grouped;
     if (this.accept("TRUEPREDICATE")) return { kind: "constant", value: true };
     if (this.accept("FALSEPREDICATE")) return { kind: "constant", value: false };
     return this.comparison();
   }
+  /** A parenthesised predicate, or undefined when the parentheses hold a value. */
+  private grouped(): Expression | undefined {
+    const start = this.index;
+    if (!this.accept("(")) return undefined;
+    try {
+      const inner = this.either();
+      this.expect(")");
+      const next = this.tokens[this.index];
+      if (!AFTER_VALUE.includes(keyword(next)) && !PATH_SUFFIX.test(next?.text ?? "")) return inner;
+    } catch (error) {
+      if (!(error instanceof PredicateSyntaxError)) throw error;
+    }
+    this.index = start;
+    return undefined;
+  }
   private comparison(): Expression {
     const word = this.accept(...QUANTIFIERS),
-      quantifier = QUANTIFIERS.find((candidate) => candidate === word),
+      quantifier: Quantifier | undefined =
+        word === "ALL" ? "ALL" : word === undefined ? undefined : "ANY",
       left = this.operand(),
-      symbol = keyword(this.tokens[this.index++]),
+      symbol = this.accept(...COMPARISONS),
       operator = COMPARISONS.find((candidate) => candidate === symbol);
     if (!operator) return this.fail();
-    const next = this.tokens[this.index] ?? "",
-      modifiers = /^\[[cdn]+\]$/u.test(next) ? next : "";
-    if (modifiers) this.index++;
-    return {
-      kind: "compare",
-      operator,
-      left,
-      right: this.operand(),
-      quantifier,
-      ignoresCase: modifiers.includes("c"),
-      ignoresDiacritics: modifiers.includes("d"),
-    };
+    const options = this.options(),
+      right = this.operand();
+    const compare: Expression = { kind: "compare", operator, left, right, quantifier, options };
+    return word === "NONE" ? { kind: "not", child: compare } : compare;
+  }
+  private options(): number {
+    const text = this.tokens[this.index]?.text.toLowerCase() ?? "";
+    if (!/^\[[cdnl]+\]$/u.test(text)) return 0;
+    this.index++;
+    let options = 0;
+    for (const letter of text) options |= OPTION_LETTERS.get(letter) ?? 0;
+    return options;
   }
   private operand(): Operand {
-    const token = this.tokens[this.index++];
-    if (token === undefined) return this.fail();
-    if (/^["']/u.test(token)) return { kind: "literal", value: unquoted(token) };
-    if (token === "{") return this.list();
-    if (token === "-") {
-      const operand = this.operand();
-      if (operand.kind !== "literal" || typeof operand.value !== "number") return this.fail();
-      return { kind: "literal", value: -operand.value };
+    let left = this.sum();
+    for (;;) {
+      const word = this.accept(...SET_OPERATIONS),
+        operation = SET_OPERATIONS.find((candidate) => candidate === word);
+      if (!operation) return left;
+      left = { kind: "set", operation, left, right: this.sum() };
     }
-    if (/^[\d.]/u.test(token)) return { kind: "literal", value: Number(token) };
-    if (token === "%@") return { kind: "object", pointer: this.args.object() };
-    if (token === "%K") return { kind: "path", path: this.args.keyPath() };
-    if (token.startsWith("%")) return { kind: "literal", value: this.args.number(token.slice(1)) };
-    const word = token.toUpperCase(),
+  }
+  private binary(next: () => Operand, ...symbols: readonly string[]): Operand {
+    let left = next();
+    for (;;) {
+      const name = ARITHMETIC.get(this.accept(...symbols) ?? "");
+      if (!name) return left;
+      left = call(name, left, next());
+    }
+  }
+  private sum(): Operand {
+    return this.binary(() => this.product(), "+", "-");
+  }
+  private product(): Operand {
+    return this.binary(() => this.power(), "*", "/");
+  }
+  private power(): Operand {
+    return this.binary(() => this.signed(), "**");
+  }
+  private signed(): Operand {
+    return this.accept("-") ? negated(this.signed()) : this.postfix();
+  }
+  private postfix(): Operand {
+    let operand = this.atom();
+    for (;;) {
+      const text = this.tokens[this.index]?.text ?? "";
+      if (PATH_SUFFIX.test(text)) {
+        this.index++;
+        operand = pathOperand(text.slice(1), operand);
+      } else if (this.accept("[")) {
+        const word = this.accept(...ELEMENTS),
+          name = ELEMENTS.find((candidate) => candidate === word);
+        operand = call(
+          "objectFrom:withIndex:",
+          operand,
+          name ? { kind: "element", name } : this.operand(),
+        );
+        this.expect("]");
+      } else return operand;
+    }
+  }
+  private atom(): Operand {
+    const token = this.tokens[this.index++];
+    if (!token) return this.fail();
+    const { text, argument } = token;
+    if (argument) return argument;
+    if (/^["']/u.test(text)) return { kind: "literal", value: unquoted(text) };
+    if (text === "{") return { kind: "list", items: this.items("}") };
+    if (text === "(") {
+      const inner = this.operand();
+      this.expect(")");
+      return inner;
+    }
+    if (/^0x/iu.test(text)) return { kind: "literal", value: Number(text) };
+    if (/^[\d.]/u.test(text) && !PATH_SUFFIX.test(text))
+      return { kind: "literal", value: Number(text), real: /[.e]/iu.test(text) };
+    if (text.startsWith("$")) return { kind: "variable", name: text.slice(1) };
+    return this.named(text);
+  }
+  private named(text: string): Operand {
+    if (this.accept("(")) return this.called(text);
+    const word = text.toUpperCase(),
       literal = LITERALS.get(word);
     if (literal !== undefined) return { kind: "literal", value: literal };
     if (word === "SELF") return { kind: "self" };
-    if (!/^[#@A-Za-z_]/u.test(token)) return this.fail();
-    return { kind: "path", path: token.replace(SELF_PREFIX, "").replace(/^#/u, "") };
+    if (word === "ANYKEY") return { kind: "anyKey" };
+    if (!/^[#@a-z_]/iu.test(text)) return this.fail();
+    return { kind: "path", path: text.replace(SELF_PREFIX, "").replace(/^#/u, "") };
   }
-  private list(): Operand {
+  private called(name: string): Operand {
+    const word = name.toUpperCase();
+    if (word === "SUBQUERY") return this.subquery();
+    const items = this.items(")");
+    if (word === "CAST") return call("castObject:toType:", ...items);
+    if (word === "FUNCTION") {
+      const [target, selector, ...rest] = items;
+      if (!target || selector?.kind !== "literal" || typeof selector.value !== "string")
+        return this.fail();
+      return { kind: "function", name: selector.value, target, items: rest };
+    }
+    const known = name.includes(":") ? name : FORMAT_FUNCTIONS.get(name.toLowerCase());
+    return known ? call(known, ...items) : this.fail();
+  }
+  private subquery(): Operand {
+    const collection = this.operand();
+    this.expect(",");
+    const variable = this.atom();
+    if (variable.kind !== "variable") return this.fail();
+    this.expect(",");
+    const predicate = this.either();
+    this.expect(")");
+    return { kind: "subquery", collection, variable: variable.name, predicate };
+  }
+  private items(end: string): Operand[] {
     const items: Operand[] = [];
-    if (this.accept("}")) return { kind: "list", items };
+    if (this.accept(end)) return items;
     do items.push(this.operand());
     while (this.accept(","));
-    this.expect("}");
-    return { kind: "list", items };
+    this.expect(end);
+    return items;
   }
 }
 function group(kind: "and" | "or", children: readonly Expression[]): Expression {
@@ -189,5 +275,8 @@ function group(kind: "and" | "or", children: readonly Expression[]): Expression 
 }
 
 export function parsePredicate(format: string, args: FormatArguments): Expression {
-  return new Parser(format, tokenize(format), args).parse();
+  return new Parser(format, tokenize(format, args)).predicate();
+}
+export function parseExpression(format: string, args: FormatArguments): Operand {
+  return new Parser(format, tokenize(format, args)).value();
 }

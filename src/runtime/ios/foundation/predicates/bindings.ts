@@ -1,166 +1,121 @@
-import { ExceptionName, GuestRaise } from "../exceptions";
-import { doubleFromBits } from "../../abi/scalars";
-import { Argument, type GuestArguments } from "../../objc/host";
-import { invokeBlock } from "../collections/members";
+import { Argument } from "../../objc/host";
+import { stringHash } from "../content-hash";
 import type { FoundationContext } from "../host/types";
-import { PredicateEvaluator } from "./evaluation";
-import { parsePredicate, type Expression, type FormatArguments } from "./syntax";
+import { scopeFor } from "./evaluation";
+import { installExpressions } from "./expression-bindings";
+import { arrayArguments, listArguments, parsedFormat, variadicArguments } from "./format-arguments";
+import { ask, askObject, invalid } from "./guest-calls";
+import { BOOL_MASK, PredicateClass, PredicateObjects } from "./objects";
+import { installPredicateParts } from "./part-bindings";
+import { parsePredicate } from "./syntax";
+import type { FormatArguments } from "./tokens";
 
-const PREDICATE = "NSPredicate";
-const COMPOUND = "NSCompoundPredicate";
-const BOOL_MASK = 0xff;
-const WORD_BITS = 32n;
-interface Predicate {
-  /** Predicates built from guest blocks or subpredicates have no parsed format. */
-  readonly test: (object: number) => Promise<boolean>;
-  readonly held: readonly number[];
-}
-
-/** Reads the variadic arguments after the format string. */
-function variadicArguments(
-  ctx: FoundationContext,
-  args: GuestArguments,
-  held: number[],
-): FormatArguments {
-  let next = 1;
-  const object = (): number => {
-    const value = args(next++);
-    if (value) held.push(ctx.retain(value));
-    return value;
-  };
-  return {
-    object,
-    keyPath: () => ctx.text(args(next++)),
-    number: (conversion) => {
-      const low = args(next++);
-      if (/[feg]$/iu.test(conversion)) return doubleFromBits(low, args(next++));
-      const unsigned = /[ux]$/u.test(conversion);
-      if (/^(?:ll|q)/u.test(conversion)) {
-        const wide = (BigInt(args(next++) >>> 0) << WORD_BITS) | BigInt(low >>> 0);
-        return unsigned ? wide : BigInt.asIntN(Number(WORD_BITS + WORD_BITS), wide);
-      }
-      return unsigned ? low >>> 0 : low | 0;
-    },
-  };
-}
-/** Reads an NSArray passed to predicateWithFormat:argumentArray:. */
-function arrayArguments(ctx: FoundationContext, array: number, held: number[]): FormatArguments {
-  const values = array ? [...ctx.items(array)] : [];
-  const object = (): number => {
-    const value = values.shift();
-    if (value === undefined)
-      throw new GuestRaise(
-        ExceptionName.InvalidArgument,
-        "NSPredicate format has too few arguments",
-      );
-    held.push(ctx.retain(value));
-    return value;
-  };
-  return {
-    object,
-    keyPath: () => ctx.text(object()),
-    number: () => Number(ctx.h.unbox(object())),
-  };
-}
+const { Base } = PredicateClass;
 
 export function installPredicates(ctx: FoundationContext): void {
-  const { method, items } = ctx;
-  ctx.hostClass(PREDICATE, "NSObject");
-  ctx.hostClass(COMPOUND, PREDICATE);
-  const predicates = new Map<number, Predicate>();
-  const evaluator = new PredicateEvaluator(ctx);
-  const create = (cls: number, predicate: Predicate): number => {
-    const pointer = ctx.alloc(cls);
-    predicates.set(pointer, predicate);
-    return ctx.autorelease(pointer);
-  };
-  const fromExpression = (cls: number, expression: Expression, held: readonly number[] = []) =>
-    create(cls, { held, test: (object) => evaluator.matches(expression, object) });
-  const accepts = async (self: number, object: number): Promise<boolean> =>
-    Boolean(Number(await ctx.send(self, "evaluateWithObject:", [object])) & BOOL_MASK);
-  method(PREDICATE, true, "predicateWithFormat:", (cls, args) => {
-    const held: number[] = [];
-    const format = ctx.text(args(Argument.First));
-    return fromExpression(cls, parsePredicate(format, variadicArguments(ctx, args, held)), held);
-  });
-  method(PREDICATE, true, "predicateWithFormat:argumentArray:", (cls, args) => {
-    const held: number[] = [];
-    const source = arrayArguments(ctx, args(Argument.Second), held);
-    return fromExpression(cls, parsePredicate(ctx.text(args(Argument.First)), source), held);
-  });
-  method(PREDICATE, true, "predicateWithValue:", (cls, args) =>
-    fromExpression(cls, { kind: "constant", value: Boolean(args(Argument.First) & BOOL_MASK) }),
+  ctx.hostClass(Base, "NSObject");
+  ctx.hostClass(PredicateClass.Comparison, Base);
+  ctx.hostClass(PredicateClass.Compound, Base);
+  ctx.hostClass(PredicateClass.Expression, "NSObject");
+  const objects = new PredicateObjects(ctx);
+  installConstruction(objects);
+  installEvaluation(objects);
+  installPredicateParts(objects);
+  installExpressions(objects);
+  for (const className of [Base, PredicateClass.Expression]) installObject(objects, className);
+  installFiltering(objects);
+}
+function installConstruction(objects: PredicateObjects): void {
+  const { ctx } = objects;
+  const fromFormat = (format: number, args: FormatArguments) =>
+    objects.predicate(parsedFormat(ctx, parsePredicate, format, args));
+  objects.method(Base, true, "predicateWithFormat:", (_cls, args) =>
+    fromFormat(args(Argument.First), variadicArguments(ctx, args)),
   );
-  method(PREDICATE, true, "predicateWithBlock:", async (cls, args) => {
-    const block = Number(await ctx.send(args(Argument.First), "copy"));
-    return create(cls, {
-      held: [block],
-      test: async (object) =>
-        Boolean(Number(await invokeBlock(ctx, block, [object, 0])) & BOOL_MASK),
-    });
-  });
-  method(PREDICATE, false, "evaluateWithObject:", async (self, args) => {
-    const predicate = predicates.get(self);
-    if (!predicate) throw new Error("NSPredicate is not initialized.");
-    return Number(await predicate.test(args(Argument.First)));
-  });
-  method(PREDICATE, false, "copy", ctx.retain);
-  method(PREDICATE, false, "dealloc", async (self) => {
-    const predicate = predicates.get(self);
-    predicates.delete(self);
-    for (const object of predicate?.held ?? []) await ctx.release(object);
-    ctx.destroy(self);
-  });
-  installCompounds(ctx, create, accepts);
-  installFiltering(ctx, accepts);
-  method("NSMutableArray", false, "filterUsingPredicate:", async (self, args) => {
-    for (const object of [...items(self)])
-      if (!(await accepts(args(Argument.First), object))) {
-        items(self).splice(items(self).indexOf(object), 1);
-        await ctx.release(object);
-      }
+  objects.method(Base, true, "predicateWithFormat:arguments:", (_cls, args) =>
+    fromFormat(args(Argument.First), listArguments(ctx, args(Argument.Second))),
+  );
+  objects.method(Base, true, "predicateWithFormat:argumentArray:", (_cls, args) =>
+    fromFormat(args(Argument.First), arrayArguments(ctx, args(Argument.Second))),
+  );
+  objects.method(Base, true, "predicateWithValue:", (_cls, args) =>
+    objects.predicate({
+      kind: "constant",
+      value: Boolean(args(Argument.First) & BOOL_MASK),
+    }),
+  );
+  objects.method(Base, true, "predicateWithBlock:", async (_cls, args) => {
+    const block = ctx.autorelease(await askObject(ctx, args(Argument.First), "copy"));
+    return objects.predicate({ kind: "test", pointer: block });
   });
 }
-type Accepts = (predicate: number, object: number) => Promise<boolean>;
-
-function installCompounds(
-  ctx: FoundationContext,
-  create: (cls: number, predicate: Predicate) => number,
-  accepts: Accepts,
-): void {
-  for (const [selector, decisive] of [
-    ["andPredicateWithSubpredicates:", false],
-    ["orPredicateWithSubpredicates:", true],
-  ] as const)
-    ctx.method(COMPOUND, true, selector, (cls, args) => {
-      const held = ctx.items(args(Argument.First)).map(ctx.retain);
-      return create(cls, {
-        held,
-        test: async (object) => {
-          for (const child of held)
-            if ((await accepts(child, object)) === decisive) return decisive;
-          return !decisive;
-        },
-      });
-    });
-  ctx.method(COMPOUND, true, "notPredicateWithSubpredicate:", (cls, args) => {
-    const child = ctx.retain(args(Argument.First));
-    return create(cls, { held: [child], test: async (object) => !(await accepts(child, object)) });
+function installEvaluation(objects: PredicateObjects): void {
+  const { ctx } = objects;
+  const nodeOf = (self: number) => {
+    const node = objects.nodeOf(self);
+    if (!node) throw invalid(`${ctx.h.description(self)} does not implement its evaluation`);
+    return node;
+  };
+  objects.method(Base, false, "evaluateWithObject:", async (self, args) =>
+    Number(await objects.evaluator.matches(nodeOf(self), scopeFor(ctx, args(Argument.First), 0))),
+  );
+  objects.method(Base, false, "evaluateWithObject:substitutionVariables:", async (self, args) => {
+    const [object, variables] = [args(Argument.First), args(Argument.Second)],
+      node = objects.nodeOf(self);
+    if (!node) return ask(ctx, self, "evaluateWithObject:", [object]);
+    return Number(await objects.evaluator.matches(node, scopeFor(ctx, object, variables)));
   });
+  objects.method(Base, false, "predicateWithSubstitutionVariables:", (self, args) => {
+    const { variables } = scopeFor(ctx, 0, args(Argument.First));
+    return objects.predicate(objects.substituted(nodeOf(self), variables));
+  });
+  objects.method(Base, false, "predicateFormat", async (self) =>
+    ctx.string(await objects.writer.predicate(nodeOf(self))),
+  );
 }
-function installFiltering(ctx: FoundationContext, accepts: Accepts): void {
-  const { method, items } = ctx;
+/** What NSPredicate and NSExpression share as objects; equal ones have the same format. */
+function installObject(objects: PredicateObjects, className: string): void {
+  const { ctx } = objects;
+  const format = async (self: number) => ctx.text(await askObject(ctx, self, "predicateFormat"));
+  objects.method(className, false, "description", (self) => ask(ctx, self, "predicateFormat"));
+  objects.method(className, false, "isEqual:", async (self, args) => {
+    const other = args(Argument.First);
+    if (self === other) return 1;
+    if (!other || !ctx.isKind(other, className)) return 0;
+    return Number((await format(self)) === (await format(other)));
+  });
+  objects.method(className, false, "hash", async (self) => stringHash(await format(self)));
+  ctx.method(className, false, "copy", ctx.retain);
+  /** Evaluation is only ever blocked in securely decoded objects, which Retrove does not create. */
+  ctx.method(className, false, "allowEvaluation", () => undefined);
+  ctx.method(className, false, "dealloc", (self) => objects.forget(self));
+}
+function installFiltering(objects: PredicateObjects): void {
+  const { ctx } = objects,
+    { items } = ctx;
+  const accepts = async (predicate: number, object: number): Promise<boolean> => {
+    if (!predicate) throw invalid("nil predicate is invalid");
+    return (Number(await ask(ctx, predicate, "evaluateWithObject:", [object])) & BOOL_MASK) !== 0;
+  };
   const filtered = async (self: number, predicate: number): Promise<number[]> => {
     const kept: number[] = [];
     for (const object of [...items(self)]) if (await accepts(predicate, object)) kept.push(object);
     return kept;
   };
-  method("NSArray", false, "filteredArrayUsingPredicate:", async (self, args) =>
+  objects.method("NSArray", false, "filteredArrayUsingPredicate:", async (self, args) =>
     ctx.autorelease(ctx.array(await filtered(self, args(Argument.First)))),
   );
-  method("NSSet", false, "filteredSetUsingPredicate:", async (self, args) => {
-    const set = ctx.autorelease(ctx.alloc(ctx.h.classPointer("NSSet")));
-    items(set).push(...(await filtered(self, args(Argument.First))).map(ctx.retain));
+  objects.method("NSSet", false, "filteredSetUsingPredicate:", async (self, args) => {
+    const kept = await filtered(self, args(Argument.First)),
+      set = ctx.autorelease(ctx.alloc(ctx.h.classPointer("NSSet")));
+    items(set).push(...kept.map(ctx.retain));
     return set;
+  });
+  objects.method("NSMutableArray", false, "filterUsingPredicate:", async (self, args) => {
+    for (const object of [...items(self)])
+      if (!(await accepts(args(Argument.First), object))) {
+        items(self).splice(items(self).indexOf(object), 1);
+        await ctx.release(object);
+      }
   });
 }
