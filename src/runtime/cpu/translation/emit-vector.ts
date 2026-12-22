@@ -11,6 +11,7 @@ import {
   emitVectorNot,
 } from "./emit-simd-extra";
 import { emitFused } from "./emit-fused";
+import { emitRepeated } from "./emit-short-vectors";
 import { emitElementwise } from "./emit-simd";
 import {
   emitEstimate,
@@ -60,7 +61,7 @@ import {
   emitStatusWrite,
 } from "./emit-vfp-move";
 import type { Emitter } from "./emitter";
-import type { Instruction } from "./instruction";
+import type { Instruction, InstructionOf } from "./instruction";
 
 /** VFP and Advanced SIMD instructions; anything else leaves to the interpreter. */
 export function emitVector(e: Emitter, pc: number, i: Instruction): void {
@@ -70,15 +71,13 @@ export function emitVector(e: Emitter, pc: number, i: Instruction): void {
     case "vmulti":
       return emitVfpMultiple(e, pc, i);
     case "varith":
-      return emitVfpArithmetic(e, i);
+    case "vunary":
+    case "vmovimm":
+      return emitRepeated(e, i, emitVfpData);
     case "vfused":
       return emitFused(e, i);
     case "vcvtfd":
       return emitPrecision(e, i);
-    case "vunary":
-      return emitVfpUnary(e, i);
-    case "vmovimm":
-      return emitVfpImmediate(e, i);
     case "vcmp":
       return emitVfpCompare(e, i);
     case "vcvt":
@@ -102,6 +101,12 @@ export function emitVector(e: Emitter, pc: number, i: Instruction): void {
     default:
       return emitSimd(e, pc, i);
   }
+}
+
+function emitVfpData(e: Emitter, i: InstructionOf<"varith" | "vunary" | "vmovimm">): void {
+  if (i.kind === "varith") emitVfpArithmetic(e, i);
+  else if (i.kind === "vunary") emitVfpUnary(e, i);
+  else emitVfpImmediate(e, i);
 }
 
 function emitSimd(e: Emitter, pc: number, i: Instruction): void {

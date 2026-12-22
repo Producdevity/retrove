@@ -68,7 +68,6 @@ export function emitScalarMove(e: Emitter, pc: number, i: InstructionOf<"vmovsca
   setLane(e, lane);
 }
 
-/** VMRS reads FPSCR with the cached flags; `APSR_nzcv` (Rt = PC) copies them to the core flags. */
 /** VMSR FPSCR: the comparison flags go to their locals, the rest to the state block. */
 export function emitStatusWrite(e: Emitter, pc: number, i: InstructionOf<"vmsr">): void {
   const { c } = e,
@@ -86,6 +85,7 @@ export function emitStatusWrite(e: Emitter, pc: number, i: InstructionOf<"vmsr">
     c.get(value).i32(shift).op(Op.I32ShrU).i32(1).op(Op.I32And).set(local);
 }
 
+/** VMRS reads FPSCR with the cached flags; `APSR_nzcv` (Rt = PC) copies them to the core flags. */
 export function emitStatusMove(e: Emitter, i: InstructionOf<"vmrs">): void {
   const { c } = e,
     fp = e.fpFlags,

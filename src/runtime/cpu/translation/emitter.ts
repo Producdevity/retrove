@@ -66,6 +66,8 @@ export class Emitter {
   readonly at = new Map<number, Decoded>();
   readonly thumb: boolean;
   readonly base: number;
+  /** The function writes FPSCR, so its VFP operations may work on short vectors. */
+  shortVectors = false;
   unsupported = 0;
   size: InstructionSize = WordBytes;
   itStart: number | undefined;
