@@ -10,7 +10,8 @@ const Notify = { Proc: 1, Ref: 2 } as const;
 /** kAudioUnitErr_InvalidParameter: RemoteIO has no parameters. */
 const INVALID_PARAMETER = -10878;
 export const RenderAction = { PreRender: 4, PostRender: 8 } as const;
-const READ_ONLY = new Set<number>([UnitProperty.IsRunning]);
+type Watched = Pick<OutputUnit, "listeners" | "notifies">;
+const READ_ONLY = new Set<number>([UnitProperty.IsRunning, UnitProperty.LastError]);
 
 /** Calls the guest listeners of `property` on `id`, as Core Audio does after the value changes. */
 export async function announceProperty(
@@ -18,16 +19,17 @@ export async function announceProperty(
   id: number,
   property: number,
   scope: number,
+  element = 0,
 ): Promise<void> {
-  const listeners = runtime.units.get(id)?.listeners.filter((entry) => entry.property === property);
-  for (const { proc, ref } of listeners ?? [])
-    await runtime.callGuest(proc, [ref, id, property, scope, 0]);
+  const unit = runtime.units.get(id) ?? runtime.mixers.get(id);
+  for (const { proc, ref } of unit?.listeners.filter((entry) => entry.property === property) ?? [])
+    await runtime.callGuest(proc, [ref, id, property, scope, element]);
 }
 
 /** Runs the render notifies of `unit` before and after one render, as AudioUnitAddRenderNotify promises. */
 export async function withRenderNotifies(
   runtime: AudioRuntime,
-  unit: OutputUnit,
+  unit: Pick<Watched, "notifies">,
   flags: number,
   args: readonly number[],
   render: () => Promise<void>,
@@ -58,43 +60,49 @@ function propertyInfo(runtime: AudioRuntime, args: GuestArguments): number {
   });
 }
 
+const sameProc = (proc: number, ref: number) => (entry: { proc: number; ref: number }) =>
+  entry.proc === proc && entry.ref === ref;
+
+/** The calls that add or remove the property listeners and render notifies of any unit. */
+export const watchers = {
+  _AudioUnitAddPropertyListener: (unit: Watched, args: GuestArguments): number => {
+    if (!args(Listener.Proc)) return AudioStatus.Parameter;
+    unit.listeners.push({
+      property: args(Listener.Property),
+      proc: args(Listener.Proc),
+      ref: args(Listener.Ref),
+    });
+    return 0;
+  },
+  _AudioUnitRemovePropertyListenerWithUserData: (unit: Watched, args: GuestArguments): number => {
+    const matches = sameProc(args(Listener.Proc), args(Listener.Ref));
+    unit.listeners = unit.listeners.filter(
+      (entry) => entry.property !== args(Listener.Property) || !matches(entry),
+    );
+    return 0;
+  },
+  _AudioUnitAddRenderNotify: (unit: Watched, args: GuestArguments): number => {
+    if (!args(Notify.Proc)) return AudioStatus.Parameter;
+    unit.notifies.push({ proc: args(Notify.Proc), ref: args(Notify.Ref) });
+    return 0;
+  },
+  _AudioUnitRemoveRenderNotify: (unit: Watched, args: GuestArguments): number => {
+    const matches = sameProc(args(Notify.Proc), args(Notify.Ref));
+    unit.notifies = unit.notifies.filter((entry) => !matches(entry));
+    return 0;
+  },
+};
+
 /** Property listeners, render notifies and the rest of the AudioUnit API around RemoteIO. */
 export function unitExtras(runtime: AudioRuntime): Record<string, AudioImport> {
-  const sameProc = (proc: number, ref: number) => (entry: { proc: number; ref: number }) =>
-    entry.proc === proc && entry.ref === ref;
   return {
     _AudioUnitGetPropertyInfo: (args) => propertyInfo(runtime, args),
-    _AudioUnitAddPropertyListener: (args) =>
-      withUnit(runtime, args, (unit) => {
-        if (!args(Listener.Proc)) return AudioStatus.Parameter;
-        unit.listeners.push({
-          property: args(Listener.Property),
-          proc: args(Listener.Proc),
-          ref: args(Listener.Ref),
-        });
-        return 0;
-      }),
-    _AudioUnitRemovePropertyListenerWithUserData: (args) =>
-      withUnit(runtime, args, (unit) => {
-        const matches = sameProc(args(Listener.Proc), args(Listener.Ref));
-        unit.listeners = unit.listeners.filter(
-          (entry) => entry.property !== args(Listener.Property) || !matches(entry),
-        );
-        return 0;
-      }),
-    _AudioUnitAddRenderNotify: (args) =>
-      withUnit(runtime, args, (unit) => {
-        if (!args(Notify.Proc)) return AudioStatus.Parameter;
-        unit.notifies.push({ proc: args(Notify.Proc), ref: args(Notify.Ref) });
-        return 0;
-      }),
-    _AudioUnitRemoveRenderNotify: (args) =>
-      withUnit(runtime, args, (unit) => {
-        unit.notifies = unit.notifies.filter(
-          (entry) => !sameProc(args(Notify.Proc), args(Notify.Ref))(entry),
-        );
-        return 0;
-      }),
+    ...Object.fromEntries(
+      Object.entries(watchers).map(([name, watch]) => [
+        name,
+        (args: GuestArguments) => withUnit(runtime, args, (unit) => watch(unit, args)),
+      ]),
+    ),
     _AudioUnitGetParameter: (args) => withUnit(runtime, args, () => INVALID_PARAMETER),
     _AudioUnitSetParameter: (args) => withUnit(runtime, args, () => INVALID_PARAMETER),
     _AudioUnitReset: (args) => withUnit(runtime, args, () => 0),

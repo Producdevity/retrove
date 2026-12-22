@@ -6,6 +6,9 @@ import type { GuestArguments } from "../../ios/objc/host";
 import { tag } from "../files/audio-file-format";
 import type { SessionObjects } from "./session-model";
 import type { OutputFormat } from "./audio-stream";
+import type { InputSource, MixerUnit } from "./mixer/mixer-state";
+import type { RenderBlock } from "./render-block";
+import type { RenderLoad } from "./render-load";
 
 export const AudioStatus = {
   Parameter: -50,
@@ -41,9 +44,15 @@ export interface OutputUnit {
   raw: Uint8Array;
   format: OutputFormat;
   maximum: number;
-  callback: number;
-  ref: number;
+  /** The render callback or connected unit that input 0 plays. */
+  source: InputSource | null;
+  /** Guest memory of `block`; zero until the unit is initialized. */
   work: number;
+  block: RenderBlock | null;
+  planar: Float32Array[];
+  lastError: number;
+  /** Measured only for the output unit of an AUGraph. */
+  load: RenderLoad | null;
   frames: number;
   samples: number;
   peak: number;
@@ -79,6 +88,11 @@ export interface AudioRuntime {
   callGuest: GuestCall;
   getAudioContext: AudioContextSource;
   units: Map<number, OutputUnit>;
+  mixers: Map<number, MixerUnit>;
+  /** The next AudioUnit or AUGraph handle. */
+  nextHandle: number;
+  /** Guest memory to free once no unit is rendering. */
+  unused: number[];
   session: Session;
   rendering: boolean;
   context: AudioContext | undefined;
@@ -98,10 +112,24 @@ export function stopSources(unit: OutputUnit): void {
   unit.stream = null;
 }
 
+const busy = (runtime: AudioRuntime): boolean =>
+  runtime.rendering || [...runtime.mixers.values()].some((mixer) => mixer.rendering);
+
+/** Frees guest memory now, or once the render that may still use it ends. */
+export function freeWhenIdle(runtime: AudioRuntime, address: number): void {
+  if (busy(runtime)) runtime.unused.push(address);
+  else runtime.heap.free(address);
+}
+export function freeUnused(runtime: AudioRuntime): void {
+  if (!runtime.unused.length || busy(runtime)) return;
+  for (const address of runtime.unused.splice(0)) runtime.heap.free(address);
+}
+
 export function release(runtime: AudioRuntime, unit: OutputUnit): void {
   stopSources(unit);
-  if (unit.work !== 0) runtime.heap.free(unit.work);
+  if (unit.work !== 0) freeWhenIdle(runtime, unit.work);
   unit.work = 0;
+  unit.block = null;
 }
 
 export function withUnit(
