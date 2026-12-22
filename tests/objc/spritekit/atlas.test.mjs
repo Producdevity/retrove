@@ -55,6 +55,15 @@ test('trimmed images keep their full size and draw only what was kept', async t 
   near(quad.uv, [0.1, 0.1, 0.4, 0.5]);
 });
 
+test('offsets of trimmed images count from the bottom left', async t => {
+  const {draw} = await atlas(t, [['ships.1.png', [
+    {name: 'a.png', rect: '{{2, 1}, {6, 4}}', offset: '{1, 2}', size: '{10, 10}'},
+    {name: 'turned.png', rect: '{{8, 1}, {4, 6}}', offset: '{1, 1}', size: '{10, 10}', rotated: true},
+  ]]]);
+  near((await draw('a')).quads[0].rect, [-4, 479, 6, 4]);
+  near((await draw('turned')).quads[0].rect, [-4, 480, 6, 4]);
+});
+
 test('rotated images are turned back', async t => {
   const {k, texture, draw} = await atlas(t, [['ships.1.png', [{name: 'a.png', rect: '{{2, 1}, {4, 8}}', size: '{8, 4}', rotated: true}]]]);
   near(await k.point(await texture('a'), 'size'), [8, 4]);

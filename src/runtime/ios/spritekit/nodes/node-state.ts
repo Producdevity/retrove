@@ -101,8 +101,8 @@ export type NodeContent =
   | EmitterContent;
 export type ContentKind = NodeContent["kind"];
 
-const effect = () => ({
-  enabled: false,
+const effect = (enabled: boolean) => ({
+  enabled,
   rasterize: false,
   centerFilter: true,
   blendMode: BlendMode.Alpha,
@@ -160,11 +160,11 @@ export function newContent(kind: ContentKind): NodeContent {
     case "emitter":
       return new EmitterContent();
     case "effect":
-      return { kind, ...effect() };
+      return { kind, ...effect(true) };
     case "scene":
       return {
         kind,
-        ...effect(),
+        ...effect(false),
         width: 1,
         height: 1,
         anchorX: 0,

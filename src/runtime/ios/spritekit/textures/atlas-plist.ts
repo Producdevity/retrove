@@ -1,7 +1,6 @@
 import type { PackedImage } from "./frame";
 
 const RETINA_SCALE = 2;
-const HALF_SPAN = 2;
 const NUMBER = /-?[\d.]+(?:e[+-]?\d+)?/gi;
 
 export interface AtlasEntry {
@@ -57,21 +56,13 @@ function readImage(fields: Fields, sheet: string): Raw {
     rotated: Boolean(fields["textureRotated"]),
   };
 }
-/** The trimmed size before rotation: a rect too large for the image is written as it was turned. */
-function trimmedSize({ rect, source, rotated }: Raw): [number, number] {
-  const [, , width = 0, height = 0] = rect,
-    [fullWidth = 0, fullHeight = 0] = source;
-  return rotated && (width > fullWidth || height > fullHeight) ? [height, width] : [width, height];
+/** The trimmed size before rotation: a rotated image's rect is written as it lies in the sheet. */
+function trimmedSize({ rect, rotated }: Raw): [number, number] {
+  const [, , width = 0, height = 0] = rect;
+  return rotated ? [height, width] : [width, height];
 }
-/**
- * Whether offsets run between the centers of the trimmed and full image, with y upwards, instead of
- * from the full image's top left corner. The format is undocumented, but a negative offset only
- * makes sense for the first and one beyond half of the trimmed margin only for the second.
- */
-function offsetsFromCenter(images: readonly Raw[]): boolean {
-  return images.some(({ offset }) => offset.some((value) => value < 0));
-}
-function pack(raw: Raw, centered: boolean): PackedImage {
+/** The list measures offsets from the full image's bottom left corner. */
+function pack(raw: Raw): PackedImage {
   const [x = 0, y = 0] = raw.rect,
     [width = 0, height = 0] = raw.source,
     [dx = 0, dy = 0] = raw.offset;
@@ -83,8 +74,8 @@ function pack(raw: Raw, centered: boolean): PackedImage {
     y,
     trimmedWidth,
     trimmedHeight,
-    offsetX: centered ? (width - trimmedWidth) / HALF_SPAN + dx : dx,
-    offsetY: centered ? (height - trimmedHeight) / HALF_SPAN - dy : dy,
+    offsetX: dx,
+    offsetY: height - trimmedHeight - dy,
     rotated: raw.rotated,
   };
 }
@@ -95,7 +86,6 @@ export function parseAtlas(plist: unknown): AtlasEntry[] {
   const images = list(plist, "images").flatMap((sheet) =>
     list(sheet, "subimages").map((fields) => readImage(fields, text(sheet, "path"))),
   );
-  const centered = offsetsFromCenter(images);
   return images.map((raw) => {
     const name = text(raw.fields, "name");
     return {
@@ -103,7 +93,7 @@ export function parseAtlas(plist: unknown): AtlasEntry[] {
       aliases: strings(raw.fields["aliases"]),
       sheet: raw.sheet,
       scale: isRetinaName(name) || isRetinaName(raw.sheet) ? RETINA_SCALE : 1,
-      packed: pack(raw, centered),
+      packed: pack(raw),
     };
   });
 }

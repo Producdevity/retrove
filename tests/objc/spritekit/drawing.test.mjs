@@ -279,8 +279,8 @@ test('a crop node draws its children through a mask', async t => {
 
 test('an effect node blends its children as one', async t => {
   const {k, scene, draws} = await stage(t), effect = await k.send(k.cls('SKEffectNode'), 'node');
-  assert.equal(await k.send(effect, 'shouldEnableEffects'), 0);
-  await k.send(effect, 'setShouldEnableEffects:', 1);
+  assert.equal(await k.send(effect, 'shouldEnableEffects'), 1);
+  assert.equal(await k.send(scene, 'shouldEnableEffects'), 0);
   assert.equal(await k.send(effect, 'shouldRasterize'), 0);
   await k.sprite(effect, 0, 0, 10, 10);
   await k.sprite(effect, 5, 0, 10, 10);
