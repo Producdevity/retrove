@@ -90,3 +90,15 @@ export function workerTranslationEnabled(): boolean {
     return true;
   }
 }
+const CODE_RECLAIM_KEY = "retrove.codeReclaim";
+/**
+ * Past the code budget, the code that ran longest ago is dropped instead of all of it, unless a
+ * tester keeps the full flush (`retrove.codeReclaim=off`).
+ */
+export function codeReclaimEnabled(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(CODE_RECLAIM_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}

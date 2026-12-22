@@ -7,7 +7,7 @@ import { Gauge, gauges, type Gauges } from "../../diagnostics/gauges";
  */
 export const CODE_BUDGET_BYTES = 67_108_864;
 
-/** Tracks the live translated code that a flush releases. */
+/** Tracks the live translated code that a flush or reclaim releases. */
 export class CodeBudget {
   #live = 0;
   constructor(
@@ -17,6 +17,14 @@ export class CodeBudget {
   add(bytes: number): void {
     this.#live += bytes;
     this.gauge.add(Gauge.TranslatedCodeBytes, bytes);
+  }
+  /** A dropped module's bytes. */
+  remove(bytes: number): void {
+    this.#live -= bytes;
+    this.gauge.add(Gauge.TranslatedCodeBytes, -bytes);
+  }
+  get live(): number {
+    return this.#live;
   }
   get exceeded(): boolean {
     return this.#live > this.limit;
