@@ -11,3 +11,6 @@ dist/
 *.apk
 *.obb
 *.xapk
+
+# Reports of src/game-scanner; they name private games.
+/game-scan/
