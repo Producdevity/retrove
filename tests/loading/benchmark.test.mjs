@@ -20,6 +20,12 @@ const SCENARIOS = {
   /** A code budget a quarter of what the load translates, so it is flushed several times. */
   budget: {program: {...LOAD, frames: 0}, codeBudget: 3 << 20},
 };
+/** Runs per mode (RETROVE_BENCH_REPEAT); each column reports its median. */
+const REPEAT = Number(process.env.RETROVE_BENCH_REPEAT ?? 1);
+function median(runs) {
+  const middle = values => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+  return Object.fromEntries(Object.keys(runs[0]).map(key => [key, middle(runs.map(run => run[key] ?? 0))]));
+}
 const budget = vi.hoisted(() => ({bytes: 0}));
 vi.mock('../../src/runtime/memory/device-budget.ts', async original => {
   const actual = await original();
@@ -44,11 +50,11 @@ for (const [name, {program: options, codeBudget = 0}] of Object.entries(SCENARIO
       'workers, main translates': {bundle, settings: {'retrove.workerTranslation': 'off'}},
       'workers translate': {bundle},
     };
-    for (const [mode, setup] of Object.entries(modes)) {
-      process.stderr.write(`mode ${mode}\n`);
-      const measured = await run(blob, setup);
-      rows[mode] = summary(measured);
-    }
+    // Modes alternate run by run, so drift in the machine's speed reaches each alike.
+    const runs = Object.fromEntries(Object.keys(modes).map(mode => [mode, []]));
+    for (let k = 0; k < REPEAT; k++)
+      for (const [mode, setup] of Object.entries(modes)) runs[mode].push(summary(await run(blob, setup)));
+    for (const mode of Object.keys(modes)) rows[mode] = median(runs[mode]);
     const columns = Object.keys(rows['one thread']);
     const lines = [`${name}: ${built.functions} functions, ${built.instructions} instructions`,
       ['mode', ...columns].join('\t'), ...Object.entries(rows).map(([mode, row]) => [mode, ...columns.map(c => row[c])].join('\t'))];
