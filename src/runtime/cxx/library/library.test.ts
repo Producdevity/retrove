@@ -57,6 +57,19 @@ test("a C library loads alone, by the file an app links", async () => {
   expect(await selected(program(["_xmlFree"]))).toEqual([]);
 });
 
+test("only a C library can be passed over when it cannot be loaded", async () => {
+  const failure = new Error("offline"),
+    skipped = vi.fn();
+  const load = () => Promise.reject(failure);
+  const select = (image: LinkedImage, ...rest: [typeof skipped] | []) =>
+    selectLibraries(image, () => false, load, ...rest);
+  const xml = program(["_xmlReadMemory", "/usr/lib/libxml2.2.dylib"]);
+  expect(await select(xml, skipped)).toEqual([]);
+  expect(skipped.mock.calls).toEqual([["libxml2", failure]]);
+  await expect(select(xml)).rejects.toBe(failure);
+  await expect(select(program([SPLIT, GNU]), skipped)).rejects.toBe(failure);
+});
+
 function installed(libraries: readonly NamedLibrary[], links: Partial<LibraryLinks> = {}) {
   const memory = new DataView(new ArrayBuffer(BASE + PAGE * 8)),
     protections: number[][] = [];

@@ -11,14 +11,17 @@ import { runGuest } from "../src/runtime/ios/runtime/runtime.ts";
 const RUN_LIMIT = 60_000;
 const read = (path) => readFile(new URL(path, import.meta.url));
 
-async function run(name) {
+async function run(name, { warnings = [], signal = AbortSignal.timeout(RUN_LIMIT) } = {}) {
   let output = "";
   const loaded = [];
   const ipa = await openIPA(new Blob([await read(`./fixtures/c-${name}.ipa`)]));
   const result = await runGuest(ipa, {
     log: (text) => { output += text; },
-    diagnostic: (_level, _area, message) => { if (message.startsWith("Loading lib")) loaded.push(message); },
-    signal: AbortSignal.timeout(RUN_LIMIT),
+    diagnostic: (level, _area, message, detail) => {
+      if (message.startsWith("Loading lib")) loaded.push(message);
+      if (level === "warn") warnings.push([message, detail]);
+    },
+    signal,
   });
   return { result, output, loaded };
 }
@@ -35,7 +38,16 @@ for (const cpu of ["own", "unicorn"])
       assert.deepEqual(loaded, [`Loading ${name}`]);
     }, RUN_LIMIT);
 
-test("a failed download names the library", async () => {
+test("an app starts without a library that cannot be downloaded and fails at its first call", async () => {
   vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
-  await assert.rejects(run("libxml2"), /^DownloadError: Could not download the XML library this app needs\./);
+  const warnings = [];
+  await assert.rejects(run("libxml2", { warnings }), /Invalid instruction fetch \(unmapped\) \[_xmlCheckVersion\]/);
+  assert.deepEqual(warnings, [["Starting without libxml2, whose functions fail", "DownloadError: Could not download the XML library this app needs. Check your connection, then try again."]]);
+});
+
+test("closing an app during the download of a library ends its start", async () => {
+  const closing = new AbortController(), reason = new DOMException("App closed", "AbortError"), warnings = [];
+  vi.stubGlobal("fetch", () => { closing.abort(reason); return Promise.reject(reason); });
+  await assert.rejects(run("libxml2", { warnings, signal: closing.signal }), (error) => error === reason || error.name === "AbortError");
+  assert.deepEqual(warnings, []);
 });

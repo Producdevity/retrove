@@ -17,6 +17,10 @@ function cLibrary(library: string | null): LibraryName | undefined {
   const file = C_LIBRARY_FILE.exec(library ?? "")?.[1];
   return LIBRARY_NAMES.find((name) => name === file);
 }
+/** Whether an app can start without this library: only what calls one of its functions needs it. */
+export function isOptional(name: LibraryName): boolean {
+  return name === "libxml2" || name === "libbz2";
+}
 /** Whether a guest library can have this symbol. */
 export function isLibrarySymbol({ name, library }: LinkedSymbol): boolean {
   return CXX_SYMBOL.test(name) || cLibrary(library) !== undefined;

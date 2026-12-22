@@ -6,7 +6,13 @@ import xmlUrl from "../../../../web/vendor/libxml2-armv7.bin?url";
 import bzip2Url from "../../../../web/vendor/libbz2-armv7.bin?url";
 import type { MachOImage } from "../../ios/macho/macho";
 import { unpackLibrary, type LibraryModule } from "./module";
-import { isLibrarySymbol, searchedLibraries, type LibraryName, type LinkedSymbol } from "./names";
+import {
+  isLibrarySymbol,
+  isOptional,
+  searchedLibraries,
+  type LibraryName,
+  type LinkedSymbol,
+} from "./names";
 
 interface LibraryFile {
   readonly url: string;
@@ -40,12 +46,14 @@ export function loadLibrary(name: LibraryName, signal?: AbortSignal): Promise<Li
 /**
  * The guest libraries an executable needs: none while the host functions cover its imports,
  * libxml2 or libbz2 for their own symbols, libc++abi for what the shared C++ runtime adds, and
- * libc++ or libstdc++ for the rest.
+ * libc++ or libstdc++ for the rest. `skipped` hears of a C library that could not be loaded, which
+ * leaves its symbols unresolved; without it, or for the C++ libraries, the failure is the answer.
  */
 export async function selectLibraries(
   image: LinkedImage,
   hosted: (name: string) => boolean,
   load: LibraryLoader = loadLibrary,
+  skipped?: (name: LibraryName, cause: unknown) => void,
 ): Promise<readonly NamedLibrary[]> {
   const missing = image.imports.filter(
     (symbol) => isLibrarySymbol(symbol) && !hosted(symbol.name) && !image.findExport(symbol.name),
@@ -59,8 +67,17 @@ export async function selectLibraries(
       for (const name of searched) names.add(name);
   }
   names.delete(ABI);
-  const modules = await Promise.all(
-    [...names].map(async (name) => ({ name, module: await load(name) })),
+  const loaded = await Promise.all(
+    [...names].map(async (name): Promise<NamedLibrary[]> => {
+      try {
+        return [{ name, module: await load(name) }];
+      } catch (cause) {
+        if (!skipped || !isOptional(name)) throw cause;
+        skipped(name, cause);
+        return [];
+      }
+    }),
   );
+  const modules = loaded.flat();
   return abi ? [{ name: ABI, module: abi }, ...modules] : modules;
 }
