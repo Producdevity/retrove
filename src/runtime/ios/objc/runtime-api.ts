@@ -85,6 +85,7 @@ export function runtimeApi(runtime: Runtime, exports: RuntimeExports) {
     },
     close() {
       graphics.pacing.close();
+      application.awake.close();
       application.lifecycle.close();
       runLoop.accelerometer.close();
       services.movies.close();

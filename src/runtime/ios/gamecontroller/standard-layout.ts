@@ -65,5 +65,8 @@ export function readStandard(pad: BrowserPad, values: Float32Array): void {
   }
 }
 export const startPressed = (pad: BrowserPad): boolean => pressure(pad, Button.Start) > 0;
+/** Whether the player holds or presses anything, also a button that iOS 7 does not know. */
+export const inUse = (pad: BrowserPad, values: Float32Array): boolean =>
+  pad.buttons.some(({ pressed }) => pressed) || values.some((value) => value !== 0);
 /** Whether the controller has all that a GCExtendedGamepad promises. */
 export const hasSticks = (pad: BrowserPad): boolean => pad.axes.length >= STANDARD_AXES;
