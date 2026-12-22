@@ -48,6 +48,10 @@ export interface FileManagerHost {
   readonly blocks: () => DispatchService;
   readonly threads?: ThreadService | undefined;
   readonly hostGate: HostGate;
+  readonly threadId: () => number;
+  readonly onMainThread: () => boolean;
+  readonly responds: (self: number, selector: string) => boolean;
+  readonly callBlock: (block: number, args: number[]) => Promise<number>;
 }
 export interface FileObjects {
   /** The bytes of the file at an NSString path, or undefined when it does not exist. */
