@@ -7,6 +7,7 @@ import { insertChild, removeAllChildren } from "../nodes/tree";
 import { EMITTER_SEQUENCES, type EmitterContent } from "../particles/emitter";
 import { SkCoder } from "./coder";
 import { isFields, restoreFields, saveFields } from "./fields";
+import { restoreXcodeEmitter, restoreXcodeNode, xcodeEmitterObjects } from "./xcode";
 
 const CLASS = SkClass.Node;
 /** What a node holds beside plain values. */
@@ -73,6 +74,9 @@ async function decodeEmitter(coder: SkCoder): Promise<Links["emitter"]> {
   return objects;
 }
 
+/** Whether the keys that SpriteKit itself uses for this kind of node are known. */
+const readsFromXcode = ({ content }: NodeState) => !content || content.kind === "emitter";
+
 /** Archives and copies nodes with everything below them, but without their running actions. */
 export class NodeCoding {
   constructor(
@@ -89,17 +93,35 @@ export class NodeCoding {
     host.method(CLASS, false, "initWithCoder:", async (self, args) => {
       const coder = new SkCoder(host, args(0)),
         node = store.of(self);
-      this.#restore(node, await coder.fields(CLASS));
-      await this.#connect(node, {
-        children: await coder.array("retrove.children"),
-        userData: await coder.object("retrove.userData"),
-        texture: await coder.object("retrove.texture"),
-        mask: await coder.object("retrove.mask"),
-        emitter: node.content?.kind === "emitter" ? await decodeEmitter(coder) : {},
-      });
+      if (readsFromXcode(node) && !(await coder.native())) await this.#decodeXcode(node, coder);
+      else await this.#decode(node, coder);
       return self;
     });
     host.method(CLASS, false, "copyWithZone:", (self) => this.#copy(store.of(self)));
+  }
+  async #decode(node: NodeState, coder: SkCoder): Promise<void> {
+    const { registry, memory } = this.host.core;
+    const name = registry.classes.get(memory.read(node.pointer))?.name ?? CLASS;
+    this.#restore(node, await coder.fields(name));
+    await this.#connect(node, {
+      children: await coder.array("retrove.children"),
+      userData: await coder.object("retrove.userData"),
+      texture: await coder.object("retrove.texture"),
+      mask: await coder.object("retrove.mask"),
+      emitter: node.content?.kind === "emitter" ? await decodeEmitter(coder) : {},
+    });
+  }
+  async #decodeXcode(node: NodeState, coder: SkCoder): Promise<void> {
+    const { content } = node;
+    await restoreXcodeNode(node, coder);
+    if (content?.kind === "emitter") await restoreXcodeEmitter(content, coder);
+    await this.#connect(node, {
+      children: await coder.array("_children"),
+      userData: await coder.object("_userData"),
+      texture: 0,
+      mask: 0,
+      emitter: content ? await xcodeEmitterObjects(coder) : {},
+    });
   }
   #save({ content, ...node }: NodeState): Record<string, unknown> {
     return {

@@ -1,5 +1,6 @@
 import { floatBits, floatFromBits } from "../../abi/scalars";
 import { SkCoder } from "../archiving/coder";
+import { isFields } from "../archiving/fields";
 import { SkClass } from "../constants";
 import { float, Properties, type SkHost } from "../host";
 import type { RGBA } from "../../../graphics/core-graphics/colors/model";
@@ -113,9 +114,12 @@ export class KeyframeStore {
     this.#installCoding();
   }
   async #sample(pointer: number, time: number): Promise<number> {
-    const { host } = this,
-      numbers: number[] = [];
-    if (!this.of(pointer).sample(time, numbers)) return 0;
+    const numbers: number[] = [];
+    return this.of(pointer).sample(time, numbers) ? this.#object(numbers) : 0;
+  }
+  /** An autoreleased NSNumber, or a UIColor for more than one number. */
+  async #object(numbers: readonly number[]): Promise<number> {
+    const { host } = this;
     const [red = 0, green, blue = 0, alpha = 1] = numbers;
     if (green !== undefined) {
       const color: RGBA = [red, green, blue, alpha];
@@ -139,20 +143,28 @@ export class KeyframeStore {
     host.method(CLASS, false, "encodeWithCoder:", async (self, args) => {
       const coder = new SkCoder(host, args(0)),
         { frames, interpolation, repeat } = this.of(self);
-      const times = frames.map(({ time }) => time);
-      await coder.setFields({ times, interpolation, repeat });
-      await coder.setArray(
-        "retrove.values",
-        frames.map(({ value }) => value),
-      );
+      const saved = frames.map(({ time, numbers }) => ({ time, numbers }));
+      await coder.setFields({ frames: saved, interpolation, repeat });
     });
     host.method(CLASS, false, "initWithCoder:", async (self, args) => {
       const coder = new SkCoder(host, args(0)),
-        { times, interpolation, repeat } = await coder.fields(CLASS),
         sequence = this.of(self);
-      const list: unknown[] = Array.isArray(times) ? times : [];
-      for (const [index, value] of (await coder.array("retrove.values")).entries())
-        await this.#add(self, value, Number(list[index]));
+      if (!(await coder.native())) {
+        await this.#fill(self, await coder.object("_values"), await coder.object("_times"));
+        sequence.interpolation =
+          (await coder.number("_interpolationMode")) ?? sequence.interpolation;
+        sequence.repeat = (await coder.number("_repeatMode")) ?? sequence.repeat;
+        return self;
+      }
+      const { frames, interpolation, repeat } = await coder.fields(CLASS);
+      const list: unknown[] = Array.isArray(frames) ? frames : [];
+      for (const frame of list)
+        if (isFields(frame) && Array.isArray(frame["numbers"]))
+          await this.#add(
+            self,
+            await this.#object(frame["numbers"].map(Number)),
+            Number(frame["time"]),
+          );
       sequence.interpolation = Number(interpolation);
       sequence.repeat = Number(repeat);
       return self;

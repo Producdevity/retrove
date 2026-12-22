@@ -10,6 +10,7 @@ import type { Fields } from "./fields";
 
 const CLASS = SkClass.Texture;
 const BOX_NUMBERS = 4;
+const UNIT_BOX: Readonly<Box> = [0, 0, 1, 1];
 const text = (value: unknown) => (typeof value === "string" ? value : undefined);
 const number = (value: unknown) => (typeof value === "number" ? value : 0);
 function box(value: unknown): Box | undefined {
@@ -55,9 +56,29 @@ export function installTextureCoding(host: SkHost, textures: TextureStore): void
     const pixels = TexturePixels.of(image, premultiplied === true);
     return async (): Promise<TextureImage> => pixelImage(pixels, number(scale) || 1);
   };
+  /** Reads the keys SpriteKit itself uses, which name the image instead of holding it. */
+  const decodeXcode = async (self: number, coder: SkCoder) => {
+    const image = await coder.text("_imgName"),
+      atlas = (await coder.text("_originalAtlasName")) || undefined;
+    const name = atlas === undefined ? image : (await coder.text("_subTextureName")) || image;
+    if (!name) throw new Error("An SKTexture in an .sks file has no image name");
+    const area = await coder.rect("_textRect");
+    const part = area?.some((value, index) => value !== UNIT_BOX[index]) ? area : undefined;
+    // The bundle's own atlas says where an image of an atlas lies.
+    const rect = atlas === undefined ? part : undefined;
+    const origin = { atlas, name, rect },
+      whole = await imageOf(coder, origin, {});
+    const resolve = rect ? async () => cutImage(await whole(), rect) : whole;
+    const texture = textures.attach(self, resolve, origin);
+    texture.filtering = (await coder.number("_filteringMode")) ?? texture.filtering;
+  };
   host.method(CLASS, false, "initWithCoder:", async (self, args) => {
-    const coder = new SkCoder(host, args(0)),
-      fields = await coder.fields(CLASS);
+    const coder = new SkCoder(host, args(0));
+    if (!(await coder.native())) {
+      await decodeXcode(self, coder);
+      return self;
+    }
+    const fields = await coder.fields(CLASS);
     const rect = box(fields["rect"]);
     const origin = { atlas: text(fields["atlas"]), name: text(fields["name"]), rect };
     const whole = await imageOf(coder, origin, fields);
