@@ -9,9 +9,7 @@ import { AudioFileError, AudioFileStatus, type AudioFileRecord } from "./types";
 
 const PRIMING_AT = 8;
 /** What Core Audio takes AAC to start with where nothing says so (Apple's TN2258). */
-export const AAC_PRIMING = 2112;
-/** Frames that MP3 decoders are late by, which the priming in a file does not count. */
-const MP3_DECODER_DELAY = 529;
+const AAC_PRIMING = 2112;
 const ADTS = tag("adts");
 
 /** An audio file's samples by frame, decoded on demand. */
@@ -54,11 +52,10 @@ function frameRange(file: AudioFileRecord, { format, scale }: ReturnType<typeof 
     return { frames: Math.max(0, total - priming), priming };
   }
   const view = bytesView(packets),
-    late = format.id === MP3 ? MP3_DECODER_DELAY : 0,
     priming = Math.max(0, view.getInt32(PRIMING_AT, true)) * scale;
   return {
     frames: Math.max(0, Math.min(Number(view.getBigInt64(0, true)) * scale, total - priming)),
-    priming: priming + late,
+    priming,
   };
 }
 

@@ -48,31 +48,35 @@ const MP3 = ['.mp3',44100,1152,2], AAC = ['aac ',22050,1024,1], HE = ['aach',441
 test('AudioConverter decodes MP3 packets in fills of odd sizes', async () => {
   const packets = await packetsOf('stereo.mp3'), x = await converter(MP3,['lpcm',44100,1,2,FLOAT],packets); assert.equal(x.status,0);
   const samples = await x.all([1000,1,4097,333]); assert.equal(samples.length,36 * 1152 * 2);
-  assert.ok(difference(samples.subarray(1105 * 2),{rate:44100,channels:2,from:2000,to:38000}) < .02);
-  assert.equal(x.asked[0],1); assert.equal(x.scratch(),0);
+  assert.deepEqual(x.get('prim'),[0,0]); assert.ok(difference(samples.subarray(576 * 2),{rate:44100,channels:2,from:2000,to:38000}) < .02);
+  assert.equal(x.asked[0],2); assert.equal(x.scratch(),0);
   assert.equal(x.call('Reset',x.ref),0); x.rewind();
   const small = await converter(MP3,['lpcm',44100,1,2,FLOAT],packets,{most:1}); assert.deepEqual(await small.all([8192]),samples); assert.deepEqual(await x.all([5000]),samples);
   assert.equal(x.call('Dispose',x.ref),0); assert.equal(x.call('Dispose',x.ref),-50);
 });
-test('AudioConverter leaves out the priming of AAC, and the remainder it is told about', async () => {
+test('AudioConverter leaves out the priming it is told about and nothing else, as on macOS', async () => {
   const packets = await packetsOf('mono.aac'), to = ['lpcm',22050,1,1,SHORT], x = await converter(AAC,to,packets);
-  assert.deepEqual(x.get('prim'),[2112,0]);
-  const usual = await x.all([700]); assert.equal(usual.length,21 * 1024 - 2112);
-  assert.ok(difference(usual,{rate:22050,channels:1,first:1088,from:1000,to:18000}) < .01);
+  assert.deepEqual(x.get('prim'),[0,0]);
+  const usual = await x.all([700]); assert.equal(usual.length,21504);
+  assert.ok(difference(usual.subarray(1024),{rate:22050,channels:1,from:2000,to:19000}) < .01);
   assert.equal(x.set('prim',[1024,480]),0); assert.equal(x.call('Reset',x.ref),0); x.rewind();
-  const exact = await x.all([1111]); assert.equal(exact.length,20000); assert.ok(difference(exact,{rate:22050,channels:1,from:2000,to:19000}) < .01);
-  const none = await converter(AAC,to,packets); assert.equal(none.set('prmm',[2]),0); assert.equal((await none.all([4096])).length,21 * 1024);
+  const exact = await x.all([1111]); assert.deepEqual([exact.length,x.get('prim')],[20480,[1024,480]]); assert.ok(difference(exact,{rate:22050,channels:1,from:2000,to:19000}) < .01);
+  const late = await converter(AAC,to,packets); late.set('prim',[2112,0]); assert.equal((await late.all([4096])).length,19392);
+  const mp3 = await converter(MP3,['lpcm',44100,1,2,FLOAT],await packetsOf('stereo.mp3')); mp3.set('prim',[576,896]); const song = await mp3.all([999]);
+  assert.equal(song.length,40896 * 2); assert.ok(difference(song,{rate:44100,channels:2,from:2000,to:39000}) < .02);
+  const half = await converter(['.mp3',22050,576,1],to,await packetsOf('mono-vbr.mp3')), voice = await half.all([999]); assert.equal(voice.length,21312); assert.ok(difference(voice.subarray(576),{rate:22050,channels:1,from:2000,to:19000}) < .02);
+  const none = await converter(AAC,to,packets); none.set('prim',[1024,0]); assert.equal(none.set('prmm',[2]),0); assert.equal((await none.all([4096])).length,21 * 1024);
 });
 test('AudioConverter decodes HE-AAC, and resamples what it decodes', async () => {
   const x = await converter(HE,['lpcm',22050,1,1,SHORT],await packetsOf('he.aac')); assert.equal(x.status,0);
-  assert.deepEqual(x.get('prim'),[4224,0]); const samples = await x.all([3000]);
-  assert.equal(samples.length,(23 * 2048 - 4224) / 2);
+  assert.deepEqual(x.get('prim'),[0,0]); const samples = await x.all([3000]);
+  assert.equal(samples.length,23 * 2048 / 2);
 });
 test('AudioConverter gives HE-AAC where Core Audio does, to the last frame', async () => {
   const packets = await packetsOf('he.aac'), to = ['lpcm',44100,1,2,FLOAT];
   for (const [prime, most] of [[[0,0],9],[[4095,0],1],[[4095,500],9],[[4095,3000],2]]) {
     const x = await converter(HE,to,packets,{most}); assert.equal(x.set('prim',prime),0); const samples = await x.all([1000,4097]);
-    assert.equal(samples.length,(47104 - prime[0] - prime[1]) * 2);
+    assert.equal(samples.length,(47104 - prime[0]) * 2);
     const error = difference(samples.subarray((4095 - prime[0]) * 2),{rate:44100,channels:2,from:2000,to:38000}); assert.ok(error < .013,`${prime}: ${error}`);
     x.rewind(); assert.equal(x.call('Reset',x.ref),0); assert.deepEqual(await x.all([3000]),samples);
   }
@@ -88,7 +92,7 @@ test('compressed converters have the properties of a decoder', async () => {
 test('an input proc can stop a conversion, and must describe packets', async () => {
   const packets = await packetsOf('stereo.mp3'), to = ['lpcm',44100,1,2,SHORT], x = await converter(MP3,to,packets);
   assert.equal((await x.fill(1500)).samples.length,3000); x.failWith(-1234);
-  const cut = await x.fill(4000); assert.deepEqual([cut.status,cut.samples.length],[-1234,(2304 - 1500) * 2]);
+  const cut = await x.fill(4000); assert.deepEqual([cut.status,cut.samples.length],[-1234,(2304 - 529 - 1500) * 2]);
   x.failWith(0); assert.equal((await x.fill(4000)).samples.length,8000);
   const bare = await converter(MP3,to,packets,{describe:false}); assert.equal((await bare.fill(5000)).status,tag('!pkd'));
   assert.equal((await bare.fill(100)).samples.length,200,'a single packet needs no description');
@@ -96,7 +100,7 @@ test('an input proc can stop a conversion, and must describe packets', async () 
 test('damaged packets do not end a conversion or shift what follows', async () => {
   const packets = await packetsOf('stereo.mp3'); packets[9] = Uint8Array.from(packets[9],value => value ^ 0x5a);
   const x = await converter(MP3,['lpcm',44100,1,2,FLOAT],packets), samples = await x.all([4096]);
-  assert.equal(samples.length,36 * 1152 * 2); assert.ok(difference(samples.subarray(1105 * 2),{rate:44100,channels:2,from:15 * 1152,to:38000}) < .02);
+  assert.equal(samples.length,36 * 1152 * 2); assert.ok(difference(samples.subarray(576 * 2),{rate:44100,channels:2,from:15 * 1152,to:38000}) < .02);
 });
 test('formats without a decoder are refused', async () => {
   for (const from of [['aacp',44100,2048,2],['alac',44100,4096,2],['aac ',0,1024,2],['.mp3',44100,1152,3]])

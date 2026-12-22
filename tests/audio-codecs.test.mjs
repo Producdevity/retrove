@@ -82,6 +82,14 @@ test('decoders of several streams do not disturb each other', async () => {
   for (let index = 0; index < 37; index++) decoders.forEach((decoder,which) => { const packet = streams[which % streams.length].packets[index]; if (packet) mixed[which].push(decoder.decode(packet)); });
   mixed.forEach((parts,which) => assert.deepEqual(parts,alone[which % alone.length])); decoders.forEach(decoder => decoder.close());
 });
+for (const name of ['stereo.mp3','mono-vbr.mp3']) test(`${name} comes 529 frames late, and a flush gives exactly the last ones`, async () => {
+  const [, format] = CASES.find(([each]) => each === name), packets = await packetsOf(name), decoder = await openPacketDecoder(format), other = await openPacketDecoder(format), {rate, channels} = format, count = packets.length - 4;
+  assert.equal(decoder.delay,529); assert.ok(decoder.flush().every(value => value === 0)); decoder.reset();
+  const before = await decodeAll(decoder,packets.slice(0,count)), rest = decoder.flush(); assert.equal(rest.length,529 * channels); await decodeAll(other,packets.slice(0,count)); const next = other.decode(packets[count]);
+  // Up to where the next packet's own sound begins, both are the end of the same filters.
+  assert.ok(rest.some(value => Math.abs(value) > .1)); assert.ok(rest.subarray(0,20 * channels).every((value,i) => Math.abs(value - next[i]) < .02)); assert.ok(difference(rest,{rate,channels,first:before.length / channels - 1105,to:100}) < .1);
+  decoder.reset(); assert.deepEqual(await decodeAll(decoder,packets.slice(0,count)),before);
+});
 test('HE-AAC comes 962 frames late, and a flush gives the last ones', async () => {
   const packets = await packetsOf('he.aac'), format = {id:HE_AAC,rate:44100,channels:2}, decoder = await openPacketDecoder(format), other = await openPacketDecoder(format);
   assert.equal(decoder.delay,962); await decodeAll(decoder,packets.slice(0,20)); await decodeAll(other,packets.slice(0,20));

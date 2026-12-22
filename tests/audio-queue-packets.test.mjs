@@ -45,7 +45,7 @@ async function open(name, {offline = true, format = FORMATS[name]} = {}) {
     },
   };
 }
-const LIMIT = {'stereo.mp3':.02,'mono.aac':.01,'he.aac':.013}, DELAY = {'stereo.mp3':1105,'mono.aac':1024,'he.aac':4095};
+const LIMIT = {'stereo.mp3':.02,'mono.aac':.01,'he.aac':.013}, DELAY = {'stereo.mp3':576,'mono.aac':1024,'he.aac':4095};
 for (const name of Object.keys(FORMATS)) test(`AudioQueue plays ${name} across buffers as one stream`, async () => {
   const packets = await packetsOf(name), x = await open(name), {rate, channels, frames} = x; assert.equal(x.status,0);
   const buffers = [x.enqueue(packets.slice(0,5)),x.enqueue(packets.slice(5,6),0,0,true),x.enqueue(packets.slice(6))]; assert.equal(x.call('Flush',x.queue),0); assert.equal(x.call('Start',x.queue,0),0);
@@ -56,14 +56,15 @@ for (const name of Object.keys(FORMATS)) test(`AudioQueue plays ${name} across b
 });
 test('trimming priming and remainder makes a loop of compressed packets seamless', async () => {
   const packets = await packetsOf('stereo.mp3'), x = await open('stereo.mp3'), rounds = 3;
-  for (let round = 0; round < rounds; round++) { x.enqueue(packets.slice(0,20),1105); x.enqueue(packets.slice(20),0,367); }
+  for (let round = 0; round < rounds; round++) { x.enqueue(packets.slice(0,20),576); x.enqueue(packets.slice(20),0,896); }
   x.call('Start',x.queue,0); const samples = await x.render(1 << 17); assert.equal(samples.length,rounds * 40000 * 2);
   for (let round = 0; round < rounds; round++) assert.ok(difference(samples.subarray(round * 80000,(round + 1) * 80000),{rate:44100,channels:2,from:1200,to:39000}) < .02);
   x.close();
 });
 test('a new stream after a flush starts without what the last one left behind', async () => {
-  const packets = await packetsOf('stereo.mp3'), x = await open('stereo.mp3'); x.enqueue(packets.slice(0,3)); x.enqueue(packets.slice(10,30)); assert.equal(x.call('Flush',x.queue),0); x.enqueue(packets.slice(0,3));
-  x.call('Start',x.queue,0); const samples = await x.render(1 << 17), size = 3 * 1152 * 2; assert.deepEqual(samples.subarray(-size),samples.subarray(0,size)); x.close();
+  const packets = await packetsOf('stereo.mp3'), x = await open('stereo.mp3'); x.enqueue(packets.slice(0,3)); x.enqueue(packets.slice(10,30)); assert.equal(x.call('Flush',x.queue),0); x.enqueue(packets.slice(0,3)); x.call('Flush',x.queue);
+  // The last 529 frames of the first buffer already hold some of the packet after it.
+  x.call('Start',x.queue,0); const samples = await x.render(1 << 17), size = 3 * 1152 * 2; assert.equal(samples.length,26 * 1152 * 2); assert.deepEqual(samples.subarray(-size,-529 * 2),samples.subarray(0,size - 529 * 2)); x.close();
 });
 test('long buffers are decoded only as they come due', async () => {
   const [packet] = await packetsOf('stereo.mp3'); let decoded = 0; const decoder = {channels:1,packetFrames:10,decode:() => new Float32Array(10).fill(++decoded),delay:0,reset:() => { decoded = 0; }};
@@ -75,10 +76,10 @@ test('long buffers are decoded only as they come due', async () => {
 });
 test('AudioQueue schedules compressed parts one after the other and returns the buffer once', async () => {
   const packets = await packetsOf('stereo.mp3'), x = await open('stereo.mp3',{offline:false}); const buffer = x.enqueue([...packets,...packets]);
-  assert.equal(x.call('Prime',x.queue,0,At.Value),0); assert.equal(read32(x.cpu,At.Value),72 * 1152);
+  assert.equal(x.call('Prime',x.queue,0,At.Value),0); assert.equal(read32(x.cpu,At.Value),72 * 1152 - 529,'the decoder holds the rest');
   x.call('Start',x.queue,0); await x.audio.pump(); assert.equal(x.nodes.length,1);
   while (x.nodes.length < 3) { x.context.currentTime += .1; await x.audio.pump(); }
-  assert.deepEqual(x.nodes.map(({node}) => node.buffer.data[0].length),[32 * 1152,32 * 1152,8 * 1152]);
+  assert.deepEqual(x.nodes.map(({node}) => node.buffer.data[0].length),[32 * 1152 - 529,32 * 1152,8 * 1152]);
   for (const i of [1,2]) assert.ok(Math.abs(x.nodes[i].at - x.nodes[i - 1].at - x.nodes[i - 1].node.buffer.duration) < 1e-9);
   x.nodes[0].node.onended(); await x.audio.pump(); assert.deepEqual(x.returned,[]);
   x.nodes[1].node.onended(); x.nodes[2].node.onended(); await x.audio.pump(); assert.deepEqual(x.returned,[buffer]);

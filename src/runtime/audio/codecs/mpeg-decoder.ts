@@ -21,6 +21,10 @@ const MAX_REPLICATED_CORE_RATE = 24000;
 const MP3_MAX_CHANNELS = 2;
 /** Frames that the filters of FAAD2's band replication hold back. */
 const REPLICATION_DELAY = 962;
+/** Frames that the filters of every MP3 decoder hold back. */
+const MP3_DELAY = 529;
+/** An MP3 frame header, and the bit in its second byte that says no checksum follows. */
+const Mp3Header = { bytes: 4, unprotected: 1 } as const;
 /** Raw AAC packets of silence: an element without any spectrum, then the end marker. */
 const Silence = {
   mono: { bytes: 4, first: 0, last: 0x07 },
@@ -67,6 +71,8 @@ class MpegDecoder implements PacketDecoder {
   readonly delay: number;
   packetFrames: number;
   #coreChannels = 0;
+  /** The header of the last MP3 packet that could be decoded, and the packet's size. */
+  #mp3 = { header: new Uint8Array(), bytes: 0 };
   #module: MpegAudio | undefined;
   #config: Uint8Array | undefined;
   constructor(
@@ -75,7 +81,7 @@ class MpegDecoder implements PacketDecoder {
   ) {
     this.#module = module;
     this.channels = format.channels;
-    this.delay = format.id === HE_AAC ? REPLICATION_DELAY : 0;
+    this.delay = format.id === HE_AAC ? REPLICATION_DELAY : format.id === MP3 ? MP3_DELAY : 0;
     this.packetFrames =
       format.id === HE_AAC
         ? AAC_PACKET_FRAMES * REPLICATED
@@ -137,6 +143,7 @@ class MpegDecoder implements PacketDecoder {
       decoded = module.channels();
     if (frames < 0) this.#open();
     if (frames <= 0) return output;
+    if (!this.#config) this.#mp3 = { header: data.slice(0, Mp3Header.bytes), bytes: data.length };
     const samples = new Float32Array(module.memory.buffer, module.output(), frames * decoded);
     if (decoded === channels) output.set(samples);
     else
@@ -147,13 +154,24 @@ class MpegDecoder implements PacketDecoder {
     return output;
   }
   flush(): Float32Array {
+    return this.delay
+      ? this.decode(this.#silence()).slice(0, this.delay * this.channels)
+      : new Float32Array();
+  }
+  /** A packet without any spectrum. For MP3 that is a header with zeros in place of all else. */
+  #silence(): Uint8Array {
+    if (!this.#config) {
+      const { header, bytes } = this.#mp3,
+        packet = new Uint8Array(bytes);
+      packet.set(header);
+      if (bytes) packet[1] = (header[1] ?? 0) | Mp3Header.unprotected;
+      return packet;
+    }
     const { bytes, first, last } = this.#coreChannels === 1 ? Silence.mono : Silence.stereo,
       packet = new Uint8Array(bytes);
     packet[0] = first;
     packet[bytes - 1] = last;
-    return this.delay
-      ? this.decode(packet).slice(0, this.delay * this.channels)
-      : new Float32Array();
+    return packet;
   }
   /** The frames in the module's output. A module that traps is given up, as its state is unknown. */
   #run(module: MpegAudio, bytes: number): number {
