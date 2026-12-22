@@ -10,11 +10,14 @@ const CONTENT_CLASSES: readonly (readonly [string, ContentKind])[] = [
   [SkClass.Sprite, "sprite"],
   [SkClass.Label, "label"],
   [SkClass.Shape, "shape"],
+  [SkClass.Emitter, "emitter"],
 ];
 
 /** The state behind every SKNode the app has made, created when a node is first used. */
 export class NodeStore {
   readonly #nodes = new Map<number, NodeState>();
+  /** Told about every new node. */
+  created: ((node: NodeState) => void) | undefined;
   constructor(private readonly host: Pick<SkHost, "isKind" | "invalid">) {}
 
   of(pointer: number): NodeState {
@@ -24,6 +27,7 @@ export class NodeStore {
         this.host.invalid("The object is not an SKNode");
       node = new NodeState(pointer, this.#content(pointer));
       this.#nodes.set(pointer, node);
+      this.created?.(node);
     }
     return node;
   }

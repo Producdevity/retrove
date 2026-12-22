@@ -18,6 +18,9 @@ import { contentOf, type NodeState } from "./nodes/node-state";
 import { installShapes } from "./nodes/shape-bindings";
 import { installSprites, Sprites } from "./nodes/sprite-bindings";
 import { NodeStore } from "./nodes/store";
+import { installEmitters } from "./particles/bindings";
+import { Emitters } from "./particles/emitters";
+import { KeyframeStore } from "./particles/keyframe-bindings";
 import { Rasterizer } from "./render/rasters";
 import { installTextureAtlases } from "./textures/atlas-bindings";
 import { installTextures, TextureMaker } from "./textures/bindings";
@@ -39,6 +42,8 @@ const CLASSES: readonly (readonly [string, string])[] = [
   [SkClass.Label, SkClass.Node],
   [SkClass.Shape, SkClass.Node],
   [SkClass.Crop, SkClass.Node],
+  [SkClass.Emitter, SkClass.Node],
+  [SkClass.Keyframes, "NSObject"],
   [SkClass.Action, "NSObject"],
   [SkClass.Texture, "NSObject"],
   [SkClass.Atlas, "NSObject"],
@@ -47,7 +52,8 @@ const CLASSES: readonly (readonly [string, string])[] = [
 ];
 
 /** Drops what the content of a deallocated node retained. */
-async function releaseContent(host: SkHost, { content }: NodeState): Promise<void> {
+async function releaseContent(host: SkHost, node: NodeState, emitters: Emitters): Promise<void> {
+  const { content } = node;
   switch (content?.kind) {
     case "sprite":
       if (content.texture) await host.release(content.texture);
@@ -59,13 +65,20 @@ async function releaseContent(host: SkHost, { content }: NodeState): Promise<voi
       content.raster?.pixels.dispose();
       if (content.path) await host.graphics().release(content.path);
       break;
+    case "emitter": {
+      await emitters.remove(node);
+      const sequences = Object.values(content.sequences).map(({ pointer }) => pointer);
+      for (const object of [content.texture, content.action, ...sequences])
+        if (object) await host.release(object);
+      break;
+    }
     case "crop":
       if (content.mask) await host.release(content.mask.pointer);
       break;
   }
 }
 
-/** SpriteKit as iOS 7.1 has it, except for physics, particles, video and Core Image filters. */
+/** SpriteKit as iOS 7.1 has it, except for physics, video and Core Image filters. */
 export function installSpriteKit(core: ObjcCore, service: ServiceHost): void {
   const host = spriteKitHost(core, service);
   for (const [name, parent] of CLASSES) host.hostClass(name, parent);
@@ -85,7 +98,16 @@ export function installSpriteKit(core: ObjcCore, service: ServiceHost): void {
   );
   installTextures(host, textures, maker);
   installTextureAtlases(host, library, maker);
-  installNode(host, store, finder, geometry, scheduler, (node) => releaseContent(host, node));
+  const emitters = new Emitters(host, store, actions, scheduler),
+    keyframes = new KeyframeStore(host);
+  store.created = (node) => {
+    if (node.content?.kind === "emitter") emitters.add(node);
+  };
+  keyframes.install();
+  installEmitters(host, store, textures, keyframes, emitters);
+  installNode(host, store, finder, geometry, scheduler, (node) =>
+    releaseContent(host, node, emitters),
+  );
   installActions(host, store, actions, scheduler);
   installSprites(host, store, sprites, textures, maker);
   installLabels(host, store, () => input().fonts);
@@ -98,8 +120,14 @@ export function installSpriteKit(core: ObjcCore, service: ServiceHost): void {
   const views = new Views(host, rasterizer),
     links = new FrameLinks(host),
     transitions = new TransitionStore(host);
-  const presenter: Presenter = new Presenter(host, links, scheduler, (view) =>
-    views.render(view, presenter.extent(view)),
+  const presenter: Presenter = new Presenter(
+    host,
+    links,
+    async (scene, seconds) => {
+      await scheduler.evaluate(scene, seconds);
+      await emitters.advanceAll(scene, seconds);
+    },
+    (view) => views.render(view, presenter.extent(view)),
   );
   links.install((view) => presenter.frame(views.of(view)));
   transitions.install();

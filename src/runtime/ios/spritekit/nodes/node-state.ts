@@ -1,3 +1,4 @@
+import { EmitterContent } from "../particles/emitter";
 import type { RGBA } from "../../../graphics/core-graphics/colors/model";
 import type { Segment } from "../../../graphics/core-graphics/paths";
 import { catalogFont } from "../../uikit/font-catalog";
@@ -96,7 +97,8 @@ export type NodeContent =
   | ShapeContent
   | CropContent
   | EffectContent
-  | SceneContent;
+  | SceneContent
+  | EmitterContent;
 export type ContentKind = NodeContent["kind"];
 
 const effect = () => ({
@@ -105,22 +107,23 @@ const effect = () => ({
   centerFilter: true,
   blendMode: BlendMode.Alpha,
 });
+export const newSprite = (): SpriteContent => ({
+  kind: "sprite",
+  texture: 0,
+  skin: undefined,
+  width: 0,
+  height: 0,
+  anchorX: HALF,
+  anchorY: HALF,
+  color: [1, 1, 1, 0],
+  blendFactor: 0,
+  blendMode: BlendMode.Alpha,
+  center: [...UNIT_BOX],
+});
 export function newContent(kind: ContentKind): NodeContent {
   switch (kind) {
     case "sprite":
-      return {
-        kind,
-        texture: 0,
-        skin: undefined,
-        width: 0,
-        height: 0,
-        anchorX: HALF,
-        anchorY: HALF,
-        color: [1, 1, 1, 0],
-        blendFactor: 0,
-        blendMode: BlendMode.Alpha,
-        center: [...UNIT_BOX],
-      };
+      return newSprite();
     case "label":
       return {
         kind,
@@ -154,6 +157,8 @@ export function newContent(kind: ContentKind): NodeContent {
       };
     case "crop":
       return { kind, mask: undefined };
+    case "emitter":
+      return new EmitterContent();
     case "effect":
       return { kind, ...effect() };
     case "scene":

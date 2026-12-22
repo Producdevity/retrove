@@ -1,6 +1,7 @@
 import { BlendMode } from "../constants";
 import type { Matrix } from "../nodes/matrix";
 import type { EffectContent, LabelContent, NodeState, ShapeContent } from "../nodes/node-state";
+import type { EmitterContent } from "../particles/emitter";
 import type { DrawItem, DrawList } from "./draw-list";
 import type { Raster, Rasterizer } from "./rasters";
 import { placeCorners, SpritePainter } from "./sprite-painter";
@@ -17,7 +18,7 @@ export class Painter {
   /** Adds a node and everything below it. `z` and `alpha` are what its parents add up to. */
   paint(list: DrawList, node: NodeState, outer: Matrix, z: number, alpha: number): void {
     const opacity = alpha * node.alpha;
-    if (node.hidden || opacity <= 0) return;
+    if (node.hidden || opacity <= 0 || node.xScale === 0 || node.yScale === 0) return;
     node.placeIn(outer, node.world);
     const depth = z + node.z,
       { content } = node;
@@ -33,6 +34,9 @@ export class Painter {
         break;
       case "crop":
         if (content.mask) return this.#crop(list, node, content.mask, depth, opacity);
+        break;
+      case "emitter":
+        this.#particles(list, node, content, depth, opacity);
         break;
       case "effect":
       case "scene":
@@ -67,6 +71,23 @@ export class Painter {
     item.setColor(1, 1, 1, alpha);
   }
 
+  /** Particles from the newest to the oldest, inside the emitter or the node it targets. */
+  #particles(
+    list: DrawList,
+    node: NodeState,
+    { particles, target }: EmitterContent,
+    z: number,
+    alpha: number,
+  ): void {
+    const world = target ? placeInTree(target) : node.world,
+      depth = target ? totalHeight(target) : z,
+      opacity = target ? totalAlpha(target) : alpha;
+    for (let index = particles.length - 1; index >= 0; index--) {
+      const particle = particles[index];
+      if (particle) this.paint(list, particle.node, world, depth, opacity);
+    }
+  }
+
   #label(list: DrawList, world: Matrix, label: LabelContent, z: number, alpha: number): void {
     const raster = this.rasterizer.label(label);
     if (!raster) return;
@@ -83,6 +104,13 @@ export class Painter {
   }
 }
 
+/** The transform of a node that may not have been placed in this pass yet; its root has been. */
+function placeInTree(node: NodeState): Matrix {
+  return node.parent ? node.placeIn(placeInTree(node.parent), node.world) : node.world;
+}
+const totalHeight = ({ parent, z }: NodeState): number => (parent ? totalHeight(parent) : 0) + z;
+const totalAlpha = ({ parent, alpha }: NodeState): number =>
+  (parent ? totalAlpha(parent) : 1) * alpha;
 function addRaster(
   list: DrawList,
   world: Matrix,

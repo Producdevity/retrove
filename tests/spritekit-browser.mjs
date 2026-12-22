@@ -117,6 +117,13 @@ export async function renderSpriteKit() {
     await x.send(label, 'setText:', await kit.str('\u2588\u2588\u2588'));
     await x.send(label, 'setFontColor:', await kit.color([1, 1, 0, 1]));
     await x.send(label, 'setFontSize:', F(16));
+    // The same picture through a UIImage.
+    const image = await x.send(x.cls('UIImage'), 'imageNamed:', await kit.str('quad'));
+    const pictured = await place(scene, await x.send(x.cls('SKSpriteNode'), 'spriteNodeWithTexture:', await x.send(x.cls('SKTexture'), 'textureWithImage:', image)), 92, 25);
+    await x.send(pictured, 'setSize:', F(10), F(10));
+    // One green particle that stays, tinted from a white image by an emitter.
+    const emitter = await place(scene, await x.send(x.cls('SKEmitterNode'), 'node'), 92, 38);
+    for (const [setter, ...words] of [['setParticleBirthRate:', F(1000)], ['setNumParticlesToEmit:', 1], ['setParticleLifetime:', F(100)], ['setParticleSize:', F(10), F(10)], ['setParticleAlpha:', F(0.5)], ['setParticleColor:', await kit.color(GREEN)]]) await x.send(emitter, setter, ...words);
     await frame(0);
     const at = await frame(16);
     expect('background', at, 95, 95, 0, 0, 128);
@@ -135,6 +142,9 @@ export async function renderSpriteKit() {
     expect('effect overlap', at, 38, 60, 128, 0, 64);
     expect('shape fill', at, 70, 60, 0, 255, 0);
     expect('shape line', at, 60, 60, 255, 255, 255);
+    expect('image left', at, 89, 72, 255, 0, 0);
+    expect('image right', at, 95, 72, 0, 255, 0);
+    expect('particle', at, 92, 62, 0, 128, 64);
     expect('text', at, 50, 92, 255, 255, 0);
     // The next scene is pushed in from the right.
     const next = await kit.scene(GREEN);
@@ -146,6 +156,28 @@ export async function renderSpriteKit() {
     expect('outgoing texture', half, 5, 5, 0, 255, 0);
     expect('incoming', half, 75, 85, 0, 255, 0);
     return checked;
+  } finally {
+    await kit.close();
+  }
+}
+/** Milliseconds a frame takes with `count` live particles that move, turn and fade. */
+export async function measureParticles(count = 1000, frames = 60) {
+  const kit = await spriteKitPage(), {x} = kit, clock = Performance.prototype.now.bind(performance);
+  try {
+    const scene = await kit.scene([0, 0, 0, 1]), emitter = await kit.place(scene, await x.send(x.cls('SKEmitterNode'), 'node'), 50, 50);
+    for (const [setter, value] of [['setParticleBirthRate:', count], ['setParticleLifetime:', 1], ['setParticleSpeed:', 40], ['setEmissionAngleRange:', 6.28], ['setParticleRotationSpeed:', 1], ['setParticleAlphaSpeed:', -0.5]]) await x.send(emitter, setter, F(value));
+    await x.send(emitter, 'setParticleTexture:', await x.send(x.cls('SKTexture'), 'textureWithImageNamed:', await kit.str('quad')));
+    await kit.present(scene);
+    await kit.tick(16);
+    await kit.tick(2000);
+    const times = [];
+    for (let i = 0; i < frames; i++) {
+      const start = clock();
+      await kit.tick(16);
+      times.push(clock() - start);
+    }
+    times.sort((a, b) => a - b);
+    return {count, median: times[frames >> 1], slowest: times.at(-1)};
   } finally {
     await kit.close();
   }

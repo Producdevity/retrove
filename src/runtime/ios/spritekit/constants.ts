@@ -12,6 +12,8 @@ export const SkClass = {
   Shape: "SKShapeNode",
   Crop: "SKCropNode",
   Effect: "SKEffectNode",
+  Emitter: "SKEmitterNode",
+  Keyframes: "SKKeyframeSequence",
 } as const;
 
 export const BlendMode = {
@@ -29,6 +31,9 @@ export const TimingMode = { Linear: 0, EaseIn: 1, EaseOut: 2, EaseInEaseOut: 3 }
 export const HorizontalAlignment = { Center: 0, Left: 1, Right: 2 } as const;
 export const VerticalAlignment = { Baseline: 0, Center: 1, Top: 2, Bottom: 3 } as const;
 export const TransitionDirection = { Up: 0, Down: 1, Right: 2, Left: 3 } as const;
+
+export const InterpolationMode = { Linear: 1, Spline: 2, Step: 3 } as const;
+export const RepeatMode = { Clamp: 1, Loop: 2 } as const;
 
 export const BOOL_MASK = 0xff;
 export const HALF = 0.5;

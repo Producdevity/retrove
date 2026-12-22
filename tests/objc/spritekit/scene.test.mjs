@@ -199,3 +199,21 @@ test('a deallocated view lets go of its scene', async t => {
   assert.equal(await k.send(scene, 'view'), 0);
   assert.equal(await k.send(scene, 'retainCount'), 1);
 });
+
+test('an SKView from a storyboard presents a scene like any other', async t => {
+  const k = await spriteKit(t, {draw: true}), object = (name, body) => `<dict><key>$class</key><dict><key>CF$UID</key><integer>${name}</integer></dict>${body}</dict>`;
+  const uid = index => `<dict><key>CF$UID</key><integer>${index}</integer></dict>`, cls = (...names) => `<dict><key>$classname</key><string>${names[0]}</string><key>$classes</key><array>${names.map(name => `<string>${name}</string>`).join('')}</array></dict>`;
+  const text = `<?xml version="1.0"?><plist version="1.0"><dict><key>$archiver</key><string>NSKeyedArchiver</string><key>$version</key><integer>100000</integer><key>$top</key><dict><key>root</key>${uid(1)}</dict><key>$objects</key><array><string>$null</string>${object(4, `<key>UIBounds</key>${uid(2)}<key>UICenter</key>${uid(3)}<key>UIOpaque</key><true/>`)}<string>{{0, 0}, {320, 480}}</string><string>{160, 240}</string>${cls('SKView', 'UIView', 'UIResponder', 'NSObject')}</array></dict></plist>`;
+  const bytes = new TextEncoder().encode(text), at = k.heap.zero(bytes.length);
+  k.cpu.write(at, bytes);
+  const view = await k.send(k.cls('NSKeyedUnarchiver'), 'unarchiveObjectWithData:', await k.send(k.cls('NSData'), 'dataWithBytes:length:', at, bytes.length));
+  assert.equal(k.read(view), k.cls('SKView'));
+  near(await k.rect(view, 'frame'), [0, 0, 320, 480]);
+  const window = await k.make('UIWindow', 'initWithFrame:', ...[0, 0, 320, 480].map(F)), scene = await k.scene();
+  await k.send(window, 'addSubview:', view);
+  await k.send(window, 'makeKeyAndVisible');
+  await k.sprite(scene, 50, 50, 20, 20);
+  await k.send(view, 'presentScene:', scene);
+  const [{quads}] = await k.draws(view);
+  near(quads[0].rect, [40, 420, 20, 20]);
+});

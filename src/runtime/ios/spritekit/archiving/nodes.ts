@@ -4,6 +4,7 @@ import type { NodeContent, NodeState } from "../nodes/node-state";
 import type { Sprites } from "../nodes/sprite-bindings";
 import type { NodeStore } from "../nodes/store";
 import { insertChild, removeAllChildren } from "../nodes/tree";
+import { EMITTER_SEQUENCES, type EmitterContent } from "../particles/emitter";
 import { SkCoder } from "./coder";
 import { isFields, restoreFields, saveFields } from "./fields";
 
@@ -30,6 +31,12 @@ const CONTENT_LINKS = new Set([
   "path",
   "mask",
   "view",
+  "action",
+  "sequences",
+  "target",
+  "particles",
+  "made",
+  "due",
 ]);
 
 /** The objects a node refers to. */
@@ -38,6 +45,32 @@ interface Links {
   readonly userData: number;
   readonly texture: number;
   readonly mask: number;
+  /** Object properties of an emitter by their setters. */
+  readonly emitter: Readonly<Record<string, number>>;
+}
+
+const EMITTER_SETTERS = {
+  particleColorSequence: "setParticleColorSequence:",
+  particleColorBlendFactorSequence: "setParticleColorBlendFactorSequence:",
+  particleAlphaSequence: "setParticleAlphaSequence:",
+  particleScaleSequence: "setParticleScaleSequence:",
+} as const;
+const TEXTURE_SETTER = "setParticleTexture:";
+const ACTION_SETTER = "setParticleAction:";
+function emitterObjects({ texture, action, sequences }: EmitterContent): Links["emitter"] {
+  return {
+    [TEXTURE_SETTER]: texture,
+    [ACTION_SETTER]: action,
+    ...Object.fromEntries(
+      EMITTER_SEQUENCES.map((name) => [EMITTER_SETTERS[name], sequences[name]?.pointer ?? 0]),
+    ),
+  };
+}
+async function decodeEmitter(coder: SkCoder): Promise<Links["emitter"]> {
+  const objects: Record<string, number> = {};
+  for (const setter of [TEXTURE_SETTER, ACTION_SETTER, ...Object.values(EMITTER_SETTERS)])
+    objects[setter] = await coder.object(`retrove.${setter}`);
+  return objects;
 }
 
 /** Archives and copies nodes with everything below them, but without their running actions. */
@@ -62,6 +95,7 @@ export class NodeCoding {
         userData: await coder.object("retrove.userData"),
         texture: await coder.object("retrove.texture"),
         mask: await coder.object("retrove.mask"),
+        emitter: node.content?.kind === "emitter" ? await decodeEmitter(coder) : {},
       });
       return self;
     });
@@ -85,24 +119,32 @@ export class NodeCoding {
       userData,
       texture: content?.kind === "sprite" ? content.texture : 0,
       mask: content?.kind === "crop" ? (content.mask?.pointer ?? 0) : 0,
+      emitter: content?.kind === "emitter" ? emitterObjects(content) : {},
     };
   }
   async #encode(node: NodeState, coder: SkCoder): Promise<void> {
-    const { children, userData, texture, mask } = this.#links(node);
+    const { children, userData, texture, mask, emitter } = this.#links(node);
     await coder.setFields(this.#save(node));
     await coder.setArray("retrove.children", children);
     await coder.setObject("retrove.userData", userData);
     await coder.setObject("retrove.texture", texture);
     await coder.setObject("retrove.mask", mask);
+    for (const [setter, object] of Object.entries(emitter))
+      await coder.setObject(`retrove.${setter}`, object);
   }
   /** Sets the objects of a node that has its plain values. */
-  async #connect(node: NodeState, { children, userData, texture, mask }: Links): Promise<void> {
+  async #connect(
+    node: NodeState,
+    { children, userData, texture, mask, emitter }: Links,
+  ): Promise<void> {
     const { host, store } = this,
       { content } = node;
     if (userData) await host.send(node.pointer, "setUserData:", [userData]);
     if (content) await this.#refresh(node, content);
     if (texture) await this.sprites.setTexture(node, texture, false);
     if (mask) await host.send(node.pointer, "setMaskNode:", [mask]);
+    for (const [setter, object] of Object.entries(emitter))
+      if (object) await host.send(node.pointer, setter, [object]);
     for (const child of children) insertChild(host, node, store.of(child));
   }
   /** Rebuilds what follows from plain values. */
@@ -128,12 +170,20 @@ export class NodeCoding {
     // A subclass may build its children in init, which the copied ones replace.
     await removeAllChildren(host, node);
     this.#restore(node, this.#save(source));
-    const { children, userData, texture, mask } = this.#links(source);
+    const { children, userData, texture, mask, emitter } = this.#links(source);
     const copies: number[] = [];
     for (const child of children) copies.push(await host.object(child, "copy"));
     const data = userData && (await host.object(userData, "mutableCopy")),
       maskCopy = mask && (await host.object(mask, "copy"));
-    await this.#connect(node, { children: copies, userData: data, texture, mask: maskCopy });
+    await this.#connect(node, {
+      children: copies,
+      userData: data,
+      texture,
+      mask: maskCopy,
+      emitter,
+    });
+    if (node.content?.kind === "emitter" && source.content?.kind === "emitter")
+      node.content.target = source.content.target;
     for (const copy of [...copies, data, maskCopy]) if (copy) await host.release(copy);
     return pointer;
   }

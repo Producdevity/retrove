@@ -1,4 +1,3 @@
-import type { ActionScheduler } from "../actions/scheduler";
 import { ScaleMode } from "../constants";
 import { doubleWords, floatBits } from "../../abi/scalars";
 import type { SkHost } from "../host";
@@ -16,7 +15,8 @@ export class Presenter {
   constructor(
     private readonly host: SkHost,
     private readonly links: FrameLinks,
-    private readonly scheduler: ActionScheduler,
+    /** Runs the actions, and what else moves by itself, of a scene. */
+    private readonly animate: (scene: NodeState, seconds: number) => Promise<void>,
     /** Draws the view's scenes; the counterpart of the update half of a frame. */
     private readonly render: (view: ViewState) => Promise<void>,
   ) {}
@@ -135,7 +135,7 @@ export class Presenter {
       const content = contentOf(scene, "scene");
       if (content.scaleMode === ScaleMode.ResizeFill) await this.resize(scene, this.extent(view));
       await this.#tell(scene, "update:", [...doubleWords(time)]);
-      if (shown()) await this.scheduler.evaluate(scene, seconds);
+      if (shown()) await this.animate(scene, seconds);
       if (shown()) await this.#tell(scene, "didEvaluateActions");
       if (shown()) await this.#tell(scene, "didSimulatePhysics");
     } finally {

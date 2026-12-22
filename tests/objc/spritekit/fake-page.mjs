@@ -7,6 +7,7 @@ function fakeText(canvas, log) {
       const size = Number(/([\d.]+)px/.exec(context.font)[1]);
       return {width: text.length * size / 2, actualBoundingBoxLeft: 0, actualBoundingBoxRight: text.length * size / 2, actualBoundingBoxAscent: size * 0.7, actualBoundingBoxDescent: size * 0.2};
     },
+    createImageData: (width, height) => ({width, height, data: new Uint8ClampedArray(width * height * 4)}),
     getImageData: (x, y, width, height) => ({width, height, data: new Uint8ClampedArray(width * height * 4).fill(255)}),
   };
   return new Proxy(context, {

@@ -12,12 +12,12 @@ export const F = floatBits, D = doubleWords;
 const BLOCK_CODE = 0x9001;
 
 /** A SpriteKit app without a run loop: `at(ms)` sets the clock and `frame(view, ms)` runs one frame. */
-export async function spriteKit(t, {files = new Map(), draw = false, methods = {}} = {}) {
+export async function spriteKit(t, {files = new Map(), draw = false, methods = {}, audio} = {}) {
   const page = draw ? fakePage() : undefined;
   const blocks = new Map(), handlers = new Map(), calls = [];
   const options = (cpu, heap) => {
     const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {}, has: path => files.has(path), entries: files};
-    return {mediaHost: page && {ownerDocument: page.document}, sys: {funcs: {...fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage()), ___error: () => errno}}};
+    return {audioOutput: audio && (() => audio), mediaHost: page && {ownerDocument: page.document}, sys: {funcs: {...fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage()), ___error: () => errno}}};
   };
   let time = 1000;
   vi.spyOn(performance, 'now').mockImplementation(() => time);

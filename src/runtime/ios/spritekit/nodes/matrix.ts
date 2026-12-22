@@ -46,6 +46,18 @@ export class Matrix {
       top,
     );
   }
+  /** Becomes this transform followed by `outer`. */
+  within(outer: Matrix): this {
+    const { a, b, c, d, x, y } = this;
+    return this.set(
+      outer.a * a + outer.c * b,
+      outer.b * a + outer.d * b,
+      outer.a * c + outer.c * d,
+      outer.b * c + outer.d * d,
+      outer.mapX(x, y),
+      outer.mapY(x, y),
+    );
+  }
   /** Becomes the inverse of `from`; a singular transform has none and gives undefined. */
   invert(from: Matrix): this | undefined {
     const { a, b, c, d, x, y } = from,

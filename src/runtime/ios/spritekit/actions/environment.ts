@@ -28,7 +28,11 @@ export function actionEnvironment(
     async perform(target, selector) {
       await host.send(target, selector);
     },
-    removeFromParent: (node) => removeFromParent(host, node),
+    async removeFromParent(node) {
+      // A particle has no SKNode; its emitter removes it once it is hidden.
+      if (node.pointer) await removeFromParent(host, node);
+      else node.hidden = true;
+    },
     setTexture: (node, texture, resize) => sprites.setTexture(node, texture, resize),
     async runOnChild(node, name, action: ActionSpec, source) {
       for (const child of finder.find(node, name)) {

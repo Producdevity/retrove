@@ -108,14 +108,14 @@ export class ActionScheduler {
   async #call(runner: ActionRunner, call: Call): Promise<void> {
     const { host } = this,
       { pointer } = runner.node;
-    host.retain(pointer);
+    if (pointer) host.retain(pointer);
     runner.busy = true;
     try {
       await call(this.environment);
     } finally {
       runner.busy = false;
       if (runner.cancelled) await this.#dispose(runner);
-      await host.release(pointer);
+      if (pointer) await host.release(pointer);
     }
   }
   async #finish(runner: ActionRunner): Promise<void> {
