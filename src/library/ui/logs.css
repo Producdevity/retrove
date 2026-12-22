@@ -248,6 +248,7 @@
 }
 .session-actions .button {
   flex: 1 1 auto;
+  text-decoration: none;
   border-radius: var(--radius-pill);
 }
 #session-status:empty {

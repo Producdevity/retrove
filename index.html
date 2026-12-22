@@ -104,6 +104,28 @@
               </svg>
             </button>
           </aside>
+          <section
+            id="crash-offer"
+            class="crash-offer group"
+            aria-labelledby="crash-offer-title"
+            hidden
+          >
+            <h2 id="crash-offer-title"></h2>
+            <p id="crash-offer-text"></p>
+            <div class="crash-actions">
+              <a
+                id="crash-report"
+                class="button filled"
+                href="https://github.com/Producdevity/retrove/issues/new?template=crash.yml"
+                target="_blank"
+                rel="noopener noreferrer"
+                >Report on GitHub</a
+              >
+              <button id="crash-dismiss" class="button">Not now</button>
+              <button id="crash-never" class="button crash-never">Don't ask again</button>
+            </div>
+            <p id="crash-status" role="status"></p>
+          </section>
           <div id="import-status" class="importer glass thick" role="status" hidden>
             <svg class="ring" viewBox="0 0 28 28" aria-hidden="true">
               <circle class="track" cx="14" cy="14" r="11" />
@@ -276,6 +298,17 @@
             The check reads which iOS APIs a game uses and shows how many Retrove implements. Hold a
             game in the library to see it any time.
           </p>
+          <h2 class="section-title">Crash reports</h2>
+          <div class="group">
+            <label class="row">
+              <span>Ask when a game crashes</span
+              ><input id="crash-offers" class="switch" type="checkbox" role="switch" />
+            </label>
+          </div>
+          <p class="group-footer">
+            Retrove can open a crash report on GitHub with the details filled in. It becomes public
+            when you post it there, and you need a GitHub account.
+          </p>
           <h2 class="section-title">Storage</h2>
           <section id="manage-storage" class="group storage" aria-labelledby="storage">
             <div class="storage-summary">
@@ -418,6 +451,13 @@
       <div class="session-actions">
         <button id="session-share" class="button filled">Share report</button
         ><button id="session-copy" class="button">Copy</button
+        ><a
+          id="session-github"
+          class="button"
+          href="https://github.com/Producdevity/retrove/issues/new?template=crash.yml"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Report on GitHub</a
         ><button id="session-delete" class="button danger">Delete</button>
       </div>
       <p id="session-status" class="footnote" role="status"></p>

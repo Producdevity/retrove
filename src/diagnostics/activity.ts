@@ -1,6 +1,7 @@
 import { element, node } from "../ui/dom";
 import { download } from "../ui/download";
 import { libraryJournal } from "./journal";
+import type { CrashOffers } from "./crash/offers";
 import { connectCopy } from "./clipboard";
 import { groupRepeats, parseEntry, type GroupedEntry } from "./log-view";
 import { chooseClear, SessionSheet } from "./session-sheet";
@@ -82,7 +83,7 @@ function connectLibrary(): () => void {
 }
 
 /** The Logs page: app sessions grouped by app, and the library's own events. */
-export function connectActivity(): () => void {
+export function connectActivity(offers: CrashOffers): () => void {
   const groups = element("session-groups", HTMLDivElement);
   const views = element("logs-view", HTMLFieldSetElement);
   const refreshLibrary = connectLibrary();
@@ -91,7 +92,7 @@ export function connectActivity(): () => void {
       sheet.open(session, detail),
     );
   };
-  const sheet = new SessionSheet((session) => {
+  const sheet = new SessionSheet(offers, (session) => {
     const store = storage();
     if (store) deleteSession(store, session.id);
     refreshSessions();

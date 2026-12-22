@@ -5,6 +5,7 @@ import { initializeAppearance } from "../../ui/appearance";
 import type { InstalledApplication } from "../../domain/application";
 import { errorMessage } from "../../domain/validation";
 import { connectActivity } from "../../diagnostics/activity";
+import { CrashOffers } from "../../diagnostics/crash/offers";
 import { libraryJournal } from "../../diagnostics/journal";
 import { DiagnosticOperation, failedOperation, observed } from "../../diagnostics/operations";
 import { element } from "../../ui/dom";
@@ -14,6 +15,7 @@ import { ApiExplorer } from "./api/explorer";
 import { appDetails } from "./details";
 import { Dock } from "./dock";
 import { Drawer } from "./drawer";
+import { connectCrashNotice } from "./crash-notice";
 import { connectImport } from "./import";
 import { connectInstall } from "./install";
 import { connectNavigation, Page } from "./navigation";
@@ -42,6 +44,7 @@ const failure = (cause: unknown): void => {
   error.hidden = false;
 };
 const { library, recover, storage: management } = browserLibrary(failure);
+const offers = new CrashOffers();
 const settingsPage = element(Page.Settings, HTMLElement);
 const launch = (app: InstalledApplication): void => {
   dock.release();
@@ -50,7 +53,7 @@ const launch = (app: InstalledApplication): void => {
 };
 const explorer = new ApiExplorer();
 const compatibility = connectCompatibility(library, explorer, failure);
-const storage = connectSettings(failure, management, () => refresh(), explorer);
+const storage = connectSettings(failure, management, () => refresh(), explorer, offers);
 const showStorage = (): void => void observed(DiagnosticOperation.Settings, storage).catch(failure);
 const refresh = async (): Promise<void> => {
   await observed(DiagnosticOperation.Maintenance, recover).catch(failure);
@@ -73,7 +76,7 @@ if (
   throw new Error("Missing navigation interface.");
 const dock = new Dock({ sidebar, nav });
 const navigate = connectNavigation(new TabBar(nav, selection, () => dock.lens), {
-  [Page.Activity]: connectActivity(),
+  [Page.Activity]: connectActivity(offers),
   [Page.Settings]: showStorage,
 });
 errorLogs.addEventListener("click", () => navigate(Page.Activity));
@@ -85,6 +88,7 @@ connectImport(library, refresh, compatibility.added, failure, (milliseconds) =>
   dock.wake(milliseconds),
 );
 void refresh().catch(failure);
+void connectCrashNotice(offers).catch(failure);
 
 connectUpdates((cause) => libraryJournal.record(DiagnosticOperation.Offline, {}, cause));
 /**

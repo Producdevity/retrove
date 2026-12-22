@@ -3,6 +3,7 @@ import type { StorageManagement } from "../../storage/management/service";
 import { action, element } from "../../ui/dom";
 import { connectAppearance } from "../../ui/appearance";
 import { connectCoverageCard } from "./api/coverage-card";
+import type { CrashOffers } from "../../diagnostics/crash/offers";
 import type { ApiExplorer } from "./api/explorer";
 import { connectCpuMethod } from "./cpu-method";
 import { connectSchedulingMode } from "./scheduling-mode";
@@ -41,6 +42,7 @@ export function connectSettings(
   manager: StorageManagement,
   changed: () => Promise<void>,
   explorer: ApiExplorer,
+  offers: CrashOffers,
 ): () => Promise<void> {
   connectAppearance(failure);
   const cpuMethod = connectCpuMethod(failure);
@@ -48,9 +50,12 @@ export function connectSettings(
   connectSchedulingMode(failure);
   const storage = connectStorageManagement(manager, changed, failure);
   const persistence = connectPersistence(failure);
+  const crashOffers = element("crash-offers", HTMLInputElement);
+  crashOffers.addEventListener("change", () => offers.enable(crashOffers.checked));
   const coverage = connectCoverageCard(explorer, failure);
   return async () => {
     cpuMethod();
+    crashOffers.checked = offers.enabled;
     await Promise.all([storage(), persistence(), coverage()]);
   };
 }

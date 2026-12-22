@@ -1,6 +1,9 @@
 import { element, node } from "../ui/dom";
 import { download } from "../ui/download";
 import { connectCopy } from "./clipboard";
+import { crashIssue } from "./crash/issue";
+import type { CrashOffers } from "./crash/offers";
+import { connectReportLink } from "./crash/report-link";
 import type { SessionDetail } from "./session-detail";
 import { formatDuration, formatStart } from "./sessions-view";
 import type { StoredSession } from "./session-store";
@@ -39,7 +42,7 @@ export class SessionSheet {
   private readonly dialog = element("session-details", HTMLDialogElement);
   private readonly report = element("session-report", HTMLTextAreaElement);
   private session: StoredSession | undefined;
-  constructor(deleted: (session: StoredSession) => void) {
+  constructor(offers: CrashOffers, deleted: (session: StoredSession) => void) {
     connectCopy(
       element("session-copy", HTMLButtonElement),
       this.report,
@@ -48,6 +51,11 @@ export class SessionSheet {
     );
     element("session-share", HTMLButtonElement).addEventListener("click", () => {
       if (this.session) void shareReport(this.session.app, this.session.text);
+    });
+    connectReportLink(element("session-github", HTMLAnchorElement), {
+      status: element("session-status", HTMLParagraphElement),
+      offers,
+      issue: () => (this.session ? crashIssue(this.session.text) : undefined),
     });
     element("session-delete", HTMLButtonElement).addEventListener("click", () => {
       const session = this.session;
