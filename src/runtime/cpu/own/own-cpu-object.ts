@@ -71,7 +71,7 @@ export function ownCpuObject(budget: ExecutionBudget, options: OwnCpuOptions) {
     branch: (target: number) => own.branch(target),
     trap: (address: number, fn: TrapHandler) => own.trap(address, fn),
     trapRange: (first: number, last: number, fn: TrapHandler) => own.trapRange(first, last, fn),
-    run: (startPC?: number, limits?: { until?: number; count?: number }) =>
+    run: (startPC?: number, limits?: { until?: number; count?: number; translatingMs?: number }) =>
       own.run(startPC, limits),
     saveState: () => own.saveState(),
     restoreState: (saved: Saved) => own.restoreState(saved),

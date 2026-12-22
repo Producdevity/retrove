@@ -1,3 +1,4 @@
+import { gameControllerFunctions } from "../gamecontroller/install";
 import { glkitMathFunctions } from "../glkit/math/functions";
 import type { geometry } from "../../graphics/core-graphics/geometry";
 import { geometryStringFunctions } from "../foundation/archives/geometry-coding";
@@ -245,6 +246,7 @@ export function runtimeFunctions(parts: FunctionParts): GuestFunctions {
     ...coreFoundationFunctions(core, frameworks),
     ...geometryStringFunctions({ ...core.strings, write: memory.write }),
     ...glkitMathFunctions({ ...standardHost(core), memory }),
+    ...gameControllerFunctions(core),
     ...imageDrawingFunctions({
       coreGraphics: () => ownership.coreGraphics,
       images: () => core.late.input().images,

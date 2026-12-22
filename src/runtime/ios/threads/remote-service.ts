@@ -1,4 +1,5 @@
 import type { RemoteThread } from "../../cpu/worker/remote-thread";
+import { nextTask } from "../../cpu/worker/next-task";
 import type { WorkerThreads } from "../../cpu/worker/worker-host";
 import type { ThreadExits } from "./thread-exit";
 import type { ThreadTable } from "./thread-table";
@@ -40,6 +41,8 @@ export class RemoteService {
     if (!remote || !connected || this.#servicing) return;
     this.#servicing = true;
     try {
+      // A module a worker translated arrives as a message: let it in before looking at the threads.
+      if (remote.translating) await nextTask();
       // An answered call (a signal, an unlock) can release another worker thread's wait: poll again
       // while anything moved, so that thread does not wait for the next display refresh.
       for (let pass = 0, moved = true; moved && pass < SERVICE_PASSES; pass++) {

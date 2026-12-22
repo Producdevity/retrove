@@ -5,7 +5,8 @@ import { runTranslated } from "../translation/runner";
 import { arenaReservation } from "../translation/guest-pages";
 import type { StateLayout } from "../translation/layout";
 import { sharedMemoryEnabled, workerThreadsEnabled } from "../translation/settings";
-import { TranslatedTier } from "../translation/tier";
+import { TranslatedTier, type PlannedCode } from "../translation/tier";
+import type { ForeignModule } from "../translation/module-installer";
 import type { TranslationProfile } from "../translation/translation-profile";
 import { ArenaHeap, crossOriginIsolation } from "./arena-heap";
 import { GuestState, type SavedState } from "./guest-state";
@@ -202,19 +203,27 @@ export class OwnCpu implements WorkerCpu {
     const address = pc & ~1;
     return this.#traps.find((trap) => address >= trap.first && address <= trap.last);
   }
-  run(startPC = this.nextPC, { until = 0, count = DEFAULT_BUDGET } = {}): RunResult {
+  /**
+   * Runs from `startPC` until `until`, a trap, or `count` blocks. With `translatingMs`, a run that
+   * translates new code also ends once it has run that long, so the page can draw between
+   * translations; running translated code alone is bounded by `count`.
+   */
+  run(
+    startPC = this.nextPC,
+    { until = 0, count = DEFAULT_BUDGET, translatingMs = Number.POSITIVE_INFINITY } = {},
+  ): RunResult {
     guestRange(startPC, 0);
     guestRange(until, 0);
     if (!Number.isSafeInteger(count) || count <= 0 || count > MAX_BUDGET)
       throw new RangeError("A positive instruction budget is required");
     const before = performance.now();
     try {
-      return this.#run(startPC >>> 0, until >>> 0, count);
+      return this.#run(startPC >>> 0, until >>> 0, count, before + translatingMs);
     } finally {
       this.#executed += performance.now() - before;
     }
   }
-  #run(start: number, until: number, count: number): RunResult {
+  #run(start: number, until: number, count: number, translatingUntil: number): RunResult {
     const state = this.#state,
       tier = this.tier;
     let pc = start,
@@ -229,7 +238,11 @@ export class OwnCpu implements WorkerCpu {
         return { reason: "trap", address, pc: state.pc };
       }
       if (until && (pc & ~1) === (until & ~1)) return { reason: "until", pc };
-      if (!tier.entry(pc) || tries > 0) this.#ensure(pc, tries);
+      if (!tier.entry(pc) || tries > 0) {
+        this.#ensure(pc, tries);
+        // A retry continues: the next run would start again with no tries counted.
+        if (tries === 0 && performance.now() > translatingUntil) return { reason: "budget", pc };
+      }
       const result = runTranslated(tier, state, pc, until, budget, this.#host.baseDepth);
       if (result.reason !== "fallback") return result;
       budget = Math.max(1, tier.pages.view.getInt32(tier.layout.budget, true));
@@ -261,6 +274,16 @@ export class OwnCpu implements WorkerCpu {
     const entry = this.tier.entry(pc);
     if (!entry) throw new GuestCodeError(pc);
     return entry - 1;
+  }
+  /** The job for a worker to translate the code at `pc` itself; undefined when `prepareCode` must. */
+  planCode(pc: number): PlannedCode | undefined {
+    if (this.tier.pages.word(pc & ~(FETCH_BYTES - 1)) === undefined) return undefined;
+    return this.tier.planCode(pc);
+  }
+  /** Installs the module a worker compiled for `planned`; its table slot, or undefined when stale. */
+  adoptCode(planned: PlannedCode, foreign: ForeignModule): number | undefined {
+    const entry = this.tier.adopt(planned, foreign) ? this.tier.entry(planned.pc) : 0;
+    return entry ? entry - 1 : undefined;
   }
   adoptThread(base: number, pc: number): void {
     this.#state.adopt(base, pc);

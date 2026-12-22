@@ -1,5 +1,7 @@
 import type { HostHeap } from "./guest-pages";
 import type { TranslationProfile } from "./translation-profile";
+import type { TranslationJob } from "./translation-job";
+import type { FunctionRange } from "./translation-types";
 
 export interface TierModule extends HostHeap {
   getTciMemory(): WebAssembly.Memory;
@@ -12,6 +14,15 @@ export interface CompiledModule {
   /** Table slot of each translated function, in export order. */
   readonly slots: readonly number[];
   readonly exports: readonly string[];
+}
+/** Code an execution worker translates for the tier: its job, and where the result goes. */
+export interface PlannedCode {
+  readonly pc: number;
+  /** The function the job translates; undefined for a page of code outside the executable. */
+  readonly range: FunctionRange | undefined;
+  readonly job: TranslationJob;
+  /** The tier's epoch when planned; a flush or code write since makes the plan stale. */
+  readonly epoch: number;
 }
 /** Receives every installed module; `flush` runs before label blocks are reused. */
 export interface ModuleSink {

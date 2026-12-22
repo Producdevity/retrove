@@ -2,6 +2,7 @@ import { blockServices } from "./block-services";
 import { installExceptions } from "../foundation/exceptions";
 import { installCookieStorage } from "../foundation/http-cookies";
 import { installGLKit } from "../glkit/install";
+import { installGameController } from "../gamecontroller/install";
 import { installOfflineGameKit } from "../gamekit/offline";
 import { installAudioSession } from "../media/audio-session";
 import { ResumeRequests } from "../media/resume-requests";
@@ -236,5 +237,6 @@ export function installAppServices(
   installAvFoundationServices(core, service, resume);
   installGLKit(core, service);
   installSpriteKit(core, service);
+  installGameController(core, service);
   return { exceptions, movies: core.late.movies(), audioSession };
 }
