@@ -1,6 +1,6 @@
 import type { RGBA } from "../../../graphics/core-graphics/colors/model";
 import { BlendMode } from "../constants";
-import type { DrawItem, DrawList, Group } from "./draw-list";
+import { Corner, type DrawItem, type DrawList, type Group } from "./draw-list";
 import { QuadProgram } from "./program";
 import { TargetPool, type RenderTarget } from "./targets";
 import { TextureCache, type TextureSource } from "./texture-cache";
@@ -22,6 +22,7 @@ export class Device {
   readonly #program: QuadProgram;
   #width = 1;
   #height = 1;
+  #points: readonly [number, number] = [1, 1];
   #source: TextureSource | null = null;
   #smooth = true;
   #mipmaps = false;
@@ -40,6 +41,7 @@ export class Device {
     this.draws = 0;
     this.#width = width;
     this.#height = height;
+    this.#points = points;
     this.#program.setSize(...points);
     this.#program.setMaskSize(width, height);
     this.#source = null;
@@ -118,10 +120,19 @@ export class Device {
       this.#drawList(list, { target: buffer, mask: undefined });
       this.#bind(destination);
       item.source = buffer;
+      this.#cover(item);
       this.#drawQuad(item);
       this.#flush();
     }
     this.targets.release(buffer);
+  }
+  /** Places a target, whose first row is the bottom one, over the whole drawing surface. */
+  #cover(item: DrawItem): void {
+    const [right, bottom] = this.#points;
+    item.setCorner(Corner.BottomLeft, 0, bottom, 0, 0);
+    item.setCorner(Corner.BottomRight, right, bottom, 1, 0);
+    item.setCorner(Corner.TopLeft, 0, 0, 0, 1);
+    item.setCorner(Corner.TopRight, right, 0, 1, 1);
   }
   #drawQuad({ source, smooth, mipmaps, blend, corners, color }: DrawItem): void {
     const same = source === this.#source && smooth === this.#smooth && mipmaps === this.#mipmaps;

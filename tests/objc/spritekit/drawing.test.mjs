@@ -291,6 +291,8 @@ test('an effect node blends its children as one', async t => {
   assert.equal(inner.quads.length, 2);
   near(inner.quads[0].color, [1, 0, 0, 1]);
   assert.equal(outer.image, inner.target);
+  near(outer.quads[0].rect, [0, 0, 320, 480]);
+  near(outer.quads[0].uv, [0, 1, 1, 0]);
   assert.equal(outer.blend, 'ONE ONE');
   near(outer.quads[0].color, [0.5, 0.5, 0.5, 0.5], 0.01);
   await k.send(effect, 'setShouldEnableEffects:', 0);
