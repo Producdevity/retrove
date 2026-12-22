@@ -5,12 +5,15 @@ import type { FoundationContext } from "./host/types";
 const TRANSFORMER = "NSValueTransformer";
 const ALLOWS_REVERSE = "allowsReverseTransformation";
 const Standard = {
-  NegateBoolean: "NSNegateBooleanTransformerName",
-  IsNil: "NSIsNilTransformerName",
-  IsNotNil: "NSIsNotNilTransformerName",
-  Unarchive: "NSUnarchiveFromDataTransformerName",
-  KeyedUnarchive: "NSKeyedUnarchiveFromDataTransformerName",
+  NegateBoolean: "NSNegateBoolean",
+  IsNil: "NSIsNil",
+  IsNotNil: "NSIsNotNil",
+  Unarchive: "NSUnarchiveFromData",
+  KeyedUnarchive: "NSKeyedUnarchiveFromData",
 } as const;
+export const TransformerSymbols: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.values(Standard).map((name) => [`_${name}TransformerName`, name]),
+);
 interface StandardTransformer {
   name: string;
   className: string;

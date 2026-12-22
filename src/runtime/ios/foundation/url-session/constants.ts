@@ -14,6 +14,13 @@ export type TaskKind =
 export const TaskState = { Running: 0, Suspended: 1, Canceling: 2, Completed: 3 } as const;
 /** NSURLSessionResponseDisposition. */
 export const ResponseDisposition = { Cancel: 0, Allow: 1 } as const;
+/** NSURLSessionAuthChallengeDisposition. */
+export const ChallengeDisposition = {
+  UseCredential: 0,
+  PerformDefaultHandling: 1,
+  Cancel: 2,
+  RejectProtectionSpace: 3,
+} as const;
 export const TRANSFER_SIZE_UNKNOWN = -1n;
 export const NSURL_ERROR = {
   Cancelled: -999,

@@ -7,6 +7,7 @@ import {
 } from "../file-metadata";
 import type { Inode as StoredInode, PathEntry } from "../../../storage/records";
 import { ConsoleDevice } from "./console-device";
+import { PipeEnd } from "./pipe";
 import { DIRECTORY_LINKS, Device, Mode } from "./constants";
 import { Errno, raise } from "./errno";
 import type { FileSystem } from "./file-system";
@@ -61,6 +62,8 @@ export async function descriptorStat(fs: FileSystem, fd: number): Promise<FileSt
     };
   const file = fs.fdFor(fd);
   if (file.directory) return pathStat(fs, file.directory);
+  if (file.device instanceof PipeEnd)
+    return { device: Device.Standard, inode: fd, mode: Mode.Fifo | Mode.Temporary, size: 0 };
   if (file.device)
     return { device: Device.Standard, inode: fd, mode: Mode.Socket | Mode.StandardDevice, size: 0 };
   if (file.bundle) return bundleStat(fs, file.bundle);

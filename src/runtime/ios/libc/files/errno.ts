@@ -17,11 +17,13 @@ export const Errno = {
   IllegalSeek: 29,
   ReadOnly: 30,
   Range: 34,
+  BrokenPipe: 32,
   WouldBlock: 35,
   NotSupported: 45,
   NameTooLong: 63,
   NotEmpty: 66,
   Overflow: 84,
+  IllegalSequence: 92,
   AttributeNotFound: 93,
 } as const;
 

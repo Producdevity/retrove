@@ -1,4 +1,5 @@
 import type { FileStat } from "../libc/file-metadata";
+import { PROTECTION_KEY } from "./file-protection";
 import { Argument, type FoundationHost, type HostResult } from "../objc/host";
 
 const FileType = {
@@ -21,6 +22,8 @@ const TYPE_NAMES = new Map<number, string>([
 interface ReaderHost extends Pick<FoundationHost, "method" | "text" | "write"> {
   /** The file's status, or the errno from stat(2). */
   stat(path: string): Promise<Required<FileStat> | number>;
+  /** The data protection class of an existing file. */
+  protection(path: string): Promise<string>;
   property(value: unknown): number;
   error(code: number, domain: string): number;
   send(self: number, selector: string, args?: number[]): Promise<HostResult>;
@@ -46,8 +49,13 @@ export function fileAttributes(stat: Required<FileStat>): Record<string, unknown
 
 export function installFileAttributeReader(host: ReaderHost): void {
   const read = async (path: number, errorOutput: number) => {
-    const stat = await host.stat(host.text(path));
-    if (typeof stat !== "number") return host.property(fileAttributes(stat));
+    const name = host.text(path);
+    const stat = await host.stat(name);
+    if (typeof stat !== "number")
+      return host.property({
+        ...fileAttributes(stat),
+        [PROTECTION_KEY]: await host.protection(name),
+      });
     if (errorOutput) host.write(errorOutput, host.error(stat, ERROR_DOMAIN));
     return 0;
   };

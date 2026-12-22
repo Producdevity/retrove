@@ -1,12 +1,20 @@
 import type { GuestMemory } from "../../../memory/guest-memory";
 import type { GuestHeap } from "../../libc/guest-imports";
+import type { DescriptorDevice } from "../../libc/files/types";
 import type { SystemImport } from "../../libc/system/types";
 import type { FoundationHost, HostResult } from "../../objc/host";
+import type { HostGate } from "../../objc/runtime-types";
 import type { FileMetadata } from "../file-attributes";
+import type { DispatchService, ThreadService } from "../host/types";
+import type { LoopSource } from "../loop-sources";
 
 export interface FileSystemServices {
   readonly funcs: Readonly<Record<string, SystemImport>>;
   readonly setMetadata: (path: string, update: FileMetadata) => Promise<number>;
+  /** The data protection class recorded for a saved file, if one was. */
+  readonly protection: (path: string) => Promise<string | undefined>;
+  /** What a descriptor that is not a file reads from and writes to. */
+  readonly device?: (descriptor: number) => DescriptorDevice | undefined;
 }
 export interface FileManagerHost {
   readonly cpu: GuestMemory;
@@ -35,6 +43,15 @@ export interface FileManagerHost {
   readonly makeString: (value: string, target?: number) => number;
   readonly entries: (dictionary: number) => ReadonlyArray<readonly [number, number]>;
   readonly isKind: (self: number, className: string) => boolean;
+  readonly currentLoop: () => number;
+  readonly addLoopSource: (source: LoopSource) => void;
+  readonly blocks: () => DispatchService;
+  readonly threads?: ThreadService | undefined;
+  readonly hostGate: HostGate;
+  readonly threadId: () => number;
+  readonly onMainThread: () => boolean;
+  readonly responds: (self: number, selector: string) => boolean;
+  readonly callBlock: (block: number, args: number[]) => Promise<number>;
 }
 export interface FileObjects {
   /** The bytes of the file at an NSString path, or undefined when it does not exist. */

@@ -40,6 +40,7 @@ export const CORE_FOUNDATION_TYPES = [
   "CVPixelBufferPool",
   "CVOpenGLESTexture",
   "CVOpenGLESTextureCache",
+  "CFFileDescriptor",
 ] as const;
 export type CoreFoundationType = (typeof CORE_FOUNDATION_TYPES)[number];
 

@@ -8,7 +8,8 @@ import {memoryStorage} from '../memory-storage.mjs';
 
 const withFiles = (cpu, heap) => {
   const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {CFBundleIdentifier: 'com.test.fixture'}, has: () => false, entries: new Map()};
-  return {sys: {funcs: {...fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage()), ___error: () => errno}}};
+  const files = fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage());
+  return {sys: {funcs: {...files, ___error: () => errno}, protection: files.protection}};
 };
 const words = value => {const bits = doubleBits(value); return [Number(bits & 0xffffffffn), Number(bits >> 32n)];};
 const setup = async t => {

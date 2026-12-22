@@ -12,5 +12,7 @@ export function systemServices(options: ResolvedOptions): FileSystemServices {
       return sys().funcs;
     },
     setMetadata: (path, update) => sys().setMetadata(path, update),
+    protection: (path) => sys().protection(path),
+    device: (descriptor) => sys().device?.(descriptor),
   };
 }

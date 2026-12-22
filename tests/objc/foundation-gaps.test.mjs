@@ -104,7 +104,7 @@ test('a scanner locale supplies the decimal separator and is returned as set', a
 test('output streams collect into memory and into a fixed buffer', async t => {
   const {x, v} = await setup(t), data = x.heap.string('abcde');
   const memory = await x.send(x.cls('NSOutputStream'), 'outputStreamToMemory');
-  const key = await v.str('NSStreamDataWrittenToMemoryStreamKey');
+  const key = await v.str('kCFStreamPropertyDataWritten');
   assert.equal(await x.send(await x.send(memory, 'propertyForKey:', key), 'length'), 0);
   assert.equal(await x.send(memory, 'write:maxLength:', data, 5), -1);
   await x.send(memory, 'open');

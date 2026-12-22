@@ -97,7 +97,7 @@ test('key-value coding raises for undefined keys and bulk-reads and writes value
  const k=await setup(t),{x,state,str,same}=k;
  const object=await k.make(k.model);state.name=await str('v');
  const missing=await str('missing');
- await assert.rejects(()=>x.send(object,'valueForKey:',missing),/NSUndefinedKeyException.*valueForUndefinedKey:\].*key missing/s);
+ await assert.rejects(()=>x.send(object,'valueForKey:',missing),/NSUnknownKeyException.*valueForUndefinedKey:\].*key missing/s);
  const values=await x.send(object,'dictionaryWithValuesForKeys:',await x.send(x.cls('NSArray'),'arrayWithObject:',await str('name')));
  assert.equal(await same(await x.send(values,'objectForKey:',await str('name')),'v'),1);
  const incoming=await x.send(x.cls('NSDictionary'),'dictionaryWithObject:forKey:',await str('w'),await str('name'));

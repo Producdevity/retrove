@@ -90,30 +90,6 @@ export const CalendarIdentifier = {
   kCFISO8601Calendar: "iso8601",
 } as const;
 
-const LOCALE_KEYS = [
-  "Identifier",
-  "LanguageCode",
-  "CountryCode",
-  "ScriptCode",
-  "VariantCode",
-  "ExemplarCharacterSet",
-  "CalendarIdentifier",
-  "Calendar",
-  "CollationIdentifier",
-  "CollatorIdentifier",
-  "UsesMetricSystem",
-  "MeasurementSystem",
-  "DecimalSeparator",
-  "GroupingSeparator",
-  "CurrencySymbol",
-  "CurrencyCode",
-] as const;
-const LOCALE_DELIMITERS = [
-  "kCFLocaleQuotationBeginDelimiterKey",
-  "kCFLocaleQuotationEndDelimiterKey",
-  "kCFLocaleAlternateQuotationBeginDelimiterKey",
-  "kCFLocaleAlternateQuotationEndDelimiterKey",
-] as const;
 const NOTIFICATIONS = [
   "kCFLocaleCurrentLocaleDidChangeNotification",
   "kCFTimeZoneSystemTimeZoneDidChangeNotification",
@@ -125,12 +101,13 @@ export function formatterSymbols(): Record<string, string> {
   for (const value of [
     ...Object.values(DateFormatterKey),
     ...Object.values(NumberFormatterKey),
-    ...LOCALE_DELIMITERS,
     ...NOTIFICATIONS,
   ])
     symbols[`_${value}`] = value;
   for (const [name, value] of Object.entries(CalendarIdentifier)) symbols[`_${name}`] = value;
-  for (const key of LOCALE_KEYS) symbols[`_kCFLocale${key}`] = `kCFLocale${key}Key`;
-  for (const value of Object.values(LocaleKey)) symbols[`_${value}`] = value;
+  for (const [name, value] of Object.entries(LocaleKey)) {
+    symbols[`_kCFLocale${name}`] = value;
+    symbols[`_kCFLocale${name}Key`] = value;
+  }
   return symbols;
 }

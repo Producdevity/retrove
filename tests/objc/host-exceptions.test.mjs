@@ -31,7 +31,7 @@ test('key-value coding failures and ordered set misuse raise guest exceptions', 
   const {x, v, thrown, describe} = await thrower(t);
   const object = await x.send(await x.send(x.cls('NSObject'), 'alloc'), 'init');
   await x.send(object, 'valueForKey:', await v.str('missing'));
-  assert.equal((await describe())[0], 'NSUndefinedKeyException');
+  assert.equal((await describe())[0], 'NSUnknownKeyException');
   assert.match((await describe())[1], /not key value coding-compliant for the key missing/);
   const set = await x.send(x.cls('NSMutableOrderedSet'), 'orderedSetWithCapacity:', 0);
   await x.send(set, 'insertObject:atIndex:', await v.str('a'), 5);

@@ -1,9 +1,10 @@
-import { BLOCK_INVOKE_OFFSET, SUPPORTED_REQUEST_PROTOCOLS } from "../host/constants";
+import { BLOCK_INVOKE_OFFSET } from "../host/constants";
 import { pointer } from "../operations/host";
 import type { LoadResult } from "../host/install-responses";
 import type { FoundationContext } from "../host/types";
 import { NSURL_ERROR, ResponseDisposition, SessionClass, TaskState } from "./constants";
 import type { HostBlocks } from "./host-block";
+import type { TaskTransfers } from "./transfer";
 import type { Task } from "./types";
 
 const DELEGATE = {
@@ -29,7 +30,7 @@ export class TaskFlow {
   constructor(
     private readonly ctx: FoundationContext,
     private readonly blocks: HostBlocks,
-    private readonly load: (request: number) => Promise<LoadResult>,
+    private readonly transfers: TaskTransfers,
     private readonly onFinished: (task: Task) => Promise<void>,
   ) {}
 
@@ -39,24 +40,14 @@ export class TaskFlow {
     this.ctx.state.mainRequests.push(async () => {
       if (!task.started) {
         task.started = true;
-        task.loaded = await this.transfer(task);
+        await this.transfers.begin(task, (result) => {
+          task.loaded ??= result;
+          this.resumeLater(task);
+        });
+        return;
       }
       await this.proceed(task);
     });
-  }
-  private async transfer(task: Task): Promise<LoadResult> {
-    if (task.resume) return this.failed(task, NSURL_ERROR.CannotDecodeRawData, undefined);
-    const url = this.ctx.state.requests.get(task.current);
-    const target = url === undefined ? undefined : this.ctx.state.urls.get(url);
-    const supported = !!target && SUPPORTED_REQUEST_PROTOCOLS.includes(target.protocol);
-    if (!supported) return this.failed(task, NSURL_ERROR.UnsupportedURL, url);
-    if (task.kind === SessionClass.Upload) return this.failed(task, NSURL_ERROR.Offline, url);
-    const result = await this.load(task.current);
-    for (const key of ["data", "response", "error"] as const) {
-      const value = result[key];
-      if (value) task.owned.push(this.ctx.retain(value));
-    }
-    return result;
   }
   /** Takes the steps a loaded task still owes its delegate, unless it is suspended meanwhile. */
   private async proceed(task: Task): Promise<void> {
@@ -76,18 +67,17 @@ export class TaskFlow {
   private resumeLater(task: Task): void {
     this.ctx.state.mainRequests.push(() => this.proceed(task));
   }
-  private failed(task: Task, code: number, url: number | undefined): LoadResult {
-    const error = this.ctx.h.offlineError(code, url);
-    task.owned.push(error);
-    return { error };
-  }
   private cancelError(task: Task): number {
     return (
-      this.failed(task, NSURL_ERROR.Cancelled, this.ctx.state.requests.get(task.current)).error ?? 0
+      this.transfers.failed(task, NSURL_ERROR.Cancelled, this.ctx.state.requests.get(task.current))
+        .error ?? 0
     );
   }
   private plan(task: Task, result: LoadResult): Step[] {
-    if (result.error) return [this.completion(result.error)];
+    if (result.error)
+      return result.response && !task.handler && task.kind !== SessionClass.Download
+        ? [this.respond(result), this.receive(result), this.completion(result.error)]
+        : [this.completion(result.error)];
     if (task.handler) return [this.handlerCompletion(result)];
     if (task.kind === SessionClass.Download)
       return [this.progress(result), this.finished(result), this.completion(0)];
@@ -216,8 +206,11 @@ export class TaskFlow {
     task.cancelled = true;
     if (!task.started) {
       task.started = true;
-      task.loaded = {};
     }
-    this.resumeLater(task);
+    task.loaded ??= {};
+    this.ctx.state.mainRequests.push(async () => {
+      await this.transfers.stop(task);
+      await this.proceed(task);
+    });
   }
 }

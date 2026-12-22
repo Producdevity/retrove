@@ -15,13 +15,14 @@ import { TASK } from "./mach-imports";
 import { PAGE_BYTES } from "./darwin-memory";
 import { dynamicLoaderImports, type LoaderImage } from "./dynamic-loader";
 import { fileImports, type FileImports } from "./files";
-import type { BundleArchive, DiagnosticSink } from "./files/types";
+import type { BundleArchive, DescriptorDevice, DiagnosticSink } from "./files/types";
 import type { ScanFiles } from "./scan";
 import { guestZlibStreams, type HostGate } from "./guest-zlib";
 import { gzipImports } from "./gzip";
 import { zlibInfoImports } from "./zlib-info";
 import { LoopbackSocket } from "./loopback-network";
 import { networkImports, type DescriptorTable } from "./network";
+import { networkNameImports } from "./network-names";
 import { scanImports } from "./scan";
 import { virtualMemoryImports } from "./vm";
 import { allocationImports, byteImports, stringBlockImports } from "./system/memory-imports";
@@ -47,6 +48,8 @@ export interface SystemImports {
   readonly finalizers: Finalizer[];
   readonly symbols: SymbolResolver;
   readonly setMetadata: FileImports["setMetadata"];
+  readonly protection: FileImports["protection"];
+  readonly device: (descriptor: number) => DescriptorDevice | undefined;
   readonly closeFiles: FileImports["closeFiles"];
 }
 
@@ -63,6 +66,15 @@ function guestWord(
   return pointer;
 }
 
+function fileServices(files: FileImports) {
+  return {
+    setMetadata: (...args: Parameters<FileImports["setMetadata"]>) => files.setMetadata(...args),
+    protection: (path: string) => files.protection(path),
+    device: (descriptor: number) => files.descriptors.get(descriptor)?.device,
+    closeFiles: () => files.closeFiles(),
+  };
+}
+
 function socketTable(files: FileImports): DescriptorTable {
   return {
     get(fd) {
@@ -70,6 +82,7 @@ function socketTable(files: FileImports): DescriptorTable {
       if (!file) return undefined;
       return {
         ...(file.device instanceof LoopbackSocket ? { device: file.device } : {}),
+        ...(file.device ? { readiness: file.device } : {}),
         ...(file.nonblocking === undefined ? {} : { nonblocking: file.nonblocking }),
       };
     },
@@ -101,6 +114,27 @@ function scanFiles(cpu: GuestMemory, files: FileImports, data: Map<string, numbe
 function executableName(ipa: BundleArchive): string | undefined {
   const name = ipa.info?.CFBundleExecutable;
   return typeof name === "string" ? name : undefined;
+}
+
+/** Sockets and name lookups, which report resolver failures through the guest's h_errno. */
+function networkServices(
+  cpu: SystemCpu,
+  heap: Heap,
+  errno: number,
+  files: FileImports,
+  data: ReadonlyMap<string, number>,
+): Record<string, GuestImport> {
+  const hostError = data.get("_h_errno");
+  if (hostError === undefined) throw new Error("Missing guest data _h_errno");
+  return {
+    ...networkImports(cpu, heap, errno, socketTable(files), (code) => {
+      write32(cpu, hostError, code);
+    }),
+    ...networkNameImports(cpu, heap, {
+      hostError,
+      writeBytes: (fd, bytes) => files.writeBytes(fd, bytes),
+    }),
+  };
 }
 
 function installData(cpu: SystemCpu, heap: Heap, data: Map<string, number>): void {
@@ -190,7 +224,7 @@ export function systemImports(
     ...scanImports(cpu, heap, scanFiles(cpu, files, data)),
     ...backtraceImports(cpu, heap, errno, image, executableName(ipa)),
     ...dynamicLoaderImports(cpu, heap, callGuest, image, `/${ipa.executablePath ?? ""}`),
-    ...networkImports(cpu, heap, errno, socketTable(files)),
+    ...networkServices(cpu, heap, errno, files, data),
     ...calendarImports(cpu, heap, errno, threadID),
     ...allocationImports(cpu, heap),
     ...errorImports(cpu, heap, errno, files),
@@ -221,7 +255,6 @@ export function systemImports(
     funcs,
     finalizers,
     symbols,
-    setMetadata: (...args) => files.setMetadata(...args),
-    closeFiles: () => files.closeFiles(),
+    ...fileServices(files),
   };
 }

@@ -2,9 +2,11 @@ import { ExceptionName, GuestRaise } from "../exceptions";
 import { BLOCK_INVOKE_OFFSET } from "../host/constants";
 import type { LoadResult } from "../host/install-responses";
 import type { FoundationContext } from "../host/types";
+import type { Transfers } from "../url-protocol/transfers";
 import { TRANSFER_SIZE_UNKNOWN, TaskState, type TaskKind } from "./constants";
 import { HostBlocks, requireDispatch } from "./host-block";
 import { TaskFlow } from "./task-flow";
+import { TaskTransfers } from "./transfer";
 import type { SessionRecord, Task } from "./types";
 
 const DELEGATE_INVALID = "URLSession:didBecomeInvalidWithError:";
@@ -38,8 +40,11 @@ export class Sessions {
   constructor(
     private readonly ctx: FoundationContext,
     load: (request: number) => Promise<LoadResult>,
+    protocols: Transfers,
   ) {
-    this.flow = new TaskFlow(ctx, new HostBlocks(ctx), load, (task) => this.finished(task));
+    const blocks = new HostBlocks(ctx);
+    const transfers = new TaskTransfers(ctx, blocks, protocols, load);
+    this.flow = new TaskFlow(ctx, blocks, transfers, (task) => this.finished(task));
   }
 
   record(self: number): SessionRecord {

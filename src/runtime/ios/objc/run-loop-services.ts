@@ -24,6 +24,7 @@ import type { ObjcCore } from "./core";
 import { isKind, standardHost } from "./core";
 import type { DisplayLinks } from "./display-links";
 import type { FoundationFrameworks } from "./foundation-frameworks";
+import { installFileDescriptors } from "./file-descriptors";
 import { MAIN_THREAD } from "./object-ownership";
 import { pointerResult } from "./runtime-types";
 
@@ -118,10 +119,13 @@ function installSources(
       const thread = ownership.threadId(),
         delivered = await scheduler.pollThread(thread, mode);
       if (thread === MAIN_THREAD && UI_MODES.has(mode)) await pumpNestedUI();
-      return (await frameworks.foundation.pollConnections(loop, mode)) || delivered;
+      return (await frameworks.foundation.loopSources.pump(loop, mode)) || delivered;
     },
-    pending: (_, mode) => scheduler.hasThreadSource(ownership.threadId(), mode),
-    hasPort: (loop, mode) => frameworks.ports.hasPort(loop, mode),
+    pending: (loop, mode) =>
+      scheduler.hasThreadSource(ownership.threadId(), mode) ||
+      frameworks.foundation.loopSources.ready(loop, mode),
+    hasPort: (loop, mode) =>
+      frameworks.ports.hasPort(loop, mode) || frameworks.foundation.loopSources.waiting(loop, mode),
   }));
   const timers = new RunLoopTimerModes({
     commonModes,
@@ -267,6 +271,7 @@ export function installRunLoopServices(
     scheduler,
     pumpNestedUI,
   );
+  installFileDescriptors(core, frameworks, runLoopSources);
   const networkData = installNetwork(core, frameworks, runLoopSources);
   return {
     audioPlayers,

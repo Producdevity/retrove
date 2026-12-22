@@ -3,6 +3,7 @@ import { fileAttributes } from "../file-attribute-reader";
 import { ErrorDomain } from "../host/constants";
 import { stringLastPathComponent } from "../paths";
 import type { HostFiles } from "./host-files";
+import { itemValues } from "./url-item-values";
 import { TemporaryValues } from "./url-temporary-values";
 
 const URL_CLASS = "NSURL";
@@ -54,6 +55,7 @@ export function installUrlValues(files: HostFiles): void {
     const type = attributes["NSFileType"];
     const name = stringLastPathComponent(path);
     const known: Values = new Map<string, unknown>([
+      ...(await itemValues(files, path, stat)),
       [Key.Name, name],
       [Key.LocalizedName, name],
       [Key.IsDirectory, type === DIRECTORY_TYPE],

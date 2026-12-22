@@ -1,6 +1,6 @@
 import type { Heap, GuestMemory } from "../../../memory/guest-memory";
 import type { AtomicGuestMemory } from "../../../memory/guest-atomics";
-import type { GuestArguments } from "../../objc/host";
+import type { GuestArguments, GuestWords } from "../../objc/host";
 import type { BacktraceCpu } from "../backtrace";
 import type { MappedMemory } from "../darwin-memory";
 import type { ZlibCpu } from "../guest-zlib";
@@ -12,7 +12,15 @@ export interface SystemCpu
 export interface HostExit {
   exit: number;
 }
-export type SystemValue = number | bigint | HostWait | GuestJump | HostExit | undefined | void;
+export type SystemValue =
+  | number
+  | bigint
+  | HostWait
+  | GuestJump
+  | GuestWords
+  | HostExit
+  | undefined
+  | void;
 export type SystemImport = (a: GuestArguments) => SystemValue | Promise<SystemValue>;
 export type CallGuest = (target: number, args: number[]) => Promise<number>;
 export interface Finalizer {

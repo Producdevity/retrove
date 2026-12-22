@@ -1,5 +1,6 @@
 import { Argument } from "../../objc/host";
 import { writeArchiveFile } from "../archives/file-writer";
+import { protectWritten } from "../file-protection";
 import type { HostFiles } from "./host-files";
 
 const WRITE_UNKNOWN = 512;
@@ -48,7 +49,9 @@ export function installDataWrites(
     Number(await write(self, a(0))),
   );
   method("NSData", false, "writeToFile:options:error:", async (self, a) =>
-    (await write(self, a(0))) ? 1 : files.failure(a(Argument.Third)),
+    (await write(self, a(0))) && !(await protectWritten(files, a(0), a(Argument.Second)))
+      ? 1
+      : files.failure(a(Argument.Third)),
   );
   method("NSData", false, "writeToURL:atomically:", async (self, a) =>
     Number(
@@ -59,7 +62,9 @@ export function installDataWrites(
   );
   method("NSData", false, "writeToURL:options:error:", async (self, a) => {
     const isFile = Boolean(a(0)) && Boolean(await send(a(0), "isFileURL"));
-    if (isFile && (await write(self, await files.sendNumber(a(0), "path")))) return 1;
+    const path = isFile ? await files.sendNumber(a(0), "path") : 0;
+    if (path && (await write(self, path)))
+      return protectWritten(files, path, a(Argument.Second)).then((status) => Number(!status));
     if (isFile) return files.failure(a(Argument.Third));
     if (a(Argument.Third))
       host.write(a(Argument.Third), files.makeError(WRITE_UNKNOWN, ERROR_DOMAIN));

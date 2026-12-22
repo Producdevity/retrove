@@ -4,9 +4,12 @@ import { installDirectoryEnumerator } from "./directory-enumerator";
 import { ERROR_INSTANCE_BYTES, installErrors } from "./errors";
 import { installFileAttributeReader } from "./file-attribute-reader";
 import { installFileAttributes } from "./file-attributes";
+import { DEFAULT_PROTECTION } from "./file-protection";
 import { installDataURLReaders } from "./file-url-readers";
 import { archiveWriter, installDataReads, installDataWrites } from "./files/data-files";
 import { installFileHandles } from "./files/file-handles";
+import { installFileCoordinators } from "./files/file-coordinator-methods";
+import { installFileWrappers } from "./files/file-wrapper-methods";
 import { HostFiles } from "./files/host-files";
 import { installMoveAndLinks } from "./files/manager-links";
 import { installFileStreams } from "./files/streams";
@@ -59,6 +62,7 @@ function installAttributes(files: HostFiles): void {
     ...host,
     error: files.makeError,
     stat: (path) => files.status(path),
+    protection: async (path) => (await host.sys.protection(path)) ?? DEFAULT_PROTECTION,
   });
 }
 
@@ -132,6 +136,8 @@ export function fileManager(host: FileManagerHost): FileObjects {
   });
   const contents = installFileReaders(files);
   installItemMethods(files);
+  installFileWrappers(files);
+  installFileCoordinators(files);
   installMoveAndLinks(files);
   installManagerExtras(files);
   installManagerUrls(files);

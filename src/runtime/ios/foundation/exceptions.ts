@@ -36,7 +36,7 @@ export const ExceptionName = {
   FileHandleOperation: "NSFileHandleOperationException",
   InvalidArchiveOperation: "NSInvalidArchiveOperationException",
   InvalidUnarchiveOperation: "NSInvalidUnarchiveOperationException",
-  UndefinedKey: "NSUndefinedKeyException",
+  UndefinedKey: "NSUnknownKeyException",
   DecimalDivideByZero: "NSDecimalNumberDivideByZeroException",
   DecimalExactness: "NSDecimalNumberExactnessException",
   DecimalOverflow: "NSDecimalNumberOverflowException",
@@ -44,7 +44,10 @@ export const ExceptionName = {
 } as const;
 /** Exported NSString symbols for every exception name. */
 export const ExceptionSymbols: Readonly<Record<string, string>> = Object.fromEntries(
-  Object.values(ExceptionName).map((name) => [`_${name}`, name]),
+  Object.values(ExceptionName).map((name) => [
+    name === ExceptionName.UndefinedKey ? "_NSUndefinedKeyException" : `_${name}`,
+    name,
+  ]),
 );
 export interface ExceptionRaiser {
   send(self: number, selector: string, args: number[]): Promise<HostResult>;

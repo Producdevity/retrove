@@ -28,7 +28,7 @@ test('setValue:forKey: unboxes numbers for scalar setters and passes objects as 
   await x.send(car, 'setValue:forKeyPath:', name, await v.str('name'));
   assert.deepEqual(calls, [[Guest.Speed, floatBits(3)], [Guest.Name, name]]);
   await assert.rejects(async () => x.send(car, 'setValue:forKey:', name, await v.str('speed')), /NSInvalidArgumentException.*scalar key speed/);
-  await assert.rejects(async () => x.send(car, 'setValue:forKey:', name, await v.str('wheels')), /NSUndefinedKeyException/);
+  await assert.rejects(async () => x.send(car, 'setValue:forKey:', name, await v.str('wheels')), /NSUnknownKeyException/);
 });
 test('sets message every member and threads report an empty call stack', async t => {
   const {x, calls, car} = await guestClass(t);

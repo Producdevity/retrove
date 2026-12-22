@@ -35,6 +35,7 @@ test("a missing file returns nil and an NSPOSIXErrorDomain error", async () => {
     text: () => "/Documents/missing",
     write: (pointer, value) => void written.set(pointer, value),
     stat: () => Promise.resolve(NO_SUCH_FILE),
+    protection: () => Promise.resolve("NSFileProtectionNone"),
     property: () => 1,
     error: (code, domain) => (errors.push([code, domain]), 77),
     send: () => Promise.resolve(0),

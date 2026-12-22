@@ -4,6 +4,7 @@ import { ExceptionName } from "./exceptions";
 import { instanceObjectOffset, storeInstanceObject } from "../objc/outlets";
 import { readString } from "../../memory/guest-memory";
 import { installKeyValueDefaults } from "./key-value-errors";
+import { followKeyPath, installKeyValueOperators } from "./key-value-operators";
 import { installObjectCodingDefaults } from "./object-coding-defaults";
 import type { FoundationContext } from "./host/types";
 
@@ -127,16 +128,10 @@ export function installKeyValues(ctx: FoundationContext): void {
       return ctx.send(target, "setValue:forKey:", [value, ctx.string(path.slice(split + 1))]);
     return undefined;
   });
-  method("NSObject", false, "valueForKeyPath:", async (self, args) => {
-    let target = self;
-    for (const key of text(args(Argument.First)).split(".")) {
-      if (!target) return 0;
-      const value = await ctx.send(target, "valueForKey:", [ctx.string(key)]);
-      if (typeof value === "object") return value;
-      target = typeof value === "number" ? value : 0;
-    }
-    return target;
-  });
+  method("NSObject", false, "valueForKeyPath:", (self, args) =>
+    followKeyPath(ctx, self, text(args(Argument.First))),
+  );
+  installKeyValueOperators(ctx);
 }
 async function nullObject(ctx: FoundationContext): Promise<number> {
   const value = await ctx.send(ctx.h.classPointer("NSNull"), "null");

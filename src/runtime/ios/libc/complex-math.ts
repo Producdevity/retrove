@@ -7,13 +7,9 @@ const z = (re: number, im: number): Complex => ({ re, im });
 const HALF = 0.5;
 const TWO = 2;
 const ONE = z(1, 0);
-const I_UNIT = z(0, 1);
 
-const add = (x: Complex, y: Complex): Complex => z(x.re + y.re, x.im + y.im);
-const sub = (x: Complex, y: Complex): Complex => z(x.re - y.re, x.im - y.im);
 const mul = (x: Complex, y: Complex): Complex =>
   z(x.re * y.re - x.im * y.im, x.re * y.im + x.im * y.re);
-const times = (x: Complex, k: number): Complex => z(x.re * k, x.im * k);
 const sign = (n: number): number => (n < 0 || Object.is(n, -0) ? -1 : 1);
 const isInfinite = (x: Complex): boolean =>
   Math.abs(x.re) === Infinity || Math.abs(x.im) === Infinity;
@@ -26,8 +22,16 @@ export function cexp(x: Complex): Complex {
   if (x.im === 0) return z(scale, x.im);
   return z(scale * Math.cos(x.im), scale * Math.sin(x.im));
 }
-export const clog = (x: Complex): Complex =>
-  z(Math.log(Math.hypot(x.re, x.im)), Math.atan2(x.im, x.re));
+const NEAR_ONE = { Low: 0.5, High: 2 } as const;
+/** log |x|, through log1p near the unit circle where the logarithm would lose its digits. */
+function logMagnitude(x: Complex): number {
+  const magnitude = Math.hypot(x.re, x.im);
+  if (magnitude <= NEAR_ONE.Low || magnitude >= NEAR_ONE.High) return Math.log(magnitude);
+  const large = Math.max(Math.abs(x.re), Math.abs(x.im)),
+    small = Math.min(Math.abs(x.re), Math.abs(x.im));
+  return Math.log1p((large - 1) * (large + 1) + small * small) * HALF;
+}
+export const clog = (x: Complex): Complex => z(logMagnitude(x), Math.atan2(x.im, x.re));
 
 export function csqrt(x: Complex): Complex {
   if (x.re === 0 && x.im === 0) return z(0, x.im);
@@ -66,16 +70,38 @@ export function ctan(x: Complex): Complex {
   return z(rotated.im, -rotated.re);
 }
 
-export function casinh(x: Complex): Complex {
-  if (x.re < 0 || Object.is(x.re, -0)) return times(casinh(times(x, -1)), -1);
-  return clog(add(x, csqrt(add(mul(x, x), ONE))));
+const QUARTER = 0.25;
+/** 1 - x and 1 + x; written out so that a zero imaginary part keeps the side of its cut. */
+const below = (x: Complex): Complex => csqrt(z(1 - x.re, -x.im));
+const above = (x: Complex): Complex => csqrt(z(1 + x.re, x.im));
+
+// Kahan's forms, which stay accurate near zero and next to the branch cuts.
+export function casin(x: Complex): Complex {
+  const low = below(x),
+    high = above(x);
+  return z(
+    Math.atan2(x.re, low.re * high.re - low.im * high.im),
+    Math.asinh(low.re * high.im - low.im * high.re),
+  );
 }
-export const cacosh = (x: Complex): Complex =>
-  clog(add(x, mul(csqrt(add(x, ONE)), csqrt(sub(x, ONE)))));
-export const catanh = (x: Complex): Complex =>
-  times(sub(clog(add(ONE, x)), clog(sub(ONE, x))), HALF);
-const rotate = (x: Complex): Complex => mul(x, I_UNIT);
+export function cacos(x: Complex): Complex {
+  const low = below(x),
+    high = above(x);
+  return z(TWO * Math.atan2(low.re, high.re), Math.asinh(high.re * low.im - high.im * low.re));
+}
+export function cacosh(x: Complex): Complex {
+  const low = csqrt(z(x.re - 1, x.im)),
+    high = above(x);
+  return z(Math.asinh(low.re * high.re + low.im * high.im), TWO * Math.atan2(low.im, high.re));
+}
+export function catanh(x: Complex): Complex {
+  const distance = 1 - x.re;
+  return z(
+    Math.log1p((TWO * TWO * x.re) / (distance * distance + x.im * x.im)) * QUARTER,
+    Math.atan2(TWO * x.im, distance * (1 + x.re) - x.im * x.im) * HALF,
+  );
+}
+const rotate = (x: Complex): Complex => z(-x.im, x.re);
 const unrotate = (x: Complex): Complex => z(x.im, -x.re);
-export const casin = (x: Complex): Complex => unrotate(casinh(rotate(x)));
-export const cacos = (x: Complex): Complex => sub(z(Math.PI * HALF, 0), casin(x));
+export const casinh = (x: Complex): Complex => unrotate(casin(rotate(x)));
 export const catan = (x: Complex): Complex => unrotate(catanh(rotate(x)));

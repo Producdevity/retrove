@@ -24,11 +24,6 @@ export const SERVICE_SELF_NAMED = [
   "NSUndoManagerWillCloseUndoGroupNotification",
   "NSUndoManagerWillRedoChangeNotification",
   "NSUndoManagerWillUndoChangeNotification",
-  "NSIsNilTransformerName",
-  "NSIsNotNilTransformerName",
-  "NSNegateBooleanTransformerName",
-  "NSUnarchiveFromDataTransformerName",
-  "NSKeyedUnarchiveFromDataTransformerName",
 ] as const;
 /** Exported 64 bit integer constants. */
 export const LONG_CONSTANTS = new Map<string, bigint>([

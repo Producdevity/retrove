@@ -29,7 +29,8 @@ import { installByteCountFormatter } from "./byte-count-formatter";
 import { installUndoManager } from "./undo/bindings";
 import { installValueTransformers } from "./value-transformers";
 import { installNumberHosts } from "./host/install-numbers";
-import { createLoader, installConnections, installResponses } from "./host/install-responses";
+import { installConnections } from "./host/install-connections";
+import { createLoader, installResponses } from "./host/install-responses";
 import { installOperationService, installRequestObjects } from "./host/install-requests";
 import { installProcessInfo } from "./host/install-process-info";
 import { installServices } from "./host/install-services";
@@ -44,8 +45,10 @@ import {
   type FoundationContext,
   type FoundationParams,
 } from "./host/types";
+import { LoopSources } from "./loop-sources";
 import { installKeyValues } from "./key-values";
 import { installUrlComponents } from "./url-components/bindings";
+import { installURLProtocol } from "./url-protocol/bindings";
 import { installUrlSessions } from "./url-session/bindings";
 import { installCookies } from "./networking/cookies";
 import { installCredentials } from "./networking/credentials";
@@ -123,10 +126,10 @@ function installAll(ctx: FoundationContext) {
   installUuids(ctx);
   installWebViews(ctx);
   const operations = installOperationService(ctx);
-  installRequestObjects(ctx);
+  const transfers = installURLProtocol(ctx, installRequestObjects(ctx));
   installResponses(ctx);
-  const connections = installConnections(ctx, operations);
-  installUrlSessions(ctx, createLoader(ctx), () => operations.main());
+  const connections = installConnections(ctx, operations, transfers);
+  installUrlSessions(ctx, createLoader(ctx), () => operations.main(), transfers);
   installDevice(ctx);
   const { threadIdentity } = installThreads(ctx);
   installNotifications(ctx);
@@ -140,6 +143,8 @@ export function foundation(params: FoundationParams) {
   const ctx: FoundationContext = { ...base, h: createHelpers(base) };
   const { operations, connections, threadIdentity } = installAll(ctx);
   const { h, state } = ctx;
+  const loopSources = new LoopSources();
+  loopSources.add(connections);
   const dates = ctx.late.dates.get();
   return {
     threadIdentity,
@@ -162,12 +167,12 @@ export function foundation(params: FoundationParams) {
     associated: h.associated,
     newUUID: h.newUUID,
     uuidString: h.uuidString,
-    pollConnections: (loop: number, mode: string) => connections.pump(loop, mode),
+    loopSources,
     operationsChanged: (self: number) => operations.changed(self),
-    pending: () => state.mainRequests.length + connections.pending() + operations.pending(),
+    pending: () => state.mainRequests.length + loopSources.pending() + operations.pending(),
     async pollMain(): Promise<void> {
       await operations.pump(true);
-      await connections.pump(ctx.getRunLoop(1), RunLoopMode.Default);
+      await loopSources.pump(ctx.getRunLoop(1), RunLoopMode.Default);
       for (const request of state.mainRequests.splice(0)) await request();
     },
   };

@@ -18,6 +18,7 @@ import { stringTokenizerFunctions } from "./core-foundation/string-tokenizer-fun
 import { treeFunctions } from "./core-foundation/tree-functions";
 import { collectionFunctions } from "./core-foundation/collection-functions";
 import { Collections } from "./core-foundation/collections";
+import { dataFunctions } from "./core-foundation/data-functions";
 import { dataSymbols } from "./core-foundation/data-symbols";
 import { numberType, numberValue } from "./core-foundation/number-value";
 import { mutableStringFunctions } from "./core-foundation/mutable-strings";
@@ -27,6 +28,7 @@ import { characterSetFunctions } from "./core-foundation/character-set-functions
 import { percentFunctions } from "./core-foundation/percent";
 import { stringExtraFunctions } from "./core-foundation/string-extra-functions";
 import { stringEdits } from "./core-foundation/string-edits";
+import { stringTransforms } from "./core-foundation/string-transform-functions";
 import { stringQueries, stringSearches } from "./core-foundation/string-queries";
 import { stringFunctions } from "./core-foundation/strings";
 import { uuidFunctions } from "./core-foundation/uuid";
@@ -78,7 +80,9 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
       ...stringQueries(host, (pointer) => collections.array(pointer)),
       ...stringSearches(host),
       ...stringEdits(host),
+      ...stringTransforms(host),
       ...stringExtraFunctions(host, allocators.release),
+      ...dataFunctions(host, allocators.release),
       ...percentFunctions(host),
       ...uuidFunctions(host),
       ...propertyListFunctions(host),

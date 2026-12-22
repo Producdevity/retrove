@@ -1,3 +1,5 @@
+import { fixedDigits, significantDigits } from "./decimal-digits";
+
 const ZERO = 0n;
 const ONE = 1n;
 const HEX_RADIX = 16;
@@ -85,28 +87,40 @@ function hexFloat(raw: bigint, precision: number | undefined, alternate: boolean
   );
 }
 
+/** Digits as Darwin prints them: exact however large the value, with ties rounded to even. */
+function fixedText(n: number, places: number): string {
+  const { digits, point } = n ? fixedDigits(n, places) : { digits: "", point: -places };
+  const whole = Math.max(1, point);
+  const text = digits.padStart(digits.length + whole - point, "0").padEnd(whole + places, "0");
+  return text.slice(0, whole) + (places ? "." + text.slice(whole) : "");
+}
+const decimalExponent = (n: number, significant: number): number =>
+  n ? significantDigits(n, significant).point - 1 : 0;
+function exponentText(n: number, places: number): string {
+  const { digits, point } = n ? significantDigits(n, places + 1) : { digits: "0", point: 1 };
+  const text = digits.padEnd(places + 1, "0"),
+    exponent = point - 1,
+    power = String(Math.abs(exponent)).padStart(EXPONENT_DIGITS, "0");
+  return `${text.slice(0, 1)}${places ? "." + text.slice(1) : ""}e${exponent < 0 ? "-" : "+"}${power}`;
+}
+
 function decimalFloat(n: number, code: string, flags: string, precision: number | undefined) {
   const digits = precision ?? DEFAULT_PRECISION;
   let style = code,
     places = digits;
   if (code === "g") {
     const significant = Math.max(1, digits);
-    const exponent = Number(n.toExponential(significant - 1).split("e")[1]);
+    const exponent = decimalExponent(n, significant);
     style = exponent < SHORTEST_EXPONENT || exponent >= significant ? "e" : "f";
     places = style === "e" ? significant - 1 : Math.max(0, significant - exponent - 1);
   }
-  const text = style === "f" ? n.toFixed(places) : n.toExponential(places);
+  const text = style === "f" ? fixedText(n, places) : exponentText(n, places);
   const [first = "", power] = text.split("e");
   let mantissa = first;
   if (code === "g" && !flags.includes("#") && mantissa.includes("."))
     mantissa = mantissa.replace(/0+$/, "").replace(/\.$/, "");
   if (flags.includes("#") && !mantissa.includes(".")) mantissa += ".";
-  return (
-    mantissa +
-    (power === undefined
-      ? ""
-      : "e" + power.charAt(0) + power.slice(1).padStart(EXPONENT_DIGITS, "0"))
-  );
+  return mantissa + (power === undefined ? "" : "e" + power);
 }
 
 const scratch = new DataView(new ArrayBuffer(Float64Array.BYTES_PER_ELEMENT));

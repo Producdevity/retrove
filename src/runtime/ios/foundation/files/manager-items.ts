@@ -31,14 +31,13 @@ export function installItemMethods(files: HostFiles): void {
   method("NSFileManager", false, "contentsAtPath:", (_, a) =>
     send(files.className("NSData"), "dataWithContentsOfFile:", [a(0)]),
   );
-  method("NSFileManager", false, "createFileAtPath:contents:attributes:", async (_, a) => {
+  method("NSFileManager", false, "createFileAtPath:contents:attributes:", async (self, a) => {
     const data = a(1),
       descriptor = await files.invoke("_open", host.utf8(a(0)), FileOpen.WriteTruncate);
     if (descriptor < 0) return 0;
     try {
-      if (!data) return 1;
-      const size = host.read(data + DATA_LENGTH_OFFSET),
-        pointer = host.read(data + DATA_POINTER_OFFSET);
+      const size = data ? host.read(data + DATA_LENGTH_OFFSET) : 0,
+        pointer = data ? host.read(data + DATA_POINTER_OFFSET) : 0;
       for (let offset = 0; offset < size;) {
         const count = await files.invoke(
           "_write",
@@ -49,6 +48,8 @@ export function installItemMethods(files: HostFiles): void {
         if (count <= 0) return 0;
         offset += count;
       }
+      if (a(Argument.Third))
+        await send(self, "setAttributes:ofItemAtPath:error:", [a(Argument.Third), a(0), 0]);
       return 1;
     } finally {
       await files.invoke("_close", descriptor);

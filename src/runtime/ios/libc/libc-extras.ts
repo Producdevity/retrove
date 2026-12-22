@@ -6,6 +6,8 @@ import { multibyteImports } from "./multibyte";
 import { iconvImports } from "./iconv-imports";
 import { regexImports } from "./regex-imports";
 import { timeExtraImports } from "./time-extras";
+import { wideClassImports } from "./wide-classes";
+import { wideStringImports } from "./wide-strings";
 import { textImports } from "./string-text-imports";
 
 export interface ExtraServices {
@@ -24,6 +26,8 @@ export function extraLibcImports(
   return {
     ...textImports(cpu, heap),
     ...multibyteImports(cpu, errno),
+    ...wideStringImports(cpu, heap),
+    ...wideClassImports(cpu, errno),
     ...fnmatchImports(cpu),
     ...timeExtraImports(cpu, heap, services.data),
     ...regexImports(cpu),

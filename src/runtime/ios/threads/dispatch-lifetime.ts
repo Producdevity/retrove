@@ -22,6 +22,7 @@ export class DispatchLifetime {
     if (object.finalizer && object.context) await this.nested(object.finalizer, [object.context]);
     if (object instanceof DispatchQueue) await this.#disposeQueue(object);
     else if (object instanceof DispatchSource) await this.#disposeSource(object);
+    else await object.dispose?.();
   }
 
   /** The work, holding `queue` until it has run. */

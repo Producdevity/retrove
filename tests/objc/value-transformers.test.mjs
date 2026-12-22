@@ -13,15 +13,15 @@ async function setup(t) {
 
 test('standard transformers are registered under their exported names', async t => {
   const x = await setup(t);
-  const negate = await x.named('NSNegateBooleanTransformerName');
+  const negate = await x.named('NSNegateBoolean');
   assert.equal(await x.send(await x.send(negate, 'transformedValue:', await x.bool(1)), 'boolValue'), 0);
   assert.equal(await x.send(await x.send(negate, 'reverseTransformedValue:', await x.bool(0)), 'boolValue'), 1);
   assert.equal(await x.send(negate, 'transformedValue:', 0), 0);
-  const isNil = await x.named('NSIsNilTransformerName'), isNotNil = await x.named('NSIsNotNilTransformerName');
+  const isNil = await x.named('NSIsNil'), isNotNil = await x.named('NSIsNotNil');
   assert.equal(await x.send(await x.send(isNil, 'transformedValue:', 0), 'boolValue'), 1);
   assert.equal(await x.send(await x.send(isNil, 'transformedValue:', await x.str('x')), 'boolValue'), 0);
   assert.equal(await x.send(await x.send(isNotNil, 'transformedValue:', await x.str('x')), 'boolValue'), 1);
-  assert.equal(await x.send(await x.named('NSIsNilTransformerName'), 'isEqual:', isNil), 1);
+  assert.equal(await x.send(await x.named('NSIsNil'), 'isEqual:', isNil), 1);
   await assert.rejects(x.send(isNil, 'reverseTransformedValue:', 0), /Reverse transformation/);
   assert.equal(await x.send(await x.send(isNil, 'class'), 'allowsReverseTransformation'), 0);
   assert.equal(await x.send(await x.send(negate, 'class'), 'transformedValueClass'), x.cls('NSNumber'));
@@ -29,7 +29,7 @@ test('standard transformers are registered under their exported names', async t 
 
 test('keyed unarchive transformer round-trips objects through NSData', async t => {
   const x = await setup(t);
-  const keyed = await x.named('NSKeyedUnarchiveFromDataTransformerName');
+  const keyed = await x.named('NSKeyedUnarchiveFromData');
   const data = await x.send(keyed, 'reverseTransformedValue:', await x.str('payload'));
   assert.equal(await x.send(data, 'isKindOfClass:', x.cls('NSData')), 1);
   assert.equal(await x.text(await x.send(keyed, 'transformedValue:', data)), 'payload');

@@ -2,9 +2,11 @@ import type { Heap } from "../../../memory/guest-memory";
 import { besselImports } from "../bessel-imports";
 import { complexImports } from "../complex-imports";
 import { listImports } from "../list-imports";
+import { numberTextImports } from "../number-text";
 import { machImports } from "../mach-imports";
 import { sortImports } from "../sort-imports";
 import { treeImports } from "../tree-imports";
+import { accountImports } from "./account-imports";
 import { identityImports } from "./identity-imports";
 import { mallocImports } from "./malloc-zones";
 import { memoryProtectionImports, type ProtectableMemory } from "./memory-protection";
@@ -36,6 +38,8 @@ export function posixImports(services: PosixServices): Record<string, SystemImpo
       programName: services.programName,
       residentBytes: () => cpu.mappedBytes,
     }),
+    ...accountImports(cpu, heap, errno),
+    ...numberTextImports(cpu, heap),
     ...spawnImports(cpu, errno),
     ...memoryProtectionImports(cpu, errno),
     ...mallocImports(cpu, heap),

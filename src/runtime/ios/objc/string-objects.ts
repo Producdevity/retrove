@@ -12,6 +12,11 @@ const UTF16_UNIT_BYTES = 2;
 const encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder();
 
+/** Access to the characters of a mutable string object. */
+export interface LinkedText {
+  readonly set: (string: number, text: string) => void;
+  readonly follow: (string: number, changed: ((text: string) => void) | undefined) => void;
+}
 export interface StringObjects {
   /** Stores text in an owned NSString, a new one unless `self` is given. */
   readonly makeString: (text: string, self?: number) => number;
@@ -19,6 +24,8 @@ export interface StringObjects {
   readonly text: (self: number) => string;
   /** An autoreleased NSString. */
   readonly string: (text: string) => number;
+  /** Mutable strings whose new texts are reported while they are followed. */
+  readonly linked: LinkedText;
   /** A NUL-terminated UTF-8 copy that lives as long as the string. */
   readonly utf8: (self: number) => number;
 }
@@ -30,6 +37,7 @@ export function stringObjects(
 ): StringObjects {
   const { read, write } = memory;
   const utf8Cache = new Map<number, number>();
+  const followers = new Map<number, (text: string) => void>();
   const stringClass = () => registry.names.get("NSString") ?? 0;
   const storage = (self: number, message: string) => {
     const object = ownership.owned.get(self);
@@ -46,6 +54,7 @@ export function stringObjects(
     write(self + StringField.Flags, StringFlags.UTF8);
     write(self + StringField.Data, data);
     write(self + StringField.Length, bytes.length);
+    followers.get(self)?.(value);
     return self;
   }
   function text(self: number): string {
@@ -74,6 +83,7 @@ export function stringObjects(
     write(self + StringField.Flags, StringFlags.UTF16);
     write(self + StringField.Data, data);
     write(self + StringField.Length, bytes.length / UTF16_UNIT_BYTES);
+    followers.get(self)?.(text(self));
     return self;
   }
   function utf8(self: number): number {
@@ -87,6 +97,15 @@ export function stringObjects(
     makeUTF16,
     text,
     string: (value) => ownership.autorelease(makeString(value)),
+    linked: {
+      set: (self, value) => {
+        makeString(value, self);
+      },
+      follow: (self, changed) => {
+        if (changed) followers.set(self, changed);
+        else followers.delete(self);
+      },
+    },
     utf8,
   };
 }

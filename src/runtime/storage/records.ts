@@ -16,6 +16,8 @@ export interface PathEntry {
   dir?: boolean;
   inode?: number;
   permissions?: number;
+  /** The iOS data protection class asked for, kept so that it reads back. */
+  protection?: string;
 }
 export interface Inode {
   dir?: boolean;
@@ -23,6 +25,8 @@ export interface Inode {
   refs: number;
   size?: number;
   permissions?: number;
+  /** The iOS data protection class asked for, kept so that it reads back. */
+  protection?: string;
   created?: number;
   modified?: number;
 }
@@ -45,6 +49,10 @@ export function chunkKey(value: unknown): ChunkKey {
     throw new Error("Invalid save chunk key.");
   return [inodeKey(value[0]), nonnegativeInteger(value[1], "chunk index")];
 }
+function protection(value: unknown): string {
+  if (typeof value !== "string") throw new Error("Invalid guest file protection class.");
+  return value;
+}
 const MAX_TIMESTAMP = 8_640_000_000_000_000;
 function timestamp(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) > MAX_TIMESTAMP)
@@ -63,6 +71,7 @@ export function pathEntry(value: unknown): PathEntry {
   if (!entry.dir && entry.inode === undefined) throw new Error("Guest file has no inode.");
   if (value.permissions !== undefined)
     entry.permissions = nonnegativeInteger(value.permissions, "file permissions");
+  if (value.protection !== undefined) entry.protection = protection(value.protection);
   for (const field of ["created", "modified"] as const)
     if (value[field] !== undefined) entry[field] = timestamp(value[field]);
   return entry;
@@ -80,6 +89,7 @@ export function inode(value: unknown): Inode {
   }
   for (const field of ["size", "permissions"] as const)
     if (value[field] !== undefined) entry[field] = nonnegativeInteger(value[field], field);
+  if (value.protection !== undefined) entry.protection = protection(value.protection);
   if (!entry.dir && entry.size === undefined) throw new Error("Guest file inode has no size.");
   for (const field of ["created", "modified"] as const)
     if (value[field] !== undefined) entry[field] = timestamp(value[field]);
