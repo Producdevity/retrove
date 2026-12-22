@@ -49,7 +49,8 @@ const HINTS = {
   adts: tag("adts"),
   layers: [tag("MPG1"), tag("MPG2"), tag("MPG3")],
 } as const;
-const ID3 = { Name: "ID3", HeaderBytes: 10, SizeAt: 6, FooterFlag: 0x10, FlagsAt: 5 } as const;
+export const ID3_HEADER_BYTES = 10;
+const ID3 = { Name: "ID3", SizeAt: 6, FooterFlag: 0x10, FlagsAt: 5 } as const;
 const SYNCHSAFE_BASE = 128;
 const SIZE_BYTES = 4;
 const LAYER_DIGIT_BASE = tag(".mp1");
@@ -91,13 +92,13 @@ async function containerInfo(bytes: Uint8Array, container: Container): Promise<S
 }
 
 /** Bytes of the ID3v2 tag at the start of the stream, or 0. */
-function id3Bytes(bytes: Uint8Array): number {
+export function id3Bytes(bytes: Uint8Array): number {
   if (String.fromCharCode(...bytes.subarray(0, ID3.Name.length)) !== ID3.Name) return 0;
   let size = 0;
   for (let index = 0; index < SIZE_BYTES; index++)
     size = size * SYNCHSAFE_BASE + ((bytes[ID3.SizeAt + index] ?? 0) % SYNCHSAFE_BASE);
-  const footer = (bytes[ID3.FlagsAt] ?? 0) & ID3.FooterFlag ? ID3.HeaderBytes : 0;
-  return ID3.HeaderBytes + size + footer;
+  const footer = (bytes[ID3.FlagsAt] ?? 0) & ID3.FooterFlag ? ID3_HEADER_BYTES : 0;
+  return ID3_HEADER_BYTES + size + footer;
 }
 
 /**

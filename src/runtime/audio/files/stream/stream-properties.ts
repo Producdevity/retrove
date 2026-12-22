@@ -37,7 +37,7 @@ const At = { First: 0, Packet: 8, Offset: 16, Flags: 20 } as const;
 /** kBytePacketTranslationFlag_IsEstimate. */
 const ESTIMATE = 1;
 const LAYOUT_TAG_AT = 40;
-const FORMAT_ITEM_BYTES = 44;
+export const FORMAT_ITEM_BYTES = 44;
 /** kAudioChannelLayoutTag_Mono and _Stereo; other channel counts have several layouts. */
 const LayoutTag = { Mono: 0x640001, Stereo: 0x650002 } as const;
 const LAYOUT_TAGS: readonly number[] = [0, LayoutTag.Mono, LayoutTag.Stereo];

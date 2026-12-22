@@ -1,0 +1,10 @@
+[
+  { "id": "ima4", "frames": 64, "bytes": 34, "bits": 0 },
+  { "id": "ulaw", "frames": 1, "bytes": 1, "bits": 8 },
+  { "id": "alaw", "frames": 1, "bytes": 1, "bits": 8 },
+  { "id": "aac ", "frames": 1024, "bytes": 0, "bits": 0 },
+  { "id": ".mp1", "frames": 384, "bytes": 0, "bits": 0 },
+  { "id": ".mp2", "frames": 1152, "bytes": 0, "bits": 0 },
+  { "id": ".mp3", "frames": 1152, "bytes": 0, "bits": 0 },
+  { "id": "alac", "frames": 4096, "bytes": 0, "bits": 0 }
+]

@@ -1,4 +1,5 @@
 import { audioConverters } from "../../audio/converter/imports";
+import { audioFormatImports } from "../../audio/format/imports";
 import { audioFileStreams } from "../../audio/files/stream/imports";
 import { audioFiles } from "../../audio/files/audio-file";
 import { extendedAudioFiles } from "../../audio/files/extended-file";
@@ -138,7 +139,10 @@ export function frameworkLayer(
   const fileAudio = audioFiles(cpu, heap, nested, io),
     extendedAudio = extendedAudioFiles(cpu, io);
   const converters = audioConverters(cpu, heap, nested),
-    audioStreams = audioFileStreams(cpu, heap, nested);
+    audioStreams = {
+      ...audioFileStreams(cpu, heap, nested),
+      ...audioFormatImports(cpu),
+    };
   const close: unknown = Object.getOwnPropertyDescriptor(fileAudio, "close")?.value;
   resources.closeAudioFiles = async () => {
     await extendedAudio.close();
