@@ -110,8 +110,16 @@ const Word = {
 const CHANNEL_WORDS = 12;
 /** How long a request may wait untaken before the worker preempts the main thread again. */
 const UNTAKEN_WAIT_MS = 2;
-const Statistic = { Calls: 0, TotalMs: 1, MaxMs: 2, ExecuteMs: 3, LocalCalls: 4 } as const;
-const STATISTICS = 5;
+const Statistic = {
+  Calls: 0,
+  TotalMs: 1,
+  MaxMs: 2,
+  ExecuteMs: 3,
+  LocalCalls: 4,
+  CodeWaitMs: 5,
+  MaxCodeWaitMs: 6,
+} as const;
+const STATISTICS = 7;
 
 export interface ChannelRequest {
   readonly kind: RequestKind;
@@ -129,6 +137,9 @@ export interface HostCallStatistics {
   readonly executeMs: number;
   /** Imports the worker answered itself, in place. */
   readonly localCalls: number;
+  /** Worker milliseconds from asking the main thread for code to receiving it. */
+  readonly codeWaitMs: number;
+  readonly maxCodeWaitMs: number;
 }
 
 /**
@@ -200,6 +211,15 @@ export class ThreadChannel {
     this.#statistics[Statistic.ExecuteMs] =
       (this.#statistics[Statistic.ExecuteMs] ?? 0) + milliseconds;
   }
+  /** Worker side: records how long one code request took to answer. */
+  waitedForCode(milliseconds: number): void {
+    const statistics = this.#statistics;
+    statistics[Statistic.CodeWaitMs] = (statistics[Statistic.CodeWaitMs] ?? 0) + milliseconds;
+    statistics[Statistic.MaxCodeWaitMs] = Math.max(
+      statistics[Statistic.MaxCodeWaitMs] ?? 0,
+      milliseconds,
+    );
+  }
   /** Worker side: counts an import answered on the worker. */
   local(): void {
     this.#statistics[Statistic.LocalCalls] = (this.#statistics[Statistic.LocalCalls] ?? 0) + 1;
@@ -212,6 +232,8 @@ export class ThreadChannel {
       maxMs: statistics[Statistic.MaxMs] ?? 0,
       executeMs: statistics[Statistic.ExecuteMs] ?? 0,
       localCalls: statistics[Statistic.LocalCalls] ?? 0,
+      codeWaitMs: statistics[Statistic.CodeWaitMs] ?? 0,
+      maxCodeWaitMs: statistics[Statistic.MaxCodeWaitMs] ?? 0,
     };
   }
   /** Main side: the waiting request, now marked taken, or undefined. */

@@ -1,9 +1,8 @@
 import { graphicsService } from "../../graphics/remote/graphics-service";
-import type { FromGraphics } from "../../graphics/remote/protocol";
 import { serveExecution } from "./execution-core";
-import type { FailedMessage, WakeMessage, WorkerPort } from "./protocol";
+import type { WorkerPort } from "./protocol";
 
-declare function postMessage(message: FailedMessage | WakeMessage | FromGraphics): void;
+declare function postMessage(message: Parameters<WorkerPort["post"]>[0]): void;
 
 const port: WorkerPort = {
   post: (message) => {

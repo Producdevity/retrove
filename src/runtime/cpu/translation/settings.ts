@@ -78,3 +78,15 @@ export function workerThreadsEnabled(): boolean {
     return false;
   }
 }
+const WORKER_TRANSLATION_KEY = "retrove.workerTranslation";
+/**
+ * Execution workers translate and compile the code they ask for, in parallel, unless a tester keeps
+ * that on the main thread (`retrove.workerTranslation=off`).
+ */
+export function workerTranslationEnabled(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(WORKER_TRANSLATION_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}

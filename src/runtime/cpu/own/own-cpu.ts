@@ -5,7 +5,8 @@ import { runTranslated } from "../translation/runner";
 import { arenaReservation } from "../translation/guest-pages";
 import type { StateLayout } from "../translation/layout";
 import { sharedMemoryEnabled, workerThreadsEnabled } from "../translation/settings";
-import { TranslatedTier } from "../translation/tier";
+import { TranslatedTier, type PlannedCode } from "../translation/tier";
+import type { ForeignModule } from "../translation/module-installer";
 import type { TranslationProfile } from "../translation/translation-profile";
 import { ArenaHeap, crossOriginIsolation } from "./arena-heap";
 import { GuestState, type SavedState } from "./guest-state";
@@ -261,6 +262,16 @@ export class OwnCpu implements WorkerCpu {
     const entry = this.tier.entry(pc);
     if (!entry) throw new GuestCodeError(pc);
     return entry - 1;
+  }
+  /** The job for a worker to translate the code at `pc` itself; undefined when `prepareCode` must. */
+  planCode(pc: number): PlannedCode | undefined {
+    if (this.tier.pages.word(pc & ~(FETCH_BYTES - 1)) === undefined) return undefined;
+    return this.tier.planCode(pc);
+  }
+  /** Installs the module a worker compiled for `planned`; its table slot, or undefined when stale. */
+  adoptCode(planned: PlannedCode, foreign: ForeignModule): number | undefined {
+    const entry = this.tier.adopt(planned, foreign) ? this.tier.entry(planned.pc) : 0;
+    return entry ? entry - 1 : undefined;
   }
   adoptThread(base: number, pc: number): void {
     this.#state.adopt(base, pc);

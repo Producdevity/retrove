@@ -1,5 +1,6 @@
 import type { StateLayout } from "../translation/layout";
 import type { CompiledModule } from "../translation/tier-options";
+import type { TranslatedMessage, TranslateMessage } from "./worker-translation";
 import type {
   FromGraphics,
   GraphicsGates,
@@ -68,12 +69,15 @@ export interface WakeMessage {
 
 /** The worker's end of its message port. */
 export interface WorkerPort {
-  post(message: FailedMessage | WakeMessage | FromGraphics): void;
+  post(message: FailedMessage | WakeMessage | TranslatedMessage | FromGraphics): void;
   listen(handler: (message: unknown) => void): void;
 }
 /** The main thread's handle on an execution worker. */
 export interface ExecutionPort {
-  post(message: ToWorker | GraphicsStartPost | GraphicsGates, transfer?: Transferable[]): void;
+  post(
+    message: ToWorker | TranslateMessage | GraphicsStartPost | GraphicsGates,
+    transfer?: Transferable[],
+  ): void;
   listen(handler: (message: unknown) => void): void;
   terminate(): void;
 }

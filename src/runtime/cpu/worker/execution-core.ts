@@ -21,6 +21,9 @@ import { HostCalls } from "../translation/host-calls";
 import { Preemption } from "./preemption";
 import { GuestView } from "../../graphics/remote/guest-view";
 import { runWorkerSlice } from "./worker-runner";
+import { nextTask } from "./next-task";
+import { isTranslateMessage, translateOnWorker } from "./worker-translation";
+import type { TranslationJob } from "../translation/translation-job";
 import type { CallingThread } from "../../graphics/remote/graphics-server";
 import type { WorkerGraphics } from "../../graphics/remote/graphics-owner";
 
@@ -58,17 +61,6 @@ function gateImports(
   return gates;
 }
 
-/** Lets the worker's event loop run once: OffscreenCanvas frames show and async work finishes. */
-function nextTask(): Promise<void> {
-  return new Promise((resolve) => {
-    const channel = new MessageChannel();
-    channel.port1.onmessage = () => {
-      channel.port1.close();
-      resolve();
-    };
-    channel.port2.postMessage(undefined);
-  });
-}
 /**
  * Table slots kept beyond the main table's length. The main thread can install modules while this
  * worker runs a slice, and translated code may already reach their slots through the shared index;
@@ -132,6 +124,12 @@ export class ExecutionThread {
     this.#codeWaiter = undefined;
     waiter?.(message);
   }
+  /** Translates code this thread asked for, as the main thread planned it, and sends the module back. */
+  translate(job: TranslationJob, port: WorkerPort): void {
+    port.post(translateOnWorker(job, (address) => this.#guest.read32(address)));
+    this.#control.ring();
+    this.#channel.preempt?.();
+  }
   #trapped(pc: number): boolean {
     const address = (pc & ~THUMB_BIT) >>> 0;
     return this.#traps.some((trap) => address >= trap.first && address <= trap.last);
@@ -143,8 +141,10 @@ export class ExecutionThread {
     const reply = new Promise<CodeMessage>((resolve) => {
       this.#codeWaiter = resolve;
     });
+    const started = performance.now();
     this.#channel.post(this.#request(RequestKind.Code, pc, tries, missing));
     await reply;
+    this.#channel.waitedForCode(performance.now() - started);
   }
   /** Whether this worker has an instance of the main thread's translation at `pc`. */
   #ready(pc: number): boolean {
@@ -272,6 +272,10 @@ export class ExecutionThread {
 export function serveExecution(port: WorkerPort, graphics?: GraphicsService): void {
   let thread: ExecutionThread | undefined;
   port.listen((message) => {
+    if (isTranslateMessage(message)) {
+      thread?.translate(message.job, port);
+      return;
+    }
     if (graphics?.receive(message) || !isToWorker(message)) return;
     if (message.type === ExecutionMessage.Code) {
       thread?.receive(message);

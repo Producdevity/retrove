@@ -14,6 +14,8 @@ import {
   type TrapRange,
 } from "./protocol";
 import { RemoteThread, type WorkerCpu } from "./remote-thread";
+import { isTranslatedMessage } from "./worker-translation";
+import { workerTranslationEnabled } from "../translation/settings";
 import {
   addThread,
   emptyTotals,
@@ -91,6 +93,7 @@ export class WorkerThreads {
   localGates: () => readonly (readonly [number, string])[] = () => [];
   /** The guest heap that worker threads' heap caches draw on; without it they forward allocations. */
   heap: CacheHeap | undefined;
+  readonly #translates = workerTranslationEnabled();
   constructor(
     private readonly cpu: WorkerCpu & { readonly traps: readonly TrapRange[] },
     private readonly registry: ModuleRegistry,
@@ -132,6 +135,7 @@ export class WorkerThreads {
       base,
       () => this.#release(index),
       () => this.graphicsState?.(),
+      this.#translates,
     );
     worker.thread = thread;
     worker.reserve = this.heap && new HeapReserve(this.heap);
@@ -197,6 +201,13 @@ export class WorkerThreads {
         for (const woken of this.#wakers) woken();
         return;
       }
+      if (isTranslatedMessage(message)) {
+        worker.thread?.listen(message);
+        // Services that saw the worker's ring before this message arrived look again.
+        this.registry.control.ring();
+        for (const woken of this.#wakers) woken();
+        return;
+      }
       if (isFailedMessage(message)) worker.thread?.listen(message);
       for (const listener of worker.listeners) listener(message);
     });
@@ -228,6 +239,10 @@ export class WorkerThreads {
     worker.reserve?.reclaim();
     worker.thread = undefined;
     worker.reserve = undefined;
+  }
+  /** Whether a worker is translating code whose module has not reached the main thread yet. */
+  get translating(): boolean {
+    return this.#workers.some((worker) => worker?.thread?.translating);
   }
   /** Whether a worker posted a request since `acknowledge`. */
   pending(): boolean {

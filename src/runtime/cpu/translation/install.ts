@@ -93,7 +93,7 @@ export function setExport(
 export function reserveTranslation(
   table: WebAssembly.Table,
   heap: Uint8Array,
-  translation: Translation,
+  translation: Pick<Translation, "functions">,
   labels: number,
   fill?: WebAssembly.ExportValue,
 ): number[] {
