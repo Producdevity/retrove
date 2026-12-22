@@ -1,6 +1,7 @@
 import { expect, test } from "vite-plus/test";
 import { floatBits, floatFromBits } from "../abi/scalars";
 import { Gravity } from "./constants";
+import { movieFile } from "./mp4-fixture";
 import { videoRect } from "./gravity";
 import { setup } from "./test-host";
 import type { Harness } from "./test-host";
@@ -98,4 +99,24 @@ test("deallocating the layer releases its player and runs the CALayer dealloc", 
   await x.call(pointer, "dealloc");
   expect(x.released).toContain(player);
   expect(x.deallocated).toEqual([["CALayer", pointer]]);
+});
+
+test("a movie whose frames are wider than its file is cut for every gravity", async () => {
+  const x = setup({ width: 1280, height: 720, seconds: 10 });
+  for (const path of x.files.keys()) x.files.set(path, movieFile(false, [1279, 720]));
+  const { player, pointer } = await layer(x);
+  await x.settle();
+  for (const gravity of Object.values(Gravity)) {
+    await x.call(pointer, "setVideoGravity:", x.string(gravity));
+    expect(x.videos[0]?.style.viewBox).toBe("inset(0px 2px 0px 0px)");
+  }
+  const size = async (self: number, selector: string) =>
+    (await x.read(self, selector, 2)).map(floatFromBits);
+  const item = Number(await x.call(player, "currentItem"));
+  expect(await size(item, "presentationSize")).toEqual([1279, 720]);
+  expect(await size(Number(await x.call(item, "asset")), "naturalSize")).toEqual([1279, 720]);
+  await x.call(pointer, "setVideoGravity:", x.string(Gravity.ResizeAspect));
+  x.bounds.set(pointer, [0, 0, 2558, 1440].map(floatBits));
+  const rect = (await x.read(pointer, "videoRect", 4)).map(floatFromBits);
+  expect(rect).toEqual([0, 0, 2558, 1440]);
 });

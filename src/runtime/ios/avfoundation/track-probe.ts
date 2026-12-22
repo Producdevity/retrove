@@ -111,9 +111,9 @@ function parseTransform(view: DataView, at: number): TrackTransform {
   return empty ? IDENTITY_TRANSFORM : transform;
 }
 
-function parseHeader(
+export function parseHeader(
   view: DataView,
-  box: Box,
+  box: Pick<Box, "start" | "end">,
 ): Pick<TrackInfo, "id" | "enabled" | "width" | "height" | "transform"> {
   const layout = TKHD[view.getUint8(box.start) === 1 ? 1 : 0];
   const flags = view.getUint32(box.start) & Offset.FlagsMask;

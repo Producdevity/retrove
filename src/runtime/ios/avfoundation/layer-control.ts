@@ -36,8 +36,7 @@ export class LayerControl {
   /** Applies the gravity to the element and publishes readyForDisplay when it changed. */
   refresh(self: number): void {
     const layer = this.state(self);
-    const surface = this.media(self)?.surface;
-    if (surface) surface.style.objectFit = GRAVITY_FIT[layer.gravity] ?? "";
+    this.media(self)?.show(GRAVITY_FIT[layer.gravity] ?? "");
     if (this.ready(self) === layer.ready) return;
     this.host.later(async () => {
       if (this.registry.layers.get(self) !== layer || this.ready(self) === layer.ready) return;

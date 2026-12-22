@@ -7,6 +7,7 @@ export type MovieStructure = ((self: number, args: GuestArguments, destination: 
 };
 import { MovieLoading } from "./movie-loading";
 import type { MoviePlayback } from "./movie-playback";
+import type { ShownPicture } from "./shown-picture";
 import type { VideoArchive } from "./video-source";
 
 export const MovieControl = { Hidden: 2, StyleFullscreen: 2 } as const;
@@ -67,6 +68,8 @@ export interface PlayerState {
   playback: MoviePlayback | null;
   video: HTMLVideoElement | null;
   blobURL: string | null;
+  /** The picture of the opened movie in its element. */
+  picture: ShownPicture | undefined;
   reason: number | undefined;
   reported: boolean;
   wantsPlay: boolean;
@@ -107,6 +110,7 @@ export function newPlayer(host: MovieHost): PlayerState {
     playback: null,
     video: null,
     blobURL: null,
+    picture: undefined,
     reason: undefined,
     reported: false,
     wantsPlay: false,
@@ -138,6 +142,7 @@ export function resetPlayer(player: PlayerState): void {
   if (player.blobURL) URL.revokeObjectURL(player.blobURL);
   player.video = null;
   player.blobURL = null;
+  player.picture = undefined;
   player.reason = undefined;
   player.reported = false;
   player.wantsPlay = false;

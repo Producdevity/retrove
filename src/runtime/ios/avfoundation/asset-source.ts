@@ -1,5 +1,7 @@
 import { readVideoBlob } from "../media/video-source";
 import type { VideoArchive } from "../media/video-source";
+import { readPicture, type MoviePicture } from "../media/movie-picture";
+import { pictureSize } from "../media/shown-picture";
 import { AvError, KeyStatus, MediaType } from "./constants";
 import { MediaFailure } from "./element";
 import type { VideoNode } from "./element";
@@ -31,6 +33,7 @@ export class AssetSource {
   #location: Promise<AssetLocation> | undefined;
   #blob: Promise<Blob | undefined> | undefined;
   #href: Promise<string> | undefined;
+  #picture: Promise<MoviePicture | undefined> | undefined;
   #info: Promise<AssetInfo> | undefined;
   #objectURL: string | undefined;
 
@@ -49,6 +52,15 @@ export class AssetSource {
   href(): Promise<string> {
     this.#href ??= this.#resolve();
     return this.#href;
+  }
+
+  /** What a file in the bundle says about its picture. */
+  picture(): Promise<MoviePicture | undefined> {
+    this.#picture ??= this.#bundleBlob().then(
+      (blob) => blob && readPicture(blob),
+      () => undefined,
+    );
+    return this.#picture;
   }
 
   /** Loads and decodes the metadata once; later calls share the outcome. */
@@ -111,7 +123,7 @@ export class AssetSource {
       await loaded;
       const blob = await this.#bundleBlob();
       const container = blob ? await probeTracks(blob).catch(() => []) : [];
-      const size = { width: surface.videoWidth, height: surface.videoHeight };
+      const size = pictureSize(surface, await this.picture());
       return {
         duration: surface.duration,
         ...size,

@@ -26,7 +26,16 @@ export class FakeVideo extends EventTarget implements VideoSurface {
   muted = false;
   playbackRate = 1;
   playRejection: DOMException | undefined;
-  readonly style = { objectFit: "", display: "" };
+  readonly style = {
+    objectFit: "",
+    display: "",
+    padding: "",
+    viewBox: "",
+    setProperty(name: string, value: string): void {
+      if (name === "object-view-box") this.viewBox = value;
+      if (name === "padding") this.padding = value;
+    },
+  };
   readonly hidden = false;
   disposed = false;
   buffered = { length: 0, start: () => 0, end: () => 0 };

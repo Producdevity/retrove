@@ -21,6 +21,9 @@ function body(length: number, fill: (view: DataView) => void): Uint8Array {
   return bytes;
 }
 
+/** The size a sample description gives for its frames. */
+export type FrameSize = readonly [width: number, height: number];
+
 export interface TrackSpec {
   readonly id: number;
   readonly handler: string;
@@ -32,6 +35,7 @@ export interface TrackSpec {
   readonly sampleBytes: number;
   /** The a, b, c and d of the display matrix, in whole units. */
   readonly matrix: readonly [number, number, number, number];
+  readonly frame?: FrameSize;
 }
 const LANGUAGE_ENGLISH = 0x15c7;
 
@@ -67,6 +71,13 @@ function track(spec: TrackSpec): Uint8Array {
     view.setUint32(8, spec.samples);
     view.setUint32(12, 1);
   });
+  const [frameWidth, frameHeight] = spec.frame ?? [spec.width, spec.height];
+  const stsd = body(94, (view) => {
+    view.setUint32(4, 1);
+    view.setUint32(8, 86);
+    view.setUint16(40, frameWidth);
+    view.setUint16(42, frameHeight);
+  });
   return box(
     "trak",
     box("tkhd", tkhd),
@@ -74,25 +85,28 @@ function track(spec: TrackSpec): Uint8Array {
       "mdia",
       box("mdhd", mdhd),
       box("hdlr", hdlr),
-      box("minf", box("stbl", box("stts", stts), box("stsz", stsz))),
+      box("minf", box("stbl", box("stsd", stsd), box("stts", stts), box("stsz", stsz))),
     ),
   );
 }
 
 const IDENTITY = [1, 0, 0, 1] as const;
 const QUARTER_TURN = [0, 1, -1, 0] as const;
+const SHOWN: FrameSize = [640, 360];
 const VIDEO_SAMPLE_BYTES = 1000;
 
 /**
  * A QuickTime file with a 640x360 30 fps video track and an audio track, both ten seconds long;
- * `turned` rotates the video a quarter turn.
+ * `turned` rotates the video a quarter turn. `shown` is the size in the track header, and `frame`
+ * the one in the sample description.
  */
-export function movieFile(turned = false): Uint8Array<ArrayBuffer> {
+export function movieFile(turned = false, shown = SHOWN, frame = shown): Uint8Array<ArrayBuffer> {
   const video = track({
     id: 1,
     handler: "vide",
-    width: 640,
-    height: 360,
+    width: shown[0],
+    height: shown[1],
+    frame,
     timescale: 600,
     units: 6000,
     samples: 300,
