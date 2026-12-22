@@ -27,6 +27,10 @@ export class RunLoopModes {
     if (mode === RunLoopMode.Common) return common.some((name) => registered.has(name));
     return registered.has(RunLoopMode.Common) && common.includes(mode);
   }
+  /** Drops the additions of a thread that has ended. */
+  forget(loop: number): void {
+    this.added.delete(loop);
+  }
   /** Whether `mode` was not yet one of the common modes. */
   add(loop: number, mode: string): boolean {
     if (this.common(loop).includes(mode)) return false;

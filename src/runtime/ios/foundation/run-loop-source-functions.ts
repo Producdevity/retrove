@@ -1,6 +1,7 @@
 import { WORD_BYTES } from "../abi/scalars";
 import { Argument } from "../objc/host";
 import type { RunLoopObservers } from "./run-loop-observers";
+import type { RunLoopRuns } from "./run-loop-runs";
 import type { RunLoopSources } from "./run-loop-sources";
 
 type Arguments = (index: number) => number;
@@ -12,9 +13,13 @@ export interface RunLoopQueries {
   copyCurrentMode(loop: number): Promise<number>;
 }
 
+export interface RunLoopParts {
+  readonly sources: RunLoopSources;
+  readonly observers: RunLoopObservers;
+  readonly runs: RunLoopRuns;
+}
 export function runLoopSourceFunctions(
-  sources: RunLoopSources,
-  observers: RunLoopObservers,
+  { sources, observers, runs }: RunLoopParts,
   currentThread: () => number,
   queries: RunLoopQueries,
   write: (address: number, value: number) => void,
@@ -48,12 +53,12 @@ export function runLoopSourceFunctions(
     _CFRunLoopRemoveSource: (a) =>
       sources.remove(a(Argument.First), a(Argument.Second), a(Argument.Third)),
     _CFRunLoopStop: (a) => {
-      sources.stop(a(Argument.First));
+      runs.stop(a(Argument.First));
     },
     _CFRunLoopWakeUp: (a) => {
-      sources.wake(a(Argument.First));
+      runs.wake(a(Argument.First));
     },
-    _CFRunLoopRunInMode: (a) => sources.runInMode(currentThread(), a),
-    _CFRunLoopRun: () => sources.runDefault(currentThread()),
+    _CFRunLoopRunInMode: (a) => runs.runInMode(currentThread(), a),
+    _CFRunLoopRun: () => runs.runDefault(currentThread()),
   };
 }

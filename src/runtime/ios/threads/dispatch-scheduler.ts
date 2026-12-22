@@ -118,18 +118,22 @@ export class DispatchScheduler {
     this.executing.pop(this.caller())?.endInline();
   }
 
-  async pollMain(): Promise<void> {
-    if (this.#polling || !this.onMainThread()) return;
+  /** Runs the blocks queued so far; true when there was one. */
+  async pollMain(): Promise<boolean> {
+    if (this.#polling || !this.onMainThread()) return false;
+    let ran = false;
     this.#polling = true;
     try {
       for (let budget = this.main.pending; budget > 0; budget--) {
         const run = this.#mainRuns.shift();
         if (!run) break;
+        ran = true;
         await this.#runOnMain(run);
       }
     } finally {
       this.#polling = false;
     }
+    return ran;
   }
 
   async #runOnMain({ work, origin, finished }: MainRun): Promise<void> {

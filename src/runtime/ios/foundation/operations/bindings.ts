@@ -17,6 +17,7 @@ export function installOperations(host: OperationHost) {
     main: () => queues.main(),
     pending: () => queues.pending(),
     pump: (main: boolean) => queues.pump(main),
+    hasMain: () => queues.hasMain(),
     changed: async (self: number) => {
       await operations.changed(self);
       await queues.pump(false);

@@ -119,10 +119,7 @@ export class RunLoopObservers {
     if (!observer) return;
     for (const name of this.commonModes.expand(loop, this.host.text(mode)))
       observer.registrations.delete(registrationKey(loop, name));
-    if (observer.held && !observer.registrations.size) {
-      observer.held = false;
-      await this.host.release(pointer);
-    }
+    await this.letGo(pointer, observer);
   }
   contains(loop: number, pointer: number, mode: string): boolean {
     const observer = this.observers.get(pointer);
@@ -138,7 +135,24 @@ export class RunLoopObservers {
     if (!observer?.valid) return;
     observer.valid = false;
     observer.registrations.clear();
-    if (!observer.held) return;
+    await this.letGo(pointer, observer);
+  }
+  /** Takes the observers and blocks off the run loop of a thread that has ended. */
+  async forget(loop: number): Promise<void> {
+    const prefix = `${loop}:`;
+    for (const [pointer, observer] of [...this.observers]) {
+      for (const entry of [...observer.registrations.keys()])
+        if (entry.startsWith(prefix)) observer.registrations.delete(entry);
+      await this.letGo(pointer, observer);
+    }
+    const left = this.pending.filter((entry) => entry.loop === loop);
+    this.pending = this.pending.filter((entry) => entry.loop !== loop);
+    for (const { block } of left) await this.host.blocks().release(block);
+    this.waiting.delete(loop);
+  }
+  /** Gives up the run loops' reference once the observer is on none of them. */
+  private async letGo(pointer: number, observer: Observer): Promise<void> {
+    if (!observer.held || observer.registrations.size) return;
     observer.held = false;
     await this.host.release(pointer);
   }

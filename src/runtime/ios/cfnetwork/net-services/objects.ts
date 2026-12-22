@@ -154,7 +154,6 @@ export class NetObjects {
   private post(entry: NetEntry, code: number): void {
     entry.pending = code;
     this.sources.signal(entry.source);
-    for (const [loop] of entry.scheduled.values()) this.sources.wake(loop);
   }
   cancel(pointer: number): void {
     const entry = this.entries.get(pointer);

@@ -79,9 +79,13 @@ function installInput(core: ObjcCore, application: Application): TouchUIKit {
     diagnostic: options.diagnostic,
   });
 }
-/** Scanners, string search, locks and ports, which wait on run-loop sources installed later. */
-function installSynchronization(core: ObjcCore, input: TouchUIKit): PortRunLoops {
-  const { registry, ownership, memory, messenger, late, guest } = core;
+/** Scanners, string search, locks and ports. */
+function installSynchronization(
+  core: ObjcCore,
+  input: TouchUIKit,
+  displays: DisplayLinks,
+): PortRunLoops {
+  const { registry, ownership, memory, guest } = core;
   const host = standardHost(core);
   const characterSets = installScanners(scannerHost(core, host), characterSetData(core));
   installStringSearch(
@@ -115,21 +119,7 @@ function installSynchronization(core: ObjcCore, input: TouchUIKit): PortRunLoops
   installConditionLocks(lockHost);
   return installPorts({
     ...host,
-    hasPendingSource: (loop, mode) =>
-      late.runLoopSources().isStopped(loop) ||
-      late.runLoopTurns().pending(loop, mode) ||
-      late.runLoopSources().signaled(loop, mode),
-    hasRunLoopSource: (loop, mode) =>
-      late.runLoopSources().has(loop, mode) || late.runLoopTurns().alive(loop, mode),
-    pollSources: (loop, mode, resumed) =>
-      late.runLoopSources().turn(loop, mode, async () => {
-        const { delivered, refreshed } = await late.runLoopTurns().poll(loop, mode);
-        return delivered || (resumed && refreshed);
-      }),
-    takeStop: (loop) => late.runLoopSources().takeStop(loop),
-    runningMode: (loop) => late.runLoopSources().mode(loop),
-    send: messenger.send,
-    waitMethod,
+    covers: (loop, modes, mode) => displays.commonModes.covers(loop, modes, mode),
   });
 }
 function installFoundation(
@@ -194,7 +184,7 @@ export function installFoundationFrameworks(
 ): FoundationFrameworks {
   const { registry, ownership, memory, strings, messenger, late, guest, options } = core;
   const input = (late.bindings.input = installInput(core, application));
-  const ports = installSynchronization(core, input);
+  const ports = installSynchronization(core, input, displays);
   const objects = (late.bindings.foundation = installFoundation(core, input, displays));
   const identity = objectIdentity(core);
   const host = standardHost(core);

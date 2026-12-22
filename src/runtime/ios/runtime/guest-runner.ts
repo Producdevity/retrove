@@ -38,7 +38,6 @@ export interface RuntimeCall {
 
 /** The main run loop's per-turn work, once the frameworks behind it exist. */
 export interface MainLoop {
-  readonly dispatch: { pollMain(): Promise<unknown> };
   readonly sounds: { pump(): Promise<void> };
   readonly queues: { pump(): Promise<void> };
 }
@@ -177,10 +176,10 @@ export class GuestRunner {
     await threads.advance(this.step, this.nested, workerBudgetMs);
     await parts.audio?.pump();
     if (mainRunLoopTurn && threads.funcs._pthread_main_np()) {
-      const { dispatch, sounds, queues } = initialized(this.mainLoop, "dispatch"),
+      const { sounds, queues } = initialized(this.mainLoop, "sounds"),
         objc = initialized(parts.objc, "objc"),
         audio = initialized(parts.audio, "audio");
-      await dispatch.pollMain();
+      await objc.pumpMainQueue();
       await objc.pumpMovies();
       await objc.pumpAlerts();
       await objc.pumpAudioPlayers();

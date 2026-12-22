@@ -1,11 +1,15 @@
 import type { LoopSources } from "../foundation/loop-sources";
-import { RunLoopMode } from "../foundation/ports";
+import { RunLoopMode, type PortRunLoops } from "../foundation/ports";
+import type { RunLoopModes } from "../foundation/run-loop-modes";
+import type { RunLoopWork } from "../foundation/run-loop-runs";
 import type { RunLoop } from "../foundation/runloop";
-import type { NestedUI } from "./application-main";
+import type { DisplayLinks } from "./display-links";
+import type { MainQueue } from "./main-queue";
+import type { NestedUI } from "./nested-ui";
 import { MAIN_THREAD } from "./object-ownership";
 
-/** The modes UIKit has its sources in. */
-const UI_MODES = new Set<string>([RunLoopMode.Default, RunLoopMode.Common]);
+/** The modes the main queue and UIKit's sources are in. */
+const COMMON: ReadonlySet<string> = new Set([RunLoopMode.Common]);
 
 interface TurnParts {
   readonly scheduler: Pick<
@@ -13,42 +17,50 @@ interface TurnParts {
     "pollThread" | "hasThreadSource" | "pumpLoop" | "nextDue" | "waiting"
   >;
   readonly sources: LoopSources;
+  readonly ports: Pick<PortRunLoops, "hasPort">;
+  readonly commonModes: RunLoopModes;
+  readonly mainQueue: Pick<MainQueue, "drain" | "pending">;
+  readonly links: Pick<DisplayLinks, "fireLinks" | "linksDue" | "hasLinks">;
+  readonly nestedUI: NestedUI;
   readonly threadId: () => number;
 }
-/** What a run of a loop has to do besides its ports and CFRunLoopSources. */
-export interface RunLoopTurns {
-  /** Whether anything was delivered, and whether UIKit had a turn. Timers count as neither. */
-  poll(loop: number, mode: string): Promise<{ delivered: boolean; refreshed: boolean }>;
-  pending(loop: number, mode: string): boolean;
-  /** Whether the loop has something to wait for. */
-  alive(loop: number, mode: string): boolean;
-}
-export function runLoopTurns(
-  { scheduler, sources, threadId }: TurnParts,
-  nestedUI: NestedUI,
-): RunLoopTurns {
-  const hasUI = (mode: string) => threadId() === MAIN_THREAD && UI_MODES.has(mode);
+/** The work of a run loop besides CFRunLoopSources: timers, performs, ports and, on the main thread, UIKit. */
+export function runLoopTurns(parts: TurnParts): RunLoopWork {
+  const { scheduler, sources, ports, commonModes, mainQueue, links, nestedUI, threadId } = parts;
+  const onMain = () => threadId() === MAIN_THREAD;
+  const hasUI = (loop: number, mode: string) => onMain() && commonModes.covers(loop, COMMON, mode);
+  const hasLinks = (mode: string) => onMain() && nestedUI.displays() && links.hasLinks(mode);
   return {
     async poll(loop, mode) {
       const polled = await scheduler.pollThread(threadId(), loop, mode);
       const performed = await scheduler.pumpLoop(loop, mode);
-      const refreshed = hasUI(mode) && (await nestedUI.pump());
-      return { delivered: (await sources.pump(loop, mode)) || polled || performed, refreshed };
+      const main = hasUI(loop, mode),
+        queued = main && (await mainQueue.drain()),
+        refreshed = main && (await nestedUI.pump());
+      const drawn = hasLinks(mode) && (await links.fireLinks(performance.now(), mode));
+      const delivered = await sources.pump(loop, mode);
+      return { delivered: delivered || polled || performed || queued || drawn, refreshed };
     },
     pending(loop, mode) {
+      const now = performance.now();
       return (
         scheduler.hasThreadSource(threadId(), loop, mode) ||
         sources.ready(loop, mode) ||
-        scheduler.nextDue(loop, mode) <= performance.now() ||
-        (hasUI(mode) && nestedUI.ready())
+        scheduler.nextDue(loop, mode) <= now ||
+        (hasLinks(mode) && links.linksDue(now, mode)) ||
+        (hasUI(loop, mode) && (nestedUI.ready() || mainQueue.pending()))
       );
     },
     alive(loop, mode) {
       return (
+        ports.hasPort(loop, mode) ||
         sources.waiting(loop, mode) ||
         scheduler.waiting(loop, mode) ||
-        (hasUI(mode) && nestedUI.started())
+        scheduler.hasThreadSource(threadId(), loop, mode) ||
+        hasLinks(mode) ||
+        (hasUI(loop, mode) && (nestedUI.started() || mainQueue.pending()))
       );
     },
+    pooled: (loop, mode) => hasUI(loop, mode) && nestedUI.started(),
   };
 }

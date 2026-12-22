@@ -147,7 +147,6 @@ export async function assemble(
   const linked = linkGuest(context, { system, frameworks, funcs, words, calls, libraries });
   load = linked.load;
   runner.mainLoop = {
-    dispatch: frameworks.dispatch,
     sounds: frameworks.sounds,
     queues: system.queues,
   };

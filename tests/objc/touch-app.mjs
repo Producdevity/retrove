@@ -4,7 +4,8 @@ import {floatBits} from '../../src/runtime/ios/abi/scalars.ts';
 const Guest = {Launch:0x7000, Action:0x7010, Began:0x7020, Moved:0x7030, Ended:0x7040, Cancelled:0x7050, Simultaneous:0x7060, SendEvent:0x7070};
 export const SETTLE = 80;
 
-function canvas() {
+/** A canvas of 320x480 points that touches can be sent to. */
+export function canvas() {
   const target = new EventTarget();
   return Object.assign(target, {
     style: {},

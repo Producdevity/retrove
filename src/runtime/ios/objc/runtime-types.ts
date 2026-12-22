@@ -56,6 +56,11 @@ export interface DispatchService {
   readonly copy: (block: number) => Promise<number>;
   readonly release: (block: number) => Promise<void>;
   readonly hasPendingMain?: () => boolean;
+  /** Runs the blocks of the main queue; true when there was one. */
+  readonly pollMain?: () => Promise<boolean>;
+  /** Whether a delayed block or a source of any queue is due, and queues those that are. */
+  readonly hasDelayed?: () => boolean;
+  readonly pollDelayed?: () => Promise<void>;
   /** Runs a block with arguments on a dispatch queue, or the main queue for 0, then `done`. */
   readonly enqueue: (
     queue: number,

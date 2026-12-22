@@ -27,8 +27,7 @@ export function runtimeApi(runtime: Runtime, exports: RuntimeExports) {
   return {
     ...exports,
     coverage: registry.coverage,
-    hostClasses: registry.hostClasses,
-    stringText: strings.text,
+    ...{ hostClasses: registry.hostClasses, stringText: strings.text },
     imageIo: imageIoHost(runtime),
     coreText: coreTextHost(runtime),
     installedFonts: input.fonts.installed,
@@ -43,6 +42,7 @@ export function runtimeApi(runtime: Runtime, exports: RuntimeExports) {
     blockClasses: core.root.blockClasses,
     retainObject: ownership.retain,
     releaseObject: ownership.releaseFromHost,
+    pumpMainQueue: () => runLoop.mainQueue.drainDispatch(),
     pumpMovies: () => services.movies.pump(),
     pumpAlerts: input.pumpAlerts,
     pumpAudioPlayers: () => runLoop.audioPlayers.pump(),
