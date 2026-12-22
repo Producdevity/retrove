@@ -20,6 +20,8 @@ const CLASS_TYPES: readonly (readonly [string, CoreFoundationType])[] = [
   ["CMSampleBuffer", "CMSampleBuffer"],
   ["CVPixelBuffer", "CVPixelBuffer"],
   ["CVPixelBufferPool", "CVPixelBufferPool"],
+  ["CVOpenGLESTexture", "CVOpenGLESTexture"],
+  ["CVOpenGLESTextureCache", "CVOpenGLESTextureCache"],
   ["CFUUID", "CFUUID"],
   ["NSString", "CFString"],
   ["NSArray", "CFArray"],

@@ -72,7 +72,12 @@ export function pixels(
     : sourceBuffer(host.cpu, pointer, bytes, Type);
 }
 
-function swapRedBlue(data: PixelArray, width: number, height: number, alignment: number): void {
+export function swapRedBlue(
+  data: PixelArray,
+  width: number,
+  height: number,
+  alignment: number,
+): void {
   const stride = Math.ceil((width * Size.Word) / alignment) * alignment;
   for (let y = 0; y < height; y++)
     for (let i = y * stride; i < y * stride + width * Size.Word; i += Size.Word) {

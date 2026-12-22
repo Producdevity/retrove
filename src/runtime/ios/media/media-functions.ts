@@ -14,6 +14,7 @@ import { creationFunctions } from "./pixels/creation-functions";
 import { bufferFunctions, imageBufferFunctions } from "./pixels/image-functions";
 import { PixelBuffers } from "./pixels/pixel-buffers";
 import { poolFunctions } from "./pixels/pool-functions";
+import { textureFunctions } from "./textures/texture-functions";
 import { SampleBuffers } from "./samples/sample-buffers";
 import { sampleBufferFunctions } from "./samples/sample-functions";
 import { timeObjectFunctions } from "./time/dictionaries";
@@ -40,6 +41,7 @@ export function mediaFunctions(host: MediaHost): Record<string, CoreFoundationFu
     ...creationFunctions(host, pixels),
     ...pixelBufferFunctions(host, pixels),
     ...poolFunctions(host, pixels),
+    ...textureFunctions(host, images),
     ...sampleBufferFunctions(host, { samples, blocks, formats, images }),
   };
 }

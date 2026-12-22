@@ -23,7 +23,6 @@ const PASS_THROUGH: Readonly<Record<string, StateCall>> = {
   BlendEquationSeparate: (gl, a) => gl.blendEquationSeparate(...words2(a)),
   BlendFunc: (gl, a) => gl.blendFunc(...words2(a)),
   BlendFuncSeparate: (gl, a) => gl.blendFuncSeparate(...words4(a)),
-  Clear: (gl, a) => gl.clear(a(0)),
   ClearStencil: (gl, a) => gl.clearStencil(a(0)),
   ColorMask: (gl, a) => gl.colorMask(...booleans(a)),
   CullFace: (gl, a) => gl.cullFace(a(0)),
@@ -59,6 +58,10 @@ const PASS_THROUGH: Readonly<Record<string, StateCall>> = {
 export function installStateCalls(host: GlesContext): void {
   for (const [name, call] of Object.entries(PASS_THROUGH))
     host.bind(name, (a) => call(host.gl(), a));
+  host.bind("Clear", (a) => {
+    host.images.refresh();
+    host.gl().clear(a(0));
+  });
   host.bind("ActiveTexture", (a) => {
     host.gl().activeTexture(a(0));
     host.shadowed((shadow) => shadow.activeTexture(a(0)));

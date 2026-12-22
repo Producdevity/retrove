@@ -1,3 +1,4 @@
+import { IMAGE_TEXTURE_CALLS } from "../../graphics/gles/image-textures";
 import { dataSymbolNames } from "../objc/exported-data";
 import type { IpaArchive } from "../package/ipa";
 import type { HostClass } from "../objc/class-registry";
@@ -12,6 +13,8 @@ export interface RuntimeSurface {
   readonly symbols: readonly string[];
   readonly classes: readonly HostClass[];
 }
+/** Calls between parts of the runtime, which no iOS framework exports. */
+const HOST_CALLS: ReadonlySet<string> = new Set(Object.values(IMAGE_TEXTURE_CALLS));
 const CLASS_SYMBOL = /^_OBJC_(META)?CLASS_\$_/u;
 
 /**
@@ -32,7 +35,7 @@ export async function runtimeSurface(
     const classes = frameworks.objc.hostClasses();
     const symbols = new Set<string>();
     for (const name of new Set([...lookup.names(), ...dataSymbolNames(), ...candidates])) {
-      if (CLASS_SYMBOL.test(name)) continue;
+      if (CLASS_SYMBOL.test(name) || HOST_CALLS.has(name)) continue;
       const { address, host } = lookup.find(name);
       if (host || (address !== null && address !== undefined)) symbols.add(name);
     }
