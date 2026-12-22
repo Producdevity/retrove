@@ -108,7 +108,7 @@ test("a movie whose frames are wider than its file is cut for every gravity", as
   await x.settle();
   for (const gravity of Object.values(Gravity)) {
     await x.call(pointer, "setVideoGravity:", x.string(gravity));
-    expect(x.videos[0]?.style.viewBox).toBe("inset(0px 2px 0px 0px)");
+    expect(x.videos[0]?.style.objectViewBox).toBe("inset(0px 2px 0px 0px)");
   }
   const size = async (self: number, selector: string) =>
     (await x.read(self, selector, 2)).map(floatFromBits);

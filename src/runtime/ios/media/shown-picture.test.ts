@@ -27,9 +27,16 @@ test("a rotated movie has its padding on other sides", () => {
   expect(sides(0, -1, 1, 0, video(48, 64))).toEqual([4, 8, 0, 0]);
 });
 
-test("pixels that are not square are no padding", () => {
+test("only frames filled up to whole macroblocks have padding", () => {
+  expect(paddedSides(video(864, 480), picture(852, 480))).toEqual([0, 12, 0, 0]);
+  expect(paddedSides(video(1920, 1088), picture(1920, 1080))).toEqual([0, 0, 8, 0]);
+  // Sizes that Chrome gives videos with stretched pixels.
   expect(paddedSides(video(853, 480), picture(720, 480))).toBeUndefined();
-  expect(paddedSides(video(640, 360), picture(642, 360))).toBeUndefined();
+  expect(paddedSides(video(640, 360), picture(640, 352))).toBeUndefined();
+  expect(paddedSides(video(352, 264), picture(352, 240))).toBeUndefined();
+  expect(paddedSides(video(1934, 1088), picture(1920, 1080))).toBeUndefined();
+  const { frame: _frame, ...stretched } = picture(1279, 720);
+  expect(paddedSides(video(1280, 720), { ...stretched, frame: undefined })).toBeUndefined();
 });
 
 test("the size is that of the file once the movie has loaded", () => {
@@ -54,13 +61,24 @@ test("the bars follow the size of the element and the scaling mode", async () =>
   const shown = new ShownPicture(element, picture(48, 48));
   element.style.objectFit = "contain";
   shown.resize({ width: 300, height: 100 });
-  expect([element.style.viewBox, element.style.padding]).toEqual(["", ""]);
+  expect([element.style.objectViewBox, element.style.padding]).toEqual(["", ""]);
   element.src = "blob:movie";
-  await expect.poll(() => element.style.viewBox).toBe("inset(0px 17px 0px 0px)");
+  await expect.poll(() => element.style.objectViewBox).toBe("inset(0px 17px 0px 0px)");
   expect(element.style.padding).toBe("0px 100px");
   shown.resize({ width: 100, height: 200 });
   expect(element.style.padding).toBe("50px 0px");
   element.style.objectFit = "fill";
   shown.update();
   expect(element.style.padding).toBe("0px 0px");
+});
+
+test("a browser without view boxes gets no bars for a picture that it does not cut", async () => {
+  const element = new FakeVideo({ width: 64, height: 48, seconds: 1 });
+  Reflect.deleteProperty(element.style, "objectViewBox");
+  const shown = new ShownPicture(element, picture(48, 48));
+  element.style.objectFit = "contain";
+  element.src = "blob:movie";
+  await expect.poll(() => element.videoWidth).toBe(64);
+  shown.resize({ width: 300, height: 100 });
+  expect(element.style.padding).toBe("");
 });

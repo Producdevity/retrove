@@ -30,9 +30,9 @@ export class FakeVideo extends EventTarget implements VideoSurface {
     objectFit: "",
     display: "",
     padding: "",
-    viewBox: "",
+    objectViewBox: "",
     setProperty(name: string, value: string): void {
-      if (name === "object-view-box") this.viewBox = value;
+      if (name === "object-view-box") this.objectViewBox = value;
       if (name === "padding") this.padding = value;
     },
   };

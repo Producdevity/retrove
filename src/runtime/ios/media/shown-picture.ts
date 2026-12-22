@@ -12,12 +12,11 @@ export interface PictureElement extends Frame, EventTarget {
 type Sides = readonly [top: number, right: number, bottom: number, left: number];
 const NO_SIDES: Sides = [0, 0, 0, 0];
 
-/**
- * Encoders pad frames to whole macroblocks, two of them for interlaced video. A larger difference
- * is a video with pixels that are not square.
- */
-const MAX_PADDING = 32;
+const MACROBLOCK = 16;
+/** Encoders pad frames to whole macroblocks, or to pairs of them for interlaced video. */
+const BLOCKS = [MACROBLOCK, MACROBLOCK + MACROBLOCK] as const;
 const VIEW_BOX = "object-view-box";
+const VIEW_BOX_PROPERTY = "objectViewBox";
 const BAR_SIDES = 2;
 /** Scaling blends neighbours, so the last pixel before the padding would take on its colour. */
 const BLENDED = 1;
@@ -28,16 +27,20 @@ export function pictureSize(video: Frame, picture: MoviePicture | undefined): Si
   return picture && width > 0 && height > 0 ? picture.size : { width, height };
 }
 
-const padding = (coded: number, frame: number): number =>
-  frame > 0 && coded - frame < MAX_PADDING ? Math.max(0, coded - frame) : 0;
+/** The padding that makes `frame` as large as `coded`; nothing if that is another kind of change. */
+function padding(coded: number, frame: number): number | undefined {
+  const padded = BLOCKS.some((block) => Math.ceil(frame / block) * block === coded);
+  return padded || coded === frame ? coded - frame : undefined;
+}
 
 export function paddedSides(
   { videoWidth, videoHeight }: Frame,
   { frame, transform: { a, b, c, d } }: MoviePicture,
 ): Sides | undefined {
+  if (!frame) return undefined;
   const right = padding(a ? videoWidth : videoHeight, frame.width),
     bottom = padding(a ? videoHeight : videoWidth, frame.height);
-  if (!right && !bottom) return undefined;
+  if (right === undefined || bottom === undefined || (!right && !bottom)) return undefined;
   // The rotation moves the right and the bottom edge of the frame to other sides.
   return [
     b < 0 ? right : d < 0 ? bottom : 0,
@@ -62,16 +65,19 @@ export function bars(element: Size, picture: Size, fit: string): Size {
  * The picture of a movie in its element, without the padding of the frames, which some decoders
  * show and iOS does not. A view box takes the place of the video's own size, so that the picture
  * fits as on iOS. The padding would still show in the bars beside the picture; they become CSS
- * padding, where the browser draws only the background.
+ * padding, where the browser draws only the background. A browser without view boxes shows the
+ * frames whole.
  */
 export class ShownPicture {
   #element: Size = { width: 0, height: 0 };
   #cut = false;
+  readonly #boxed: boolean;
   constructor(
     private readonly video: PictureElement,
     private readonly picture: MoviePicture | undefined,
   ) {
-    if (!picture) return;
+    this.#boxed = VIEW_BOX_PROPERTY in video.style;
+    if (!picture || !this.#boxed) return;
     for (const name of ["loadedmetadata", "resize"])
       video.addEventListener(name, () => this.update());
     if (typeof Element === "undefined" || !(video instanceof Element)) return;
@@ -90,7 +96,7 @@ export class ShownPicture {
   /** Called again whenever the object-fit has changed. */
   update(): void {
     const { video, picture } = this,
-      sides = picture && paddedSides(video, picture);
+      sides = picture && this.#boxed ? paddedSides(video, picture) : undefined;
     if (!sides && !this.#cut) return;
     this.#cut = sides !== undefined;
     const [top, right, bottom, left] = sides ?? NO_SIDES,

@@ -81,8 +81,8 @@ test("a movie player cuts the padding its file does not count, in every scaling 
   ];
   for (const [mode, [fit, bars]] of modes.entries()) {
     await call("setScalingMode:", mode);
-    const { objectFit, viewBox, padding } = video.style;
-    expect([objectFit, viewBox, padding]).toEqual([fit, "inset(0px 2px 0px 0px)", bars]);
+    const { objectFit, objectViewBox, padding } = video.style;
+    expect([objectFit, objectViewBox, padding]).toEqual([fit, "inset(0px 2px 0px 0px)", bars]);
   }
   players.close();
   expect(await size()).toEqual([0, 0]);
@@ -91,5 +91,5 @@ test("a movie player cuts the padding its file does not count, in every scaling 
 test("a movie of the browser's size is shown whole", async () => {
   const { video, size } = await player(1280, 1280);
   expect(await size()).toEqual([1280, 720]);
-  expect(video.style.viewBox).toBe("");
+  expect(video.style.objectViewBox).toBe("");
 });

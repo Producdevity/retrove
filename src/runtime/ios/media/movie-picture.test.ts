@@ -19,6 +19,38 @@ test("a movie file gives the size of its picture", async () => {
   expect((await picture(true)).size).toEqual({ width: 360, height: 640 });
 });
 
+test("the frames of a movie with stretched pixels are not known", async () => {
+  const frame = async (...args: Parameters<typeof movieFile>) => (await picture(...args)).frame;
+  const size = { width: 640, height: 352 };
+  expect(await frame(false, [640, 352], [640, 352], { aspect: [44, 45] })).toBeUndefined();
+  expect(await frame(false, [640, 352], [640, 352], { aspect: [1, 1] })).toEqual(size);
+  expect(await frame(false, [1920, 1080], [1920, 1088])).toBeUndefined();
+  expect(await frame(false, [641.58, 360], [640, 360])).toBeUndefined();
+  expect((await picture(false, [1920, 1080], [1920, 1088])).size).toEqual({
+    width: 1920,
+    height: 1080,
+  });
+});
+
+test("the first video track that is on counts, or the first if all are off", async () => {
+  const width = async (allDisabled: boolean) =>
+    (await picture(false, [1279, 720], [1279, 720], { disabled: [320, 240], allDisabled })).size
+      .width;
+  expect(await width(false)).toBe(1279);
+  expect(await width(true)).toBe(320);
+});
+
+test("the matrix of the movie turns the picture after that of its track", async () => {
+  const turned = async (track: boolean, matrix: readonly [number, number, number, number]) => {
+    const { size, transform } = await picture(track, [640, 360], [640, 360], { matrix });
+    const { a, b, c, d } = transform;
+    return [size.width, size.height, a, b, c, d].map((value) => value + 0);
+  };
+  expect(await turned(false, [0, 1, -1, 0])).toEqual([360, 640, 0, 1, -1, 0]);
+  expect(await turned(true, [0, 1, -1, 0])).toEqual([640, 360, -1, 0, 0, -1]);
+  expect(await turned(true, [-1, 0, 0, 1])).toEqual([360, 640, 0, 1, 1, 0]);
+});
+
 test("only the headers are read, not the media or the tables of samples", async () => {
   const table = new Uint8Array(3_000_000);
   const bytes = movieFile();
