@@ -14,6 +14,13 @@ for(const [hertz,rate] of [[60,60],[60,30],[120,60]])
     assert.ok(Math.abs(x.fired().length-rate*2)<=1,`fired ${x.fired().length} times in two seconds`);
   });
 
+test('a timer that is due right at the refresh keeps its rate',async t=>{
+  const x=await runningApp(t);
+  await x.timer(1/60);
+  for(let index=0;index<120;index++)await x.refresh(jittered(1000/60,index));
+  assert.ok(Math.abs(x.fired().length-120)<=2,`fired ${x.fired().length} times in 120 refreshes`);
+});
+
 test('a late timer fires once and then goes on with its schedule',async t=>{
   const x=await runningApp(t);
   const timer=await x.timer(0.1);

@@ -204,14 +204,15 @@ export class RunLoopTimers {
 
   /**
    * Fires each due timer once. The next time counts from the one that was due, not from `now`, so
-   * that a loop which turns with the display keeps the timer's rate; times that passed are skipped.
+   * that a loop which turns with the display keeps the timer's rate. Times that passed are skipped,
+   * but not one that has only just passed: a timer due right at a refresh would lose every other turn.
    */
   async fireDue(now: number, loop: number, mode: string): Promise<void> {
     const timers = new Set(this.inMode(loop, mode));
     for (const [pointer, timer] of [...this.scheduled]) {
       if (!timers.has(timer) || !this.scheduled.has(pointer) || timer.firing || timer.at > now)
         continue;
-      timer.at += (Math.floor((now - timer.at) / timer.interval) + 1) * timer.interval;
+      timer.at += Math.max(1, Math.round((now - timer.at) / timer.interval)) * timer.interval;
       await this.fire(pointer);
     }
   }
