@@ -1,0 +1,111 @@
+import type { ObjcCore } from "../objc/core";
+import type { ServiceHost } from "../services/host";
+import { ActionObjects } from "./actions/action-objects";
+import { installActions } from "./actions/bindings";
+import { actionEnvironment } from "./actions/environment";
+import { ActionScheduler } from "./actions/scheduler";
+import { Sounds } from "./actions/sounds";
+import { SkClass } from "./constants";
+import { spriteKitHost, type SkHost } from "./host";
+import { installNode, NodeFinder } from "./nodes/bindings";
+import { NodeGeometry } from "./nodes/geometry";
+import { installGroups } from "./nodes/group-bindings";
+import { installLabels } from "./nodes/label-bindings";
+import { contentOf, type NodeState } from "./nodes/node-state";
+import { installShapes } from "./nodes/shape-bindings";
+import { installSprites, Sprites } from "./nodes/sprite-bindings";
+import { NodeStore } from "./nodes/store";
+import { Rasterizer } from "./render/rasters";
+import { installTextureAtlases } from "./textures/atlas-bindings";
+import { installTextures, TextureMaker } from "./textures/bindings";
+import { TextureLibrary } from "./textures/library";
+import { TextureStore } from "./textures/store";
+import { FrameLinks } from "./view/frame-links";
+import { Presenter } from "./view/presenter";
+import { installScenes } from "./view/scene-bindings";
+import { NodeTouches } from "./view/touches";
+import { TransitionStore } from "./view/transitions";
+import { installViews } from "./view/view-bindings";
+import { Views } from "./view/views";
+
+const CLASSES: readonly (readonly [string, string])[] = [
+  [SkClass.Node, "UIResponder"],
+  [SkClass.Effect, SkClass.Node],
+  [SkClass.Scene, SkClass.Effect],
+  [SkClass.Sprite, SkClass.Node],
+  [SkClass.Label, SkClass.Node],
+  [SkClass.Shape, SkClass.Node],
+  [SkClass.Crop, SkClass.Node],
+  [SkClass.Action, "NSObject"],
+  [SkClass.Texture, "NSObject"],
+  [SkClass.Atlas, "NSObject"],
+  [SkClass.Transition, "NSObject"],
+  [SkClass.View, "UIView"],
+];
+
+/** Drops what the content of a deallocated node retained. */
+async function releaseContent(host: SkHost, { content }: NodeState): Promise<void> {
+  switch (content?.kind) {
+    case "sprite":
+      if (content.texture) await host.release(content.texture);
+      break;
+    case "label":
+      content.raster?.pixels.dispose();
+      break;
+    case "shape":
+      content.raster?.pixels.dispose();
+      if (content.path) await host.graphics().release(content.path);
+      break;
+    case "crop":
+      if (content.mask) await host.release(content.mask.pointer);
+      break;
+  }
+}
+
+/** SpriteKit as iOS 7.1 has it, except for physics, particles, video and Core Image filters. */
+export function installSpriteKit(core: ObjcCore, service: ServiceHost): void {
+  const host = spriteKitHost(core, service);
+  for (const [name, parent] of CLASSES) host.hostClass(name, parent);
+  const store = new NodeStore(host),
+    library = new TextureLibrary(host),
+    textures = new TextureStore(host, library),
+    maker = new TextureMaker(host, textures),
+    sprites = new Sprites(host, textures),
+    finder = new NodeFinder(host),
+    actions = new ActionObjects(host);
+  const input = () => core.late.input();
+  const rasterizer = new Rasterizer(core.options.mediaHost?.ownerDocument, input().screenScale);
+  const geometry = new NodeGeometry((node) => rasterizer.labelBox(contentOf(node, "label")));
+  const scheduler: ActionScheduler = new ActionScheduler(
+    host,
+    actionEnvironment(host, finder, sprites, new Sounds(host), () => scheduler),
+  );
+  installTextures(host, textures, maker);
+  installTextureAtlases(host, library, maker);
+  installNode(host, store, finder, geometry, scheduler, (node) => releaseContent(host, node));
+  installActions(host, store, actions, scheduler);
+  installSprites(host, store, sprites, textures, maker);
+  installLabels(host, store, () => input().fonts);
+  installShapes(host, store);
+  installGroups(host, store);
+
+  const views = new Views(host, rasterizer),
+    links = new FrameLinks(host),
+    transitions = new TransitionStore(host);
+  const presenter: Presenter = new Presenter(host, links, scheduler, (view) =>
+    views.render(view, presenter.extent(view)),
+  );
+  links.install((view) => presenter.frame(views.of(view)));
+  transitions.install();
+  installScenes(host, store, presenter);
+  installViews(host, {
+    store,
+    views,
+    presenter,
+    links,
+    transitions,
+    geometry,
+    textures: maker,
+  });
+  new NodeTouches(host, store, views, presenter, geometry).install();
+}

@@ -1556,15 +1556,40 @@
       "instance": "dealloc",
       "class": ""
     },
+    "SKAction": {
+      "parent": "NSObject",
+      "instance": "copy copyWithZone: dealloc duration reversedAction setDuration: setSpeed: setTimingMode: speed timingMode",
+      "class": "animateWithTextures:timePerFrame: animateWithTextures:timePerFrame:resize:restore: colorizeWithColor:colorBlendFactor:duration: colorizeWithColorBlendFactor:duration: customActionWithDuration:actionBlock: fadeAlphaBy:duration: fadeAlphaTo:duration: fadeInWithDuration: fadeOutWithDuration: followPath:asOffset:orientToPath:duration: followPath:duration: group: moveBy:duration: moveByX:y:duration: moveTo:duration: moveToX:duration: moveToY:duration: performSelector:onTarget: playSoundFileNamed:waitForCompletion: removeFromParent repeatAction:count: repeatActionForever: resizeByWidth:height:duration: resizeToHeight:duration: resizeToWidth:duration: resizeToWidth:height:duration: rotateByAngle:duration: rotateToAngle:duration: rotateToAngle:duration:shortestUnitArc: runAction:onChildWithName: runBlock: runBlock:queue: scaleBy:duration: scaleTo:duration: scaleXBy:y:duration: scaleXTo:duration: scaleXTo:y:duration: scaleYTo:duration: sequence: setTexture: setTexture:resize: speedBy:duration: speedTo:duration: waitForDuration: waitForDuration:withRange:"
+    },
+    "SKCropNode": {
+      "parent": "SKNode",
+      "instance": "maskNode setMaskNode:",
+      "class": ""
+    },
     "SKDownload": {
       "parent": "NSObject",
       "instance": "contentIdentifier contentLength contentURL contentVersion downloadState error progress timeRemaining transaction",
       "class": ""
     },
+    "SKEffectNode": {
+      "parent": "SKNode",
+      "instance": "blendMode setBlendMode: setShouldCenterFilter: setShouldEnableEffects: setShouldRasterize: shouldCenterFilter shouldEnableEffects shouldRasterize",
+      "class": ""
+    },
+    "SKLabelNode": {
+      "parent": "SKNode",
+      "instance": "blendMode color colorBlendFactor fontColor fontName fontSize horizontalAlignmentMode initWithFontNamed: setBlendMode: setColor: setColorBlendFactor: setFontColor: setFontName: setFontSize: setHorizontalAlignmentMode: setText: setVerticalAlignmentMode: text verticalAlignmentMode",
+      "class": "labelNodeWithFontNamed:"
+    },
     "SKMutablePayment": {
       "parent": "SKPayment",
       "instance": "setApplicationUsername: setProductIdentifier: setQuantity: setRequestData:",
       "class": ""
+    },
+    "SKNode": {
+      "parent": "UIResponder",
+      "instance": "actionForKey: addChild: alpha calculateAccumulatedFrame childNodeWithName: children containsPoint: convertPoint:fromNode: convertPoint:toNode: dealloc enumerateChildNodesWithName:usingBlock: frame hasActions inParentHierarchy: insertChild:atIndex: intersectsNode: isHidden isPaused isUserInteractionEnabled name nextResponder nodeAtPoint: nodesAtPoint: parent position removeActionForKey: removeAllActions removeAllChildren removeChildrenInArray: removeFromParent runAction: runAction:completion: runAction:withKey: scene setAlpha: setHidden: setName: setPaused: setPosition: setScale: setSpeed: setUserData: setUserInteractionEnabled: setXScale: setYScale: setZPosition: setZRotation: speed userData xScale yScale zPosition zRotation",
+      "class": "node"
     },
     "SKPayment": {
       "parent": "NSObject",
@@ -1606,9 +1631,44 @@
       "instance": "cancel dealloc delegate setDelegate: start",
       "class": ""
     },
+    "SKScene": {
+      "parent": "SKEffectNode",
+      "instance": "anchorPoint backgroundColor convertPointFromView: convertPointToView: didChangeSize: didEvaluateActions didMoveToView: didSimulatePhysics initWithSize: scaleMode setAnchorPoint: setBackgroundColor: setScaleMode: setSize: size update: view willMoveFromView:",
+      "class": "sceneWithSize:"
+    },
+    "SKShapeNode": {
+      "parent": "SKNode",
+      "instance": "blendMode fillColor glowWidth isAntialiased lineWidth path setAntialiased: setBlendMode: setFillColor: setGlowWidth: setLineWidth: setPath: setStrokeColor: strokeColor",
+      "class": ""
+    },
+    "SKSpriteNode": {
+      "parent": "SKNode",
+      "instance": "anchorPoint blendMode centerRect color colorBlendFactor initWithColor:size: initWithImageNamed: initWithTexture: initWithTexture:color:size: setAnchorPoint: setBlendMode: setCenterRect: setColor: setColorBlendFactor: setSize: setTexture: size texture",
+      "class": "spriteNodeWithColor:size: spriteNodeWithImageNamed: spriteNodeWithTexture: spriteNodeWithTexture:size:"
+    },
     "SKStoreProductViewController": {
       "parent": "UIViewController",
       "instance": "dealloc delegate loadProductWithParameters:completionBlock: setDelegate: viewDidAppear:",
+      "class": ""
+    },
+    "SKTexture": {
+      "parent": "NSObject",
+      "instance": "copy copyWithZone: dealloc filteringMode preloadWithCompletionHandler: setFilteringMode: setUsesMipmaps: size textureRect usesMipmaps",
+      "class": "preloadTextures:withCompletionHandler: textureWithCGImage: textureWithData:size: textureWithData:size:flipped: textureWithData:size:rowLength:alignment: textureWithImage: textureWithImageNamed: textureWithRect:inTexture:"
+    },
+    "SKTextureAtlas": {
+      "parent": "NSObject",
+      "instance": "dealloc preloadWithCompletionHandler: textureNamed: textureNames",
+      "class": "atlasNamed: preloadTextureAtlases:withCompletionHandler:"
+    },
+    "SKTransition": {
+      "parent": "NSObject",
+      "instance": "dealloc pausesIncomingScene pausesOutgoingScene setPausesIncomingScene: setPausesOutgoingScene:",
+      "class": "crossFadeWithDuration: doorsCloseHorizontalWithDuration: doorsCloseVerticalWithDuration: doorsOpenHorizontalWithDuration: doorsOpenVerticalWithDuration: doorwayWithDuration: fadeWithColor:duration: fadeWithDuration: flipHorizontalWithDuration: flipVerticalWithDuration: moveInWithDirection:duration: pushWithDirection:duration: revealWithDirection:duration:"
+    },
+    "SKView": {
+      "parent": "UIView",
+      "instance": "_skFrame: convertPoint:fromScene: convertPoint:toScene: dealloc disableDepthStencilBuffer frameInterval ignoresSiblingOrder isAsynchronous isPaused presentScene: presentScene:transition: scene setAsynchronous: setDisableDepthStencilBuffer: setFrameInterval: setIgnoresSiblingOrder: setPaused: setShowsDrawCount: setShowsFPS: setShowsNodeCount: showsDrawCount showsFPS showsNodeCount textureFromNode: touchesBegan:withEvent: touchesCancelled:withEvent: touchesEnded:withEvent: touchesMoved:withEvent:",
       "class": ""
     },
     "SLComposeViewController": {
@@ -2213,7 +2273,7 @@
     },
     "UITouch": {
       "parent": "NSObject",
-      "instance": "dealloc gestureRecognizers locationInView: phase previousLocationInView: tapCount timestamp view window",
+      "instance": "dealloc gestureRecognizers locationInNode: locationInView: phase previousLocationInNode: previousLocationInView: tapCount timestamp view window",
       "class": ""
     },
     "UIView": {
@@ -2270,6 +2330,11 @@
       "parent": "NSValueTransformer",
       "instance": "reverseTransformedValue: transformedValue:",
       "class": "allowsReverseTransformation transformedValueClass"
+    },
+    "_SKFrameTarget": {
+      "parent": "NSObject",
+      "instance": "_skFrame:",
+      "class": ""
     },
     "__CFDarwinNotificationCenter": {
       "parent": "NSObject",

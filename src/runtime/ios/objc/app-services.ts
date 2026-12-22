@@ -20,6 +20,7 @@ import { installDocumentInteraction } from "../services/document-interaction";
 import { installPrinting } from "../services/printing";
 import { installReferenceLibrary } from "../services/reference-library";
 import { installSocial } from "../services/social";
+import { installSpriteKit } from "../spritekit/install";
 import { installLocationManager } from "../services/core-location";
 import { installMotionManager } from "../services/core-motion";
 import { installCalendarEvents } from "../services/event-kit";
@@ -234,5 +235,6 @@ export function installAppServices(
   const audioSession = installMovies(core, service, resume);
   installAvFoundationServices(core, service, resume);
   installGLKit(core, service);
+  installSpriteKit(core, service);
   return { exceptions, movies: core.late.movies(), audioSession };
 }
