@@ -240,7 +240,8 @@ export class OwnCpu implements WorkerCpu {
       if (until && (pc & ~1) === (until & ~1)) return { reason: "until", pc };
       if (!tier.entry(pc) || tries > 0) {
         this.#ensure(pc, tries);
-        if (performance.now() > translatingUntil) return { reason: "budget", pc };
+        // A retry continues: the next run would start again with no tries counted.
+        if (tries === 0 && performance.now() > translatingUntil) return { reason: "budget", pc };
       }
       const result = runTranslated(tier, state, pc, until, budget, this.#host.baseDepth);
       if (result.reason !== "fallback") return result;
