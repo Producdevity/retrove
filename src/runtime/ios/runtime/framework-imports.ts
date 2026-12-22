@@ -1,4 +1,6 @@
 import { audioConverters } from "../../audio/converter/imports";
+import { audioFormatImports } from "../../audio/format/imports";
+import { audioFileStreams } from "../../audio/files/stream/imports";
 import { audioFiles } from "../../audio/files/audio-file";
 import { extendedAudioFiles } from "../../audio/files/extended-file";
 import type { AudioFileIO } from "../../audio/files/source";
@@ -82,6 +84,7 @@ function audioFileIO(
     free: (p) => heap.free(p),
     string: (s) => heap.string(s),
     read: (p, n) => cpu.read(p, n),
+    write: (p, bytes) => cpu.write(p, bytes),
     word: (p) => read32(cpu, p),
     invoke: async (name, args) => {
       const value = await imported(name)((i) => args[i] ?? 0);
@@ -135,7 +138,11 @@ export function frameworkLayer(
   const io = audioFileIO(context, sys.funcs, objc);
   const fileAudio = audioFiles(cpu, heap, nested, io),
     extendedAudio = extendedAudioFiles(cpu, io);
-  const converters = audioConverters(cpu, heap, nested);
+  const converters = audioConverters(cpu, heap, nested),
+    audioStreams = {
+      ...audioFileStreams(cpu, heap, nested),
+      ...audioFormatImports(cpu),
+    };
   const close: unknown = Object.getOwnPropertyDescriptor(fileAudio, "close")?.value;
   resources.closeAudioFiles = async () => {
     await extendedAudio.close();
@@ -143,7 +150,7 @@ export function frameworkLayer(
   };
   const dispatch = dispatchImports(cpu, heap, threads, nested, objc, gates.hostGate);
   objc.setDispatch(dispatch);
-  return { objc, cg, sounds, fileAudio, extendedAudio, converters, dispatch };
+  return { objc, cg, sounds, fileAudio, extendedAudio, converters, audioStreams, dispatch };
 }
 export type FrameworkLayer = ReturnType<typeof frameworkLayer>;
 
@@ -172,7 +179,7 @@ export function collectFunctions(
 ): { funcs: Map<string, HostFunction | undefined>; words: GraphicsWords } {
   const { cpu, heap, options, threads, runner, resources } = context,
     { sys, cxx, audio, al, queues } = system,
-    { objc, dispatch, cg, sounds, fileAudio, extendedAudio, converters } = frameworks;
+    { objc, dispatch, cg, sounds, fileAudio, extendedAudio, converters, audioStreams } = frameworks;
   const words: GraphicsWords = { errorFlag: 0, bindingShadow: 0 };
   const state = (): readonly [number, number] => [objc.graphicsAPI(), objc.graphicsContext()];
   const funcs = hostFunctions([
@@ -189,6 +196,7 @@ export function collectFunctions(
     fileAudio,
     extendedAudio.funcs,
     converters,
+    audioStreams,
     commonCrypto(cpu, heap),
     compressionImports(cpu, heap, options.signal),
     pushParserImports(cpu, heap, runner.nested),

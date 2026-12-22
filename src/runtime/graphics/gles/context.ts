@@ -9,6 +9,7 @@ import { BINDING_SHADOW_BYTES, BindingShadow } from "../guest-bindings";
 import { DEFAULT_ALIGNMENT, Gles } from "./constants";
 import { anyObjectParameter } from "../gl-parameters";
 import { GlesHandles } from "./handles";
+import { ImageTextures } from "./image-textures";
 import { newVertexState } from "./vertex-state";
 
 export type GlesFunction = GraphicsCall;
@@ -58,6 +59,7 @@ export class GlesContext {
   /** The window and access of buffers mapped with MapBufferRange. */
   readonly mapRanges = new Map<number, MappedRange>();
   readonly vertex = newVertexState();
+  readonly images = new ImageTextures(this);
   readonly shadow: BindingShadow | undefined;
   readonly currentAPI: () => number;
   readonly currentContext: () => number;

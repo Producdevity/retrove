@@ -1,0 +1,28 @@
+{
+  "numbered": [
+    { "code": 16, "bits": 16 },
+    { "code": 24, "bits": 24 },
+    { "code": 32, "bits": 32 }
+  ],
+  "packed": {
+    "8": ["L008"],
+    "16": ["L555", "5551", "B565", "L565", "b16g", "2C08", "L00h"],
+    "24": ["24BG", "v308"],
+    "32": ["BGRA", "ABGR", "RGBA", "b32a", "R10k", "v408", "r408", "y408", "v410", "L00f", "2C0h"],
+    "48": ["b48r"],
+    "64": ["b64a", "y416", "2C0f", "RGhA"],
+    "128": ["RGfA"]
+  },
+  "grouped": {
+    "2vuy": [{ "bits": 32, "blockWidth": 2 }],
+    "yuvs": [{ "bits": 32, "blockWidth": 2 }],
+    "yuvf": [{ "bits": 32, "blockWidth": 2 }],
+    "v216": [{ "bits": 64, "blockWidth": 2 }],
+    "v210": [{ "bits": 128, "blockWidth": 6, "rowBlocks": 8 }],
+    "y420": [{ "bits": 8 }, { "bits": 8, "subsampling": 2 }, { "bits": 8, "subsampling": 2 }],
+    "f420": [{ "bits": 8 }, { "bits": 8, "subsampling": 2 }, { "bits": 8, "subsampling": 2 }],
+    "420v": [{ "bits": 8 }, { "bits": 16, "subsampling": 2 }],
+    "420f": [{ "bits": 8 }, { "bits": 16, "subsampling": 2 }],
+    "a2vy": [{ "bits": 32, "blockWidth": 2 }, { "bits": 8 }]
+  }
+}

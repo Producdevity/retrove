@@ -5,6 +5,7 @@ import type { GraphicsContext } from "./gl-parameters";
 import { installBuffers } from "./gles/buffers";
 import { GlesContext, type GlesFunction, type GlesHeap, type GlesOptions } from "./gles/context";
 import { installFramebuffers } from "./gles/framebuffers";
+import { installImageTextures } from "./gles/image-textures";
 import { installObjects } from "./gles/objects";
 import { installPrograms } from "./gles/programs";
 import { installQueries } from "./gles/queries";
@@ -54,6 +55,7 @@ export function glesImports(
   installVertex(host);
   installTextures(host);
   installFramebuffers(host);
+  installImageTextures(host);
   installAttributeQueries(host);
   installBufferRanges(host);
   installDebugExtensions(host);

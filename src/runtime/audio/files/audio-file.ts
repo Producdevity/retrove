@@ -10,6 +10,7 @@ import type { AudioFileImport, AudioFileRecord } from "./types";
 import { AudioFileError } from "./types";
 import { inspectAudioFile } from "./audio-file-inspect";
 import { tag } from "./audio-file-format";
+import { audioFileCreation, audioFileWriting } from "./write/imports";
 
 export { tag } from "./audio-file-format";
 export { inspectAudioFile } from "./audio-file-inspect";
@@ -91,14 +92,15 @@ export function audioFiles(
 ): Record<string, AudioFileImport> {
   const files = new Map<number, AudioFileRecord>();
   let next = 0;
+  const register = (file: AudioFileRecord): number => {
+    files.set(++next, file);
+    return next;
+  };
   const reading = audioFileReading({
     source: (url) => audioURLSource(io, url),
     inspect: (source) =>
       inspectAudioFile((offset, length) => source.read(offset, length), source.size),
-    register: (file) => {
-      files.set(++next, file);
-      return next;
-    },
+    register,
     lookup: (pointer) => files.get(pointer),
     remove: (pointer) => files.delete(pointer),
     entries: () => files.values(),
@@ -120,8 +122,7 @@ export function audioFiles(
       if (!Number.isSafeInteger(size) || size < 0) return AudioFileStatus.Invalid;
       try {
         const file = await inspectAudioFile(callbackReader(cpu, heap, guest, client, reader), size);
-        files.set(++next, file);
-        write32(cpu, output, next);
+        write32(cpu, output, register(file));
         return 0;
       } catch (error) {
         const status = audioStatus(error);
@@ -131,11 +132,15 @@ export function audioFiles(
     },
     _AudioFileGetPropertyInfo: (args) => property(cpu, files, args, true),
     _AudioFileGetProperty: (args) => property(cpu, files, args, false),
-    // Files here are opened for reading only, so no property can change.
+    ...audioFileCreation(cpu, heap, guest, io, register),
+    ...audioFileWriting(cpu, files),
     _AudioFileSetProperty: (args) => {
-      const file = files.get(args(Property.File));
+      const file = files.get(args(Property.File)),
+        id = args(Property.Id);
       if (!file) return AudioFileStatus.Parameter;
-      return file.props.has(args(Property.Id)) ? AudioFileStatus.Permissions : BAD_PROPERTY;
+      if (file.writer)
+        return file.writer.setProperty(id, cpu.read(args(Property.Output), args(Property.Size)));
+      return file.props.has(id) ? AudioFileStatus.Permissions : BAD_PROPERTY;
     },
   };
   Object.defineProperty(api, "close", { value: () => reading.close() });

@@ -147,6 +147,7 @@ function installDraws(host: GlesContext, state: VertexState): void {
     const [mode, first, count] = words3(a);
     if (state.clientArrays.size && count)
       stageAttributes(host, state, signed(first) + signed(count) - 1);
+    host.images.refresh();
     host.gl().drawArrays(mode, signed(first), signed(count));
   });
   const drawElements = (a: (n: number) => number): void => {
@@ -157,6 +158,7 @@ function installDraws(host: GlesContext, state: VertexState): void {
     const live = [...state.clientArrays.keys()].some((index) => state.enabled.has(index));
     const indices = elementIndices(host, state, pointer, count, width, live);
     if (live && count && indices) stageAttributes(host, state, maxIndex(indices, width, count));
+    host.images.refresh();
     host.gl().drawElements(mode, count, type, host.elements ? pointer : 0);
     if (!host.elements) host.gl().bindBuffer(Gles.ElementArrayBuffer, null);
   };

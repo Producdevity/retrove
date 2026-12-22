@@ -1,7 +1,7 @@
 import { f64, i64, doubleWide, type Argument } from "../libc/float-words";
 
 /** CMTime as CoreMedia lays it out: value, timescale, flags, epoch. */
-const CMTime = { Value: 0, Timescale: 8, Flags: 12, Bytes: 24 } as const;
+const CMTime = { Value: 0, Timescale: 8, Flags: 12, Epoch: 16, Bytes: 24 } as const;
 /** CMTimeFlags. */
 export const CMTimeFlags = {
   Valid: 0x1,
@@ -12,6 +12,7 @@ export const CMTimeFlags = {
 } as const;
 const INT64_LIMIT = 0x8000_0000_0000_0000;
 const INFINITE_TIMESCALE = 1;
+const NO_EPOCH = 0n;
 /** Arguments after the hidden result pointer. */
 const Result = { Value: 1, Seconds: 1, Timescale: 3 } as const;
 /** CMTime passed by value takes r0..r3: value in two words, then timescale and flags. */
@@ -21,15 +22,18 @@ export interface Parts {
   readonly value: bigint;
   readonly timescale: number;
   readonly flags: number;
+  /** Zero unless it is given. */
+  readonly epoch?: bigint;
 }
 export const INVALID_TIME: Parts = { value: 0n, timescale: 0, flags: 0 };
 
-export function timeBytes({ value, timescale, flags }: Parts): Uint8Array {
+export function timeBytes({ value, timescale, flags, epoch = NO_EPOCH }: Parts): Uint8Array {
   const bytes = new Uint8Array(CMTime.Bytes);
   const view = new DataView(bytes.buffer);
   view.setBigInt64(CMTime.Value, value, true);
   view.setInt32(CMTime.Timescale, timescale, true);
   view.setUint32(CMTime.Flags, flags, true);
+  view.setBigInt64(CMTime.Epoch, epoch, true);
   return bytes;
 }
 
@@ -44,15 +48,16 @@ const infinity = (negative: boolean): Parts => ({
 export function timeFromSeconds(seconds: number, timescale: number): Parts {
   if (Number.isNaN(seconds) || timescale <= 0) return INVALID_TIME;
   if (!Number.isFinite(seconds)) return infinity(seconds < 0);
+  // An overflowing value halves the timescale, down to whole seconds.
   let scale = timescale;
-  let flags: number = CMTimeFlags.Valid;
-  const magnitude = Math.abs(seconds);
-  if (magnitude * scale >= INT64_LIMIT) {
-    scale = Math.min(scale, Math.floor(INT64_LIMIT / magnitude));
-    if (scale < 1) return infinity(seconds < 0);
-    flags |= CMTimeFlags.HasBeenRounded;
+  while (Math.abs(seconds) * scale >= INT64_LIMIT) {
+    if (scale === 1) return infinity(seconds < 0);
+    scale >>= 1;
   }
-  return { value: BigInt(Math.round(seconds * scale)), timescale: scale, flags };
+  const value = Math.round(seconds * scale),
+    exact = scale === timescale && value / scale === seconds,
+    rounded = exact ? 0 : CMTimeFlags.HasBeenRounded;
+  return { value: BigInt(value), timescale: scale, flags: CMTimeFlags.Valid | rounded };
 }
 
 /** The seconds a time stands for: NaN for invalid and indefinite times. */
@@ -107,7 +112,16 @@ const timeRangeBytes = (start: Parts, duration: Parts): Uint8Array => {
   return bytes;
 };
 
-/** The CMTime and CMTimeRange constants CoreMedia exports, as the bytes of each symbol. */
+const CMSampleTimingInfoBytes = CMTime.Bytes + CMTime.Bytes + CMTime.Bytes;
+/** CVTime: a 64-bit value, a 32-bit scale and flags, of which bit 0 marks an indefinite time. */
+const CVTime = { Flags: 12, Bytes: 16, Indefinite: 1 } as const;
+function indefiniteVideoTime(): Uint8Array {
+  const bytes = new Uint8Array(CVTime.Bytes);
+  bytes[CVTime.Flags] = CVTime.Indefinite;
+  return bytes;
+}
+
+/** The time structures CoreMedia and CoreVideo export, as the bytes of each symbol. */
 export const CORE_MEDIA_CONSTANTS: ReadonlyMap<string, Uint8Array> = new Map([
   ["_kCMTimeZero", timeBytes(ZERO_TIME)],
   ["_kCMTimeInvalid", timeBytes(INVALID_TIME)],
@@ -116,5 +130,8 @@ export const CORE_MEDIA_CONSTANTS: ReadonlyMap<string, Uint8Array> = new Map([
   ["_kCMTimeNegativeInfinity", timeBytes(infinity(true))],
   ["_kCMTimeRangeZero", timeRangeBytes(ZERO_TIME, ZERO_TIME)],
   ["_kCMTimeRangeInvalid", timeRangeBytes(INVALID_TIME, INVALID_TIME)],
+  ["_kCMTimingInfoInvalid", new Uint8Array(CMSampleTimingInfoBytes)],
+  ["_kCVZeroTime", new Uint8Array(CVTime.Bytes)],
+  ["_kCVIndefiniteTime", indefiniteVideoTime()],
 ]);
 export const TIME_BYTES = CMTime.Bytes;

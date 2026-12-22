@@ -233,6 +233,7 @@ function installCoreFoundation(
     items: input.items,
     getRunLoop: displays.getRunLoop,
     blocks: () => core.late.dispatch(),
+    graphics: (name, words) => core.late.graphics()(name, words),
     equal: identity.equal,
     hash: identity.hash,
   });

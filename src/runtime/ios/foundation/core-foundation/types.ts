@@ -1,3 +1,4 @@
+import type { GlInvoke } from "../../../graphics/host-calls";
 import type { GuestMemory } from "../../../memory/guest-memory";
 import type { FoundationHost, GuestArguments, HostResult } from "../../objc/host";
 
@@ -66,6 +67,8 @@ export interface CoreFoundationHost {
   readonly retainCount: (pointer: number) => number | undefined;
   /** The CFTypeID of a Quartz object, undefined for any other pointer. */
   readonly quartzTypeId: (pointer: number) => number | undefined;
+  /** The OpenGL ES functions, for textures over pixel buffers. */
+  readonly graphics: GlInvoke;
   readonly equal?: (left: number, right: number) => unknown;
   readonly hash?: (value: number) => unknown;
 }

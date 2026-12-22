@@ -30,6 +30,7 @@ import { stringEdits } from "./core-foundation/string-edits";
 import { stringQueries, stringSearches } from "./core-foundation/string-queries";
 import { stringFunctions } from "./core-foundation/strings";
 import { uuidFunctions } from "./core-foundation/uuid";
+import { mediaFunctions } from "../media/media-functions";
 import type { CoreFoundation, CoreFoundationHost } from "./core-foundation/types";
 
 export type { CoreFoundation, CoreFoundationHost } from "./core-foundation/types";
@@ -83,6 +84,13 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
       ...propertyListFunctions(host),
       ...characterSetFunctions(host),
       ...attributedStringFunctions(host),
+      ...mediaFunctions({
+        ...host,
+        pairs: (pointer) => collections.entries(pointer) ?? host.foundation.entries(pointer),
+        defaultAllocator: allocators.current,
+        allocate: allocators.reserve,
+        deallocate: allocators.release,
+      }),
     },
     resolveData: (name) => symbols.resolve(name) ?? allocators.data(name),
     dictionaryEntries: (pointer) => collections.entries(pointer),

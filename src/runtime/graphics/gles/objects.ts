@@ -87,6 +87,7 @@ export function installObjects(host: GlesContext): void {
     destroy: (gl, object) => gl.deleteTexture(object),
     attach: (gl, target, object) => gl.bindTexture(target, object),
     exists: (gl, object) => gl.isTexture(object),
+    deleted: (state, handle) => state.images.forget(handle),
     bound: (state, target, handle) => state.shadowed((shadow) => shadow.texture(target, handle)),
   });
   install<WebGLFramebuffer>(host, {

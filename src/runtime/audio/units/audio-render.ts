@@ -1,90 +1,21 @@
-import { read32, write32 } from "../../memory/guest-memory";
+import { read32 } from "../../memory/guest-memory";
 import { StreamResampler } from "../stream-output";
 import { WorkletStream } from "../worklet-stream";
 import { withRenderNotifies } from "./audio-unit-extras";
+import { freeUnused } from "./audio-state";
 import type { AudioRuntime, OutputUnit } from "./audio-state";
-import { streamView } from "./audio-stream";
+import { pullUnit } from "./mixer/mixer-input";
+import type { InputSource } from "./mixer/mixer-state";
+import { readBufferList, SILENCE_FLAG } from "./render-block";
+import type { RenderBlock } from "./render-block";
 
-const Work = { Flags: 0, Timestamp: 8, List: 72, Pcm: 88 } as const;
-const List = { Count: 0, Channels: 4, Length: 8, Data: 12 } as const;
-const Stamp = { Bytes: 64, Host: 8, Flags: 56 } as const;
-const STAMP_FLAGS = 3;
-const SILENCE_FLAG = 16;
-const NANOSECONDS_PER_MILLISECOND = 1e6;
-const UNSIGNED_BYTE_SILENCE = 128;
-const UNSIGNED_SHORT_SILENCE = 32768;
-const SHORT_BYTES = 2;
 const RENDER_SLACK = 0.005;
 const MAX_BURSTS = 12;
-
-export const WORK_HEADER_BYTES = Work.Pcm;
 
 function ownedChannels(channels: Float32Array[]): Float32Array<ArrayBuffer>[] {
   const owned = (channel: Float32Array): channel is Float32Array<ArrayBuffer> =>
     channel.buffer instanceof ArrayBuffer;
   return channels.every(owned) ? channels : channels.map((channel) => channel.slice());
-}
-
-function silenceFor(unit: OutputUnit, length: number): Uint8Array {
-  const silence = new Uint8Array(length),
-    { format } = unit;
-  if (!format.float && !format.signed) {
-    if (format.width === 1) silence.fill(UNSIGNED_BYTE_SILENCE);
-    else {
-      const quiet = streamView(silence);
-      for (let index = 0; index < length; index += SHORT_BYTES)
-        quiet.setUint16(index, UNSIGNED_SHORT_SILENCE, format.little);
-    }
-  }
-  return silence;
-}
-
-function prepareBuffers(runtime: AudioRuntime, unit: OutputUnit, length: number): void {
-  const { cpu } = runtime,
-    { work, format } = unit;
-  const timestamp = work + Work.Timestamp,
-    list = work + Work.List,
-    pcm = work + Work.Pcm;
-  const stamp = new Uint8Array(Stamp.Bytes),
-    view = streamView(stamp);
-  view.setFloat64(0, unit.samples, true);
-  view.setBigUint64(
-    Stamp.Host,
-    BigInt(Math.floor(performance.now() * NANOSECONDS_PER_MILLISECOND)),
-    true,
-  );
-  view.setUint32(Stamp.Flags, STAMP_FLAGS, true);
-  cpu.write(timestamp, stamp);
-  write32(cpu, work + Work.Flags, 0);
-  write32(cpu, list + List.Count, 1);
-  write32(cpu, list + List.Channels, format.channels);
-  write32(cpu, list + List.Length, length);
-  write32(cpu, list + List.Data, pcm);
-  cpu.write(pcm, silenceFor(unit, length));
-}
-
-function readOutput(runtime: AudioRuntime, unit: OutputUnit, length: number): Float32Array[] {
-  const { cpu } = runtime,
-    { work, format, frames } = unit,
-    { channels, frameBytes, width } = format;
-  const list = work + Work.List;
-  const planar = Array.from({ length: channels }, () => new Float32Array(frames));
-  if (read32(cpu, work + Work.Flags) & SILENCE_FLAG) return planar;
-  if (
-    read32(cpu, list + List.Count) !== 1 ||
-    read32(cpu, list + List.Channels) !== channels ||
-    read32(cpu, list + List.Length) < length ||
-    !read32(cpu, list + List.Data)
-  )
-    throw new Error("RemoteIO callback returned an invalid interleaved AudioBufferList");
-  const input = streamView(cpu.read(read32(cpu, list + List.Data), length));
-  planar.forEach((out, channel) => {
-    for (let index = 0; index < frames; index++) {
-      out[index] = format.sample(input, index * frameBytes + channel * width);
-      unit.peak = Math.max(unit.peak, Math.abs(out[index] ?? 0));
-    }
-  });
-  return planar;
 }
 
 function schedule(
@@ -131,21 +62,81 @@ function schedule(
   unit.time = unit.frame / outputRate;
 }
 
+/** Runs the guest render callback of `unit` and reads the samples it wrote. */
+async function renderCallback(
+  runtime: AudioRuntime,
+  unit: OutputUnit,
+  block: RenderBlock,
+  source: Extract<InputSource, { proc: number }>,
+): Promise<void> {
+  const { cpu } = runtime,
+    { frames, format, planar } = unit;
+  block.prepare(cpu, frames, unit.samples);
+  const args = [block.stamp, 0, frames, block.list];
+  await withRenderNotifies(runtime, unit, block.flags, args, async () => {
+    const call = [source.ref, block.flags, ...args],
+      status = Number(await runtime.callGuest(source.proc, call));
+    if (status) throw new Error("RemoteIO render callback returned OSStatus " + (status | 0));
+  });
+  if (read32(cpu, block.flags) & SILENCE_FLAG) for (const data of planar) data.fill(0);
+  else if (readBufferList(cpu, block.list, format, frames, planar) < frames)
+    throw new Error("RemoteIO callback returned an invalid interleaved AudioBufferList");
+}
+
+/** Renders the unit connected to `unit`; an error is kept for the app and heard as silence. */
+async function renderConnection(
+  runtime: AudioRuntime,
+  unit: OutputUnit,
+  block: RenderBlock,
+  source: Extract<InputSource, { unit: number }>,
+): Promise<void> {
+  const { cpu } = runtime,
+    { frames, format, planar } = unit;
+  const pull = async () => {
+    const status = await pullUnit(runtime, source, frames, planar);
+    if (!status) return;
+    unit.lastError = status;
+    for (const data of planar) data.fill(0);
+  };
+  if (!unit.notifies.length) {
+    await pull();
+    return;
+  }
+  block.prepare(cpu, frames, unit.samples);
+  const args = [block.stamp, 0, frames, block.list];
+  await withRenderNotifies(runtime, unit, block.flags, args, async () => {
+    await pull();
+    block.store(cpu, block.list, planar, 0, frames);
+  });
+  readBufferList(cpu, block.list, format, frames, planar);
+}
+
+function recordPeak(unit: OutputUnit): void {
+  let { peak } = unit;
+  for (const data of unit.planar)
+    for (const sample of data) {
+      const level = Math.abs(sample);
+      if (level > peak) peak = level;
+    }
+  unit.peak = peak;
+}
+
 async function render(
   runtime: AudioRuntime,
   unit: OutputUnit,
   context: AudioContext,
 ): Promise<void> {
-  const { work, frames, format } = unit,
-    { rate, channels, frameBytes } = format;
-  const length = frames * frameBytes;
-  prepareBuffers(runtime, unit, length);
-  const args = [work + Work.Timestamp, 0, frames, work + Work.List];
-  await withRenderNotifies(runtime, unit, work + Work.Flags, args, async () => {
-    const status = Number(await runtime.callGuest(unit.callback, [unit.ref, work, ...args]));
-    if (status) throw new Error("RemoteIO render callback returned OSStatus " + (status | 0));
-  });
-  const planar = readOutput(runtime, unit, length);
+  const { frames, planar, block, source } = unit,
+    { rate, channels } = unit.format;
+  if (!block) return;
+  const began = unit.load ? performance.now() : 0;
+  if (!source) for (const data of planar) data.fill(0);
+  else if ("unit" in source) await renderConnection(runtime, unit, block, source);
+  else await renderCallback(runtime, unit, block, source);
+  unit.load?.record(performance.now() - began, frames / rate);
+  // An AUGraph can stop while its callbacks run.
+  if (!unit.started || unit.block !== block) return;
+  recordPeak(unit);
   unit.samples += frames;
   // One continuous resampler and a sample-exact schedule keep buffer joins click-free.
   const outputRate = context.sampleRate;
@@ -185,5 +176,6 @@ export async function pumpUnits(runtime: AudioRuntime): Promise<void> {
     }
   } finally {
     runtime.rendering = false;
+    freeUnused(runtime);
   }
 }

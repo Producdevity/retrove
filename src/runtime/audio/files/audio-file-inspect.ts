@@ -1,16 +1,24 @@
 import { compressedFileType, decodedAudioFile, MAX_COMPRESSED_BYTES } from "./decoded";
 import type { AudioDecode } from "./decoded";
 import { AudioFileError, AudioFileStatus } from "./types";
-import type { AudioFileRecord } from "./types";
-import { bytesView, cafFormat, fourText, UNSUPPORTED_TYPE, waveFormat } from "./audio-file-format";
+import type { AudioFileRecord, ChunkPlace } from "./types";
+import { aiffFormat, COMMON_BYTES, COMPRESSED_COMMON_BYTES } from "./aiff";
+import {
+  bytesView,
+  cafFormat,
+  fourText,
+  tag,
+  UNSUPPORTED_TYPE,
+  waveFormat,
+} from "./audio-file-format";
 import type { StreamFormat } from "./audio-file-format";
 import { fileProperties, packetLayout, packetTable } from "./audio-file-packets";
 import type { PacketTable, ReadBytes } from "./audio-file-packets";
 
 const DECODE_RATE = 44100;
-const HEADER_BYTES = 12;
+export const HEADER_BYTES = 12;
 const CAF_CHUNK = 12;
-const WAVE_CHUNK = 8;
+const IFF_CHUNK = 8;
 const CAF_HEADER = 8;
 const CAF_DESC_BYTES = 32;
 const WAVE_FMT_BYTES = 16;
@@ -19,25 +27,33 @@ const PAKT_MAX = 0x4000000;
 const PAKT_PACKETS_MAX = 0x1000000;
 const COOKIE_MAX = 0x100000;
 const NO_PACKETS = BigInt(0);
-const CAF_DATA_SKIP = 4;
+/** CAF sound data starts after an edit count, AIFF sound data after an offset and a block size. */
+const DATA_SKIP = { caff: 4, WAVE: 0, AIFF: 8, AIFC: 8 } as const;
 const SIZE_AT = 4;
-const WAVE_TYPE_AT = 8;
+const FORM_TYPE_AT = 8;
 const PAKT_VALID_AT = 8;
-const WAVE_ALIGNMENT = 2;
+const IFF_ALIGNMENT = 2;
 
-interface ScanState {
+/** The chunked containers this file reads, by their AudioFileTypeID text. */
+export type Container = keyof typeof DATA_SKIP;
+export interface ScanState {
   format: StreamFormat | undefined;
   dataAt: number | undefined;
   dataSize: number;
   cookie: Uint8Array | undefined;
   table: PacketTable | undefined;
+  /** Every chunk but the sound data, for the user data calls. */
+  chunks: ChunkPlace[];
 }
 interface Chunk {
-  caf: boolean;
+  container: Container;
   name: string;
   at: number;
   size: number;
 }
+
+const isData = (container: Container, name: string): boolean =>
+  name === (container === "AIFF" || container === "AIFC" ? "SSND" : "data");
 
 function fail(code: number): never {
   throw new AudioFileError(code);
@@ -45,19 +61,29 @@ function fail(code: number): never {
 const browserDecode: AudioDecode = (bytes) =>
   new OfflineAudioContext(1, 1, DECODE_RATE).decodeAudioData(Uint8Array.from(bytes).buffer);
 
+async function chunkFormat(chunk: Chunk, read: ReadBytes): Promise<StreamFormat | undefined> {
+  const { container, name, at, size } = chunk;
+  const head = async (bytes: number) => {
+    if (size < bytes) fail(AudioFileStatus.Invalid);
+    return bytesView(await read(at, bytes));
+  };
+  if (container === "caff")
+    return name === "desc" ? cafFormat(await head(CAF_DESC_BYTES)) : undefined;
+  if (container === "WAVE")
+    return name === "fmt " ? waveFormat(await head(WAVE_FMT_BYTES)) : undefined;
+  if (name !== "COMM") return undefined;
+  return aiffFormat(await head(container === "AIFC" ? COMPRESSED_COMMON_BYTES : COMMON_BYTES));
+}
+
 async function scanChunk(state: ScanState, chunk: Chunk, read: ReadBytes): Promise<void> {
-  const { caf, name, at, size } = chunk;
-  if (name === "data") {
-    const skip = caf ? CAF_DATA_SKIP : 0;
+  const { container, name, at, size } = chunk,
+    caf = container === "caff";
+  state.format = (await chunkFormat(chunk, read)) ?? state.format;
+  if (isData(container, name)) {
+    const skip = DATA_SKIP[container];
     if (size < skip) fail(AudioFileStatus.Invalid);
     state.dataAt = at + skip;
     state.dataSize = size - skip;
-  } else if (caf && name === "desc") {
-    if (size < CAF_DESC_BYTES) fail(AudioFileStatus.Invalid);
-    state.format = cafFormat(bytesView(await read(at, CAF_DESC_BYTES)));
-  } else if (!caf && name === "fmt ") {
-    if (size < WAVE_FMT_BYTES) fail(AudioFileStatus.Invalid);
-    state.format = waveFormat(bytesView(await read(at, WAVE_FMT_BYTES)));
   } else if (caf && name === "kuki") {
     if (size > COOKIE_MAX) fail(AudioFileStatus.Invalid);
     state.cookie = await read(at, size);
@@ -71,37 +97,64 @@ async function scanChunk(state: ScanState, chunk: Chunk, read: ReadBytes): Promi
   }
 }
 
-async function scanChunks(read: ReadBytes, size: number, caf: boolean): Promise<ScanState> {
+/**
+ * Reads the chunks of a file. A stream has an infinite `size` and ends the scan at its sound data,
+ * because what follows has not arrived.
+ */
+export async function scanChunks(
+  read: ReadBytes,
+  size: number,
+  container: Container,
+): Promise<ScanState> {
   const state: ScanState = {
     format: undefined,
     dataAt: undefined,
     dataSize: 0,
     cookie: undefined,
     table: undefined,
+    chunks: [],
   };
-  const headerBytes = caf ? CAF_CHUNK : WAVE_CHUNK;
+  const caf = container === "caff",
+    little = container === "WAVE",
+    headerBytes = caf ? CAF_CHUNK : IFF_CHUNK;
   let at = caf ? CAF_HEADER : HEADER_BYTES;
   while (at + headerBytes <= size) {
     const header = await read(at, headerBytes),
       view = bytesView(header),
       name = fourText(header, 0);
     at += header.length;
-    let length = caf ? Number(view.getBigInt64(SIZE_AT)) : view.getUint32(SIZE_AT, true);
+    let length = caf ? Number(view.getBigInt64(SIZE_AT)) : view.getUint32(SIZE_AT, little);
     if (caf && name === "data" && length === -1) length = size - at;
-    if (!Number.isSafeInteger(length) || length < 0 || length > size - at)
-      fail(AudioFileStatus.Invalid);
-    await scanChunk(state, { caf, name, at, size: length }, read);
-    at += length + (!caf && length % WAVE_ALIGNMENT === 1 ? 1 : 0);
+    if (length < 0 || length > size - at) fail(AudioFileStatus.Invalid);
+    if (Number.isFinite(length) && !Number.isSafeInteger(length)) fail(AudioFileStatus.Invalid);
+    await scanChunk(state, { container, name, at, size: length }, read);
+    if (!isData(container, name)) state.chunks.push({ name: tag(name), at, size: length });
+    if (size === Infinity && state.dataAt !== undefined) break;
+    at += length + (!caf && length % IFF_ALIGNMENT === 1 ? 1 : 0);
   }
   return state;
+}
+
+/** The chunked container that `head`, the first 12 bytes of a file, starts. */
+export function containerOf(head: Uint8Array): Container | undefined {
+  const kind = fourText(head, 0),
+    form = fourText(head, FORM_TYPE_AT);
+  if (kind === "caff") return kind;
+  if (kind === "RIFF" && form === "WAVE") return form;
+  if (kind === "FORM" && (form === "AIFF" || form === "AIFC")) return form;
+  return undefined;
 }
 
 async function inspectLinear(
   read: ReadBytes,
   size: number,
-  caf: boolean,
+  container: Container,
 ): Promise<AudioFileRecord> {
-  const { format, dataAt, dataSize, cookie, table } = await scanChunks(read, size, caf);
+  const { format, dataAt, dataSize, cookie, table, chunks } = await scanChunks(
+    read,
+    size,
+    container,
+  );
   if (
     !format ||
     dataAt === undefined ||
@@ -110,8 +163,13 @@ async function inspectLinear(
     !format.channels
   )
     fail(AudioFileStatus.Invalid);
+  const named = (name: number) => chunks.filter((chunk) => chunk.name === name),
+    readChunk = (name: number, index: number) => {
+      const chunk = named(name)[index];
+      return Promise.resolve(chunk && read(chunk.at, chunk.size));
+    };
   const layout = await packetLayout(read, format, table, dataSize),
-    props = fileProperties(caf ? "caff" : "WAVE", format, dataSize, dataAt, layout, table, cookie);
+    props = fileProperties(container, format, dataSize, dataAt, layout, table, cookie);
   return {
     props,
     dataAt,
@@ -120,6 +178,7 @@ async function inspectLinear(
     packetBytes: format.packetBytes,
     ...(layout.offsets ? { offsets: layout.offsets } : {}),
     ...(layout.frames ? { frames: layout.frames } : {}),
+    chunks: { count: (name) => named(name).length, read: readChunk },
     read,
   };
 }
@@ -131,10 +190,8 @@ export async function inspectAudioFile(
 ): Promise<AudioFileRecord> {
   if (size < HEADER_BYTES) fail(UNSUPPORTED_TYPE);
   const head = await read(0, HEADER_BYTES),
-    kind = fourText(head, 0);
-  const caf = kind === "caff",
-    wave = kind === "RIFF" && fourText(head, WAVE_TYPE_AT) === "WAVE";
-  if (caf || wave) return inspectLinear(read, size, caf);
+    container = containerOf(head);
+  if (container) return inspectLinear(read, size, container);
   const type = compressedFileType(head);
   if (type === undefined || size > MAX_COMPRESSED_BYTES) fail(UNSUPPORTED_TYPE);
   return decodedAudioFile(await read(0, size), type, decode);

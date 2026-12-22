@@ -106,6 +106,7 @@ export function installFramebuffers(host: GlesContext): void {
         host.handles.getTexture(handle),
         level,
       );
+    host.images.attached(handle);
   });
   host.bind("RenderbufferStorage", (a) => {
     const [target, format, width, height] = words4(a);
