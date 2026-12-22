@@ -8,6 +8,7 @@ import { installUnarchiver } from "../foundation/archives/unarchiver";
 import { DataField } from "../foundation/data";
 import { installXMLParser } from "../foundation/xml/bindings";
 import { NibLoader } from "../uikit/nib/instantiate";
+import { macValues, standIn } from "../uikit/nib/mac-values";
 import { ClassField } from "./class-registry";
 import type { ObjcCore } from "./core";
 import { isKind, responds, standardHost } from "./core";
@@ -77,18 +78,21 @@ function installNibs(core: ObjcCore, frameworks: FoundationFrameworks): NibLoade
       input.items(pointer).push(...values.map(ownership.retain));
     },
   });
+  const classFor = (name: string) => registry.names.get(name) ?? registry.names.get(standIn(name));
+  const classNamed = (name: string) => {
+    const cls = classFor(name);
+    if (!cls) throw new Error(`Unknown archived class ${name}`);
+    return cls;
+  };
+  const initializeMacValue = macValues({ ...standardHost(core), classNamed, send });
   const unarchiver = installUnarchiver({
     ...standardHost(core),
     parse: parsePlist,
     contents: (path) => files.contents(path),
     data: (pointer) => dataBytes(core, pointer),
-    classNamed: (name) => {
-      const cls = registry.names.get(name);
-      if (!cls) throw new Error(`Unknown archived class ${name}`);
-      return cls;
-    },
+    classNamed,
     className: (classPointer) => registry.classes.get(classPointer)?.name ?? "",
-    hasClass: (name) => registry.names.has(name),
+    hasClass: (name) => classFor(name) !== undefined,
     send,
     responds: (pointer, name) => !!pointer && responds(core, pointer, name),
     error: (code, domain) => files.error(code, domain),
@@ -100,6 +104,7 @@ function installNibs(core: ObjcCore, frameworks: FoundationFrameworks): NibLoade
         : objects.property(value),
     initializeBuiltin: async (pointer, name, fields, graph) =>
       (await late.nibs().initialize(pointer, name, fields, graph)) ??
+      (await initializeMacValue(pointer, name, fields, graph)) ??
       initializeFoundationArchive(pointer, name, fields, graph),
   });
   return (late.bindings.nibs = new NibLoader({

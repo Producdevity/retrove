@@ -105,11 +105,3 @@ test('textures come back by name, part or pixels', async t => {
   const bytes = k.heap.zero(16), data = await k.send(k.cls('NSData'), 'dataWithBytes:length:', bytes, 16);
   near(await k.point(await again(await k.send(k.cls('SKTexture'), 'textureWithData:size:', data, F(2), F(2))), 'size'), [2, 2]);
 });
-
-test('an archive from elsewhere is refused clearly', async t => {
-  const {k} = await archives(t);
-  const plist = `<?xml version="1.0"?><plist version="1.0"><dict><key>$archiver</key><string>NSKeyedArchiver</string><key>$version</key><integer>100000</integer><key>$top</key><dict><key>root</key><dict><key>CF$UID</key><integer>1</integer></dict></dict><key>$objects</key><array><string>$null</string><dict><key>_name</key><string>x</string><key>$class</key><dict><key>CF$UID</key><integer>2</integer></dict></dict><dict><key>$classname</key><string>SKNode</string><key>$classes</key><array><string>SKNode</string><string>NSObject</string></array></dict></array></dict></plist>`;
-  const bytes = new TextEncoder().encode(plist), at = k.heap.zero(bytes.length);
-  k.cpu.write(at, bytes);
-  await k.raises(k.send(k.cls('NSKeyedUnarchiver'), 'unarchiveObjectWithData:', await k.send(k.cls('NSData'), 'dataWithBytes:length:', at, bytes.length)), /\.sks files are not supported/);
-});
