@@ -95,6 +95,32 @@ function workerModule(value: unknown): value is WorkerModule {
 export function isTranslateMessage(value: unknown): value is TranslateMessage {
   return record(value) && value.type === TranslationMessage.Translate && translationJob(value.job);
 }
+/** Stands in for a worker message the main thread could not read (`messageerror`). */
+export const UNREADABLE_TRANSLATION: TranslatedMessage = {
+  type: TranslationMessage.Translated,
+  error: "A message from the execution worker could not be read.",
+};
+/**
+ * A worker's reply as the main thread acts on it: a malformed reply becomes an error, so the main
+ * thread translates the code itself. Undefined for messages that are no translation reply.
+ */
+export function translatedReply(value: unknown): TranslatedMessage | undefined {
+  if (isTranslatedMessage(value)) return value;
+  if (!record(value) || value.type !== TranslationMessage.Translated) return undefined;
+  return { type: TranslationMessage.Translated, error: "A malformed translation reply arrived." };
+}
+/**
+ * A translation request as a worker acts on it: `job` is undefined when the message was malformed,
+ * which the worker answers with an error. Undefined for messages that are no translation request.
+ */
+export function translationRequest(
+  value: unknown,
+): { readonly job: TranslationJob | undefined } | undefined {
+  if (isTranslateMessage(value)) return { job: value.job };
+  return record(value) && value.type === TranslationMessage.Translate
+    ? { job: undefined }
+    : undefined;
+}
 export function isTranslatedMessage(value: unknown): value is TranslatedMessage {
   return (
     record(value) &&

@@ -14,7 +14,7 @@ import {
   type TrapRange,
 } from "./protocol";
 import { RemoteThread, type WorkerCpu } from "./remote-thread";
-import { isTranslatedMessage } from "./worker-translation";
+import { translatedReply, UNREADABLE_TRANSLATION } from "./worker-translation";
 import { workerTranslationEnabled } from "../translation/settings";
 import {
   addThread,
@@ -51,6 +51,9 @@ function browserWorker(): ExecutionPort {
     listen: (handler) => {
       worker.addEventListener("message", (event: MessageEvent<unknown>) => {
         handler(event.data);
+      });
+      worker.addEventListener("messageerror", () => {
+        handler(UNREADABLE_TRANSLATION);
       });
       worker.addEventListener("error", (event) => {
         handler({ type: ExecutionMessage.Failed, message: event.message });
@@ -201,8 +204,9 @@ export class WorkerThreads {
         for (const woken of this.#wakers) woken();
         return;
       }
-      if (isTranslatedMessage(message)) {
-        worker.thread?.listen(message);
+      const translated = translatedReply(message);
+      if (translated) {
+        worker.thread?.listen(translated);
         // Services that saw the worker's ring before this message arrived look again.
         this.registry.control.ring();
         for (const woken of this.#wakers) woken();

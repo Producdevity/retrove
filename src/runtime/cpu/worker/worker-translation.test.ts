@@ -4,8 +4,10 @@ import { OwnCpu } from "../own/own-cpu";
 import {
   isTranslatedMessage,
   isTranslateMessage,
+  translatedReply,
   translateOnWorker,
   TranslationMessage,
+  translationRequest,
 } from "./worker-translation";
 
 const Code = 0x10000,
@@ -152,6 +154,25 @@ test("translation messages are recognised only whole", () => {
       "code" in translated &&
         isTranslatedMessage({ ...translated, code: { ...translated.code, module: {} } }),
     ).toBe(false);
+  } finally {
+    cpu.close();
+  }
+});
+
+test("a malformed translation message is answered as a failure, other messages are left alone", () => {
+  const cpu = machine();
+  try {
+    const planned = cpu.planCode(Code);
+    if (!planned) throw new Error("Nothing planned");
+    expect(translationRequest({ type: TranslationMessage.Translate, job: planned.job })).toEqual({
+      job: planned.job,
+    });
+    expect(translationRequest({ type: TranslationMessage.Translate, job: 0 })).toEqual({
+      job: undefined,
+    });
+    expect(translationRequest({ type: "run" })).toBeUndefined();
+    expect(translatedReply({ type: TranslationMessage.Translated })).toHaveProperty("error");
+    expect(translatedReply({ type: "exit" })).toBeUndefined();
   } finally {
     cpu.close();
   }

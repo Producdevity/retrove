@@ -93,3 +93,16 @@ export function refusingTranslations(port) {
     listen: handler => { handlers.push(handler); port.listen(handler); },
   };
 }
+
+/** Sends the worker translation requests it cannot read; the worker must answer with an error. */
+export function malformedRequests(port) {
+  return {...port, post: (message, transfer) => port.post(message?.type === 'translate' ? {type: 'translate', job: 0} : message, transfer)};
+}
+
+/** Strips every translation reply to its type, as a reply that arrives damaged. */
+export function malformedReplies(port) {
+  return {
+    ...port,
+    listen: handler => port.listen(message => handler(message?.type === 'translated' ? {type: 'translated'} : message)),
+  };
+}

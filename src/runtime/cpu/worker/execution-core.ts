@@ -22,7 +22,7 @@ import { Preemption } from "./preemption";
 import { GuestView } from "../../graphics/remote/guest-view";
 import { runWorkerSlice } from "./worker-runner";
 import { nextTask } from "./next-task";
-import { isTranslateMessage, translateOnWorker } from "./worker-translation";
+import { translateOnWorker, translationRequest, TranslationMessage } from "./worker-translation";
 import type { TranslationJob } from "../translation/translation-job";
 import type { CallingThread } from "../../graphics/remote/graphics-server";
 import type { WorkerGraphics } from "../../graphics/remote/graphics-owner";
@@ -125,8 +125,15 @@ export class ExecutionThread {
     waiter?.(message);
   }
   /** Translates code this thread asked for, as the main thread planned it, and sends the module back. */
-  translate(job: TranslationJob, port: WorkerPort): void {
-    port.post(translateOnWorker(job, (address) => this.#guest.read32(address)));
+  translate(job: TranslationJob | undefined, port: WorkerPort): void {
+    port.post(
+      job
+        ? translateOnWorker(job, (address) => this.#guest.read32(address))
+        : {
+            type: TranslationMessage.Translated,
+            error: "A malformed translation request arrived.",
+          },
+    );
     this.#control.ring();
     this.#channel.preempt?.();
   }
@@ -272,8 +279,9 @@ export class ExecutionThread {
 export function serveExecution(port: WorkerPort, graphics?: GraphicsService): void {
   let thread: ExecutionThread | undefined;
   port.listen((message) => {
-    if (isTranslateMessage(message)) {
-      thread?.translate(message.job, port);
+    const request = translationRequest(message);
+    if (request) {
+      thread?.translate(request.job, port);
       return;
     }
     if (graphics?.receive(message) || !isToWorker(message)) return;
