@@ -1,76 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
-import { i32Global } from "./install";
-import { stateLayout } from "./layout";
-import { translate } from "./translate";
-
-const Code = 0x1000;
-const CodeEnd = Code + 0x100;
-const Helper = Code + 0x60;
-const Labels = 0x420000;
-const layout = stateLayout(
-  0x1000,
-  { arena: 0, mask: 0xffffff },
-  { base: 0x410000, start: Code, end: CodeEnd },
-);
-/** The code memory with `words` at its start and `helper` where the snippets call it. */
-function image(words: readonly number[], helper: readonly number[] = []) {
-  const memory = new Uint32Array((CodeEnd - Code) / 4);
-  memory.set(words);
-  memory.set(helper, (Helper - Code) / 4);
-  return memory;
-}
-function translateImage(code: Uint32Array, thumb: boolean, end: number, entries: number[] = []) {
-  return translate({
-    functions: [{ start: Code | (thumb ? 1 : 0), end }],
-    readWord: (address) => code[(address - Code) / 4],
-    isCode: (address) => address >= Code && address < CodeEnd,
-    entries,
-    stopPC: 1,
-    layout,
-    labelAddress: () => Labels,
-  });
-}
-/** Offsets in the function that execution can enter at. */
-function labelled(code: Uint32Array, thumb: boolean, end: number, entries?: number[]): number[] {
-  const labels = translateImage(code, thumb, end, entries).functions[0]?.labels ?? [];
-  return [...labels].flatMap((label, slot) => (label < 0 ? [] : [2 * slot]));
-}
-function isEntry(value: unknown): value is (pc: number) => number {
-  return typeof value === "function";
-}
-/** Calls the function with `r0`; returns its r0, or the reason it left early. */
-async function call(
-  words: readonly number[],
-  thumb: boolean,
-  r0: number,
-): Promise<number | string> {
-  const code = image(words),
-    translation = translateImage(code, thumb, Code + 4 * words.length);
-  const memory = new WebAssembly.Memory({ initial: 128 }),
-    table = new WebAssembly.Table({ element: "anyfunc", initial: 1 });
-  const { instance } = await WebAssembly.instantiate(translation.wasm, {
-    env: {
-      memory,
-      table,
-      arena: i32Global(0),
-      labels: i32Global(0),
-      state: i32Global(layout.registers),
-      host: () => 0,
-    },
-  });
-  const [entry] = translation.functions,
-    view = new DataView(memory.buffer);
-  if (!entry) throw new Error("No function");
-  new Uint32Array(memory.buffer).set(code, Code / 4);
-  new Int32Array(memory.buffer).set(entry.labels, Labels / 4);
-  view.setUint32(layout.registers, r0, true);
-  view.setUint32(layout.registers + 4 * 14, 0x5000, true);
-  view.setInt32(layout.budget, 0x7fffffff, true);
-  const fn = instance.exports[entry.exportName];
-  if (!isEntry(fn)) throw new Error("Missing export");
-  const pc = fn(entry.start);
-  return pc === 0x5000 ? view.getUint32(layout.registers, true) : "left for " + pc.toString(16);
-}
+import { call, Code, image, labelled } from "./test-host";
 
 /**
  * Switches over 0, 1 and 2 that return 10, 11 and 12, and 13 for other values. The comments are the code before the
@@ -299,3 +228,18 @@ test("a Thumb-1 far jump made with BL enters the same function", () => {
   const code = image([0x2800b510, 0xf000d001, 0x2001f803, 0xbf00bd10, 0xbd10200a]);
   expect(labelled(code, true, Code + 20)).toEqual([0, 10, 16]);
 });
+test.each([
+  ["bx pc leaves for ARM code", 0x46c04778, [0]],
+  ["mov pc, pc stays in Thumb code", 0x46c046ff, [0, 4]],
+])("%s", (_, jump, entries) => {
+  // The jump and a nop; movs r0, #10; bx lr
+  expect(labelled(image([jump, 0x4770200a]), true, Code + 8)).toEqual(entries);
+});
+test.each([0, 2])(
+  "an IT block that starts at the end of a range finishes in it, r0 = %i",
+  async (r0) => {
+    // cmp r0, #1; itt hi; the range ends here; movhi r0, #85; movhi r1, #1; movs r0, #0
+    const words = [0xbf842801, 0x21012055, 0x47702000];
+    expect(await call(words, true, r0, Code + 4)).toBe("left for " + (Code + 9).toString(16));
+  },
+);

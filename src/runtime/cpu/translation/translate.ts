@@ -26,7 +26,7 @@ export type {
   TranslationStatistics,
 } from "./translation-types";
 
-/** Rounds of root discovery for Thumb code; each round may reset IT state at newly found branch targets. */
+/** Rounds of root discovery for Thumb code; each round may find targets inside instructions or IT blocks. */
 const RootRounds = 6;
 /** Retranslations that move exits out of IT blocks. */
 const ItRounds = 4;
@@ -53,24 +53,23 @@ function decodeArm(range: FunctionRange, input: TranslationInput): Decoded[] {
 }
 
 /**
- * Thumb decoding restarts IT state at every control-flow root, which depends on the decoding itself. A target inside
- * a 32-bit instruction means that one of the two is data. The target wins unless only the instruction is known to
+ * How Thumb code decodes depends on its control-flow targets, which depend on the decoding itself. A target inside a
+ * 32-bit instruction means that one of the two is data. The target wins unless only the instruction is known to
  * run; running the loser makes it known and translates the function again.
  */
 function decodeThumb(range: FunctionRange, input: TranslationInput): readonly Decoded[] {
   const roots = new Set<number>(),
     splits = new Set<number>(),
-    entries = new Set([range.start, ...input.entries]);
+    ran = new Set([range.start, ...input.entries].map((entry) => entry & ~ThumbBit));
   const half = halfReader(input.readWord);
   let decoded: readonly Decoded[] = [];
   for (let round = 0; round < RootRounds; round++) {
-    decoded = decodeThumbRange(range.start & ~ThumbBit, range.end, half, roots, splits);
+    decoded = decodeThumbRange(range.start & ~ThumbBit, range.end, half, { roots, splits, ran });
     const found = discover(new Emitter(range, decoded, 0, input, NoFunction));
     const before = roots.size + splits.size;
-    for (const address of found.leaders) roots.add(address);
+    for (const address of [...found.leaders, ...found.conditional]) roots.add(address);
     for (const address of found.missed)
-      if (!entries.has((address - HalfBytes) | ThumbBit) || entries.has(address | ThumbBit))
-        splits.add(address);
+      if (!ran.has(address - HalfBytes) || ran.has(address)) splits.add(address);
     if (roots.size + splits.size === before) break;
   }
   const blocked = decoded.filter(

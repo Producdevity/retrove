@@ -34,6 +34,8 @@ interface Table {
   /** Added to every shifted element. */
   readonly base: number;
 }
+/** Whether a jump selects the instruction set by bit 0 of its target; the others keep it. */
+const interworks = (i: Instruction): boolean => i.kind === "bx" || i.kind === "mem";
 
 /** Table element; the words of a table in Thumb code may lie across two aligned words. */
 function element(e: Emitter, table: Table, index: number): number | undefined {
@@ -52,17 +54,22 @@ function element(e: Emitter, table: Table, index: number): number | undefined {
   return table.signed ? signExtend(value, bits) : value & ((1 << bits) - 1);
 }
 
+/** Address of a jump target in `e`'s instruction set, or undefined when the jump leaves for the other one. */
+function sameMode(e: Emitter, target: number, exchange: boolean): number | undefined {
+  if (!e.thumb) return target;
+  return exchange && !(target & ThumbBit) ? undefined : (target & ~ThumbBit) >>> 0;
+}
 /**
  * Jump targets of a table, read until `count` elements, a target outside the function or the code after the table.
  */
-function targets(e: Emitter, table: Table, count = MaxTableEntries): number[] {
+function targets(e: Emitter, table: Table, count = MaxTableEntries, exchange = false): number[] {
   const found: number[] = [];
   let first = Number.MAX_SAFE_INTEGER;
   for (let k = 0; k < count && table.address + k * table.bytes < first; k++) {
     const value = element(e, table, k);
     if (value === undefined) break;
-    const target = (((value << table.shift) + table.base) & (e.thumb ? ~ThumbBit : -1)) >>> 0;
-    if (!e.covers(target)) break;
+    const target = sameMode(e, ((value << table.shift) + table.base) >>> 0, exchange);
+    if (target === undefined || !e.covers(target)) break;
     if (target > table.address) first = Math.min(first, target);
     found.push(target);
   }
@@ -164,8 +171,9 @@ export function computedTargets(
     return table ? targets(e, table, bound) : [];
   }
   const value = jumpValue(e, registers, address, i);
-  if (value?.kind === "known") return [value.value & (e.thumb ? ~ThumbBit : -1)];
-  if (value?.kind === "entry") return targets(e, { ...value, address: value.table }, bound);
+  if (value?.kind === "known") return [sameMode(e, value.value, interworks(i)) ?? []].flat();
+  if (value?.kind === "entry")
+    return targets(e, { ...value, address: value.table }, bound, interworks(i));
   return value?.kind === "element" && !e.thumb ? branches(e, value.table, bound) : [];
 }
 

@@ -23,50 +23,85 @@ const It = {
   Advance: 0x1f,
 } as const;
 
+/** What is known about a range besides its bytes; addresses have no Thumb bit. */
+export interface ThumbContext {
+  /** Control-flow targets. */
+  readonly roots: ReadonlySet<number>;
+  /** Targets that no 32-bit instruction may span, so code after literal data decodes from its own start. */
+  readonly splits: ReadonlySet<number>;
+  /** Addresses that ran. */
+  readonly ran: ReadonlySet<number>;
+}
+const Nothing: ThumbContext = { roots: new Set(), splits: new Set(), ran: new Set() };
+type ReadHalf = (address: number) => number | undefined;
+
+const isWide = (h1: number | undefined): h1 is number =>
+  h1 !== undefined && h1 >>> Wide.Shift >= Wide.Minimum;
+
+/** Whether a target lies inside the block of the IT instruction at `address` with the given `state`. */
+function interrupted(
+  address: number,
+  state: number,
+  half: ReadHalf,
+  { roots, splits }: ThumbContext,
+) {
+  let at = address + HalfBytes;
+  for (let it = state; it & It.Pending; it = advance(it)) {
+    const wide = isWide(half(at));
+    if (roots.has(at) || (wide && splits.has(at + HalfBytes))) return true;
+    at += wide ? WordBytes : HalfBytes;
+  }
+  return false;
+}
+const advance = (it: number): number =>
+  (it & It.Last) === 0 ? 0 : (it & It.Base) | ((it << 1) & It.Advance);
+
 /**
- * Decodes a Thumb range sequentially so IT blocks assign conditions to the instructions they cover. Control flow
- * never enters an IT block, so IT state restarts at every address in `roots`; this keeps literal data that happens
- * to look like an IT instruction from conditionalizing the code after it. An instruction never spans an address in
- * `splits`, so code after literal data decodes from its own start.
+ * Decodes a Thumb range sequentially so IT blocks assign conditions to the instructions they cover, also when a
+ * block ends after `end`. Code never enters an IT block, so when a target lies inside one either the target or the
+ * IT instruction is data. The IT instruction is then unsupported until it is known to have run; from then on
+ * targets inside its block are ignored.
  */
 export function decodeThumbRange(
   start: number,
   end: number,
-  half: (address: number) => number | undefined,
-  roots: ReadonlySet<number> = new Set(),
-  splits: ReadonlySet<number> = new Set(),
+  half: ReadHalf,
+  context: ThumbContext = Nothing,
 ): ThumbDecoded[] {
   const out: ThumbDecoded[] = [];
   let it = 0,
     itStart = 0;
-  for (let address = start; address < end;) {
-    if (roots.has(address)) it = 0;
-    const h1 = half(address);
-    const wide = h1 !== undefined && h1 >>> Wide.Shift >= Wide.Minimum;
-    if (h1 === undefined || (wide && splits.has(address + HalfBytes))) {
-      out.push({ address, size: HalfBytes, instruction: unsupported(Condition.Always) });
+  for (let address = start; address < end || it & It.Pending;) {
+    const h1 = half(address),
+      inIt = (it & It.Pending) !== 0,
+      block = inIt ? { itStart } : {},
+      wide = isWide(h1);
+    if (h1 === undefined || (wide && !inIt && context.splits.has(address + HalfBytes))) {
+      const instruction = unsupported(Condition.Always);
+      out.push({ address, size: HalfBytes, instruction, ...block });
       address += HalfBytes;
       it = 0;
       continue;
     }
-    const inIt = (it & It.Pending) !== 0;
-    const cond = inIt ? it >>> It.ConditionShift : Condition.Always;
-    let instruction: Instruction;
-    let size: InstructionSize = HalfBytes;
-    if (wide) {
-      const h2 = half(address + HalfBytes);
-      size = WordBytes;
-      instruction = h2 === undefined ? unsupported(cond) : decodeThumb32(h1, h2, address, cond);
-    } else instruction = decodeThumb16(h1, address, cond, inIt);
     if (!inIt && (h1 & It.Mask) === It.Opcode && h1 & It.Pending) {
-      it = h1 & It.State;
-      itStart = address;
-      out.push({ address, size, instruction: nop() });
-      address += size;
+      const state = h1 & It.State;
+      const enters = context.ran.has(address) || !interrupted(address, state, half, context);
+      out.push({
+        address,
+        size: HalfBytes,
+        instruction: enters ? nop() : unsupported(Condition.Always),
+      });
+      if (enters) [it, itStart] = [state, address];
+      address += HalfBytes;
       continue;
     }
-    out.push(inIt ? { address, size, instruction, itStart } : { address, size, instruction });
-    if (inIt) it = (it & It.Last) === 0 ? 0 : (it & It.Base) | ((it << 1) & It.Advance);
+    const cond = inIt ? it >>> It.ConditionShift : Condition.Always,
+      size: InstructionSize = wide ? WordBytes : HalfBytes,
+      h2 = wide ? half(address + HalfBytes) : undefined;
+    const narrow = wide ? unsupported(cond) : decodeThumb16(h1, address, cond, inIt);
+    const instruction = h2 === undefined ? narrow : decodeThumb32(h1, h2, address, cond);
+    out.push({ address, size, instruction, ...block });
+    it = advance(it);
     address += size;
   }
   return out;

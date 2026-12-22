@@ -8,6 +8,8 @@ export interface Discovery {
   readonly reachable: Set<number>;
   /** Thumb targets that decoding placed inside a 32-bit instruction. */
   readonly missed: Set<number>;
+  /** Targets inside an IT block; only code that ran makes them leaders. */
+  readonly conditional: Set<number>;
 }
 
 const Hex = 16;
@@ -61,12 +63,16 @@ function endsBlock(i: Instruction): boolean {
 export function discover(e: Emitter): Discovery {
   const reachable = new Set<number>(),
     missed = new Set<number>(),
+    conditional = new Set<number>(),
     doubtful = new Set<number>(),
     roots = new Set<number>([e.base]),
     work = [e.base];
   const root = (address: number, absent = missed) => {
     if (!e.covers(address) || roots.has(address)) return;
-    if (!e.at.has(address)) return absent.add(address);
+    const decoded = e.at.get(address);
+    if (!decoded) return absent.add(address);
+    if (decoded.itStart !== undefined && !e.input.entries.includes(e.mode(address)))
+      return (absent === doubtful ? doubtful : conditional).add(address);
     roots.add(address);
     return work.push(address);
   };
@@ -84,7 +90,7 @@ export function discover(e: Emitter): Discovery {
   while (work.length) {
     for (
       let address = work.pop() ?? 0;
-      e.inside(address) && !reachable.has(address);
+      e.at.has(address) && !reachable.has(address);
       address += instructionAt(e, address).size
     ) {
       reachable.add(address);
@@ -107,10 +113,14 @@ export function discover(e: Emitter): Discovery {
     }
   }
   // A table may be read past its end, so its targets do not replace code that something else reaches.
-  for (const address of doubtful) if (!reachable.has(address - HalfBytes)) missed.add(address);
+  for (const address of doubtful) {
+    const inBlock = e.at.has(address);
+    if (!reachable.has(inBlock ? address : address - HalfBytes))
+      (inBlock ? conditional : missed).add(address);
+  }
   budgetPoints(e, roots, reachable);
   const leaders = [...roots].filter((a) => reachable.has(a)).sort((a, b) => a - b);
-  return { leaders, reachable, missed };
+  return { leaders, reachable, missed, conditional };
 }
 
 /** Backward branch and jump-table targets check the budget, as does the function entry. */
