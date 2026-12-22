@@ -11,6 +11,8 @@ const FILES = [
   "sqlite3.wasm",
   "box2d.mjs",
   "box2d.wasm",
+  "mpeg-audio.mjs",
+  "mpeg-audio.wasm",
 ] as const;
 const HASH_LENGTH = 16;
 export function runtimeVendors(): Plugin {

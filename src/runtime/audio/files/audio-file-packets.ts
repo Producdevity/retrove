@@ -2,6 +2,7 @@ import { AudioFileError, AudioFileStatus } from "./types";
 import {
   bytesView,
   f64,
+  formatList,
   streamDescription,
   tag,
   u32,
@@ -18,18 +19,23 @@ const PNFO_BYTES = 16;
 const PnfoAt = { Priming: 8, Remainder: 12 } as const;
 
 export type ReadBytes = (offset: number, length: number) => Promise<Uint8Array>;
-export interface PacketTable {
-  count: number;
+/** The frames to play, and those before and after them that only surround the audio. */
+export interface FrameCounts {
   valid: bigint;
   priming: number;
   remainder: number;
+}
+export interface PacketTable extends FrameCounts {
+  count: number;
   at: number;
   bytes: number;
 }
 export interface PacketLayout {
   count: number;
   max: number;
-  offsets?: Float64Array;
+  offsets?: ArrayLike<number>;
+  /** Where each packet starts in the file, when they do not follow one another. */
+  starts?: ArrayLike<number>;
   frames?: Uint32Array;
 }
 
@@ -102,8 +108,14 @@ export async function packetLayout(
   return { count, max: packetBytes };
 }
 
+/** The mean bit rate of whole packets, as Core Audio rounds it. */
+export function bitRate(format: StreamFormat, dataSize: number, packets: number, played: number) {
+  const seconds = (packets * format.packetFrames || played) / format.rate;
+  return seconds ? Math.trunc((dataSize * BITS_PER_BYTE) / seconds) : 0;
+}
+
 /** The AudioFilePacketTableInfo of `table`. */
-export function tableInfo(table: PacketTable): Uint8Array {
+export function tableInfo(table: FrameCounts): Uint8Array {
   const bytes = new Uint8Array(PNFO_BYTES),
     view = bytesView(bytes);
   view.setBigInt64(0, table.valid, true);
@@ -118,7 +130,7 @@ export function fileProperties(
   dataSize: number,
   dataAt: number,
   layout: PacketLayout,
-  table: PacketTable | undefined,
+  table: FrameCounts | undefined,
   cookie: Uint8Array | undefined,
 ): Map<number, Uint8Array> {
   const frameCount = Number(table?.valid ?? layout.count * format.packetFrames),
@@ -128,13 +140,14 @@ export function fileProperties(
       [
         ["ffmt", u32(tag(type))],
         ["dfmt", streamDescription(format)],
+        ["flst", formatList([format])],
         ["bcnt", u64(BigInt(dataSize))],
         ["pcnt", u64(BigInt(layout.count))],
         ["psze", u32(layout.max)],
         ["pkub", u32(layout.max)],
         ["doff", u64(BigInt(dataAt))],
         ["edur", f64(duration)],
-        ["brat", u32(duration ? Math.round((dataSize * BITS_PER_BYTE) / duration) : 0)],
+        ["brat", u32(bitRate(format, dataSize, layout.count, frameCount))],
       ] as const
     ).map(([name, value]) => [tag(name), value]),
   );

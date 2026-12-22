@@ -10,6 +10,7 @@ export const AudioFileStatus = {
   Invalid: 0x6474613f,
   Operation: 0x6f703f3f,
   Permissions: 0x70726d3f,
+  NotOptimized: 0x6f70746d,
 } as const;
 export const AUDIO_READ_CHUNK_BYTES = 65536;
 export interface AudioSource {
@@ -47,7 +48,10 @@ export interface AudioFileRecord {
   dataSize: number;
   count: number;
   packetBytes: number;
+  /** Where each packet of varying size starts, and the last one ends, with nothing between them. */
   offsets?: ArrayLike<number> | undefined;
+  /** Where each packet starts in the file, when something does lie between them. */
+  starts?: ArrayLike<number> | undefined;
   frames?: ArrayLike<number> | undefined;
   read(offset: number, length: number): Promise<Uint8Array>;
   close?: () => Promise<void>;

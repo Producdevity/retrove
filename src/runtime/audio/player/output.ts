@@ -1,3 +1,6 @@
+import { StreamedSound, type PlayerSound } from "./streamed-sound";
+import { StreamedVoice, type StreamPlace } from "./streamed-voice";
+
 export interface PlayerVoice {
   stop(): void;
   volume(value: number): void;
@@ -7,7 +10,7 @@ export interface PlayerOutput {
   readonly time: number;
   readonly ready: boolean;
   play(
-    buffer: AudioBuffer,
+    sound: PlayerSound,
     when: number,
     offset: number,
     seconds: number,
@@ -17,6 +20,35 @@ export interface PlayerOutput {
     ended: () => void,
   ): PlayerVoice;
 }
+/** Plays a buffer with one source, which loops by itself. */
+function playBuffer(
+  context: BaseAudioContext,
+  destination: AudioNode,
+  buffer: AudioBuffer,
+  { when, offset, seconds, rate }: StreamPlace,
+  ended: () => void,
+): Pick<PlayerVoice, "stop"> {
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.loop = seconds > buffer.duration - offset;
+  source.playbackRate.value = rate;
+  source.connect(destination);
+  source.onended = () => {
+    source.onended = null;
+    source.disconnect();
+    ended();
+  };
+  source.start(when, offset);
+  if (Number.isFinite(seconds)) source.stop(when + seconds / rate);
+  return {
+    stop: () => {
+      source.onended = null;
+      source.stop();
+      source.disconnect();
+    },
+  };
+}
+
 export class WebPlayerOutput implements PlayerOutput {
   constructor(private readonly context: BaseAudioContext) {}
   get time(): number {
@@ -26,7 +58,7 @@ export class WebPlayerOutput implements PlayerOutput {
     return this.context.state !== "closed";
   }
   play(
-    buffer: AudioBuffer,
+    sound: PlayerSound,
     when: number,
     offset: number,
     seconds: number,
@@ -35,38 +67,33 @@ export class WebPlayerOutput implements PlayerOutput {
     pan: number,
     ended: () => void,
   ): PlayerVoice {
-    const source = this.context.createBufferSource(),
-      gain = this.context.createGain(),
+    const gain = this.context.createGain(),
       panner = this.context.createStereoPanner();
-    source.buffer = buffer;
-    source.loop = seconds > buffer.duration - offset;
-    source.playbackRate.value = rate;
     gain.gain.value = volume;
     panner.pan.value = pan;
-    source.connect(panner);
     panner.connect(gain);
     gain.connect(this.context.destination);
-    let stopped = false;
-    const disconnect = (): void => {
-      source.onended = null;
-      source.disconnect();
+    const finished = (): void => {
       panner.disconnect();
       gain.disconnect();
     };
-    source.onended = () => {
-      stopped = true;
-      disconnect();
-      ended();
-    };
-    source.start(when, offset);
-    if (Number.isFinite(seconds)) source.stop(when + seconds / rate);
+    let stopped = false;
+    const place = { when, offset, seconds, rate },
+      done = (): void => {
+        stopped = true;
+        finished();
+        ended();
+      };
+    const playing =
+      sound instanceof StreamedSound
+        ? new StreamedVoice(this.context, panner, sound, place, done)
+        : playBuffer(this.context, panner, sound, place, done);
     return {
       stop: () => {
         if (stopped) return;
         stopped = true;
-        source.onended = null;
-        source.stop();
-        disconnect();
+        playing.stop();
+        finished();
       },
       volume: (value) => {
         gain.gain.value = value;

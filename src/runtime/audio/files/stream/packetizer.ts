@@ -1,3 +1,5 @@
+import type { PacketLayout } from "../audio-file-packets";
+import type { PacketMap } from "../packet-translation";
 import { AudioFileError } from "../types";
 import { FRAME_HEADER_BYTES } from "./frames";
 import type { StreamInfo } from "./stream-header";
@@ -16,8 +18,10 @@ export interface Slice {
   readonly used: number;
 }
 
+const HALVES = 2;
+
 /** Splits the sound data of a stream into packets, wherever its chunks happen to end. */
-export class Packetizer {
+export class Packetizer implements PacketMap {
   #index = 0;
   #position = 0;
   #synced = true;
@@ -37,6 +41,9 @@ export class Packetizer {
     if (dataSize && packetCount) return dataSize / packetCount;
     return this.#seen ? this.#bytes / this.#seen : 0;
   }
+  get packetFrames(): number {
+    return this.#info.format.packetFrames;
+  }
   get largestBytes(): number {
     return this.#info.layout?.max ?? this.#largest;
   }
@@ -46,13 +53,22 @@ export class Packetizer {
   }
 
   packetOffset(index: number): number {
-    return this.#info.layout?.offsets?.[index] ?? Math.floor(index * this.averageBytes);
+    const { layout, dataAt } = this.#info,
+      start = layout?.starts?.[index];
+    if (start !== undefined) return start - dataAt;
+    return layout?.offsets?.[index] ?? Math.floor(index * this.averageBytes);
   }
   packetAt(offset: number): number {
-    const offsets = this.#info.layout?.offsets;
-    if (!offsets) return this.averageBytes ? Math.floor(offset / this.averageBytes) : 0;
-    const next = offsets.findIndex((start) => start > offset);
-    return next < 0 ? offsets.length - 1 : next - 1;
+    const { layout } = this.#info;
+    if (!layout?.offsets) return this.averageBytes ? Math.floor(offset / this.averageBytes) : 0;
+    let low = 0,
+      high = layout.count;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / HALVES);
+      if (this.packetOffset(middle) <= offset) low = middle;
+      else high = middle - 1;
+    }
+    return low;
   }
 
   /** Expects the data of packet `index` next. */
@@ -69,24 +85,38 @@ export class Packetizer {
 
   split(bytes: Uint8Array): Slice {
     if (this.#info.parser) return this.#frames(bytes);
-    const { format, layout, dataSize } = this.#info,
-      packets: Packet[] = [];
+    const { format, layout, dataSize } = this.#info;
+    if (layout?.offsets) return this.#listed(bytes, layout, layout.offsets);
+    const packets: Packet[] = [],
+      size = format.packetBytes,
+      end = Math.min(bytes.length, (dataSize ?? Infinity) - this.#position);
     let used = 0;
-    const end = Math.min(bytes.length, (dataSize ?? Infinity) - this.#position);
-    for (;;) {
-      if (layout?.offsets && this.#index >= layout.count) break;
-      const size = layout?.offsets
-        ? (layout.offsets[this.#index + 1] ?? 0) - (layout.offsets[this.#index] ?? 0)
-        : format.packetBytes;
-      if (used + size > end) break;
-      packets.push({ at: used, bytes: size, frames: layout?.frames?.[this.#index] ?? 0 });
-      used += size;
-      this.#index++;
-    }
+    for (; used + size <= end; used += size) packets.push({ at: used, bytes: size, frames: 0 });
+    this.#index += packets.length;
     this.#position += used;
     // Chunks after the sound data are not packets.
-    const finished = this.#position + (format.packetBytes || 1) > (dataSize ?? Infinity);
+    const finished = this.#position + size > (dataSize ?? Infinity);
     return { packets, used: finished ? bytes.length : used };
+  }
+
+  /** The packets of a table, which says where each of them is. */
+  #listed(bytes: Uint8Array, layout: PacketLayout, offsets: ArrayLike<number>): Slice {
+    const packets: Packet[] = [];
+    let used = 0;
+    for (; this.#index < layout.count; this.#index++) {
+      const at = this.packetOffset(this.#index) - this.#position,
+        size = (offsets[this.#index + 1] ?? 0) - (offsets[this.#index] ?? 0);
+      if (at + size > bytes.length) {
+        // What lies before the packet can go, but no more than has arrived.
+        used = Math.max(used, Math.min(at, bytes.length));
+        break;
+      }
+      packets.push({ at, bytes: size, frames: layout.frames?.[this.#index] ?? 0 });
+      used = at + size;
+    }
+    if (this.#index >= layout.count) used = bytes.length;
+    this.#position += used;
+    return { packets, used };
   }
 
   #frames(bytes: Uint8Array): Slice {

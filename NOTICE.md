@@ -13,3 +13,6 @@ The original source, tests, license and hashes are preserved in web/vendor/winob
 
 The Liquid Glass refraction on the library page uses apple-liquid-glass-webgl 2.6.0 (MIT).
 Its license and package integrity are preserved in web/vendor/apple-liquid-glass-webgl/.
+
+MP3 and AAC packets are decoded by minimp3 (CC0) and FAAD2 2.11.2 (GPL-2.0-or-later), which ship in
+web/vendor/mpeg-audio.wasm. Code from FAAD2 is copyright (c) Nero AG, www.nero.com.
