@@ -1,33 +1,30 @@
+import { keptFile } from "../../../pwa/kept-files";
+import abiUrl from "../../../../web/vendor/cxxabi-armv7.bin?url";
+import newerUrl from "../../../../web/vendor/libcxx-armv7.bin?url";
+import gnuUrl from "../../../../web/vendor/libstdcxx-armv7.bin?url";
 import type { MachOImage } from "../../ios/macho/macho";
 import { unpackLibrary, type LibraryModule } from "./module";
+import { isCxxSymbol, searchedLibraries, type LibraryName, type LinkedSymbol } from "./names";
 
-const LIBRARIES = {
-  "libc++abi": async () => unpackLibrary(await import("../../../../web/vendor/cxxabi-armv7.mjs")),
-  "libc++": async () => unpackLibrary(await import("../../../../web/vendor/libcxx-armv7.mjs")),
-  "libstdc++": async () =>
-    unpackLibrary(await import("../../../../web/vendor/libstdcxx-armv7.mjs")),
-} as const;
-export type LibraryName = keyof typeof LIBRARIES;
+const FILES: Readonly<Record<LibraryName, string>> = {
+  "libc++abi": abiUrl,
+  "libc++": newerUrl,
+  "libstdc++": gnuUrl,
+};
+const WHAT = "the C++ library this app needs";
+
 export interface NamedLibrary {
   readonly name: LibraryName;
   readonly module: LibraryModule;
 }
-/** C++ symbols: mangled names and the C++ ABI's own functions. */
-const CXX_SYMBOL = /^(__Z|___cxa_|___dynamic_cast$)/;
-const LIBRARY_FILE = /\/(libc\+\+|libstdc\+\+)\.[^/]*dylib$/;
-const NEWER_SYMBOL = /St3__1/;
-
-type Import = Pick<MachOImage["imports"][number], "name" | "library">;
 export interface LinkedImage extends Pick<MachOImage, "findExport"> {
-  readonly imports: readonly Import[];
+  readonly imports: readonly LinkedSymbol[];
 }
+export type LibraryLoader = (name: LibraryName) => Promise<LibraryModule>;
 
-/** The library that defines a symbol beyond libc++abi; flat lookups go by the mangled name. */
-function owner({ name, library }: Import): "libc++" | "libstdc++" | undefined {
-  const file = LIBRARY_FILE.exec(library ?? "")?.[1];
-  if (file === "libc++" || file === "libstdc++") return file;
-  if (library?.includes("libc++abi")) return undefined;
-  return NEWER_SYMBOL.test(name) ? "libc++" : "libstdc++";
+/** Reads a library kept on this device, or downloads and keeps it. */
+export function loadLibrary(name: LibraryName, signal?: AbortSignal): Promise<LibraryModule> {
+  return keptFile(FILES[name], WHAT, unpackLibrary, signal);
 }
 
 /**
@@ -37,20 +34,19 @@ function owner({ name, library }: Import): "libc++" | "libstdc++" | undefined {
 export async function selectLibraries(
   image: LinkedImage,
   hosted: (name: string) => boolean,
+  load: LibraryLoader = loadLibrary,
 ): Promise<readonly NamedLibrary[]> {
   const missing = image.imports.filter(
-    (binding) =>
-      CXX_SYMBOL.test(binding.name) && !hosted(binding.name) && !image.findExport(binding.name),
+    ({ name }) => isCxxSymbol(name) && !hosted(name) && !image.findExport(name),
   );
   if (!missing.length) return [];
-  const abi = await LIBRARIES["libc++abi"]();
+  const abi = await load("libc++abi");
   const names = new Set<LibraryName>();
-  for (const binding of missing) {
-    const library = abi.exports.has(binding.name) ? undefined : owner(binding);
-    if (library) names.add(library);
-  }
+  for (const binding of missing)
+    if (!abi.exports.has(binding.name))
+      for (const name of searchedLibraries(binding)) if (name !== "libc++abi") names.add(name);
   const modules = await Promise.all(
-    [...names].map(async (name) => ({ name, module: await LIBRARIES[name]() })),
+    [...names].map(async (name) => ({ name, module: await load(name) })),
   );
   return [{ name: "libc++abi", module: abi }, ...modules];
 }

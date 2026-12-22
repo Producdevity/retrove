@@ -96,6 +96,6 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.ts", "tests/**/*.test.mjs"],
     maxWorkers: TEST_WORKERS,
-    server: { deps: { external: [/\/web\/vendor\//] } },
+    server: { deps: { external: [/\/web\/vendor\/[^?]*$/] } },
   },
 });

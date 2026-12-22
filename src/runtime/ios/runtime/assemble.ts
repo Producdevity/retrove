@@ -1,6 +1,6 @@
 import { createCPU, type GuestCPU } from "../../cpu/cpu";
 import { ExecutionBudget } from "../../cpu/execution-budget";
-import { selectLibraries } from "../../cxx/library/select";
+import { loadLibrary, selectLibraries } from "../../cxx/library/select";
 import { ownCpuEnabled } from "../../cpu/translation/settings";
 import { translationAppKey } from "../../cpu/translation/translation-data";
 import { Heap } from "../../memory/guest-memory";
@@ -122,7 +122,10 @@ export async function assemble(
   );
   const hosted = (name: string) =>
     funcs.has(name) || system.cxx.data.has(name) || system.sys.data.has(name);
-  const libraries = await selectLibraries(image, hosted);
+  const libraries = await selectLibraries(image, hosted, (name) => {
+    options.diagnostic("info", "guest", `Loading ${name}`);
+    return loadLibrary(name, options.signal);
+  });
   const linked = linkGuest(context, { system, frameworks, funcs, words, calls, libraries });
   load = linked.load;
   runner.mainLoop = {

@@ -1,6 +1,7 @@
-import { expect, test } from "vite-plus/test";
+import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { GuestLibraries, type LibraryLinks } from "./install";
 import type { LibraryModule } from "./module";
+import { fetchShipped } from "./shipped-files";
 import { selectLibraries, type LinkedImage, type NamedLibrary } from "./select";
 
 const GNU = "/usr/lib/libstdc++.6.dylib";
@@ -13,6 +14,9 @@ const BASE = 0x10000;
 const HOSTED = 0x500;
 const PAGE = 4096;
 
+const network = vi.fn(fetchShipped);
+beforeEach(() => vi.stubGlobal("fetch", network.mockClear()));
+afterEach(() => vi.unstubAllGlobals());
 const program = (...imports: [name: string, library?: string][]) => ({
   imports: imports.map(([name, library]) => ({ name, library: library ?? null })),
   findExport: () => null,
@@ -25,6 +29,7 @@ async function selected(image: LinkedImage, hosted: readonly string[] = []): Pro
 test("no library loads while the host covers an app's C++ imports, or it has none", async () => {
   expect(await selected(program(["_printf"], ["_objc_msgSend"]))).toEqual([]);
   expect(await selected(program([APPEND, GNU]), [APPEND])).toEqual([]);
+  expect(network).not.toHaveBeenCalled();
 });
 
 test("the app's own definitions need no library", async () => {

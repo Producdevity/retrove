@@ -12,13 +12,9 @@ export interface LibraryModule {
   readonly imports: ReadonlyMap<string, readonly number[]>;
   readonly exports: ReadonlyMap<string, number>;
 }
-export interface PackedLibrary {
-  readonly image: string;
-  readonly tables: string;
-}
+const NEWLINE = 10;
 
-async function gunzip(base64: string): Promise<Uint8Array> {
-  const packed = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+async function gunzip(packed: ArrayBuffer): Promise<Uint8Array> {
   const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip"));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
@@ -57,9 +53,12 @@ class Tables {
   }
 }
 
-export async function unpackLibrary(packed: PackedLibrary): Promise<LibraryModule> {
-  const [bytes, json] = await Promise.all([gunzip(packed.image), gunzip(packed.tables)]);
-  const tables = new Tables(new TextDecoder().decode(json));
+/** Unpacks a file of scripts/build-guest-cxx.py: the tables as a line of JSON, then the image. */
+export async function unpackLibrary(packed: ArrayBuffer): Promise<LibraryModule> {
+  const contents = await gunzip(packed),
+    end = contents.indexOf(NEWLINE),
+    bytes = contents.subarray(end + 1);
+  const tables = new Tables(new TextDecoder().decode(contents.subarray(0, end)));
   let at = 0;
   return {
     bytes,

@@ -1,5 +1,6 @@
 import type { MappableMemory } from "../../memory/guest-memory";
-import type { LibraryName, NamedLibrary } from "./select";
+import type { LibraryName } from "./names";
+import type { NamedLibrary } from "./select";
 
 const PAGE = 4096;
 const READ_EXECUTE = 5;
