@@ -184,10 +184,10 @@ export class RunLoopTimers {
     if (this.scheduled.delete(pointer)) await this.host.release(pointer);
   }
 
-  async fire(pointer: number): Promise<void> {
+  /** Calls the timer's method; `fire` does so without a change to the schedule. */
+  private async fire(pointer: number): Promise<void> {
     const timer = this.timers.get(pointer);
     if (!timer?.valid) return;
-    timer.at = performance.now() + timer.interval;
     const { firing } = timer;
     timer.firing = true;
     try {
@@ -202,11 +202,18 @@ export class RunLoopTimers {
     if (this.scheduled.delete(pointer)) await this.host.release(pointer);
   }
 
+  /**
+   * Fires each due timer once. The next time counts from the one that was due, not from `now`, so
+   * that a loop which turns with the display keeps the timer's rate; times that passed are skipped.
+   */
   async fireDue(now: number, loop: number, mode: string): Promise<void> {
     const timers = new Set(this.inMode(loop, mode));
-    for (const [pointer, timer] of [...this.scheduled])
-      if (timers.has(timer) && this.scheduled.has(pointer) && !timer.firing && timer.at <= now)
-        await this.fire(pointer);
+    for (const [pointer, timer] of [...this.scheduled]) {
+      if (!timers.has(timer) || !this.scheduled.has(pointer) || timer.firing || timer.at > now)
+        continue;
+      timer.at += (Math.floor((now - timer.at) / timer.interval) + 1) * timer.interval;
+      await this.fire(pointer);
+    }
   }
 
   private install(): void {
