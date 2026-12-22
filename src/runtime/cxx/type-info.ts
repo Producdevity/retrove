@@ -1,6 +1,6 @@
 import type { GuestHeap } from "../ios/libc/guest-imports";
 import type { GuestArguments, HostResult } from "../ios/objc/host";
-import { read32, write32, type GuestMemory } from "../memory/guest-memory";
+import { read32, readCStringBytes, write32, type GuestMemory } from "../memory/guest-memory";
 
 const WORD_BYTES = 4;
 /** A vtable starts with offset-to-top and the type_info pointer; the object's vptr follows them. */
@@ -47,6 +47,17 @@ const STANDARD_EXCEPTIONS = [
   ["St15underflow_error", "St13runtime_error", ""],
 ] as const;
 
+/** libc++abi's exception messages are std::string bodies: length, capacity and count, then text. */
+const COUNTED_HEADER = 12;
+
+function metatypeClass(kind: TypeKind): string {
+  return `__${kind}_type_info`;
+}
+function metatypeName(kind: TypeKind): string {
+  const cls = metatypeClass(kind);
+  return `N10__cxxabiv1${cls.length}${cls}E`;
+}
+
 export type TypeInfoGate = (
   name: string,
   implementation: (args: GuestArguments) => HostResult,
@@ -61,6 +72,7 @@ export interface StandardException {
   readonly type: number;
   readonly vptr: number;
   readonly text: number;
+  readonly destroy: number;
 }
 
 /** The libc++abi type_info classes, builtin types and standard exceptions a guest can catch. */
@@ -70,6 +82,7 @@ export class CxxTypeInfo {
   readonly standard = new Map<string, StandardException>();
   readonly objcVptr: number;
   readonly objcId: number;
+  #guestMessages = false;
   readonly #vtables = new Map<TypeKind, number>();
   readonly #objcTypes = new Map<string, number>();
   readonly #memory: GuestMemory;
@@ -104,6 +117,42 @@ export class CxxTypeInfo {
     if (address === undefined) throw new Error(`Missing C++ symbol ${name}`);
     return address;
   }
+  /**
+   * Uses a guest libc++abi's type_info classes and standard exceptions in place of the host's,
+   * so that both runtimes agree on every type's address.
+   */
+  adopt(exports: ReadonlyMap<string, number>): void {
+    const guest = (symbol: string): number => {
+      const address = exports.get(symbol);
+      if (address === undefined) throw new Error(`Guest C++ runtime lacks ${symbol}`);
+      return address;
+    };
+    for (const kind of KINDS)
+      this.#vtables.set(kind, guest(`__ZTV${metatypeName(kind)}`) + VTABLE_HEADER);
+    for (const name of this.data.keys()) {
+      const address = exports.get(name);
+      if (address !== undefined) this.data.set(name, address);
+    }
+    this.#guestMessages = true;
+    for (const [name, , message] of STANDARD_EXCEPTIONS)
+      this.standard.set(name, {
+        type: guest(`__ZTI${name}`),
+        vptr: guest(`__ZTV${name}`) + VTABLE_HEADER,
+        text: this.message(this.#heap.string(message)),
+        destroy: guest(`__ZN${name}D1Ev`),
+      });
+  }
+  /** What an exception stores for a C string: the string, or the guest runtime's counted copy. */
+  message(text: number): number {
+    if (!text || !this.#guestMessages) return text;
+    const bytes = readCStringBytes(this.#memory, text),
+      rep = this.#heap.zero(COUNTED_HEADER + bytes.length + 1);
+    if (!rep) return 0;
+    this.#write(rep, bytes.length);
+    this.#write(rep + WORD_BYTES, bytes.length);
+    this.#memory.write(rep + COUNTED_HEADER, bytes);
+    return rep + COUNTED_HEADER;
+  }
   #table(symbol: string, methods: readonly number[]): number {
     const address = this.#heap.zero(VTABLE_HEADER + WORD_BYTES * methods.length);
     if (!address) throw new Error("Unable to allocate C++ virtual table");
@@ -114,8 +163,8 @@ export class CxxTypeInfo {
   #metatypes(gate: TypeInfoGate, { nop, deleting, canCatch }: TypeInfoMethods): void {
     const metatypes = new Map<TypeKind, number>();
     for (const kind of KINDS) {
-      const cls = `__${kind}_type_info`,
-        mangled = `N10__cxxabiv1${cls.length}${cls}E`;
+      const cls = metatypeClass(kind),
+        mangled = metatypeName(kind);
       const methods = [nop, deleting, nop, nop, canCatch];
       if (kind.endsWith("class")) {
         for (const query of CLASS_QUERIES) {
@@ -176,7 +225,7 @@ export class CxxTypeInfo {
       );
       const vptr = this.#table(`__ZTV${name}`, [nop, deleting, what]);
       this.#write(vptr - WORD_BYTES, type);
-      this.standard.set(name, { type, vptr, text });
+      this.standard.set(name, { type, vptr, text, destroy: 0 });
     }
   }
 }

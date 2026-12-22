@@ -1,6 +1,8 @@
+import { readString } from "../../../memory/guest-memory";
 import { Open, Mode, RANDOM_ACCESS_BYTES, SUPPORTED_OPEN_FLAGS } from "./constants";
 import { Errno, raise } from "./errno";
 import type { FileSystem } from "./file-system";
+import { RandomDevice } from "./random-device";
 import { entryInode, storedInode } from "./stored";
 import type { OpenFile } from "./types";
 
@@ -60,11 +62,18 @@ function openHome(fs: FileSystem, home: string, flags: number, mode: number): Pr
   });
 }
 
+function openRandom(fs: FileSystem, mode: number): number {
+  const fd = fs.allocateDescriptor();
+  fs.fds.set(fd, { mode, offset: 0, append: false, device: new RandomDevice(fs.cpu) });
+  return fd;
+}
+
 export async function openFile(fs: FileSystem, address: number, flags: number): Promise<number> {
   const mode = flags & Open.AccessMask;
   // Refuse unsupported flags, including advisory locks and directory descriptors.
   if (mode === Open.Invalid || (flags & Open.Truncate && !mode)) raise(Errno.Invalid);
   if (flags & ~SUPPORTED_OPEN_FLAGS) raise(Errno.NotSupported);
+  if (address && RandomDevice.names(readString(fs.cpu, address))) return openRandom(fs, mode);
   const located = fs.locate(address);
   const file: OpenFile = {
     mode,

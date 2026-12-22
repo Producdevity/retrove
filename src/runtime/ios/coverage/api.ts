@@ -1,3 +1,4 @@
+import { isCxxSymbol, searchedLibraries, type LinkedSymbol } from "../../cxx/library/names";
 import { isRecord, requiredString } from "../../../domain/validation";
 
 /** A class's own selectors; `parent` is absent when a framework only adds a category to it. */
@@ -22,6 +23,8 @@ export interface ApiReference {
 export interface ApiSurface {
   readonly symbols: ReadonlySet<string>;
   readonly classes: ReadonlyMap<string, ApiClass>;
+  /** What each C++ library exports beyond `symbols`, by library name. */
+  readonly libraries: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 function names(value: unknown, field: string): string[] {
@@ -66,12 +69,30 @@ export function parseReference(value: unknown): ApiReference {
   };
 }
 
+function libraries(value: unknown): Map<string, ReadonlySet<string>> {
+  if (value === undefined) return new Map();
+  if (!isRecord(value)) throw new Error("Invalid C++ library list.");
+  return new Map(
+    Object.entries(value).map(([name, exported]) => [name, new Set(names(exported, name))]),
+  );
+}
+
 export function parseSurface(value: unknown): ApiSurface {
   if (!isRecord(value)) throw new Error("Invalid implemented API list.");
   return {
     symbols: new Set(names(value["symbols"], "symbols")),
     classes: classes(value["classes"]),
+    libraries: libraries(value["libraries"]),
   };
+}
+
+/** Whether an app finds this symbol: in the runtime or in the C++ library it links against. */
+export function provides(surface: ApiSurface, symbol: LinkedSymbol): boolean {
+  if (surface.symbols.has(symbol.name)) return true;
+  return (
+    isCxxSymbol(symbol.name) &&
+    searchedLibraries(symbol).some((name) => surface.libraries.get(name)?.has(symbol.name))
+  );
 }
 
 /** Whether a message to this class or its instances reaches a Retrove method. */

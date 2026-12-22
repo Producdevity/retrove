@@ -1,3 +1,5 @@
+import { GuestLibraries } from "../../cxx/library/install";
+import type { NamedLibrary } from "../../cxx/library/select";
 import { guestBindings } from "../../graphics/guest-bindings";
 import { guestErrorCheck } from "../../graphics/guest-error-check";
 import { GuestLayout } from "../../memory/guest-layout";
@@ -34,6 +36,7 @@ interface Layers {
   readonly funcs: Functions;
   readonly words: GraphicsWords;
   readonly calls: HostCalls;
+  readonly libraries: readonly NamedLibrary[];
 }
 
 /** dyld's lazy binder: binds the slot the stub names, then jumps to its target. */
@@ -151,6 +154,25 @@ function importLookup(context: ImportContext, layers: Layers): ImportLookup {
   };
 }
 
+/** Places the guest C++ libraries; their definitions then take precedence over the host's. */
+function installLibraries(
+  context: ImportContext,
+  layers: Layers,
+  lookup: ImportLookup,
+): GuestLibraries {
+  const { cpu, heap, image, gates } = context;
+  const guest = new GuestLibraries(cpu, heap, {
+    app: (name) => image.findExport(name),
+    host: (name, library) => {
+      const { address, host } = lookup.find(name);
+      return address ?? gates.hostGate({ name, library }, host);
+    },
+  });
+  for (const library of layers.libraries) guest.install(library);
+  if (layers.libraries.length) layers.system.cxx.adopt?.(guest.exports);
+  return guest;
+}
+
 /** Maps the executable and binds every import to native code, guest data, a host gate or a deferred page. */
 function loadImage(context: ImportContext, lookup: ImportLookup, memory: MachOMemory): LoadedImage {
   const { image, gates, report } = context,
@@ -172,7 +194,15 @@ export function linkGuest(context: ImportContext, layers: Layers) {
     write32: (p, v) => write32(cpu, p, v),
   };
   mapGates(context, layers.calls);
-  const lookup = importLookup(context, layers);
+  const hostLookup = importLookup(context, layers);
+  const guest = installLibraries(context, layers, hostLookup);
+  const lookup: ImportLookup = {
+    ...hostLookup,
+    find: (name) => {
+      const address = guest.exports.get(name);
+      return address === undefined ? hostLookup.find(name) : { address, host: undefined };
+    },
+  };
   layers.system.sys.symbols.resolve = (name) => {
     const { address, host } = lookup.find(name);
     if (address !== null && address !== undefined) return address;
@@ -216,5 +246,5 @@ export function linkGuest(context: ImportContext, layers: Layers) {
       "Unresolved imports in this executable",
       unsupported.map(label).join("\n"),
     );
-  return { load, startup, unsupported, lookup };
+  return { load, startup, unsupported, lookup, libraryInitializers: guest.initializers };
 }

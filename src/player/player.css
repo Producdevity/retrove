@@ -185,6 +185,10 @@ a {
   color: #9aa2b4;
   font-variant-numeric: tabular-nums;
 }
+#retry {
+  margin-top: var(--space-6);
+  pointer-events: auto;
+}
 .boot-steps {
   display: flex;
   gap: 6px;

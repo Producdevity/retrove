@@ -30,6 +30,8 @@ export interface CallSite {
   readonly pad: number;
   readonly cleanup?: boolean;
   readonly handler?: boolean;
+  /** The call may not throw, so std::terminate runs instead of any pad. */
+  readonly terminate?: boolean;
   readonly selector?: number;
   readonly value?: number;
 }
@@ -107,7 +109,7 @@ export function callSite(
   const lsda = read32(memory, frame + Frame.Lsda);
   let index = read32(memory, frame + Frame.CallSite);
   if (!lsda || index === NO_LANDING_PAD) return;
-  if (!index) throw new Error("C++ exception crossed a non-throwing call");
+  if (!index) return { pad: 0, terminate: true };
   const table = new ExceptionTable(memory, lsda);
   if (table.byte() !== DW_EH_PE_OMIT)
     throw new Error("Unsupported C++ landing-pad address encoding");

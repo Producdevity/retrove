@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { DownloadError } from "../pwa/kept-files";
 import { UnsupportedExecutable } from "../runtime/ios/macho/format";
 import { gameFailure, GameFailure, isCrash } from "./failure";
 
@@ -8,7 +9,6 @@ const CRASHES = [
   "The app called abort()",
   "Out of memory",
 ];
-const named = (name: string, message: string): Error => Object.assign(new Error(message), { name });
 const OUTSIDE: readonly (readonly [string, Error])[] = [
   ["an encrypted app", new UnsupportedExecutable("This app is encrypted.")],
   ["a full disk", new DOMException("The quota has been exceeded.", "QuotaExceededError")],
@@ -20,7 +20,7 @@ const OUTSIDE: readonly (readonly [string, Error])[] = [
     "a part of Retrove that did not load",
     new TypeError("Failed to fetch dynamically imported module: https://example.com/a.js"),
   ],
-  ["a download with its own error", named("DownloadError", "Could not download the library.")],
+  ["a download with its own error", new DownloadError("Could not download the C++ library.")],
   ["a browser without WebGL", new Error("WebGL is unavailable")],
 ];
 

@@ -1,4 +1,4 @@
-import { expect, test } from "vite-plus/test";
+import { afterEach, expect, test, vi } from "vite-plus/test";
 import { createCPU } from "../../cpu/cpu";
 import { ExecutionBudget } from "../../cpu/execution-budget";
 import { Heap, read32, write32 } from "../../memory/guest-memory";
@@ -13,6 +13,8 @@ const ENOTSUP = 45;
 const EDEADLK = 11;
 const ESRCH = 3;
 const PAGE = 4096;
+const ETIMEDOUT = 60;
+afterEach(() => vi.useRealTimers());
 
 async function fixture() {
   const cpu = await createCPU({ budget: ExecutionBudget.Blocks });
@@ -129,4 +131,24 @@ test("thread identity reports the main stack, names, cancel state and concurrenc
   expect(call("_pthread_setconcurrency", -1)).toBe(EINVAL);
   expect(call("_pthread_setconcurrency", 4)).toBe(0);
   expect(call("_pthread_getconcurrency")).toBe(4);
+});
+
+test("a timed condition wait never ends before the time the guest asked for", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const { cpu, heap, threads } = await fixture();
+  const [mutex, condition, deadline] = [heap.zero(64), heap.zero(64), heap.zero(8)];
+  const run = (name: string, ...args: number[]) =>
+    new Map(Object.entries(threads.funcs)).get(name)?.((index) => args[index] ?? 0);
+  // The guest reads 10.000 s when it can already be 10.0009 s, and adds 5 ms.
+  vi.setSystemTime(10_000);
+  write32(cpu, deadline, 10);
+  write32(cpu, deadline + 4, 5_000_000);
+  run("_pthread_mutex_init", mutex, 0);
+  run("_pthread_mutex_lock", mutex);
+  const wait = run("_pthread_cond_timedwait", condition, mutex, deadline);
+  if (typeof wait !== "object" || !wait || !("wait" in wait)) throw new Error("It did not wait");
+  vi.setSystemTime(10_005);
+  expect(wait.wait()).toBeUndefined();
+  vi.setSystemTime(10_006);
+  expect(wait.wait()).toBe(ETIMEDOUT);
 });

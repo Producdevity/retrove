@@ -84,9 +84,17 @@ connectInstall(() => {
   navigate(Page.Settings);
   element("install-card", HTMLDivElement).scrollIntoView({ block: "center" });
 }, failure);
-connectImport(library, refresh, compatibility.added, failure, (milliseconds) =>
-  dock.wake(milliseconds),
-);
+const added = async (app: InstalledApplication): Promise<void> => {
+  await compatibility.added(app);
+  try {
+    const { keepLibraries } = await import("../../runtime/ios/coverage/catalog");
+    await keepLibraries(await library.open(app));
+  } catch (cause) {
+    // The app's first start downloads what is still missing.
+    libraryJournal.record(DiagnosticOperation.Offline, { app: app.id }, cause);
+  }
+};
+connectImport(library, refresh, added, failure, (milliseconds) => dock.wake(milliseconds));
 void refresh().catch(failure);
 void connectCrashNotice(offers).catch(failure);
 

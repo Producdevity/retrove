@@ -11,6 +11,8 @@ const MS_PER_SECOND = 1000;
 const NS_PER_MS = 1e6;
 const US_PER_MS = 1000;
 const NS_PER_SECOND = 1e9;
+/** The guest reads whole milliseconds, so a deadline it adds up can lie almost one too early. */
+const CLOCK_STEP_MS = 1;
 const Arg = { Third: 2, Fourth: 3 } as const;
 interface Waiter {
   signaled: boolean;
@@ -72,6 +74,7 @@ export function conditionImports(
         ns = read32(cpu, t + WORD_BYTES);
       if (ns >= NS_PER_SECOND) return ThreadError.Invalid;
       deadline = (read32(cpu, t) | 0) * MS_PER_SECOND + ns / NS_PER_MS;
+      if (deadline > Date.now()) deadline += CLOCK_STEP_MS;
     }
     const waiter: Waiter = { signaled: false };
     q.push(waiter);

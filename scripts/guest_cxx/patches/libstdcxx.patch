@@ -1,0 +1,49 @@
+--- a/libstdc++-v3/include/bits/basic_string.h
++++ b/libstdc++-v3/include/bits/basic_string.h
+@@ -364,6 +364,11 @@
+ 	  traits_type::assign(__d, __n, __c);	  
+       }
+ 
++      // Apple's libstdc++ exports this helper of later GCC releases.
++      static int
++      _S_compare(size_type __n1, size_type __n2)
++      { return int(difference_type(__n1 - __n2)); }
++
+       // _S_copy_chars is a separate template to permit specialization
+       // to optimize for the common case of pointers as iterators.
+       template<class _Iterator>
+--- a/libstdc++-v3/include/ext/bitmap_allocator.h
++++ b/libstdc++-v3/include/ext/bitmap_allocator.h
+@@ -552,8 +552,12 @@
+     typedef size_t* 				value_type;
+     typedef __detail::__mini_vector<value_type> vector_type;
+     typedef vector_type::iterator 		iterator;
++
++  protected:
+     typedef __mutex				__mutex_type;
+ 
++  private:
++
+     struct _LT_pointer_compare
+     {
+       bool
+--- a/libstdc++-v3/include/ext/ropeimpl.h
++++ b/libstdc++-v3/include/ext/ropeimpl.h
+@@ -433,7 +433,7 @@
+     {
+       size_t __old_len = __r->_M_size;
+       _CharT* __new_data = (_CharT*)
+-	_Data_allocate(_S_rounded_up_size(__old_len + __len));
++	_Base::_Data_allocate(_S_rounded_up_size(__old_len + __len));
+       _RopeLeaf* __result;
+ 
+       uninitialized_copy_n(__r->_M_data, __old_len, __new_data);
+@@ -817,7 +817,7 @@
+ 	    if (__result_len > __lazy_threshold)
+ 	      goto lazy;
+ 	    __section = (_CharT*)
+-	      _Data_allocate(_S_rounded_up_size(__result_len));
++	      _Base::_Data_allocate(_S_rounded_up_size(__result_len));
+ 	    try
+ 	      {	(*(__f->_M_fn))(__start, __result_len, __section); }
+ 	    catch(...)

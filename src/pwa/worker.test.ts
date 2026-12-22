@@ -1,4 +1,6 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
+import { FakeCaches } from "./fake-caches";
+import { KEPT_CACHE } from "./kept-files";
 class Lifetime extends Event {
   readonly pending: Promise<unknown>[] = [];
   waitUntil(promise: Promise<unknown>): void {
@@ -18,12 +20,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.resetModules();
 });
+const OLD = "retrove.shell:old-build",
+  CURRENT = "retrove.shell:test-build";
+const KEPT = { "libcxx-armv7.bin": "/assets/libcxx-armv7-new.bin" };
 async function worker(failInstall = false) {
   const handlers = new Map<string, (event: Event) => void>();
-  const entries = new Map<string, Response>();
-  const deleted: string[] = [];
   const network = vi.fn<typeof fetch>().mockRejectedValue(new Error("Offline"));
+  const storage = new FakeCaches(async (path) => {
+    if (failInstall) throw new Error("Storage full");
+    return new Response(path);
+  });
+  for (const name of [OLD, CURRENT, "unrelated-app"]) await storage.open(name);
   vi.stubGlobal("__RETROVE_ASSETS__", ["/index.html", "/player.html", "/runtime/cpu.mjs"]);
+  vi.stubGlobal("__RETROVE_KEPT__", KEPT);
   vi.stubGlobal("__RETROVE_VERSION__", "test-build");
   vi.stubGlobal("location", { origin: "https://retrove.test" });
   vi.stubGlobal("addEventListener", (name: string, handler: (event: Event) => void) =>
@@ -32,28 +41,18 @@ async function worker(failInstall = false) {
   vi.stubGlobal("fetch", network);
   vi.stubGlobal("clients", { matchAll: async () => [], claim: async () => {} });
   vi.stubGlobal("skipWaiting", async () => {});
-  vi.stubGlobal("caches", {
-    open: async () => ({
-      addAll: async (paths: string[]) => {
-        if (failInstall) throw new Error("Storage full");
-        for (const path of paths) entries.set(path, new Response(path));
-      },
-      match: async (path: string) => entries.get(path),
-    }),
-    keys: async () => ["retrove.shell:old-build", "retrove.shell:test-build", "unrelated-app"],
-    delete: async (name: string) => {
-      deleted.push(name);
-      return true;
-    },
-  });
+  vi.stubGlobal("caches", storage);
   await import("./worker");
-  return { handlers, entries, deleted, network };
+  const run = async (name: "install" | "activate"): Promise<void> => {
+    const event = new Lifetime(name);
+    handlers.get(name)?.(event);
+    await Promise.all(event.pending);
+  };
+  return { handlers, storage, network, run };
 }
 test("serves cached library and player shells offline without caching user archives", async () => {
   const state = await worker();
-  const install = new Lifetime("install");
-  state.handlers.get("install")?.(install);
-  await Promise.all(install.pending);
+  await state.run("install");
   const library = new FetchRequest(new Request("https://retrove.test/"));
   state.handlers.get("fetch")?.(library);
   expect(await (await library.response)?.text()).toBe("/index.html");
@@ -69,24 +68,18 @@ test("serves cached library and player shells offline without caching user archi
 });
 test("activation removes only older Retrove shell caches", async () => {
   const state = await worker();
-  const activate = new Lifetime("activate");
-  state.handlers.get("activate")?.(activate);
-  await Promise.all(activate.pending);
-  expect(state.deleted).toEqual(["retrove.shell:old-build"]);
+  await state.run("activate");
+  expect(await state.storage.keys()).toEqual([CURRENT, "unrelated-app"]);
 });
 test("a failed install discards its incomplete cache and preserves the prior version", async () => {
   const state = await worker(true);
-  const install = new Lifetime("install");
-  state.handlers.get("install")?.(install);
-  await expect(Promise.all(install.pending)).rejects.toThrow("Storage full");
-  expect(state.deleted).toEqual(["retrove.shell:test-build"]);
+  await expect(state.run("install")).rejects.toThrow("Storage full");
+  expect(await state.storage.keys()).toEqual([OLD, "unrelated-app"]);
 });
 test("cached shells and scripts carry isolation headers even when stored without them", async () => {
   const state = await worker();
-  const install = new Lifetime("install");
-  state.handlers.get("install")?.(install);
-  await Promise.all(install.pending);
-  state.entries.set("/assets/old.js", new Response("script"));
+  await state.run("install");
+  await (await state.storage.open(OLD)).put("/assets/old.js", new Response("script"));
   const navigation = new Request("https://retrove.test/");
   Object.defineProperty(navigation, "mode", { value: "navigate" });
   const requests = [
@@ -101,4 +94,23 @@ test("cached shells and scripts carry isolation headers even when stored without
     expect(response?.headers.get("Cross-Origin-Opener-Policy")).toBe("same-origin");
     expect(response?.headers.get("Cross-Origin-Embedder-Policy")).toBe("require-corp");
   }
+});
+test("installing updates the files this device kept, and fails when it cannot", async () => {
+  const state = await worker(),
+    kept = await state.storage.open(KEPT_CACHE);
+  await kept.put("/assets/libcxx-armv7-old.bin", new Response("old"));
+  await expect(state.run("install")).rejects.toThrow("Offline");
+  expect(state.storage.stores.has(CURRENT)).toBe(false);
+  expect(state.storage.paths(KEPT_CACHE)).toEqual(["/assets/libcxx-armv7-old.bin"]);
+  state.network.mockResolvedValue(new Response("new"));
+  await state.run("install");
+  await state.run("activate");
+  expect(state.storage.paths(KEPT_CACHE)).toEqual([KEPT["libcxx-armv7.bin"]]);
+});
+test("activation still completes offline when a kept file has no new version yet", async () => {
+  const state = await worker(),
+    kept = await state.storage.open(KEPT_CACHE);
+  await kept.put("/assets/libcxx-armv7-old.bin", new Response("old"));
+  await state.run("activate");
+  expect(await state.storage.keys()).toEqual([CURRENT, "unrelated-app", KEPT_CACHE]);
 });

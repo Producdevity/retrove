@@ -9,6 +9,8 @@ const NAME_MASK = 0x7fff_ffff;
 const SI_BASE = 8;
 /** __vmi_class_type_info: base count, then base type_info and offset/flags word pairs. */
 const Vmi = { Count: 12, Bases: 16, Flags: 20, Entry: 8 } as const;
+/** __pointer_type_info: qualifier flags, then the pointee's type_info. */
+const Pointer = { Flags: 8, Pointee: 12 } as const;
 const BaseFlag = { Virtual: 1, Public: 2 } as const;
 const BASE_OFFSET_SHIFT = 8;
 const MAX_DEPTH = 64;
@@ -77,19 +79,36 @@ export class ExceptionMatcher {
         target === "PKv")
     )
       return value;
-    // Single public, non-virtual inheritance is encoded with the base
-    // type_info pointer at offset 8. Pointee qualifiers aren't class bases.
-    return pointer ? undefined : this.#upcast(exception.type, type, target, value, 0);
+    if (pointer) return this.#convertPointer(exception.type, type, value);
+    return this.#upcast(exception.type, type, target, value, 0);
   }
-  #bases(from: number): [number, number][] {
+  /** A pointer to a class also matches pointers to its public bases, with no fewer qualifiers. */
+  #convertPointer(thrown: number, type: number, value: number): number | undefined {
+    const kind = this.#types.vtable("pointer");
+    if (this.#read(thrown) !== kind || this.#read(type) !== kind) return undefined;
+    if (this.#read(thrown + Pointer.Flags) & ~this.#read(type + Pointer.Flags)) return undefined;
+    const from = this.#read(thrown + Pointer.Pointee),
+      to = this.#read(type + Pointer.Pointee);
+    if (from === to || this.nameOf(from) === this.nameOf(to)) return value;
+    return this.#upcast(from, to, this.nameOf(to), value, 0);
+  }
+  #offset(flags: number, value: number): number {
+    const offset = flags >> BASE_OFFSET_SHIFT;
+    // A virtual base's offset stands in the object's vtable, at this place before its address point.
+    return flags & BaseFlag.Virtual ? this.#read(this.#read(value) + offset) : offset;
+  }
+  #bases(from: number, value: number): [number, number][] {
     const kind = this.#read(from),
       bases: [number, number][] = [];
     if (kind === this.#types.vtable("si_class")) bases.push([this.#read(from + SI_BASE), 0]);
     else if (kind === this.#types.vtable("vmi_class")) {
       for (let i = 0, count = this.#read(from + Vmi.Count); i < count && i < MAX_BASES; i++) {
         const flags = this.#read(from + Vmi.Flags + Vmi.Entry * i);
-        if (flags & BaseFlag.Public && !(flags & BaseFlag.Virtual))
-          bases.push([this.#read(from + Vmi.Bases + Vmi.Entry * i), flags >> BASE_OFFSET_SHIFT]);
+        if (flags & BaseFlag.Public && (value || !(flags & BaseFlag.Virtual)))
+          bases.push([
+            this.#read(from + Vmi.Bases + Vmi.Entry * i),
+            value ? this.#offset(flags, value) : 0,
+          ]);
       }
     }
     return bases;
@@ -103,7 +122,7 @@ export class ExceptionMatcher {
     depth: number,
   ): number | undefined {
     if (depth > MAX_DEPTH) return undefined;
-    for (const [base, offset] of this.#bases(from)) {
+    for (const [base, offset] of this.#bases(from, value)) {
       if (!base) continue;
       const moved = (value + offset) >>> 0;
       if (type === base || target === this.nameOf(base)) return moved;

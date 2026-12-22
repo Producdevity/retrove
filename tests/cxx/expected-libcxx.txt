@@ -1,0 +1,47 @@
+[library]
+first.use_count() = 2
+*weak.lock() = 5
+weak.expired() = 1
+bad_weak_ptr
+twice(21) = 42
+bad_function_call
+ages.size() = 300
+ages.at("77") = 77
+unordered_map at: out_of_range
+set.size() = 2
+list.front() = 2
+std::stoi("42abc") = 42
+std::stol("-0x1F", nullptr, 16) = -31
+(long)(std::stod("2.5") * 2) = 5
+(long)std::stoull("4000000000") == (long)4000000000ull = 1
+stoi: invalid_argument
+stoi: out_of_range
+std::to_string(1.5).c_str() = "1.500000"
+std::to_string(-12LL).c_str() = "-12"
+std::to_wstring(7) == L"7" = 1
+total = 1234
+workers[0].joinable() = 0
+calls = 1
+ready.wait_for(held, std::chrono::milliseconds(5), [] { return false; }) = 0
+got = 0
+recursive.try_lock() = 1
+e.code() == std::errc::resource_deadlock_would_occur = 1
+(long)wide.load() = 6
+answer.get() = 42
+text.get().c_str() = "from a thread"
+e.what() = "carried"
+e.code() == std::future_errc::promise_already_satisfied = 1
+result.get() = 9
+e.what() = "kept"
+e.what() = "kept"
+std::current_exception() == nullptr = 1
+code.value() = 2
+code.category().name() = "generic"
+code.message().c_str() = "No such file or directory"
+std::system_category().default_error_condition(17) == std::errc::file_exists = 1
+std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(3) = 1
+std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()) > 1400000000 = 1
+bits != 0 = 1
+(long)(engine() % 1000000007u) = 123659967
+std::regex_match(text, match, std::regex("([a-z]+)-(\\d+)\\.map")) = 1
+match[2].str().c_str() = "12"

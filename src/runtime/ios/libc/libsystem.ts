@@ -20,6 +20,7 @@ import type { ScanFiles } from "./scan";
 import { guestZlibStreams, type HostGate } from "./guest-zlib";
 import { gzipImports } from "./gzip";
 import { zlibInfoImports } from "./zlib-info";
+import { localeObjectImports, localeVariants } from "./locale-functions";
 import { LoopbackSocket } from "./loopback-network";
 import { networkImports, type DescriptorTable } from "./network";
 import { networkNameImports } from "./network-names";
@@ -250,6 +251,7 @@ export function systemImports(
     ...ownFiles,
   };
   aliasMoves(funcs);
+  Object.assign(funcs, localeVariants(funcs), localeObjectImports(cpu, heap, errno));
   return {
     data,
     funcs,

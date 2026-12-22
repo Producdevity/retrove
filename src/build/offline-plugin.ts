@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import type { Plugin } from "vite-plus";
+import { KEPT_FILES } from "../pwa/kept-files";
 import { headersFile } from "./headers-file";
 const STATIC_FILES = [
   "app.webmanifest",
@@ -33,6 +34,27 @@ function sourceArchive(): Uint8Array {
     env: { ...process.env, COPYFILE_DISABLE: "1" },
   });
 }
+interface BuiltFile {
+  readonly type: string;
+  /** The source names of an asset. */
+  readonly names?: readonly string[];
+}
+/** Splits a build into the shell every visitor installs and the files kept on first use. */
+export function offlineFiles(bundle: Readonly<Record<string, BuiltFile>>): {
+  shell: string[];
+  kept: Record<string, string>;
+} {
+  const shell: string[] = [],
+    kept: Record<string, string> = {};
+  for (const [path, { names = [] }] of Object.entries(bundle)) {
+    const name = KEPT_FILES.find((file) => names.includes(file));
+    if (name) kept[name] = `/${path}`;
+    else if (path !== SERVICE_WORKER) shell.push(`/${path}`);
+  }
+  const absent = KEPT_FILES.filter((file) => !kept[file]);
+  if (absent.length) throw new Error(`The build lacks ${absent.join(", ")}.`);
+  return { shell: shell.sort(), kept };
+}
 export function offlineAssets(): Plugin {
   return {
     name: "retrove-offline-assets",
@@ -44,13 +66,13 @@ export function offlineAssets(): Plugin {
           const source = await readFile(path);
           this.emitFile({ type: "asset", fileName: path, source });
         }
-        const assets = [...STATIC_FILES.map((path) => `/${path}`)];
+        const { shell, kept } = offlineFiles(bundle);
+        const assets = [...STATIC_FILES.map((path) => `/${path}`), ...shell];
         const version = createHash("sha256");
         for (const [filename, output] of Object.entries(bundle).sort(([left], [right]) =>
           left.localeCompare(right),
         )) {
           if (filename === SERVICE_WORKER) continue;
-          assets.push(`/${filename}`);
           version.update(filename).update(output.type === "chunk" ? output.code : output.source);
         }
         for (const path of STATIC_FILES) version.update(await readFile(path));
@@ -60,6 +82,7 @@ export function offlineAssets(): Plugin {
         version.update(worker.code);
         worker.code = worker.code
           .replaceAll("__RETROVE_ASSETS__", JSON.stringify(assets))
+          .replaceAll("__RETROVE_KEPT__", JSON.stringify(kept))
           .replaceAll("__RETROVE_VERSION__", JSON.stringify(version.digest("hex")));
         this.emitFile({ type: "asset", fileName: SOURCE_ARCHIVE, source: sourceArchive() });
         this.emitFile({

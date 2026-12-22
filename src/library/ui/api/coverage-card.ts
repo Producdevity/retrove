@@ -1,5 +1,6 @@
 import { IOSPlatform } from "../../../runtime/ios/platform";
 import type { ApiReport, Tally } from "../../../runtime/ios/coverage/report";
+import { DownloadError } from "../../../pwa/kept-files";
 import { action, element, node } from "../../../ui/dom";
 import type { ApiExplorer } from "./explorer";
 import { formatCount, formatTally, meter } from "./parts";
@@ -45,7 +46,14 @@ export function connectCoverageCard(
   );
   return async () => {
     if (report) return;
-    const loaded = await load();
+    let loaded: ApiReport;
+    try {
+      loaded = await load();
+    } catch (error) {
+      if (!(error instanceof DownloadError)) throw error;
+      summary.textContent = error.message;
+      return;
+    }
     summary.replaceChildren(
       node("strong", "", formatCount(loaded.implemented)),
       ` of ${formatCount(loaded.total)} public iOS ${IOSPlatform.Version} APIs implemented`,

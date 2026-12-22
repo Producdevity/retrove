@@ -1,0 +1,15 @@
+[library]
+squares.size() = 400
+squares[20] = 400
+squares.bucket_count() = 769
+names.size() = 1
+weak.expired() = 0
+destroyed
+weak.expired() = 1
+call(14) = 42
+bound() = 15
+pooled.size() = 20
+mt.back() = 3
+status = 0
+name = "std::vector<int, std::allocator<int> >::push_back(int const&)"
+stdio_filebuf

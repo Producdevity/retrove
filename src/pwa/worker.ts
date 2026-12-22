@@ -8,10 +8,15 @@ declare const clients: {
   claim(): Promise<void>;
 };
 declare function skipWaiting(): Promise<void>;
+import { discardKept, refreshKept, type KeptAddresses } from "./kept-updates";
 import { withIsolation } from "./isolation";
 import { navigationResponse, shellDocument } from "./navigation";
 declare const __RETROVE_ASSETS__: readonly string[];
+declare const __RETROVE_KEPT__: KeptAddresses;
 declare const __RETROVE_VERSION__: string;
+/** An update already waited for these files while installing, so a second try stays short. */
+const LATE_REFRESH_MS = 5_000;
+const keptFiles = __RETROVE_KEPT__;
 const CACHE_PREFIX = SHELL_CACHE_PREFIX;
 const cacheName = CACHE_PREFIX + __RETROVE_VERSION__;
 const assets = new Set(__RETROVE_ASSETS__);
@@ -38,6 +43,7 @@ async function install(): Promise<void> {
   const cache = await caches.open(cacheName);
   try {
     await cache.addAll([...assets]);
+    await refreshKept(keptFiles);
   } catch (error) {
     await caches.delete(cacheName);
     throw error;
@@ -48,9 +54,13 @@ async function activate(): Promise<void> {
   const keepOld =
     windows.length > 1 ||
     windows.some((client) => new URL(client.url).pathname.startsWith("/player"));
-  if (!keepOld)
+  // The version before this one can have kept a file since this one was installed.
+  await refreshKept(keptFiles, AbortSignal.timeout(LATE_REFRESH_MS)).catch(() => undefined);
+  if (!keepOld) {
+    await discardKept(keptFiles);
     for (const name of await caches.keys())
       if (name.startsWith(CACHE_PREFIX) && name !== cacheName) await caches.delete(name);
+  }
   await clients.claim();
 }
 async function respond(request: Request, pathname: string): Promise<Response> {

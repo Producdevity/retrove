@@ -57,6 +57,7 @@ async function execute(report: GuestReport, linked: Linked): Promise<GuestResult
     { state } = report;
   try {
     cpu.setReg(Register.Sp, runner.baseSP);
+    for (const pc of linked.libraryInitializers) await runner.call(pc, startup.args);
     report.milestone("Objective-C +load");
     await objc.start();
     for (const [i, pc] of load.initializers.entries()) {

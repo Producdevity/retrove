@@ -8,6 +8,7 @@ import {
 import type { Inode as StoredInode, PathEntry } from "../../../storage/records";
 import { ConsoleDevice } from "./console-device";
 import { PipeEnd } from "./pipe";
+import { RandomDevice } from "./random-device";
 import { DIRECTORY_LINKS, Device, Mode } from "./constants";
 import { Errno, raise } from "./errno";
 import type { FileSystem } from "./file-system";
@@ -53,7 +54,8 @@ function saveStat(inode: number, node: StoredInode): FileStat {
 }
 
 export async function descriptorStat(fs: FileSystem, fd: number): Promise<FileStat> {
-  if (fs.isStandard(fd) || fs.fds.get(fd)?.device instanceof ConsoleDevice)
+  const device = fs.fds.get(fd)?.device;
+  if (fs.isStandard(fd) || device instanceof ConsoleDevice || device instanceof RandomDevice)
     return {
       device: Device.Standard,
       inode: fd,

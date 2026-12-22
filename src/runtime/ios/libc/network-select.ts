@@ -27,11 +27,20 @@ function deadlineOf(cpu: GuestMemory, timeout: number): number {
     : performance.now() + MS_PER_SECOND * seconds + microseconds / MS_PER_SECOND;
 }
 
-function ready(network: LoopbackNetwork, kind: number, fd: number): boolean {
-  if (kind === SetKind.Error) return false;
+/** Whether a read or write would not block; plain files always are ready. */
+export function descriptorReady(
+  network: LoopbackNetwork,
+  direction: "read" | "write",
+  fd: number,
+): boolean {
   const descriptor = network.table.get(fd),
     readiness = descriptor?.readiness ?? descriptor?.device;
-  return (kind === SetKind.Read ? readiness?.readable?.() : readiness?.writable?.()) ?? true;
+  return (direction === "read" ? readiness?.readable?.() : readiness?.writable?.()) ?? true;
+}
+
+function ready(network: LoopbackNetwork, kind: number, fd: number): boolean {
+  if (kind === SetKind.Error) return false;
+  return descriptorReady(network, kind === SetKind.Read ? "read" : "write", fd);
 }
 
 export function selectSockets(

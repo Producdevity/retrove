@@ -26,6 +26,8 @@ Uses Vite+ with pnpm:
 
 `src/` is the TypeScript implementation. `web/vendor/` contains generated upstream JS/Wasm and their licenses.
 
+To see which missing iOS APIs block the most of your own games, run `node src/game-scanner/main.ts <folder of IPAs>` with Node 24. It reads the games without running them, sends nothing over the network and writes `summary.md` and `report.json` to `game-scan/`, which Git ignores. `--out <folder>` changes that.
+
 To rebuild the guest libc helpers in `src/runtime/ios/libc/`, run `RETROVE_LLVM_BIN=/path/to/llvm/bin vp exec node src/build/compile-guest-libc.ts`.
 
 To rebuild the Unicorn module, activate Emscripten 3.1.69 and run `sh scripts/rebuild-unicorn.sh`.

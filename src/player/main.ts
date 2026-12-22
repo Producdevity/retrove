@@ -7,6 +7,7 @@ import { openIPA } from "../runtime/ios/package/ipa";
 import { Platform, type ApplicationId } from "../domain/application";
 import { errorMessage } from "../domain/validation";
 import { browserLibrary } from "../library/browser";
+import { DownloadError } from "../pwa/kept-files";
 import { action, element } from "../ui/dom";
 import { onUserActivation } from "./activation";
 import { BootSequence } from "./boot/sequence";
@@ -32,6 +33,8 @@ const tile = loading.querySelector("canvas");
 const steps = loading.querySelector(".boot-steps");
 if (!tile || !(steps instanceof HTMLElement)) throw new Error("Missing loading interface.");
 const boot = new BootSequence(tile, steps, status, detail);
+const retry = element("retry", HTMLButtonElement);
+retry.addEventListener("click", () => location.reload());
 let motionPending = false;
 window.addEventListener(MOTION_ACCESS_REQUESTED, () => {
   motionPending = true;
@@ -71,7 +74,9 @@ const fail = (error: unknown): void => {
   document.body.classList.add("failed");
   const crashed = isCrash(error);
   status.textContent = crashed ? `${appName} crashed` : errorMessage(error);
-  detail.textContent = crashed ? `${errorMessage(error)}\n${HINT}` : HINT;
+  retry.hidden = !(error instanceof DownloadError);
+  if (retry.hidden) detail.textContent = crashed ? `${errorMessage(error)}\n${HINT}` : HINT;
+  else detail.textContent = "The app has not started, and its saved data is unchanged.";
 };
 /** The session is over and its report complete, so a crash can be offered as an issue. */
 const ended = (error: unknown): void => {
