@@ -16,7 +16,7 @@ import { Batch, Coalesce, PROFILE_SAVE_MS, replayLimits } from "./tier-options";
 import { LabelAreas } from "./label-areas";
 import { AheadOfTime, AOT_HOT_ENTRIES, translationAheadEnabled } from "./aot";
 import { TierJobs } from "./tier-jobs";
-import { invalidateCode } from "./invalidation";
+import { invalidateCode, unchanged } from "./invalidation";
 import type { PlannedCode, TierModule, TierOptions } from "./tier-options";
 
 export type { PlannedCode, TierModule, TierOptions } from "./tier-options";
@@ -57,7 +57,7 @@ export class TranslatedTier {
   #discovered = false;
   #working = false;
   #closed = false;
-  /** Bumped when translated code is written or flushed, so in-flight jobs built from older bytes are dropped. */
+  /** Bumped when executable code is written or flushed, so in-flight jobs built from older bytes are dropped. */
   #epoch = 0;
   readonly #translator = new Translator((job) =>
     runJob(job, (address) => this.pages.word(address)),
@@ -274,11 +274,13 @@ export class TranslatedTier {
     return { pc, range: demand.range, job, epoch: this.#epoch };
   }
   /**
-   * Installs a worker's module for `planned`; false when a flush or code write made the plan stale,
-   * or the code was installed meanwhile (perhaps with entries the plan lacks).
+   * Installs a worker's module for `planned`; false when a flush, a write to the executable or to
+   * the bytes the job carries made the plan stale, or the code was installed meanwhile (perhaps
+   * with entries the plan lacks).
    */
   adopt(planned: PlannedCode, foreign: ForeignModule): boolean {
     if (planned.epoch !== this.#epoch || this.#closed || this.entry(planned.pc)) return false;
+    if (!unchanged(this.pages, planned.job.pages)) return false;
     return this.#place(planned, this.#modules.adopt(foreign).slots[0]);
   }
   /**

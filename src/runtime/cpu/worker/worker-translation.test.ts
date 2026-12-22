@@ -10,7 +10,11 @@ import {
 
 const Code = 0x10000,
   Return = 0x40000,
-  Page = 0x1000;
+  Page = 0x1000,
+  One = Code + Page;
+const MOV_R0_1 = 0xe3a00001,
+  MOV_R0_2 = 0xe3a00002,
+  RETURN = 0xe12fff1e;
 /** r0 = n: returns 3n + 1. */
 const Triple = [
   0xe0800080, // add r0, r0, r0, lsl #1
@@ -28,13 +32,30 @@ function machine(): OwnCpu {
     getItem: (key: string) => (key === "retrove.sharedMemory" ? "on" : null),
   });
   const cpu = new OwnCpu(ExecutionBudget.Blocks);
-  cpu.map(Code, Page, 5);
+  cpu.map(Code, 2 * Page, 5);
   cpu.map(Return, Page, 5);
-  const bytes = new Uint8Array(4 * Triple.length),
-    view = new DataView(bytes.buffer);
-  Triple.forEach((word, k) => view.setUint32(4 * k, word, true));
-  cpu.write(Code, bytes);
+  write(cpu, Code, Triple);
+  write(cpu, One, [MOV_R0_1, RETURN]);
   return cpu;
+}
+function write(cpu: OwnCpu, address: number, words: readonly number[]): void {
+  const bytes = new Uint8Array(4 * words.length),
+    view = new DataView(bytes.buffer);
+  words.forEach((word, k) => view.setUint32(4 * k, word, true));
+  cpu.write(address, bytes);
+}
+/** Plans and translates the code at `pc` as a worker would, leaving it to adopt. */
+function translated(cpu: OwnCpu, pc: number) {
+  const planned = cpu.planCode(pc);
+  if (!planned) throw new Error("Nothing planned");
+  const message = translateOnWorker(planned.job, reader(cpu));
+  if (!("code" in message)) throw new Error(message.error);
+  return { planned, code: message.code };
+}
+function call(cpu: OwnCpu, pc: number): number {
+  cpu.setReg(14, Return);
+  expect(cpu.run(pc, { until: Return }).reason).toBe("until");
+  return cpu.getReg(0);
 }
 const reader = (cpu: OwnCpu) => (address: number) => cpu.read32(address);
 
@@ -58,25 +79,45 @@ test("a module compiled from a plan off the main thread runs like the main threa
   }
 });
 
-test("a plan goes stale when the code was installed meanwhile, or rewritten", () => {
+test("a plan goes stale when the code was installed meanwhile", () => {
   const cpu = machine();
   try {
-    const installed = cpu.planCode(Code);
-    if (!installed) throw new Error("Nothing planned");
-    const first = translateOnWorker(installed.job, reader(cpu));
-    if (!("code" in first)) throw new Error(first.error);
+    const { planned, code } = translated(cpu, Code);
     expect(cpu.tier.translateNow(Code)).toBe(true);
     const entry = cpu.tier.entry(Code);
-    expect(cpu.adoptCode(installed, first.code)).toBeUndefined();
+    expect(cpu.adoptCode(planned, code)).toBeUndefined();
     expect(cpu.tier.entry(Code)).toBe(entry);
+  } finally {
+    cpu.close();
+  }
+});
 
-    const rewritten = cpu.planCode(Code + 4);
-    if (!rewritten) throw new Error("Nothing planned");
-    const second = translateOnWorker(rewritten.job, reader(cpu));
-    if (!("code" in second)) throw new Error(second.error);
-    cpu.tier.invalidate(Code, 4);
-    expect(cpu.adoptCode(rewritten, second.code)).toBeUndefined();
+test("a page rewritten or unmapped while a worker translates it is not installed from the old bytes", () => {
+  const cpu = machine();
+  try {
+    const rewritten = translated(cpu, One);
+    write(cpu, One, [MOV_R0_2]);
+    expect(cpu.adoptCode(rewritten.planned, rewritten.code)).toBeUndefined();
+    expect(call(cpu, One)).toBe(2);
+
+    const unmapped = translated(cpu, One + 4);
+    cpu.unmap(One, Page);
+    expect(cpu.adoptCode(unmapped.planned, unmapped.code)).toBeUndefined();
     expect(cpu.translation.workerModules).toBe(0);
+  } finally {
+    cpu.close();
+  }
+});
+
+test("a write to another page leaves a plan current", () => {
+  const cpu = machine();
+  try {
+    expect(cpu.tier.translateNow(Code)).toBe(true);
+    const { planned, code } = translated(cpu, One);
+    write(cpu, Code, [MOV_R0_2, RETURN]);
+    expect(cpu.adoptCode(planned, code)).toBe(cpu.tier.entry(One) - 1);
+    expect(call(cpu, One)).toBe(1);
+    expect(call(cpu, Code)).toBe(2);
   } finally {
     cpu.close();
   }
