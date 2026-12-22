@@ -11,7 +11,7 @@ export const CMTimeFlags = {
   Indefinite: 0x10,
 } as const;
 const INT64_LIMIT = 0x8000_0000_0000_0000;
-const INFINITE_TIMESCALE = 1;
+const INFINITE_TIMESCALE = 0;
 const NO_EPOCH = 0n;
 /** Arguments after the hidden result pointer. */
 const Result = { Value: 1, Seconds: 1, Timescale: 3 } as const;

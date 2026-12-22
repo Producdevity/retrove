@@ -39,7 +39,7 @@ export function union(left: TimeRange, right: TimeRange): TimeRange {
   return rangeBetween(minimum(left.start, right.start), maximum(rangeEnd(left), rangeEnd(right)));
 }
 export function intersection(left: TimeRange, right: TimeRange): TimeRange {
-  if (!isValidRange(left) || !isValidRange(right)) return INVALID_RANGE;
+  if (!isValidRange(left) || !isValidRange(right)) return ZERO_RANGE;
   const start = maximum(left.start, right.start),
     end = minimum(rangeEnd(left), rangeEnd(right));
   return compare(start, end) < 0 ? rangeBetween(start, end) : ZERO_RANGE;
@@ -52,13 +52,13 @@ export const containsTime = (range: TimeRange, time: Time): boolean =>
   compare(range.start, time) <= 0 &&
   compare(time, rangeEnd(range)) < 0;
 export const containsRange = (outer: TimeRange, inner: TimeRange): boolean =>
-  isValidRange(outer) &&
   isValidRange(inner) &&
-  compare(outer.start, inner.start) <= 0 &&
+  containsTime(outer, inner.start) &&
   compare(rangeEnd(inner), rangeEnd(outer)) <= 0;
 
 export function clamp(time: Time, range: TimeRange): Time {
   if (!isValid(time) || !isValidRange(range) || isEmpty(range)) return INVALID;
+  if (!isNumeric(time) && !infinitySign(time)) return time;
   return minimum(maximum(time, range.start), rangeEnd(range));
 }
 
@@ -66,11 +66,14 @@ const bothEndless = (from: TimeRange, to: TimeRange): boolean =>
   infinitySign(from.duration) > 0 && infinitySign(to.duration) > 0;
 
 export function mapDuration(duration: Time, from: TimeRange, to: TimeRange): Time {
-  if (!isValidRange(from) || !isValidRange(to) || duration.epoch !== ZERO) return INVALID;
+  if (!isValidRange(from) || !isValidRange(to) || isEmpty(from) || isEmpty(to)) return INVALID;
+  if (!isNumeric(duration)) return duration;
+  if (duration.epoch !== ZERO) return INVALID;
   return bothEndless(from, to) ? duration : scaleBetween(duration, from.duration, to.duration);
 }
 export function mapTime(time: Time, from: TimeRange, to: TimeRange): Time {
   if (!isValidRange(from) || !isValidRange(to) || isEmpty(from) || isEmpty(to)) return INVALID;
-  if (!isNumeric(time) || time.epoch !== from.start.epoch) return INVALID;
+  if (!isNumeric(time)) return time;
+  if (time.epoch !== from.start.epoch) return INVALID;
   return add(mapDuration(subtract(time, from.start), from, to), to.start);
 }

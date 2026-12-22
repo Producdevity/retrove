@@ -81,13 +81,15 @@ export const subtract = (left: Time, right: Time): Time => sum(left, right, -1);
 export function convertScale(time: Time, scale: number, method: number): Time {
   if (!isNumeric(time)) return time;
   if (scale <= 0) return INVALID;
-  const placement = { wasRounded: wasRounded(time), epoch: time.epoch };
-  if (method !== Rounding.QuickTime)
-    return timeAt(fractionOf(time), scale, { ...placement, method });
+  const quickTime = scale < time.timescale ? Rounding.TowardZero : Rounding.AwayFromZero;
   const converted = timeAt(fractionOf(time), scale, {
-    ...placement,
-    method: scale < time.timescale ? Rounding.TowardZero : Rounding.AwayFromZero,
+    wasRounded: wasRounded(time),
+    epoch: time.epoch,
+    method: method === Rounding.QuickTime ? quickTime : method,
   });
+  // The caller asked for this scale, so a value that does not fit it is infinite.
+  if (converted.timescale !== scale) return infinite(time.value < ZERO);
+  if (method !== Rounding.QuickTime) return converted;
   // QuickTime rounding keeps a negative time negative.
   return time.value < ZERO && converted.value === ZERO
     ? { ...converted, value: NEGATIVE_ONE }
@@ -121,7 +123,7 @@ export function multiplyByDouble(time: Time, multiplier: number): Time {
   });
 }
 export function multiplyByRatio(time: Time, multiplier: number, by: number): Time {
-  if (!isNumeric(time)) return isValid(time) ? time : INVALID;
+  if (!isNumeric(time)) return scaledSpecial(time, multiplier < 0 !== by < 0);
   const numerator = time.value * BigInt(multiplier);
   if (!by) return numerator ? infinite(numerator < ZERO) : INVALID;
   return exactTime(fraction(numerator, BigInt(time.timescale) * BigInt(by)), time.timescale, {

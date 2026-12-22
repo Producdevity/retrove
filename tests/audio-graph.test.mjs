@@ -123,7 +123,10 @@ test('pan and matrix levels route input channels and replace each other',async()
   const g=guest(), mono=g.stream(44100,1), {graph,unit}=await mixerGraph(g,[0.5],{format:mono});
   await start(g,graph);
   let [left,right]=await slice(g);
-  near(left[0],0.5); near(right[0],0.5);
+  near(left[0],0.5*Math.SQRT1_2); near(right[0],left[0]);
+  assert.equal(g.param(unit,2,Scope.Input,0,0.5),0);
+  [left,right]=await slice(g);
+  near(left.at(-1),0.1913); near(right.at(-1),0.4619);
   assert.equal(g.param(unit,2,Scope.Input,0,-1),0);
   [left,right]=await slice(g);
   near(left[0],0.5); near(right[0],0);

@@ -22,6 +22,8 @@ const MAX_VALUE = 0x7fff_ffff_ffff_ffffn;
 const MIN_VALUE = -0x8000_0000_0000_0000n;
 /** kCMTimeMaxTimescale. */
 export const MAX_TIMESCALE = 0x7fffffff;
+/** The timescale of results that no timescale can hold exactly. */
+const ROUNDED_TIMESCALE = 1_000_000_000;
 const DOUBLE_BYTES = 8;
 const Double = {
   MantissaBits: 52n,
@@ -39,7 +41,7 @@ export const ZERO_TIME: Time = {
 };
 export const infinite = (negative: boolean): Time => ({
   value: ZERO,
-  timescale: 1,
+  timescale: 0,
   flags:
     CMTimeFlags.Valid | (negative ? CMTimeFlags.NegativeInfinity : CMTimeFlags.PositiveInfinity),
   epoch: ZERO,
@@ -50,10 +52,11 @@ export function divisor(left: bigint, right: bigint): bigint {
   while (b) [a, b] = [b, a % b];
   return a;
 }
-/** The least timescale both scales divide, or the largest there is when that is too great. */
+/** The least timescale both scales divide, or the one for rounded results when that is too great. */
 export function commonScale(left: number, right: number): number {
-  const [a, b] = [BigInt(left), BigInt(right)];
-  return Math.min(Number((a / divisor(a, b)) * b), MAX_TIMESCALE);
+  const [a, b] = [BigInt(left), BigInt(right)],
+    common = Number((a / divisor(a, b)) * b);
+  return common > MAX_TIMESCALE ? ROUNDED_TIMESCALE : common;
 }
 
 /** numerator / denominator as an integer; the denominator is positive. */
@@ -134,6 +137,7 @@ export function timeAt(
 /** The time of a fraction at `scale`, or at a finer scale that keeps it exact when there is one. */
 export function exactTime(seconds: Fraction, scale: number, placement: Placement = {}): Time {
   const needed = seconds.denominator / divisor(seconds.numerator, seconds.denominator);
-  const finer = needed > BigInt(MAX_TIMESCALE) ? MAX_TIMESCALE : commonScale(scale, Number(needed));
+  const finer =
+    needed > BigInt(MAX_TIMESCALE) ? ROUNDED_TIMESCALE : commonScale(scale, Number(needed));
   return timeAt(seconds, finer, placement);
 }

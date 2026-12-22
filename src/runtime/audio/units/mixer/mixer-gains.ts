@@ -55,12 +55,17 @@ export function matrixLevels(bus: MixerBus, outputs: number): Float32Array {
     levels = new Float32Array(inputs * outputs);
   if (bus.levels?.length === levels.length) return bus.levels;
   const pan = Math.max(-1, Math.min(1, bus.pan));
+  // One channel pans with equal power; the channels of a stereo input are only balanced.
+  const turn = (pan + 1) * QUARTER_TURN,
+    sides =
+      inputs === 1
+        ? [Math.cos(turn), Math.sin(turn)]
+        : [Math.min(1, 1 - pan), Math.min(1, 1 + pan)];
   for (let input = 0; input < inputs; input++)
     for (let output = 0; output < outputs; output++) {
       const at = input * outputs + output;
       if (outputs === 1) levels[at] = 1 / inputs;
-      else if (input === output || inputs === 1)
-        levels[at] = output === 0 ? Math.min(1, 1 - pan) : output === 1 ? Math.min(1, 1 + pan) : 1;
+      else if (input === output || inputs === 1) levels[at] = sides[output] ?? 1;
     }
   return levels;
 }
