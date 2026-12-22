@@ -5,7 +5,7 @@ import {app, run, summary} from './harness.mjs';
 /**
  * Loading and stutter benchmark on a generated app; runs only with RETROVE_BENCH set:
  *   RETROVE_BENCH=1 npx vp test run tests/loading/benchmark.test.mjs
- * RETROVE_BENCH=load,wait,busy,frames,budget picks scenarios (all for every one); each stays under a minute.
+ * RETROVE_BENCH=load,wait,busy,frames,budget,flush,wide picks scenarios (all for every one); each stays under a minute.
  */
 const which = (process.env.RETROVE_BENCH ?? '').split(',');
 const enabled = which[0] !== '';
@@ -19,6 +19,15 @@ const SCENARIOS = {
   frames: {program: {workers: 3, perThread: 4, shared: 2, chain: 2, size: 12, frames: 400}},
   /** A code budget a quarter of what the load translates, so it is flushed several times. */
   budget: {program: {...LOAD, frames: 0}, codeBudget: 3 << 20},
+  /**
+   * One thread keeps calling the same code while new code streams in, past a budget a fifth of
+   * the whole: what dropping code that is still in use costs.
+   */
+  flush: {program: {workers: 0, perThread: 2000, shared: 100, chain: 3, size: 40, rounds: 20, mainWork: 'load'},
+    codeBudget: 5 << 20, modes: ['one thread', 'one thread, full flush']},
+  /** The same with three times the code in use all along, about two thirds of the budget. */
+  wide: {program: {workers: 0, perThread: 2000, shared: 300, chain: 3, size: 40, rounds: 20, mainWork: 'load'},
+    codeBudget: 5 << 20, modes: ['one thread', 'one thread, full flush']},
 };
 /** Runs per mode (RETROVE_BENCH_REPEAT); each column reports its median. */
 const REPEAT = Number(process.env.RETROVE_BENCH_REPEAT ?? 1);
@@ -40,16 +49,17 @@ beforeAll(async () => {
   if (enabled) bundle = await bundleNodeWorker(new URL('../../src/runtime/cpu/worker/execution-core.ts', import.meta.url), 'serveExecution');
 }, 60_000);
 
-for (const [name, {program: options, codeBudget = 0}] of Object.entries(SCENARIOS))
+for (const [name, {program: options, codeBudget = 0, modes: only}] of Object.entries(SCENARIOS))
   test.skipIf(!enabled || (!which.includes('1') && !which.includes('all') && !which.includes(name)))(`benchmark: ${name}`, async () => {
     const {built, blob} = app(options);
     const rows = {};
     budget.bytes = codeBudget;
-    const modes = {
+    const modes = Object.fromEntries(Object.entries({
       'one thread': {},
+      'one thread, full flush': {settings: {'retrove.codeReclaim': 'off'}},
       'workers, main translates': {bundle, settings: {'retrove.workerTranslation': 'off'}},
       'workers translate': {bundle},
-    };
+    }).filter(([mode]) => (only ? only.includes(mode) : mode !== 'one thread, full flush')));
     // Modes alternate run by run, so drift in the machine's speed reaches each alike.
     const runs = Object.fromEntries(Object.keys(modes).map(mode => [mode, []]));
     for (let k = 0; k < REPEAT; k++)
