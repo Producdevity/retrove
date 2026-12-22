@@ -203,19 +203,27 @@ export class OwnCpu implements WorkerCpu {
     const address = pc & ~1;
     return this.#traps.find((trap) => address >= trap.first && address <= trap.last);
   }
-  run(startPC = this.nextPC, { until = 0, count = DEFAULT_BUDGET } = {}): RunResult {
+  /**
+   * Runs from `startPC` until `until`, a trap, or `count` blocks. With `translatingMs`, a run that
+   * translates new code also ends once it has run that long, so the page can draw between
+   * translations; running translated code alone is bounded by `count`.
+   */
+  run(
+    startPC = this.nextPC,
+    { until = 0, count = DEFAULT_BUDGET, translatingMs = Number.POSITIVE_INFINITY } = {},
+  ): RunResult {
     guestRange(startPC, 0);
     guestRange(until, 0);
     if (!Number.isSafeInteger(count) || count <= 0 || count > MAX_BUDGET)
       throw new RangeError("A positive instruction budget is required");
     const before = performance.now();
     try {
-      return this.#run(startPC >>> 0, until >>> 0, count);
+      return this.#run(startPC >>> 0, until >>> 0, count, before + translatingMs);
     } finally {
       this.#executed += performance.now() - before;
     }
   }
-  #run(start: number, until: number, count: number): RunResult {
+  #run(start: number, until: number, count: number, translatingUntil: number): RunResult {
     const state = this.#state,
       tier = this.tier;
     let pc = start,
@@ -230,7 +238,10 @@ export class OwnCpu implements WorkerCpu {
         return { reason: "trap", address, pc: state.pc };
       }
       if (until && (pc & ~1) === (until & ~1)) return { reason: "until", pc };
-      if (!tier.entry(pc) || tries > 0) this.#ensure(pc, tries);
+      if (!tier.entry(pc) || tries > 0) {
+        this.#ensure(pc, tries);
+        if (performance.now() > translatingUntil) return { reason: "budget", pc };
+      }
       const result = runTranslated(tier, state, pc, until, budget, this.#host.baseDepth);
       if (result.reason !== "fallback") return result;
       budget = Math.max(1, tier.pages.view.getInt32(tier.layout.budget, true));
