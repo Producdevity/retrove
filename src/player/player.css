@@ -1,4 +1,5 @@
 @import "../ui/glass.css";
+@import "../ui/crash-offer.css";
 
 /* The player is always dark: the app's picture is the subject. */
 :root {
@@ -210,6 +211,52 @@ body.finished .boot-steps {
 body.failed #status {
   color: #ff8a8c;
 }
+/* The game is over, so its screen may scroll and take taps when the offer needs the room. */
+body.failed #stage {
+  touch-action: pan-y;
+}
+body.failed #loading {
+  justify-content: safe center;
+  overflow-y: auto;
+  padding: var(--space-4) max(var(--space-4), env(safe-area-inset-right))
+    max(var(--space-4), env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
+  pointer-events: auto;
+}
+body.failed #loading > * {
+  flex-shrink: 0;
+}
+body.failed #status {
+  display: -webkit-box;
+  max-width: min(34ch, 100%);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+body.failed #detail {
+  max-height: 7.25em;
+  overflow: hidden;
+  white-space: pre-line;
+}
+.crash-offer {
+  width: min(400px, 100%);
+  margin-top: var(--space-5);
+}
+/* Beside each other on a phone held sideways, where height is short. */
+@media (max-height: 480px) {
+  .crash-offer {
+    width: min(520px, 100%);
+    margin-top: var(--space-3);
+    gap: var(--space-2);
+  }
+  .crash-offer .crash-actions {
+    grid-template-columns: 1.4fr 1fr 1.2fr;
+  }
+  .crash-offer .crash-actions .crash-never {
+    grid-column: auto;
+    min-height: 46px;
+  }
+}
 body.immersive #toolbar {
   display: none;
 }
@@ -339,7 +386,13 @@ dialog p.report-note.problem {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
 }
+.report-actions a.button {
+  grid-column: 1 / -1;
+}
 .report-actions .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 46px;
   border-radius: var(--radius-pill);
 }

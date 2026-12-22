@@ -52,6 +52,22 @@
         <div class="boot-steps" aria-hidden="true">
           <span></span><span></span><span></span><span></span>
         </div>
+        <section id="crash-offer" class="crash-offer" aria-labelledby="status" hidden>
+          <p id="crash-offer-text"></p>
+          <div class="crash-actions">
+            <a
+              id="crash-report"
+              class="button filled"
+              href="https://github.com/Producdevity/retrove/issues/new?template=crash.yml"
+              target="_blank"
+              rel="noopener noreferrer"
+              >Report on GitHub</a
+            >
+            <button id="crash-dismiss" class="button">Not now</button>
+            <button id="crash-never" class="button crash-never">Don't ask again</button>
+          </div>
+          <p id="crash-status" role="status"></p>
+        </section>
       </div>
     </main>
     <p id="tap-hint" class="glass" hidden>Tap to play</p>
@@ -117,7 +133,15 @@
       </p>
       <div class="report-actions">
         <button id="share-log" class="button filled">Share report</button
-        ><button id="copy-log" class="button">Copy</button>
+        ><button id="copy-log" class="button">Copy</button
+        ><a
+          id="report-github"
+          class="button"
+          href="https://github.com/Producdevity/retrove/issues/new?template=crash.yml"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Report on GitHub</a
+        >
       </div>
       <p id="copy-status" role="status"></p>
       <details class="report-raw">

@@ -9,18 +9,8 @@ import type { ApplicationLibrary } from "../library/service";
 import type { SessionReport } from "./report";
 import type { PlayerDisplay } from "./display";
 import { withApplicationSession } from "../runtime/session-lock";
-function causedBy(error: unknown, reason: unknown): boolean {
-  const visited = new Set<unknown>();
-  for (
-    let current = error;
-    current && !visited.has(current);
-    current = current instanceof Error ? current.cause : undefined
-  ) {
-    if (current === reason) return true;
-    visited.add(current);
-  }
-  return false;
-}
+import { causesOf, gameFailure, GameFailure } from "./failure";
+
 interface MediaResume {
   readonly audio: (needed: boolean) => void;
   readonly movie: (needed: boolean) => void;
@@ -73,11 +63,13 @@ export class PlayerSession {
           diagnostic: this.report.diagnostic,
           report: this.report.snapshot,
           log: (message) => this.report.diagnostic("debug", "guest-output", message),
+        }).catch((error: unknown) => {
+          throw gameFailure(error);
         });
       });
       this.report.finish("completed", "App exited");
     } catch (error) {
-      if (this.controller.signal.aborted && causedBy(error, this.controller.signal.reason))
+      if (this.closed && causesOf(error).includes(this.controller.signal.reason))
         this.report.finish("stopped", "App closed");
       else {
         this.failure = error;
@@ -89,6 +81,11 @@ export class PlayerSession {
       this.display.close();
       if (this.sound && this.sound.state !== "closed") await this.sound.close();
     }
+  }
+  /** The player left, or the page is going away; whatever fails after that is not a crash. */
+  get closed(): boolean {
+    const { signal } = this.controller;
+    return signal.aborted && !(signal.reason instanceof GameFailure);
   }
   abort(reason: Error = new DOMException("App closed", "AbortError")): void {
     this.controller.abort(reason);
