@@ -28,6 +28,7 @@ export async function prepareApplication(
   const hash = [...digest]
     .map((byte) => byte.toString(HEXADECIMAL).padStart(HEX_BYTE_WIDTH, "0"))
     .join("");
+  diagnostic("info", "executable", "Executable hashed", hash);
   if (hash !== profile.sha256) return { bytes: original };
   const bytes = patchExecutable(original, profile.groups);
   diagnostic("info", "profile", `Applied ${profile.name} compatibility profile`, {

@@ -37,6 +37,8 @@ export interface DiagnosticRun {
   firstError: DiagnosticEntry | null;
   linker?: string;
   coverage?: string;
+  /** SHA-256 of the app executable, which tells builds of one game apart. */
+  executable?: string;
   compact?: boolean;
 }
 export interface StorageLike {
@@ -128,9 +130,11 @@ function parseRun(key: string, value: unknown): DiagnosticRun | null {
     firstError,
   };
   const linker = text(value, "linker"),
-    coverage = text(value, "coverage");
+    coverage = text(value, "coverage"),
+    executable = text(value, "executable");
   if (linker !== undefined) run.linker = linker;
   if (coverage !== undefined) run.coverage = coverage;
+  if (executable !== undefined) run.executable = executable;
   if (value.compact === true) run.compact = true;
   return run;
 }

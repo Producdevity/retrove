@@ -165,6 +165,8 @@ export class DiagnosticRecorder {
       run.coverage = clip(details, Limit.Payload);
       entry.details = "See the unimplemented class and selector list at the end of this report.";
     }
+    if (entry.area === "executable" && typeof details === "string")
+      run.executable = clip(details, Limit.Label);
     this.record(run, entry);
   }
 

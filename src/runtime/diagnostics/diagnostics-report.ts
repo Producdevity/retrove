@@ -28,6 +28,7 @@ function header(run: DiagnosticRun, storageAvailable: boolean): string[] {
   if (!storageAvailable)
     rows.push("Local log storage unavailable. Copy or save this report before closing.");
   if (run.firstError) rows.push(`First error: [${run.firstError.area}] ${run.firstError.message}`);
+  if (run.executable) rows.push("Executable SHA-256: " + run.executable);
   if (run.metadata) rows.push("Environment and input", run.metadata);
   return rows;
 }
