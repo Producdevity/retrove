@@ -11,7 +11,6 @@ import { isEmbedded, libraryLabel, missingApis } from "./missing";
 import { compareVersions, Status, type Game } from "./model";
 import { openPackage, type GamePackage } from "./package";
 
-const ARMV6 = "armv6";
 type Metadata = Pick<Game, "name" | "bundleId" | "version" | "minimumOS">;
 type Findings = Omit<Game, keyof Metadata | "path">;
 
@@ -65,10 +64,9 @@ function readUsage(image: MachOImage, encrypted: boolean): ReadUsage {
 
 function scanExecutable(lists: ApiLists, bytes: Uint8Array, files: readonly string[]): Findings {
   const built = architectures(bytes),
-    names = built.map(({ name }) => name),
-    arm = built.filter(({ is32BitArm }) => is32BitArm);
+    names = built.map(({ name }) => name);
   const common = { architectures: names, notes: [] };
-  if (!arm.length)
+  if (!built.some(({ is32BitArm }) => is32BitArm))
     return {
       ...common,
       status: Status.No32BitArm,
@@ -92,12 +90,6 @@ function scanExecutable(lists: ApiLists, bytes: Uint8Array, files: readonly stri
       ? [`It loads libraries of its own, not scanned: ${embedded.join(", ")}`]
       : []),
   ];
-  if (arm.every(({ name }) => name === ARMV6))
-    return {
-      ...findings,
-      status: Status.Armv6Only,
-      reason: ["It only has ARMv6 code; Retrove targets ARMv7", ...reasons].join(". "),
-    };
   if (!reasons.length) return { ...findings, status: Status.Scanned };
   return {
     ...findings,

@@ -18,7 +18,6 @@ const STATUS_LABELS: Readonly<Record<Status, string>> = {
   [Status.Scanned]: "Scanned in full",
   [Status.Partial]: "Scanned in part",
   [Status.Encrypted]: "Still encrypted (selectors unknown)",
-  [Status.Armv6Only]: "ARMv6 only (not counted)",
   [Status.No32BitArm]: "No 32-bit ARM code (not counted)",
   [Status.Unreadable]: "Unreadable (not counted)",
   [Status.Duplicate]: "Duplicate (not counted)",

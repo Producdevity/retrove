@@ -113,7 +113,7 @@ test("reads the ARMv7 half of a universal game", async () => {
   expect(game.apis?.required).toHaveLength(IMPORTED.length);
 });
 
-test("64-bit only and ARMv6 only games are listed with the reason", async () => {
+test("64-bit only games are listed with the reason, and ARMv6 only games count", async () => {
   const modern = await scan(ipa({ CFBundleName: "Modern" }, executable64()));
   expect(modern).toMatchObject({
     name: "Modern",
@@ -122,8 +122,7 @@ test("64-bit only and ARMv6 only games are listed with the reason", async () => 
     reason: "It has no 32-bit ARM code, only arm64",
   });
   const old = await scan(ipa({}, executable({ subtype: ArmSubtype.V6, imports: IMPORTS })));
-  expect(old).toMatchObject({ status: "armv6-only", architectures: ["armv6"] });
-  expect(old.reason).toContain("ARMv6");
+  expect(old).toMatchObject({ status: "scanned", architectures: ["armv6"] });
   expect(old.apis?.required).toHaveLength(IMPORTED.length);
 });
 

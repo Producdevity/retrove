@@ -7,7 +7,6 @@ export const Status = {
   /** Some of what it refers to could not be read; the reason says what. */
   Partial: "partial",
   Encrypted: "encrypted",
-  Armv6Only: "armv6-only",
   No32BitArm: "no-32-bit-arm",
   Unreadable: "unreadable",
   Duplicate: "duplicate",

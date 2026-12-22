@@ -5,7 +5,6 @@ const PREFERENCE: readonly Status[] = [
   Status.Scanned,
   Status.Partial,
   Status.Encrypted,
-  Status.Armv6Only,
   Status.No32BitArm,
   Status.Unreadable,
 ];

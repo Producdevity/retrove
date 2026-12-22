@@ -53,18 +53,18 @@ test("scans a folder with good and bad games and writes both reports", async () 
   expect(logged).toContain("[7/7]");
   const text = await readFile(join(out, "summary.md"), "utf8");
   expect(text).toContain(
-    "3 games counted in 7 files. 1 of the 2 games scanned in full are complete.",
+    "4 games counted in 7 files. 2 of the 3 games scanned in full are complete.",
   );
   expect(text).toContain("It does not mean the game runs");
-  expect(text).toContain("Good\\|Game");
-  expect(text).toContain("| 1 | Weird | 1 | 1: Short | 2 |");
+  expect(text).toContain("Good\\|Game, Old");
+  expect(text).toContain("| 1 | Weird | 1 | 1: Short | 3 |");
   expect(text).toContain("| 2 | unlisted symbol | `NoSuchFunction` | Weird |");
-  for (const name of ["corrupt", "locked", "old", "modern"])
+  for (const name of ["corrupt", "locked", "modern"])
     expect(text).toMatch(new RegExp(`^- ${name}\\.ipa \\(.+\\): .`, "mu"));
   const report: unknown = JSON.parse(await readFile(join(out, "report.json"), "utf8"));
   if (!isRecord(report)) throw new Error("The report is not an object.");
   expect(report["games"]).toHaveLength(7);
-  expect(report["ranking"]).toMatchObject({ counted: 3, judged: 2 });
+  expect(report["ranking"]).toMatchObject({ counted: 4, judged: 3 });
 });
 
 test("explains a missing or wrong folder and writes nothing", async () => {
