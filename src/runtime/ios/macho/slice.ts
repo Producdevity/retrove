@@ -1,4 +1,4 @@
-import { ARM_CPU_TYPE, requireFormat, sub, view } from "./format";
+import { ARM_CPU_TYPE, requireFormat, requireSupported, sub, view } from "./format";
 
 const THIN_MAGIC = 0xfeedface;
 const FAT_MAGIC = 0xcafebabe;
@@ -18,7 +18,7 @@ export function selectSlice(input: Uint8Array): Uint8Array {
   const d = view(input);
   if (d.getUint32(0, true) === THIN_MAGIC) return input;
   const magic = d.getUint32(0);
-  requireFormat(
+  requireSupported(
     [FAT_MAGIC, FAT_MAGIC_SWAPPED].includes(magic),
     "expected 32-bit ARM Mach-O executable",
   );
@@ -39,6 +39,6 @@ export function selectSlice(input: Uint8Array): Uint8Array {
     if ((d.getUint32(at + FatField.Subtype, le) & SUBTYPE_MASK) === ARM_V7_SUBTYPE) return slice;
     fallback ??= slice;
   }
-  requireFormat(fallback, "no 32-bit ARM slice");
+  requireSupported(fallback, "no 32-bit ARM slice");
   return fallback;
 }

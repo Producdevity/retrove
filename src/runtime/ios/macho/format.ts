@@ -25,6 +25,12 @@ export function requireFormat(valid: unknown, message: string): asserts valid {
   if (!valid) throw new Error(`Mach-O: ${message}`);
 }
 
+/** The app cannot run in Retrove at all, whatever its code does. */
+export class UnsupportedExecutable extends Error {}
+export function requireSupported(valid: unknown, message: string): asserts valid {
+  if (!valid) throw new UnsupportedExecutable(`Mach-O: ${message}`);
+}
+
 export function sub(bytes: Uint8Array, at: number, size: number, what: string): Uint8Array {
   requireFormat(
     Number.isSafeInteger(at) &&
