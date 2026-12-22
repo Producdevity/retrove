@@ -1,4 +1,4 @@
-import { responds, type ApiReference, type ApiSurface } from "./api";
+import { provides, responds, type ApiReference, type ApiSurface } from "./api";
 import type { UncertainMethod } from "./class-hierarchy";
 import { ReferenceIndex, type SelectorOwner } from "./reference-index";
 import {
@@ -85,7 +85,7 @@ export function compatibility(
     (kind === ApiKind.Constant ? items.constants : items.functions).push({
       kind,
       name: plain,
-      implemented: surface.symbols.has(name),
+      implemented: provides(surface, { name, library }),
       optional,
     });
   }
