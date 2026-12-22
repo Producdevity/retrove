@@ -170,6 +170,13 @@ main {
       var(--glass-shadow),
       inset 0 0 0 1px var(--glass-rim);
   }
+  /* Frosted glass has nothing to magnify, so the pill just grows. */
+  :root[data-glass-level="0"] .tab-bar .selection.lifted {
+    background: var(--fill-strong);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
   .tab-bar .selection.lifted[data-glass="webgl"] {
     background: transparent;
     -webkit-backdrop-filter: none;
@@ -193,7 +200,16 @@ main {
   }
   .nav-item[aria-current="page"] {
     background: none;
-    color: var(--tint);
+    color: var(--glass-tint);
+  }
+  /* Clear glass hides little, so its labels bring their own ground along. */
+  :root:is([data-glass-level="3"], [data-glass-level="4"]) .nav-item {
+    text-shadow:
+      0 0 2px var(--ground),
+      0 0 5px var(--ground);
+  }
+  :root:is([data-glass-level="3"], [data-glass-level="4"]) .nav-item .icon {
+    filter: drop-shadow(0 0 2px var(--ground)) drop-shadow(0 0 3px var(--ground));
   }
   .nav-item:active:not(:disabled) {
     transform: none;
@@ -208,7 +224,7 @@ main {
     height: var(--control);
     padding: 0;
     background: var(--glass-base);
-    color: var(--tint);
+    color: var(--glass-tint);
   }
   .add .icon {
     width: 22px;
