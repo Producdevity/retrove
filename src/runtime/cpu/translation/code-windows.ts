@@ -61,8 +61,10 @@ export class CodeWindows {
   #live({ range, entry }: CodeWindow): boolean {
     return this.entryAt(range.start) === entry;
   }
+  /** Whether the code at `start` is a window's, and not a whole function's that replaced it. */
   has(start: number): boolean {
-    return this.#windows.has(start);
+    const window = this.#windows.get(start);
+    return !!window && this.#live(window);
   }
   /** Whether execution arriving at `pc` continues in a window that can run the instruction there. */
   runs(pc: number): boolean {

@@ -247,15 +247,15 @@ export class OwnCpu implements WorkerCpu {
       const result = runTranslated(tier, state, pc, until, budget, this.#host.baseDepth);
       if (result.reason !== "fallback") return result;
       budget = Math.max(1, tier.pages.view.getInt32(tier.layout.budget, true));
-      tries = result.pc === pc ? tries + 1 : 0;
+      tries = result.pc === pc && !this.runsCode(pc) ? tries + 1 : 0;
       ({ pc, lostIn } = result);
     }
   }
   /** Translates the code at `pc` on this thread, or throws the fault the run loop would. */
   #ensure(pc: number, tries: number, lostIn: number, forWorker = false): void {
     if (this.tier.pages.word(pc & ~(FETCH_BYTES - 1)) === undefined) throw new GuestFetchFault(pc);
-    const failed = tries >= RETRIES && !this.tier.windows.runs(pc);
-    if (failed || !this.tier.translateNow(pc, lostIn, forWorker)) throw new GuestCodeError(pc);
+    if (tries >= RETRIES || !this.tier.translateNow(pc, lostIn, forWorker))
+      throw new GuestCodeError(pc);
   }
   get layout(): StateLayout {
     return this.tier.layout;
@@ -268,6 +268,9 @@ export class OwnCpu implements WorkerCpu {
   }
   hasCode(pc: number): boolean {
     return this.tier.entry(pc) !== 0;
+  }
+  runsCode(pc: number): boolean {
+    return this.tier.windows.runs(pc);
   }
   /** A worker thread's code miss, handled as this CPU's run loop handles its own, minus the instance. */
   prepareCode(pc: number, tries: number, missing: boolean, lostIn: number): number {
