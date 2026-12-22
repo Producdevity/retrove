@@ -79,11 +79,12 @@ export function networkImports(
   heap: GuestHeap,
   errno: number,
   table: DescriptorTable,
+  setHostError: (code: number) => void = () => undefined,
 ): Record<string, GuestImport> {
   const network = new LoopbackNetwork(cpu, errno, table);
   const fail = (code: number): number => network.fail(code);
   return {
-    ...resolverImports(cpu, heap, fail),
+    ...resolverImports(cpu, heap, fail, setHostError),
     ...interfaceImports(cpu, network),
     _socket: (a) => {
       const type = a(Socket.Type);

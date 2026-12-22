@@ -22,6 +22,7 @@ import { gzipImports } from "./gzip";
 import { zlibInfoImports } from "./zlib-info";
 import { LoopbackSocket } from "./loopback-network";
 import { networkImports, type DescriptorTable } from "./network";
+import { networkNameImports } from "./network-names";
 import { scanImports } from "./scan";
 import { virtualMemoryImports } from "./vm";
 import { allocationImports, byteImports, stringBlockImports } from "./system/memory-imports";
@@ -115,6 +116,27 @@ function executableName(ipa: BundleArchive): string | undefined {
   return typeof name === "string" ? name : undefined;
 }
 
+/** Sockets and name lookups, which report resolver failures through the guest's h_errno. */
+function networkServices(
+  cpu: SystemCpu,
+  heap: Heap,
+  errno: number,
+  files: FileImports,
+  data: ReadonlyMap<string, number>,
+): Record<string, GuestImport> {
+  const hostError = data.get("_h_errno");
+  if (hostError === undefined) throw new Error("Missing guest data _h_errno");
+  return {
+    ...networkImports(cpu, heap, errno, socketTable(files), (code) => {
+      write32(cpu, hostError, code);
+    }),
+    ...networkNameImports(cpu, heap, {
+      hostError,
+      writeBytes: (fd, bytes) => files.writeBytes(fd, bytes),
+    }),
+  };
+}
+
 function installData(cpu: SystemCpu, heap: Heap, data: Map<string, number>): void {
   const guard = crypto.getRandomValues(new Uint32Array(1));
   guestWord(cpu, heap, data, "___stack_chk_guard", (guard[0] ?? 0) & STACK_GUARD_MASK);
@@ -202,7 +224,7 @@ export function systemImports(
     ...scanImports(cpu, heap, scanFiles(cpu, files, data)),
     ...backtraceImports(cpu, heap, errno, image, executableName(ipa)),
     ...dynamicLoaderImports(cpu, heap, callGuest, image, `/${ipa.executablePath ?? ""}`),
-    ...networkImports(cpu, heap, errno, socketTable(files)),
+    ...networkServices(cpu, heap, errno, files, data),
     ...calendarImports(cpu, heap, errno, threadID),
     ...allocationImports(cpu, heap),
     ...errorImports(cpu, heap, errno, files),
