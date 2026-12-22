@@ -87,8 +87,10 @@ export class CodeSpace {
     this.track(installed, places);
     return places.map((place) => ("range" in place ? place.range.start : place.page));
   }
+  /** Tracks a module for reclaiming; keeps no reference to its translation, which holds its Wasm bytes. */
   track(installed: InstalledModule, places: readonly CodePlace[]): void {
-    this.#reclaimer?.add({ ...installed, places });
+    const { slots, bytes, labels, labelBytes } = installed;
+    this.#reclaimer?.add({ slots, places, bytes, labels, labelBytes });
   }
   /** Over the budget with nothing that could drop only part of the code. */
   get mustFlush(): boolean {

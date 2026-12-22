@@ -54,7 +54,8 @@ export class CodeReclaimer {
   add(code: LiveCode): void {
     const { table } = this.parts,
       functions = code.slots.map((slot): unknown => table.get(slot)),
-      tracked = { ...code, functions, armed: false };
+      { slots, places, bytes, labels, labelBytes } = code,
+      tracked = { slots, places, bytes, labels, labelBytes, functions, armed: false };
     this.#live.add(tracked);
     for (const slot of code.slots) this.#bySlot.set(slot, tracked);
     this.#installed += code.bytes;

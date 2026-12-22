@@ -1,3 +1,5 @@
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vite-plus/test";
 import { CodeSpace } from "./code-space";
 import { demandAt, DEMAND_WINDOW_BYTES } from "./code-range";
@@ -121,3 +123,22 @@ describe("dropping overlapping code", () => {
     });
   }
 });
+
+describe("tracking code", () => {
+  it("keeps no reference to a module's translation", async () => {
+    setFlagsFromString("--expose-gc");
+    const collect: unknown = runInNewContext("gc");
+    if (typeof collect !== "function") throw new Error("gc is not exposed");
+    const { code } = space(),
+      held = trackOnce(code);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    Reflect.apply(collect, undefined, []);
+    expect(held.deref()).toBeUndefined();
+  });
+});
+/** Tracks a module whose translation only the module refers to. */
+function trackOnce(code: CodeSpace): WeakRef<object> {
+  const translation = { functions: [], wasm: new Uint8Array(PageBytes) };
+  code.track({ translation, slots: [], bytes: Unit, labels: 0, labelBytes: LabelBytes }, []);
+  return new WeakRef(translation);
+}
