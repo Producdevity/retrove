@@ -13,14 +13,13 @@ import { COMMON_KEYS } from "./video-formats";
 
 const BYTES_PER_ROW = CoreMediaSymbols._kCMFormatDescriptionExtension_BytesPerRow;
 
-interface Images {
+export interface Images {
   readonly attachments: Attachments;
   readonly pixels: PixelBuffers;
 }
 
-/** Whether a description fits an image buffer: its format, size, stride and shared attachments. */
+/** Whether a description names the format, size and shared attachments of an image buffer. */
 export async function matchesImage(
-  host: MediaHost,
   formats: FormatDescriptions,
   { attachments, pixels }: Images,
   format: number,
@@ -30,8 +29,6 @@ export async function matchesImage(
   if (!description || !buffer || description.mediaType !== MediaType.Video) return false;
   if (description.subType !== buffer.format.code) return false;
   if (description.width !== buffer.width || description.height !== buffer.height) return false;
-  const stride = numberIn(host, formats.extension(format, BYTES_PER_ROW));
-  if (stride !== overallBytesPerRow(buffer)) return false;
   for (const key of COMMON_KEYS)
     if (!(await formats.sameValue(formats.extension(format, key), attachments.named(image, key))))
       return false;
@@ -67,7 +64,11 @@ export function imageFormatFunctions(
       await host.release(extensions);
       return status;
     },
-    _CMVideoFormatDescriptionMatchesImageBuffer: async (a) =>
-      Number(await matchesImage(host, formats, images, a(0), a(Argument.Second))),
+    _CMVideoFormatDescriptionMatchesImageBuffer: async (a) => {
+      const buffer = pixels.get(a(Argument.Second)),
+        stride = numberIn(host, formats.extension(a(0), BYTES_PER_ROW));
+      if (!buffer || stride !== overallBytesPerRow(buffer)) return 0;
+      return Number(await matchesImage(formats, images, a(0), a(Argument.Second)));
+    },
   };
 }

@@ -14,6 +14,8 @@ import { creationFunctions } from "./pixels/creation-functions";
 import { bufferFunctions, imageBufferFunctions } from "./pixels/image-functions";
 import { PixelBuffers } from "./pixels/pixel-buffers";
 import { poolFunctions } from "./pixels/pool-functions";
+import { SampleBuffers } from "./samples/sample-buffers";
+import { sampleBufferFunctions } from "./samples/sample-functions";
 import { timeObjectFunctions } from "./time/dictionaries";
 
 /** The CoreMedia and CoreVideo functions that work with CoreFoundation objects. */
@@ -23,6 +25,8 @@ export function mediaFunctions(host: MediaHost): Record<string, CoreFoundationFu
     formats = new FormatDescriptions(host),
     video = new VideoFormats(host, formats),
     pixels = new PixelBuffers(host, attachments),
+    images = { attachments, pixels },
+    samples = new SampleBuffers(host, attachments),
     shared = attachmentFunctions(host, attachments);
   return {
     ...timeObjectFunctions(host),
@@ -30,11 +34,12 @@ export function mediaFunctions(host: MediaHost): Record<string, CoreFoundationFu
     ...blockBufferFunctions(host, blocks),
     ...formatFunctions(host, formats, video),
     ...audioFormatFunctions(host, formats),
-    ...imageFormatFunctions(host, formats, { attachments, pixels }),
+    ...imageFormatFunctions(host, formats, images),
     ...bufferFunctions(host, attachments, shared),
     ...imageBufferFunctions(host, attachments, pixels),
     ...creationFunctions(host, pixels),
     ...pixelBufferFunctions(host, pixels),
     ...poolFunctions(host, pixels),
+    ...sampleBufferFunctions(host, { samples, blocks, formats, images }),
   };
 }
