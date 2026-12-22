@@ -1,14 +1,21 @@
 import { SymbolIndex } from "../../diagnostics/symbol-index";
 import { WORD_BYTES } from "../abi/scalars";
 import { classicRelocations } from "./classic-relocations";
-import { readCString, requireFormat, SYMBOL_BYTES, sub, view, word } from "./format";
+import { readCString, requireFormat, SYMBOL_BYTES, view, word, type FileParts } from "./format";
 import type { ImageTables, SymbolMatch } from "./image";
 import { SectionType } from "./segment";
 
-const RELOCATION_BYTES = 8;
+export const RELOCATION_BYTES = 8;
 const MAX_IMPORTS = 2_000_000;
-const SymtabField = { SymbolOffset: 8, SymbolCount: 12, StringOffset: 16, StringSize: 20 } as const;
-const DysymtabField = {
+/** Offsets in the symbol table command. */
+export const SymtabField = {
+  SymbolOffset: 8,
+  SymbolCount: 12,
+  StringOffset: 16,
+  StringSize: 20,
+} as const;
+/** Offsets in the dynamic symbol table command. */
+export const DysymtabField = {
   IndirectOffset: 56,
   IndirectCount: 60,
   RelocationOffset: 64,
@@ -64,6 +71,7 @@ function indirectBindings(
 }
 
 export function readIndirect(
+  file: FileParts,
   image: ImageTables,
   sym: DataView | undefined,
   dysym: DataView | undefined,
@@ -71,22 +79,19 @@ export function readIndirect(
 ): void {
   if (!sym || !dysym) return;
   const symbols = view(
-    sub(
-      image.bytes,
+    file.read(
       word(sym, SymtabField.SymbolOffset),
       word(sym, SymtabField.SymbolCount) * SYMBOL_BYTES,
       "symbol table",
     ),
   );
-  const strings = sub(
-    image.bytes,
+  const strings = file.read(
     word(sym, SymtabField.StringOffset),
     word(sym, SymtabField.StringSize),
     "string table",
   );
   const relocations = view(
-    sub(
-      image.bytes,
+    file.read(
       word(dysym, DysymtabField.RelocationOffset),
       word(dysym, DysymtabField.RelocationCount) * RELOCATION_BYTES,
       "external relocations",
@@ -96,8 +101,7 @@ export function readIndirect(
     image.imports.push(binding);
   }
   const indices = view(
-    sub(
-      image.bytes,
+    file.read(
       word(dysym, DysymtabField.IndirectOffset),
       word(dysym, DysymtabField.IndirectCount) * WORD_BYTES,
       "indirect symbols",
@@ -107,18 +111,17 @@ export function readIndirect(
 }
 
 export function symbolLookup(
+  file: FileParts,
   image: ImageTables,
   command: DataView | undefined,
 ): (target: number) => SymbolMatch | undefined {
   if (!command) return () => undefined;
-  const list = sub(
-    image.bytes,
+  const list = file.read(
     word(command, SymtabField.SymbolOffset),
     SYMBOL_BYTES * word(command, SymtabField.SymbolCount),
     "symbol table",
   );
-  const names = sub(
-    image.bytes,
+  const names = file.read(
     word(command, SymtabField.StringOffset),
     word(command, SymtabField.StringSize),
     "string table",

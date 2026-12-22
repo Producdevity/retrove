@@ -60,6 +60,18 @@ test("an app that cannot be read does not keep the others from their libraries",
   await visit("one").updated(list);
   expect(keep).toHaveBeenCalledTimes(2);
   expect(failed).toHaveBeenCalledTimes(1);
+  // It has nothing to wait for either, so the next visit does not read every app again.
+  await visit("one").updated(list);
+  expect(keep).toHaveBeenCalledTimes(2);
+});
+
+test("an unreadable app that is added does not make the next visit look at every app", async () => {
+  const { visit, keep } = device();
+  await visit("one").updated(async () => []);
+  keep.mockRejectedValueOnce(new Error("Encrypted executable"));
+  await visit("one").added(second);
+  await visit("one").updated(list);
+  expect(keep.mock.calls).toEqual([[second]]);
 });
 
 test("an app added without a connection is looked at again on the next visit", async () => {

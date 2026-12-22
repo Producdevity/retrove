@@ -1,4 +1,13 @@
-import { LoadCommand, readCString, requireFormat, requireSupported, sub, view } from "./format";
+import {
+  LoadCommand,
+  readCString,
+  requireFormat,
+  requireRange,
+  requireSupported,
+  sub,
+  view,
+  type FileParts,
+} from "./format";
 import type { ImageTables } from "./image";
 import { parseSegment } from "./segment";
 
@@ -28,13 +37,14 @@ export interface CommandState {
   entryOffset?: number;
   entryPC?: number;
   dyld?: DataView;
-  exportBytes?: Uint8Array;
+  /** The command that names the export trie outside of the dyld info. */
+  trie?: DataView;
   sym?: DataView;
   dysym?: DataView;
 }
 
 export function readCommands(
-  bytes: Uint8Array,
+  file: Pick<FileParts, "length">,
   commands: Uint8Array,
   count: number,
   image: ImageTables,
@@ -51,14 +61,14 @@ export function readCommands(
     );
     const cmd = sub(commands, off, size, "load command");
     off += size;
-    applyCommand(bytes, image, state, type, cmd);
+    applyCommand(file, image, state, type, cmd);
   }
   requireFormat(off === commands.length, "load command sizes disagree");
   return state;
 }
 
 function applyCommand(
-  bytes: Uint8Array,
+  file: Pick<FileParts, "length">,
   image: ImageTables,
   state: CommandState,
   type: number,
@@ -73,7 +83,7 @@ function applyCommand(
   switch (type) {
     case LoadCommand.Segment: {
       const seg = parseSegment(cmd, cd);
-      sub(bytes, seg.fileOffset, seg.fileSize, `segment ${seg.name}`);
+      requireRange(file, seg.fileOffset, seg.fileSize, `segment ${seg.name}`);
       image.segments.push(seg);
       break;
     }
@@ -113,7 +123,8 @@ function applyCommand(
       state.dyld = cd;
       break;
     case LoadCommand.ExportsTrie:
-      state.exportBytes = sub(bytes, w(Field.Second), w(Field.Third), "export trie");
+      requireRange(file, w(Field.Second), w(Field.Third), "export trie");
+      state.trie = cd;
       break;
     case LoadCommand.ChainedFixups:
       throw new Error("Mach-O: chained fixups are unsupported");

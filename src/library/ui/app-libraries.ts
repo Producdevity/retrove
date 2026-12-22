@@ -10,7 +10,7 @@ interface LibraryHost {
   readonly marker: () => Marker;
   /** Downloads the guest libraries an app needs and this device does not have. */
   readonly keep: (app: InstalledApplication) => Promise<void>;
-  /** An app went without; its next start, or the next visit, downloads what is missing. */
+  /** An app went without: a download failed, which a later visit repeats, or it is unreadable. */
   readonly failed: (app: InstalledApplication, cause: unknown) => void;
 }
 
@@ -29,7 +29,7 @@ export class AppLibraries {
    */
   async updated(list: () => Promise<readonly InstalledApplication[]>): Promise<void> {
     if (this.checked()) return;
-    // One after the other: each reads an app's executable into memory.
+    // One after the other: each reads through an app's executable.
     for (const app of await list()) if (!(await this.keep(app))) break;
     if (!this.missing) this.mark((marker) => marker.setItem(CHECKED_KEY, this.host.build));
   }
@@ -39,9 +39,11 @@ export class AppLibraries {
       await this.host.keep(app);
       return true;
     } catch (cause) {
-      this.missing = true;
       this.host.failed(app, cause);
-      return !(cause instanceof DownloadError);
+      // An app that cannot be read has no library to wait for, on this visit or a later one.
+      if (!(cause instanceof DownloadError)) return true;
+      this.missing = true;
+      return false;
     }
   }
   private checked(): boolean {
