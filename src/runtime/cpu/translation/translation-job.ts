@@ -105,7 +105,7 @@ export function buildJob(input: Omit<TranslationJob, "labels">): TranslationJob 
 }
 const alignLabels = (bytes: number) => Math.ceil(bytes / LABEL_ALIGNMENT) * LABEL_ALIGNMENT;
 /** Bytes of label block a translation needs. */
-export function labelBlockBytes(translation: Translation): number {
+export function labelBlockBytes(translation: Pick<Translation, "functions">): number {
   let end = 0;
   for (const translated of translation.functions)
     end = Math.max(end, translated.labelAddress + translated.labels.byteLength);

@@ -45,7 +45,8 @@ export interface GuestCPU {
   setReg(index: number, value: number): void;
   run(
     address: number,
-    options?: { until?: number; count?: number },
+    /** `translatingMs`: see `OwnCpu.run`; engines that translate in the background ignore it. */
+    options?: { until?: number; count?: number; translatingMs?: number },
   ): {
     reason: "until" | "trap" | "budget";
     pc: number;

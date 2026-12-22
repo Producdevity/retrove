@@ -1,9 +1,16 @@
 import type { StateLayout } from "../translation/layout";
+import type { ForeignModule } from "../translation/module-installer";
+import type { PlannedCode } from "../translation/tier-options";
 import { RequestKind, ResponseKind, type ChannelRequest, type ThreadChannel } from "./channel";
 import type { ModuleRegistry } from "./module-registry";
 import { ExecutionMessage, isFailedMessage, type ExecutionPort } from "./protocol";
 import { Preemption } from "./preemption";
 import { stateLayout } from "../translation/layout";
+import {
+  isTranslatedMessage,
+  TranslationMessage,
+  type TranslatedMessage,
+} from "./worker-translation";
 
 /** What the main thread's CPU does for a guest thread running on an execution worker. */
 export interface WorkerCpu {
@@ -14,6 +21,10 @@ export interface WorkerCpu {
   prepareCode(pc: number, tries: number, missing: boolean): number;
   /** Whether translated code for `pc` already exists on the main thread. */
   hasCode(pc: number): boolean;
+  /** The job for the worker to translate the code at `pc` itself; undefined when `prepareCode` must. */
+  planCode(pc: number): PlannedCode | undefined;
+  /** Installs the worker's module for `planned`; its table slot, or undefined when the plan went stale. */
+  adoptCode(planned: PlannedCode, foreign: ForeignModule): number | undefined;
   /** Takes the registers of the state block at `base` so host functions read and write them. */
   adoptThread(base: number, pc: number): void;
   /** Copies the registers back to the state block at `base`. */
@@ -38,6 +49,14 @@ export class RemoteThread {
   compiledCodeRequests = 0;
   /** Code requests that retranslate: a fallback retry or an entry the function had no label for. */
   retranslationCodeRequests = 0;
+  /** Main-thread milliseconds spent preparing and sending this thread's code. */
+  codeMs = 0;
+  /** Code requests the worker translated and compiled itself, and those whose translation failed there. */
+  workerTranslations = 0;
+  workerTranslationErrors = 0;
+  /** The code request the worker is translating, and its reply once it arrived. */
+  #translating: { readonly request: ChannelRequest; readonly planned: PlannedCode } | undefined;
+  #translated: TranslatedMessage | undefined;
   #entered = 0;
   #preemption: Preemption | undefined;
   constructor(
@@ -50,7 +69,13 @@ export class RemoteThread {
     private readonly release: () => void,
     /** The thread's EAGL rendering API and context; read when the thread resumes. */
     private readonly graphicsState: () => readonly [number, number] | undefined = () => undefined,
+    /** Whether the worker translates the code it asks for (`retrove.workerTranslation`). */
+    private readonly translates = false,
   ) {}
+  /** Whether the worker is translating code the main thread has not installed yet. */
+  get translating(): boolean {
+    return this.#translating !== undefined && this.#translated === undefined;
+  }
   /** Ends the worker's current slice early so it answers the main thread's request now. */
   preempt(): void {
     this.#preemption ??= new Preemption(
@@ -59,13 +84,18 @@ export class RemoteThread {
     );
     this.#preemption.trigger();
   }
-  /** Records a failure the worker reported; the next `take` throws it. */
+  /** Records a failure, or code the worker translated; the next `take` throws or installs it. */
   listen(message: unknown): void {
     if (isFailedMessage(message)) this.#failure = new Error(`Execution worker: ${message.message}`);
+    else if (isTranslatedMessage(message) && this.#translating) this.#translated = message;
   }
   /** The waiting host call or exit; code requests are answered here and return undefined. */
   take(): RemoteRequest | undefined {
     if (this.#failure) throw this.#failure;
+    if (this.#translated) {
+      this.#adopt(this.#translated);
+      return undefined;
+    }
     const request = this.channel.take();
     if (!request) return undefined;
     if (request.kind === RequestKind.Code) {
@@ -75,11 +105,40 @@ export class RemoteThread {
     return { exit: request.kind === RequestKind.Exit, pc: request.pc };
   }
   #code(request: ChannelRequest): void {
+    const started = performance.now();
     this.codeRequests++;
     if (request.tries > 0 || request.missing) this.retranslationCodeRequests++;
     else if (this.cpu.hasCode(request.pc)) this.compiledCodeRequests++;
-    const slot = this.cpu.prepareCode(request.pc, request.tries, request.missing),
-      compiled = this.registry.at(slot);
+    else if (this.translates) {
+      const planned = this.cpu.planCode(request.pc);
+      if (planned) {
+        this.#translating = { request, planned };
+        this.port.post({ type: TranslationMessage.Translate, job: planned.job });
+        this.codeMs += performance.now() - started;
+        return;
+      }
+    }
+    this.#prepare(request, started);
+  }
+  /** Installs what the worker translated; the main thread translates instead when that failed or went stale. */
+  #adopt(message: TranslatedMessage): void {
+    const started = performance.now(),
+      translating = this.#translating;
+    this.#translated = undefined;
+    this.#translating = undefined;
+    if (!translating) return;
+    if ("error" in message) this.workerTranslationErrors++;
+    const slot =
+      "code" in message ? this.cpu.adoptCode(translating.planned, message.code) : undefined;
+    if (slot === undefined) return this.#prepare(translating.request, started);
+    this.workerTranslations++;
+    this.#send(slot, started);
+  }
+  #prepare(request: ChannelRequest, started: number): void {
+    this.#send(this.cpu.prepareCode(request.pc, request.tries, request.missing), started);
+  }
+  #send(slot: number, started: number): void {
+    const compiled = this.registry.at(slot);
     if (!compiled) throw new Error(`No compiled module for table slot ${slot}.`);
     this.channel.respond(ResponseKind.Code);
     this.port.post({
@@ -88,6 +147,7 @@ export class RemoteThread {
       compiled,
       index: this.cpu.layout.index,
     });
+    this.codeMs += performance.now() - started;
   }
   /** Loads the thread's registers into the CPU for the host function. */
   enter(pc: number): void {

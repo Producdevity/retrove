@@ -103,6 +103,8 @@ export function guestSnapshot(state: RunState, full = false) {
     elapsedMs: Math.round(performance.now() - state.started),
     cpuMs: Math.round(state.guestMilliseconds()),
     ...cpuDetails(cpu),
+    // Fixed-size counters: placed before the lists so a shortened report still has them.
+    workerThreads: threads?.remote?.statistics(),
     calls: state.calls,
     cpuSlices: state.cpuSlices,
     budgetSlices: state.budgetSlices,
@@ -124,7 +126,6 @@ export function guestSnapshot(state: RunState, full = false) {
     threadCpuMs: Object.fromEntries(
       [...state.threadCpuMs].map(([thread, ms]) => [thread, Math.round(ms)]),
     ),
-    workerThreads: threads?.remote?.statistics(),
     schedulerTurns: threads?.schedulerTurns(),
     ...recentActivity(state),
     ...state.link,
