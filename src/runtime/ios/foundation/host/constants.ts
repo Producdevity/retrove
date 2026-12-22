@@ -15,7 +15,7 @@ export const JSON_PRETTY_PRINTED = 1;
 /** NSJSONReadingOptions. */
 export const JsonReading = { MutableContainers: 1, MutableLeaves: 2, AllowFragments: 4 } as const;
 export const JSON_INDENT = 2;
-export const UrlError = { Offline: -1009, MissingFile: -1100 } as const;
+export const UrlError = { Offline: -1009, TimedOut: -1001, MissingFile: -1100 } as const;
 export const NavigationType = { LinkClicked: 0, Other: 5 } as const;
 export const PHYSICAL_MEMORY_BYTES = 0x4000_0000n;
 export const PROCESSOR_COUNT = 1;

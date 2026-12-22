@@ -1,5 +1,5 @@
 import type { FoundationHost } from "../objc/host";
-import { RequestClass } from "./url-request";
+import { RequestClass, type RequestPart } from "./url-request";
 const CANONICAL_FIELDS = [
   "Content-Type",
   "Content-Length",
@@ -29,6 +29,11 @@ export class RequestHeaders {
   get(field: string): string | undefined {
     return this.fields.get(field.toLowerCase())?.value;
   }
+  copy(): RequestHeaders {
+    const copy = new RequestHeaders();
+    for (const [key, field] of this.fields) copy.fields.set(key, field);
+    return copy;
+  }
   all(): Record<string, string> {
     return Object.fromEntries([...this.fields.values()].map(({ name, value }) => [name, value]));
   }
@@ -39,7 +44,7 @@ interface HeaderHost extends Pick<FoundationHost, "method" | "text" | "string"> 
   isDictionary(pointer: number): boolean;
   property(value: Record<string, string>): number;
 }
-export function installRequestHeaders(host: HeaderHost): (pointer: number) => void {
+export function installRequestHeaders(host: HeaderHost): RequestPart {
   const requests = new Map<number, RequestHeaders>();
   const mutable = (pointer: number) => {
     let fields = requests.get(pointer);
@@ -80,7 +85,13 @@ export function installRequestHeaders(host: HeaderHost): (pointer: number) => vo
     const fields = requests.get(self);
     return fields ? host.property(fields.all()) : 0;
   });
-  return (pointer) => {
-    requests.delete(pointer);
+  return {
+    copy: (from, to) => {
+      const fields = requests.get(from);
+      if (fields) requests.set(to, fields.copy());
+    },
+    forget: (pointer) => {
+      requests.delete(pointer);
+    },
   };
 }

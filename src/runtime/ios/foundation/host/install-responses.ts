@@ -1,16 +1,6 @@
-import { Argument } from "../../objc/host";
 import { installURLCache } from "../url-cache/bindings";
-import { installURLConnections } from "../url-connection";
 import { pointer as objectPointer } from "../operations/host";
-import {
-  BLOCK_INVOKE_OFFSET,
-  DEFAULT_HTTP_STATUS,
-  HttpStatusText,
-  SUPPORTED_REQUEST_PROTOCOLS,
-  UNKNOWN_CONTENT_LENGTH,
-  UrlError,
-} from "./constants";
-import type { installOperationService } from "./install-requests";
+import { DEFAULT_HTTP_STATUS, HttpStatusText, UNKNOWN_CONTENT_LENGTH, UrlError } from "./constants";
 import { fileMimeType, installResponseFields } from "./response-fields";
 import type { FoundationContext } from "./types";
 
@@ -97,66 +87,4 @@ export function createLoader(ctx: FoundationContext): (request: number) => Promi
     });
     return { data, response: autorelease(response) };
   };
-}
-
-export function installConnections(
-  ctx: FoundationContext,
-  operations: ReturnType<typeof installOperationService>,
-) {
-  const { method, state, send, read, write, retain, release, threads } = ctx;
-  const load = createLoader(ctx);
-  const connections = installURLConnections({
-    method,
-    alloc: ctx.alloc,
-    destroy: ctx.destroy,
-    autorelease: ctx.autorelease,
-    retain,
-    release,
-    text: ctx.text,
-    supported: (request) => {
-      const requestUrl = state.requests.get(request);
-      const target = requestUrl === undefined ? undefined : state.urls.get(requestUrl);
-      return !!target && SUPPORTED_REQUEST_PROTOCOLS.includes(target.protocol);
-    },
-    currentLoop: () => ctx.getRunLoop(),
-    load,
-    notify: async (delegate, selector, args) => {
-      await send(delegate, selector, args, true);
-    },
-  });
-  method(CONNECTION, true, "sendAsynchronousRequest:queue:completionHandler:", async (_, args) => {
-    const handler = args(Argument.Third);
-    if (!handler) return;
-    const { response = 0, data = 0, error = 0 } = await load(args(0));
-    const dispatch = ctx.getDispatch();
-    if (!dispatch) throw new Error("Dispatch services are unavailable");
-    const block = await dispatch.copy(handler);
-    const blockArgs = [block, retain(response), retain(data), retain(error)];
-    const done = async () => {
-      await dispatch.release(block);
-      for (const pointer of blockArgs.slice(1)) await release(pointer);
-    };
-    const entry = read(block + BLOCK_INVOKE_OFFSET);
-    if (args(1) === operations.main()) {
-      state.mainRequests.push(async () => {
-        try {
-          await ctx.callBlock(entry, blockArgs);
-        } finally {
-          await done();
-        }
-      });
-    } else if (!threads?.spawnDetached(entry, blockArgs, done)) {
-      await done();
-      throw new Error("NSOperationQueue worker allocation failed");
-    }
-  });
-  method(CONNECTION, true, "sendSynchronousRequest:returningResponse:error:", async (_, args) => {
-    const outResponse = args(1);
-    const outError = args(Argument.Third);
-    const { response = 0, data = 0, error = 0 } = await load(args(0));
-    if (outResponse) write(outResponse, response);
-    if (outError) write(outError, error);
-    return data;
-  });
-  return connections;
 }

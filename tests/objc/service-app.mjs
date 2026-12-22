@@ -15,9 +15,9 @@ export async function serviceApp(t, selectors = [], options = {}) {
       await x.send(window,'makeKeyAndVisible');
       return 1;
     }
-    await hooks.get(pc)?.(args);
+    const answer = await hooks.get(pc)?.(args);
     calls.push([pc, args]);
-    return 0;
+    return typeof answer === 'number' ? answer : 0;
   }, new Map(), options, {graphics: () => ({canvas:Object.assign(new EventTarget(),{style:{}})}), signal:stop.signal});
   const values = guestValues(x);
   const delegate = x.instance('Observer', [['application:didFinishLaunchingWithOptions:',Guest.Launch], ...selectors.map((name, index) => [name, Guest.Ended + 0x10 * (index + 1)])]);

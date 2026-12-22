@@ -1,28 +1,27 @@
 import { Argument } from "../objc/host";
 import type { FoundationHost } from "../objc/host";
 import { RunLoopMode } from "./ports";
+import { endsLoad, type LoadEvent, type Post, type Transfer } from "./url-protocol/events";
 const CONNECTION_CLASS = "NSURLConnection";
-interface Response {
-  data?: number;
-  response?: number;
-  error?: number;
-}
-interface Result {
-  data: number;
-  response: number;
-  error: number;
-}
 interface ConnectionHost extends Pick<
   FoundationHost,
   "method" | "alloc" | "destroy" | "autorelease" | "retain" | "release" | "text"
 > {
-  supported(request: number): boolean;
+  supported(request: number): Promise<boolean>;
   currentLoop(): number;
-  load(request: number): Promise<Response>;
+  open(request: number, post: Post): Promise<Transfer>;
   notify(delegate: number, selector: string, args: number[]): Promise<void>;
+  /** Asks the delegate about a redirect: the request to follow, or 0. */
+  redirected(
+    connection: number,
+    delegate: number,
+    request: number,
+    response: number,
+  ): Promise<number>;
+  challenged(connection: number, delegate: number, event: LoadEvent): Promise<void>;
 }
-type Stage = "response" | "data" | "finish" | "error";
 interface Connection {
+  readonly original: number;
   request: number;
   delegate: number;
   started: boolean;
@@ -31,18 +30,25 @@ interface Connection {
   delivering: boolean;
   held: boolean;
   schedules: Map<number, Set<string>>;
-  result: Result | undefined;
-  stage: Stage;
+  /** Undefined until the load begins, and again when a redirect starts another. */
+  transfer: Transfer | undefined;
+  readonly events: LoadEvent[];
 }
 class URLConnections {
   private readonly connections = new Map<number, Connection>();
   constructor(private readonly host: ConnectionHost) {}
-  create(self: number, request: number, delegate: number, immediate: boolean): number {
-    if (!this.host.supported(request)) {
+  async create(
+    self: number,
+    request: number,
+    delegate: number,
+    immediate: boolean,
+  ): Promise<number> {
+    if (!(await this.host.supported(request))) {
       this.host.destroy(self);
       return 0;
     }
     this.connections.set(self, {
+      original: this.host.retain(request),
       request: this.host.retain(request),
       delegate: this.host.retain(delegate),
       started: false,
@@ -51,8 +57,8 @@ class URLConnections {
       delivering: false,
       held: false,
       schedules: new Map(),
-      result: undefined,
-      stage: "response",
+      transfer: undefined,
+      events: [],
     });
     if (immediate) this.start(self);
     return self;
@@ -98,11 +104,8 @@ class URLConnections {
   }
   private async finish(self: number, connection: Connection): Promise<void> {
     if (connection.delivering) return;
-    const result = connection.result;
-    connection.result = undefined;
-    if (result)
-      for (const pointer of [result.data, result.response, result.error])
-        await this.host.release(pointer);
+    await connection.transfer?.stop();
+    for (const event of connection.events.splice(0)) await this.discard(event);
     if (connection.held) {
       connection.held = false;
       await this.host.release(self);
@@ -112,67 +115,77 @@ class URLConnections {
     const connection = this.connections.get(self);
     this.connections.delete(self);
     if (connection) {
+      await this.host.release(connection.original);
       await this.host.release(connection.request);
       await this.host.release(connection.delegate);
     }
     this.host.destroy(self);
   }
-  private async receive(self: number, connection: Connection): Promise<void> {
-    const result = connection.result;
-    if (!result) return;
-    switch (connection.stage) {
-      case "error":
-        connection.pending = false;
-        await this.host.notify(connection.delegate, "connection:didFailWithError:", [
-          self,
-          result.error,
-        ]);
-        break;
+  private async discard(event: LoadEvent): Promise<void> {
+    for (const object of event.objects) await this.host.release(object);
+  }
+  private async receive(self: number, connection: Connection, event: LoadEvent): Promise<void> {
+    const { delegate } = connection,
+      [first = 0, second = 0] = event.objects;
+    const notify = (selector: string, ...args: number[]) =>
+      this.host.notify(delegate, selector, [self, ...args]);
+    if (endsLoad(event.kind)) connection.pending = false;
+    switch (event.kind) {
       case "response":
-        connection.stage = "data";
-        await this.host.notify(connection.delegate, "connection:didReceiveResponse:", [
-          self,
-          result.response,
-        ]);
-        break;
+        return notify("connection:didReceiveResponse:", first);
       case "data":
-        connection.stage = "finish";
-        if (result.data)
-          await this.host.notify(connection.delegate, "connection:didReceiveData:", [
-            self,
-            result.data,
-          ]);
-        break;
+        return notify("connection:didReceiveData:", first);
       case "finish":
-        connection.pending = false;
-        await this.host.notify(connection.delegate, "connectionDidFinishLoading:", [self]);
-        break;
+        return notify("connectionDidFinishLoading:");
+      case "error":
+        return notify("connection:didFailWithError:", first);
+      case "redirect":
+        return this.redirect(self, connection, first, second);
+      default:
+        return this.host.challenged(self, delegate, event);
     }
   }
-  async pump(loop: number, mode: string): Promise<boolean> {
+  private async redirect(
+    self: number,
+    connection: Connection,
+    request: number,
+    response: number,
+  ): Promise<void> {
+    await connection.transfer?.stop();
+    // A protocol often fails its own load once it has reported a redirect.
+    for (const event of connection.events.splice(0)) await this.discard(event);
+    const next = await this.host.redirected(self, connection.delegate, request, response);
+    if (connection.cancelled) return;
+    if (!next) {
+      const kept = response && this.host.retain(response);
+      connection.events.push(
+        { kind: "response", objects: [kept] },
+        { kind: "finish", objects: [] },
+      );
+      return;
+    }
+    const old = connection.request;
+    connection.request = this.host.retain(next);
+    connection.transfer = undefined;
+    await this.host.release(old);
+  }
+  request(self: number, which: "original" | "request"): number {
+    return this.connections.get(self)?.[which] ?? 0;
+  }
+  /** The connections that exist now, for a nested load to leave alone. */
+  known(): ReadonlySet<number> {
+    return new Set(this.connections.keys());
+  }
+  async pump(loop: number, mode: string, except?: ReadonlySet<number>): Promise<boolean> {
     let handled = false;
     for (const [self, connection] of [...this.connections]) {
+      if (except?.has(self)) continue;
       if (!connection.pending || connection.delivering || !this.matches(connection, loop, mode))
         continue;
       connection.delivering = true;
       try {
-        if (!connection.result) {
-          const loaded = await this.host.load(connection.request);
-          connection.result = {
-            data: this.host.retain(loaded.data ?? 0),
-            response: this.host.retain(loaded.response ?? 0),
-            error: this.host.retain(loaded.error ?? 0),
-          };
-          connection.stage = connection.result.error ? "error" : "response";
-        }
-        while (
-          connection.pending &&
-          !connection.cancelled &&
-          this.matches(connection, loop, mode)
-        ) {
+        if (await this.deliver(self, connection, () => this.matches(connection, loop, mode)))
           handled = true;
-          await this.receive(self, connection);
-        }
       } catch (error) {
         connection.pending = false;
         throw error;
@@ -183,17 +196,38 @@ class URLConnections {
     }
     return handled;
   }
+  private async deliver(
+    self: number,
+    connection: Connection,
+    scheduled: () => boolean,
+  ): Promise<boolean> {
+    let handled = false;
+    while (connection.pending && !connection.cancelled && scheduled()) {
+      connection.transfer ??= await this.host.open(connection.request, (event) =>
+        connection.events.push(event),
+      );
+      const event = connection.events.shift();
+      if (!event) break;
+      handled = true;
+      try {
+        await this.receive(self, connection, event);
+      } finally {
+        await this.discard(event);
+      }
+    }
+    return handled;
+  }
   pending(): number {
     return [...this.connections.values()].filter((c) => c.pending).length;
   }
 }
 export function installURLConnections(host: ConnectionHost): URLConnections {
   const connections = new URLConnections(host);
-  host.method(CONNECTION_CLASS, true, "canHandleRequest:", (_, args) =>
-    Number(host.supported(args(0))),
+  host.method(CONNECTION_CLASS, true, "canHandleRequest:", async (_, args) =>
+    Number(await host.supported(args(0))),
   );
-  host.method(CONNECTION_CLASS, true, "connectionWithRequest:delegate:", (cls, args) =>
-    host.autorelease(connections.create(host.alloc(cls), args(0), args(1), true)),
+  host.method(CONNECTION_CLASS, true, "connectionWithRequest:delegate:", async (cls, args) =>
+    host.autorelease(await connections.create(host.alloc(cls), args(0), args(1), true)),
   );
   for (const immediate of [true, false]) {
     const selector = "initWithRequest:delegate:" + (immediate ? "" : "startImmediately:");
@@ -201,6 +235,11 @@ export function installURLConnections(host: ConnectionHost): URLConnections {
       connections.create(self, args(0), args(1), immediate || Boolean(args(Argument.Third))),
     );
   }
+  for (const [selector, which] of [
+    ["originalRequest", "original"],
+    ["currentRequest", "request"],
+  ] as const)
+    host.method(CONNECTION_CLASS, false, selector, (self) => connections.request(self, which));
   host.method(CONNECTION_CLASS, false, "start", (self) => connections.start(self));
   host.method(CONNECTION_CLASS, false, "cancel", (self) => connections.cancel(self));
   host.method(CONNECTION_CLASS, false, "scheduleInRunLoop:forMode:", (self, args) =>
