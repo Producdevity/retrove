@@ -120,7 +120,6 @@ function simdLanes(i: Instruction): number[] {
       return [...q(i.d, i.q), ...q(i.n, i.q), ...q(i.m, i.q)];
     case "vfneg":
     case "vfcvt":
-    case "vdup":
     case "vtrn":
     case "vzip":
     case "viunary":
@@ -144,6 +143,8 @@ function simdLanes(i: Instruction): number[] {
     case "vdupcore":
     case "vmovi":
       return q(i.d, i.q);
+    case "vdup":
+      return [...q(i.d, i.q), ...d(i.m)];
     case "vmovl":
       return [...q(i.d, true), ...d(i.m)];
     case "vaddw":

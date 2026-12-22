@@ -102,7 +102,8 @@ const neonForms: readonly Form[] = [
   neon("vtbl", "1111 0011 1D11 nnnn dddd 10ll NxM0 mmmm", {
     valid: (f) => at(f, "N") * EXTRA + at(f, "n") + at(f, "l") < REGISTERS,
   }),
-  neon("vdup scalar", "1111 0011 1D11 iiii dddd 1100 0QM0 mmmm", {
+  // The scalar's register `s` may be odd even when the destination is a quadword.
+  neon("vdup scalar", "1111 0011 1D11 iiii dddd 1100 0QM0 ssss", {
     valid: (f) => (at(f, "i") & HalfElement.Mask) !== HalfElement.Scalar,
   }),
   neon("neon multiple structures", "1111 0100 0Dl0 nnnn dddd tttt zzaa mmmm", {
