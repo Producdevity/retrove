@@ -13,7 +13,7 @@ const remaining = (first: number, count: number) => Math.min(count, Lanes.Double
 
 /** Lanes (S0..S63 view of D0..D31) an instruction touches, in first-use order. */
 export function lanesOf(i: Instruction): number[] {
-  return vfpLanes(i) ?? simdLanes(i);
+  return vfpLanes(i) ?? elementLanes(i) ?? simdLanes(i);
 }
 
 function vfpLanes(i: Instruction): number[] | undefined {
@@ -26,6 +26,7 @@ function vfpLanes(i: Instruction): number[] | undefined {
         ? d(i.first, remaining(i.first, i.count))
         : Array.from({ length: i.count }, (_, k) => i.first + k);
     case "varith":
+    case "vfused":
       return i.double ? [...d(i.d), ...d(i.n), ...d(i.m)] : [i.d, i.n, i.m];
     case "vunary":
       return i.double ? [...d(i.d), ...d(i.m)] : [i.d, i.m];
@@ -46,7 +47,7 @@ function vfpLanes(i: Instruction): number[] | undefined {
     case "vmovcore":
       return [i.s];
     case "vmovpair":
-      return d(i.dm);
+      return [i.lane, i.lane + 1];
     case "vmovscalar":
       return d(i.d);
     default:
@@ -54,12 +55,54 @@ function vfpLanes(i: Instruction): number[] | undefined {
   }
 }
 
+function elementLanes(i: Instruction): number[] | undefined {
+  const d = doubleLanes,
+    q = vectorLanes;
+  switch (i.kind) {
+    case "vspair":
+      return [...q(i.d, i.q), ...q(i.n, i.q), ...(i.index === undefined ? q(i.m, i.q) : d(i.m))];
+    case "vsshiftreg":
+    case "vsmagnitude":
+    case "vsfused":
+      return [...q(i.d, i.q), ...q(i.n, i.q), ...q(i.m, i.q)];
+    case "vslong":
+      return [...q(i.d, true), ...q(i.n, i.wide), ...d(i.m)];
+    case "vshigh":
+      return [...d(i.d), ...q(i.n, true), ...q(i.m, true)];
+    case "vsunary":
+    case "vsshift":
+    case "vsswap":
+      return [...q(i.d, i.q), ...q(i.m, i.q)];
+    case "vsshiftnarrow":
+      return [...d(i.d), ...q(i.m, true)];
+    case "vsshiftlong":
+      return [...q(i.d, true), ...d(i.m)];
+    case "vslogicimm":
+      return q(i.d, i.q);
+    case "vstable":
+      return [...d(i.d), ...d(i.m), ...d(i.n, i.count)];
+    case "vsstructures":
+      return structureLanes(i.d, i.count, i.step, i.repeat);
+    case "vslane":
+      return structureLanes(i.d, i.count, i.step, 1);
+    case "vsall":
+      return structureLanes(i.d, i.count, i.step, i.registers);
+    default:
+      return undefined;
+  }
+}
+/** Lanes of `repeat` registers for each of `count` elements `step` registers apart, up to D31. */
+function structureLanes(first: number, count: number, step: number, repeat: number): number[] {
+  return Array.from({ length: count }, (_, s) => first + s * step)
+    .filter((register) => register < Lanes.DoubleRegisters)
+    .flatMap((register) => doubleLanes(register, remaining(register, repeat)));
+}
+
 function simdLanes(i: Instruction): number[] {
   const d = doubleLanes,
     q = vectorLanes;
   switch (i.kind) {
     case "vldst":
-    case "vlane":
       return d(i.d, remaining(i.d, i.count));
     case "vld2":
       return d(i.d, remaining(i.d, Ld2Registers[i.form]));
@@ -70,7 +113,6 @@ function simdLanes(i: Instruction): number[] {
     case "viorder":
     case "viarith64":
     case "velem":
-    case "vshlreg64":
     case "vshlreg":
     case "vstep":
     case "vfcmp":
@@ -99,8 +141,6 @@ function simdLanes(i: Instruction): number[] {
     case "vqmovn":
     case "vshrn":
       return [...d(i.d), ...q(i.m, true)];
-    case "vlane16":
-      return d(i.d);
     case "vdupcore":
     case "vmovi":
       return q(i.d, i.q);

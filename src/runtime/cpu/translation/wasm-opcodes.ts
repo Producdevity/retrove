@@ -1,4 +1,4 @@
-export const Type = { I32: 0x7f, I64: 0x7e, F32: 0x7d, F64: 0x7c } as const;
+export const Type = { I32: 0x7f, I64: 0x7e, F32: 0x7d, F64: 0x7c, V128: 0x7b } as const;
 export type ValueType = (typeof Type)[keyof typeof Type];
 
 export const BlockType = { Empty: 0x40 } as const;
@@ -53,6 +53,7 @@ export const Op = {
   I32GeU: 0x4f,
   I64Eqz: 0x50,
   I64Ne: 0x52,
+  I64LtS: 0x53,
   F32Eq: 0x5b,
   F32Ne: 0x5c,
   F32Lt: 0x5d,
@@ -101,6 +102,7 @@ export const Op = {
   F64Neg: 0x9a,
   F64Nearest: 0x9e,
   F64Sqrt: 0x9f,
+  F64Max: 0xa5,
   F64Add: 0xa0,
   F64Sub: 0xa1,
   F64Mul: 0xa2,
@@ -136,6 +138,8 @@ export const Atomic = {
   I64Load: 0x11,
   I32Load8U: 0x12,
   I32Load16U: 0x13,
+  I32Exchange: 0x41,
+  I32Exchange8U: 0x43,
   I32Cmpxchg: 0x48,
   I64Cmpxchg: 0x49,
   I32Cmpxchg8U: 0x4a,

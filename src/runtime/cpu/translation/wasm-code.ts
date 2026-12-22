@@ -7,6 +7,7 @@ import {
   SaturatingPrefix,
   type ValueType,
 } from "./wasm-opcodes";
+import { SimdPrefix } from "./wasm-simd";
 
 /**
  * Translated modules import the arena base, the host address of their own label block and the
@@ -95,6 +96,21 @@ export class Code {
 
   saturating(opcode: number): this {
     this.body.byte(SaturatingPrefix).unsigned(opcode);
+    return this;
+  }
+
+  /** SIMD operation, followed by its lane indices. */
+  simd(opcode: number, ...lanes: number[]): this {
+    this.body
+      .byte(SimdPrefix)
+      .unsigned(opcode)
+      .byte(...lanes);
+    return this;
+  }
+
+  /** 128-bit load; the alignment hint is always 1 byte. */
+  simdMemory(opcode: number, offset = 0): this {
+    this.body.byte(SimdPrefix).unsigned(opcode).unsigned(0).unsigned(offset);
     return this;
   }
 

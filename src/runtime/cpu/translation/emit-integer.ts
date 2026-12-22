@@ -5,7 +5,14 @@ import type { Emitter } from "./emitter";
 import { Register, type InstructionOf } from "./instruction";
 import { Op } from "./wasm-opcodes";
 
-const Extend = { ByteShift: 24, HalfShift: 16, Bytes16: 0x00ff00ff } as const;
+const Extend = {
+  ByteShift: 24,
+  HalfShift: 16,
+  Bytes16: 0x00ff00ff,
+  ByteSigns: 0x00800080,
+  SignFill: 0x1fe,
+  BelowTop: 0x7fff7fff,
+} as const;
 const Reverse = {
   TopShift: 24,
   ByteShift: 8,
@@ -46,18 +53,37 @@ export function emitDivide(e: Emitter, pc: number, i: InstructionOf<"div">): voi
   c.i32(0).get(m).op(Op.Select).set(e.register(i.rd));
 }
 
-export function emitExtend(e: Emitter, pc: number, i: InstructionOf<"extend">): void {
-  const { c } = e;
-  if (
-    (i.signed && i.form === "b16") ||
-    (i.rn !== undefined && i.form === "b16") ||
-    i.rd === Register.PC
-  )
-    return emitUnsupported(e, pc);
+/** SXTB16 and UXTB16, and their accumulating forms: two halfwords, each extended from a byte. */
+function emitExtendBytes(e: Emitter, pc: number, i: InstructionOf<"extend">): void {
+  const { c } = e,
+    [value, other] = e.t;
   reg(e, i.rm, pc);
   if (i.rotate) c.i32(i.rotate).op(Op.I32Rotr);
-  if (i.form === "b16") c.i32(Extend.Bytes16).op(Op.I32And);
-  else if (i.signed) {
+  c.i32(Extend.Bytes16).op(Op.I32And).set(value);
+  if (i.signed) {
+    // The product copies each byte's sign bit over the byte above it.
+    c.get(value).get(value).i32(Extend.ByteSigns).op(Op.I32And);
+    c.i32(Extend.SignFill).op(Op.I32Mul, Op.I32Or).set(value);
+  }
+  if (i.rn === undefined) {
+    c.get(value).set(e.register(i.rd));
+    return;
+  }
+  reg(e, i.rn, pc);
+  c.set(other);
+  // Adding without the top bits keeps the carry of the low halfword out of the high one.
+  c.get(value).i32(Extend.BelowTop).op(Op.I32And).get(other).i32(Extend.BelowTop).op(Op.I32And);
+  c.op(Op.I32Add).get(value).get(other).op(Op.I32Xor).i32(~Extend.BelowTop).op(Op.I32And);
+  c.op(Op.I32Xor).set(e.register(i.rd));
+}
+
+export function emitExtend(e: Emitter, pc: number, i: InstructionOf<"extend">): void {
+  const { c } = e;
+  if (i.rd === Register.PC) return emitUnsupported(e, pc);
+  if (i.form === "b16") return emitExtendBytes(e, pc, i);
+  reg(e, i.rm, pc);
+  if (i.rotate) c.i32(i.rotate).op(Op.I32Rotr);
+  if (i.signed) {
     const shift = i.form === "b" ? Extend.ByteShift : Extend.HalfShift;
     c.i32(shift).op(Op.I32Shl).i32(shift).op(Op.I32ShrS);
   } else c.i32(i.form === "b" ? Word.Byte : Word.Half).op(Op.I32And);
@@ -192,4 +218,7 @@ export function emitLongMultiply(e: Emitter, pc: number, i: InstructionOf<"mull"
   }
   c.set(product).get(product).op(Op.I32WrapI64).set(e.register(i.lo));
   c.get(product).i64(Double.HighShift).op(Op.I64ShrU).op(Op.I32WrapI64).set(e.register(i.hi));
+  if (!i.s) return;
+  c.get(product).i64(Double.Sign).op(Op.I64And, Op.I64Eqz, Op.I32Eqz).set(e.flags.n);
+  c.get(product).op(Op.I64Eqz).set(e.flags.z);
 }

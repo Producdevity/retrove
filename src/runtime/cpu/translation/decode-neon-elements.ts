@@ -12,11 +12,10 @@ const Field = {
 const Bit = { B: 4, Up: 23, Long: 7 } as const;
 const SAME_PREFIX = 0x79;
 const PREFIX_SHIFT = 25;
-const Same = { AddSub: 0b1000, MulAcc: 0b1001, ShiftRegister: 0b0100 } as const;
+const Same = { AddSub: 0b1000, MulAcc: 0b1001 } as const;
 const Shift = { Right: 0b0000, RightAccumulate: 0b0001, Left: 0b0101, Narrow: 0b1000 } as const;
 const ROUND_BIT = 6;
 const ELEMENT_BITS = [Element.Byte, Element.Half, Element.Word, Element.Double] as const;
-const DOUBLE_SIZE = 3;
 /** Shift-by-immediate encodings with imm6 below this and L clear are the modified-immediate space. */
 const SHIFT_IMM6_MINIMUM = 8;
 const WORD_SIZE = 2;
@@ -45,8 +44,6 @@ export function decodeSimdElements(
       return { cond, kind: "velem", op: u ? "sub" : "add", bits, q, d, n, m };
     if (a === Same.MulAcc && size <= WORD_SIZE && !(b && u))
       return { cond, kind: "velem", op: b ? "mul" : u ? "mls" : "mla", bits, q, d, n, m };
-    if (a === Same.ShiftRegister && !b && size === DOUBLE_SIZE)
-      return { cond, kind: "vshlreg64", unsigned: u, q, d, n, m };
     return undefined;
   }
   if (!b) return undefined;

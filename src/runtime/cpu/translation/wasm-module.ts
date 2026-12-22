@@ -36,7 +36,7 @@ export interface ModuleFunction {
  * Version of the import list and of how emitted code addresses the state block. Cached modules
  * from another version are translated again, never instantiated.
  */
-export const ModuleFormat = 4;
+export const ModuleFormat = 5;
 
 /**
  * Module importing `env.memory`, `env.table`, the immutable i32s `env.arena`, `env.labels` and

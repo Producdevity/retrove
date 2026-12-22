@@ -71,7 +71,7 @@ export function emitVfpMultiple(e: Emitter, pc: number, i: InstructionOf<"vmulti
   const lanes = i.double
     ? Array.from({ length: Lanes.PerDouble * i.count }, (_, k) => Lanes.PerDouble * i.first + k)
     : Array.from({ length: i.count }, (_, k) => i.first + k);
-  const span = Word.Bytes * lanes.length;
+  const { span } = i;
   reg(e, i.rn, pc);
   c.tee(base);
   if (!i.increment) c.i32(span).op(Op.I32Sub);

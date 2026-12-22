@@ -23,7 +23,7 @@ export function emitCoreMove(e: Emitter, pc: number, i: InstructionOf<"vmovcore"
 export function emitPairMove(e: Emitter, pc: number, i: InstructionOf<"vmovpair">): void {
   const { c } = e,
     temp = e.laneTemp(0),
-    low = Lanes.PerDouble * i.dm;
+    low = i.lane;
   if (i.rt === Register.PC || i.rt2 === Register.PC) return emitUnsupported(e, pc);
   if (i.toCore) {
     getLane(e, low);

@@ -1,11 +1,5 @@
 import { emitVfpFixed } from "./emit-vfp-fixed";
-import {
-  emitElementArithmetic,
-  emitElementShift,
-  emitHalfLane,
-  emitShiftNarrow,
-  emitWideShiftRegister,
-} from "./emit-simd-elements";
+import { emitElementArithmetic, emitElementShift, emitShiftNarrow } from "./emit-simd-elements";
 import {
   emitFixedConvert,
   emitWidenAdd,
@@ -16,7 +10,8 @@ import {
   emitShiftImmediate,
   emitVectorNot,
 } from "./emit-simd-extra";
-import { emitUnsupported } from "./emit-state";
+import { emitFused } from "./emit-fused";
+import { emitElementwise } from "./emit-simd";
 import {
   emitEstimate,
   emitFloat,
@@ -39,7 +34,7 @@ import {
   emitReverse64,
   emitVectorImmediate,
 } from "./emit-simd-integer";
-import { emitElements, emitLane, emitPairs } from "./emit-simd-memory";
+import { emitElements, emitPairs } from "./emit-simd-memory";
 import {
   emitIntegerCompare,
   emitIntegerUnary,
@@ -76,6 +71,8 @@ export function emitVector(e: Emitter, pc: number, i: Instruction): void {
       return emitVfpMultiple(e, pc, i);
     case "varith":
       return emitVfpArithmetic(e, i);
+    case "vfused":
+      return emitFused(e, i);
     case "vcvtfd":
       return emitPrecision(e, i);
     case "vunary":
@@ -102,8 +99,6 @@ export function emitVector(e: Emitter, pc: number, i: Instruction): void {
       return emitElements(e, pc, i);
     case "vld2":
       return emitPairs(e, pc, i);
-    case "vlane":
-      return emitLane(e, pc, i);
     default:
       return emitSimd(e, pc, i);
   }
@@ -138,7 +133,7 @@ function emitSimd(e: Emitter, pc: number, i: Instruction): void {
     case "vext":
       return emitVectorExtract(e, i);
     case "vdup":
-      return emitDuplicate(e, pc, i);
+      return emitDuplicate(e, i);
     case "vrev64":
       return emitReverse64(e, i);
     case "vmovn":
@@ -156,7 +151,7 @@ function emitSimd(e: Emitter, pc: number, i: Instruction): void {
     case "vshlreg":
       return emitShiftRegister(e, i);
     case "vtrn":
-      return emitTranspose(e, pc, i);
+      return emitTranspose(e, i);
     case "viorder":
       return emitIntegerOrder(e, i);
     case "vmvn":
@@ -177,13 +172,9 @@ function emitSimd(e: Emitter, pc: number, i: Instruction): void {
       return emitElementArithmetic(e, i);
     case "veshift":
       return emitElementShift(e, i);
-    case "vshlreg64":
-      return emitWideShiftRegister(e, i);
     case "vshrn":
       return emitShiftNarrow(e, i);
-    case "vlane16":
-      return emitHalfLane(e, pc, i);
     default:
-      return emitUnsupported(e, pc);
+      return emitElementwise(e, pc, i);
   }
 }

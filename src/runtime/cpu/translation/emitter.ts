@@ -53,6 +53,10 @@ export class Emitter {
   readonly laneTemps: readonly number[];
   readonly lanes = new Map<number, number>();
   readonly scratchLanes = new Map<number, number>();
+  /** 128-bit locals exist only in functions with NEON element operations. */
+  readonly vectors: number[] = [];
+  /** Extra f64 locals exist only in functions with fused multiply-adds. */
+  readonly doubles: number[] = [];
   readonly labels: Int32Array;
   readonly leaders = new Map<number, number>();
   readonly budgetPoints = new Set<number>();
@@ -114,6 +118,16 @@ export class Emitter {
     const local = this.laneTemps[k];
     if (local === undefined) throw new RangeError("No lane temporary " + k);
     return local;
+  }
+
+  /** 128-bit temporary `k`. */
+  vector(k: number): number {
+    return (this.vectors[k] ??= this.c.local(Type.V128));
+  }
+
+  /** Extra f64 temporary `k`. */
+  double(k: number): number {
+    return (this.doubles[k] ??= this.c.local(Type.F64));
   }
 
   /** Guest PC value for `address` in this function's instruction set. */

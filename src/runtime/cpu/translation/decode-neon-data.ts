@@ -4,6 +4,7 @@ import type { SimdRegisters } from "./decode-neon";
 import { decodeSimdImmediate } from "./decode-neon-immediate";
 import { decodeSimdElements } from "./decode-neon-elements";
 import { decodeSimdExtra } from "./decode-neon-extra";
+import { decodeSimdElementwise } from "./decode-simd";
 import { decodeSimdOther } from "./decode-neon-other";
 import { Condition, unsupported, type Instruction } from "./instruction";
 
@@ -47,7 +48,7 @@ export function decodeSimdData(w: number, registers: SimdRegisters): Instruction
   const u = flag(w, ArmBit.Unsigned);
   for (const matcher of Matchers) {
     const instruction = matcher(w, registers, u);
-    if (instruction) return instruction;
+    if (instruction && instruction.kind !== "unsupported") return instruction;
   }
   return unsupported(cond);
 }
@@ -114,4 +115,5 @@ const Matchers: readonly Matcher[] = [
   decodeSimdElements,
   decodeSimdImmediate,
   decodeSimdOther,
+  decodeSimdElementwise,
 ];
