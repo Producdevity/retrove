@@ -1,6 +1,6 @@
 import { DataField, installDataFactories, installStringDataEncoding } from "../foundation/data";
 import { exceptionRaiser } from "../foundation/exceptions";
-import { StringEncoding } from "../foundation/text/encoding";
+import { encodeLossy, encodeText, StringEncoding } from "../foundation/text/encoding";
 import type { ClassRegistry } from "./class-registry";
 import type { GuestAccess } from "./guest-access";
 import type { Messenger } from "./messaging";
@@ -173,10 +173,13 @@ function installMutableData(host: DataHost, data: DataObjects): void {
     return copy;
   });
   method("NSString", false, "dataUsingEncoding:allowLossyConversion:", (self, args) => {
-    if (args(0) !== StringEncoding.UTF8) return 0;
-    const pointer = strings.utf8(self),
-      length = encoder.encode(strings.text(self)).length;
-    return ownership.autorelease(createData(pointer, length));
+    if (args(0) === StringEncoding.UTF8) {
+      const length = encoder.encode(strings.text(self)).length;
+      return ownership.autorelease(createData(strings.utf8(self), length));
+    }
+    const encode = args(1) ? encodeLossy : encodeText,
+      bytes = encode(strings.text(self), args(0));
+    return bytes ? ownership.autorelease(data.archivedData(bytes)) : 0;
   });
   installStringDataEncoding({
     method,

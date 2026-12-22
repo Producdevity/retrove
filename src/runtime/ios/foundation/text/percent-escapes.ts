@@ -1,16 +1,11 @@
-import { decodeText, encodeURLCharacter, StringEncoding } from "./encoding";
+import { decodeText, encodeText, encodeURLCharacter } from "./encoding";
 const URL_SAFE = /^[A-Za-z0-9;/?:@&=+$,_.!~*'()-]$/;
 const HEX_PAIR = /^[0-9a-fA-F]{2}$/;
 const HEX_RADIX = 16,
   HEX_DIGITS = 2,
   ESCAPE_BYTES = 3;
-const ENCODINGS = new Set<number>([
-  StringEncoding.ASCII,
-  StringEncoding.UTF8,
-  StringEncoding.Latin1,
-]);
 export function addPercentEscapes(value: string, encoding: number): string | null {
-  if (!ENCODINGS.has(encoding)) return null;
+  if (encodeText("", encoding) === null) return null;
   const pieces: string[] = [];
   for (const character of value) {
     if (URL_SAFE.test(character)) {

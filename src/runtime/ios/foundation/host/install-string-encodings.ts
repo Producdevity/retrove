@@ -2,15 +2,15 @@ import { ExceptionName, GuestRaise } from "../exceptions";
 import { Argument } from "../../objc/host";
 import { validRange } from "../text/string-lines";
 import {
-  ASCII_MAX,
   BLOCK_INVOKE_OFFSET,
   BYTES_PER_WORD,
-  MAX_BYTE,
-  StringEncoding,
   UTF16_FAMILY_START,
   UTF16_UNIT_BYTES,
 } from "./constants";
 import { DEFAULT_C_STRING_ENCODING } from "../c-strings";
+import { cfEncodingFor } from "../string-encodings";
+import { encodeText, encodeUnmarked, StringEncoding } from "../text/encoding";
+import { charsetFor } from "../text/legacy-encodings";
 import type { FoundationContext } from "./types";
 
 const STRING = "NSString";
@@ -20,6 +20,12 @@ const BOM_HIGH = 0xff;
 const BOM_LOW = 0xfe;
 const BYTE_ORDER_MARK = Uint8Array.of(BOM_HIGH, BOM_LOW);
 const UTF8_MAX_BYTES_PER_UNIT = 3;
+const UTF32_UNIT_BYTES = 4;
+const UTF32_ENCODINGS: readonly number[] = [
+  StringEncoding.UTF32,
+  StringEncoding.UTF32BE,
+  StringEncoding.UTF32LE,
+];
 const CString = { Location: 2, Length: 3, Remaining: 4 } as const;
 const GetBytes = {
   Buffer: 0,
@@ -32,28 +38,10 @@ const GetBytes = {
   Remaining: 7,
 } as const;
 
-function isWide(encoding: number): boolean {
-  return encoding === StringEncoding.UTF16 || encoding >= UTF16_FAMILY_START;
-}
-/** The bytes of `value` in `encoding` without a byte order mark, or null when it cannot hold it. */
-function encodedBytes(value: string, encoding: number): Uint8Array | null {
-  if (
-    encoding === StringEncoding.UTF8 ||
-    (encoding === StringEncoding.ASCII &&
-      Array.from(value).every((c) => c.charCodeAt(0) <= ASCII_MAX))
-  )
-    return new TextEncoder().encode(value);
-  if (
-    encoding === StringEncoding.Latin1 &&
-    Array.from(value).every((char) => char.charCodeAt(0) <= MAX_BYTE)
-  )
-    return Uint8Array.from(value, (char) => char.charCodeAt(0));
-  if (!isWide(encoding)) return null;
-  const view = new DataView(new ArrayBuffer(value.length * UTF16_UNIT_BYTES));
-  const littleEndian = encoding !== StringEncoding.UTF16BigEndian;
-  for (let index = 0; index < value.length; index++)
-    view.setUint16(index * UTF16_UNIT_BYTES, value.charCodeAt(index), littleEndian);
-  return new Uint8Array(view.buffer);
+/** The bytes of one unit of `encoding`, which is also the size of its terminator. */
+function unitBytes(encoding: number): number {
+  if (UTF32_ENCODINGS.includes(encoding)) return UTF32_UNIT_BYTES;
+  return encoding === StringEncoding.UTF16 || encoding >= UTF16_FAMILY_START ? UTF16_UNIT_BYTES : 1;
 }
 interface Conversion {
   readonly bytes: Uint8Array;
@@ -72,8 +60,8 @@ function convert(
     units = 0;
   for (const character of value) {
     const bytes =
-      encodedBytes(character, encoding) ??
-      (lossy ? encodedBytes(REPLACEMENT_CHARACTER, encoding) : null);
+      encodeUnmarked(character, encoding) ??
+      (lossy ? encodeUnmarked(REPLACEMENT_CHARACTER, encoding) : null);
     if (!bytes) return null;
     if (used + bytes.length > limit) return { bytes: joined(chunks, used), units, complete: false };
     chunks.push(bytes);
@@ -94,22 +82,30 @@ function joined(chunks: readonly Uint8Array[], length: number): Uint8Array {
 function maximumBytes(length: number, encoding: number): number {
   if (encoding === StringEncoding.UTF8) return length * UTF8_MAX_BYTES_PER_UNIT;
   if (encoding === StringEncoding.UTF16) return (length + 1) * UTF16_UNIT_BYTES;
-  if (isWide(encoding)) return length * UTF16_UNIT_BYTES;
-  return encoding === StringEncoding.ASCII || encoding === StringEncoding.Latin1 ? length : 0;
+  if (encodeText("", encoding) === null) return 0;
+  const charset = charsetFor(cfEncodingFor(encoding));
+  return length * (charset?.longest ?? unitBytes(encoding));
 }
 
 function installQueries(ctx: FoundationContext): void {
   const { method, text, cpu } = ctx;
-  const encoded = (self: number, encoding: number) => encodedBytes(text(self), encoding);
-  method(STRING, false, "cStringUsingEncoding:", (self, args) =>
-    args(0) === StringEncoding.UTF8 ||
-    (args(0) === StringEncoding.ASCII && encoded(self, StringEncoding.ASCII))
-      ? ctx.utf8(self)
-      : 0,
-  );
+  const encoded = (self: number, encoding: number) => encodeUnmarked(text(self), encoding);
+  method(STRING, false, "cStringUsingEncoding:", async (self, args) => {
+    const encoding = args(0);
+    if (encoding === StringEncoding.UTF8) return ctx.utf8(self);
+    const bytes = encoded(self, encoding);
+    if (!bytes) return 0;
+    if (encoding === StringEncoding.ASCII) return ctx.utf8(self);
+    const buffer = await ctx.send(ctx.names.get("NSMutableData") ?? 0, "dataWithLength:", [
+      bytes.length + unitBytes(encoding),
+    ]);
+    const pointer = Number(await ctx.send(Number(buffer), "mutableBytes"));
+    cpu.write(pointer, bytes);
+    return pointer;
+  });
   method(STRING, false, "getCString:maxLength:encoding:", (self, args) => {
     const bytes = encoded(self, args(Argument.Third));
-    const terminator = isWide(args(Argument.Third)) ? UTF16_UNIT_BYTES : 1;
+    const terminator = unitBytes(args(Argument.Third));
     if (!args(0) || !bytes || bytes.length + terminator > args(1)) return 0;
     cpu.write(args(0), bytes);
     cpu.write(args(0) + bytes.length, new Uint8Array(terminator));
@@ -153,9 +149,13 @@ function installQueries(ctx: FoundationContext): void {
   method(STRING, false, "canBeConvertedToEncoding:", (self, args) =>
     Number(!!encoded(self, args(0))),
   );
+}
+/** The older calls, which use the default C string encoding. */
+function installDefaultCStrings(ctx: FoundationContext): void {
+  const { method, text, cpu } = ctx;
   method(STRING, false, "fastestEncoding", () => StringEncoding.UTF16);
   method(STRING, false, "smallestEncoding", (self) =>
-    encoded(self, StringEncoding.ASCII) ? StringEncoding.ASCII : StringEncoding.UTF16,
+    encodeText(text(self), StringEncoding.ASCII) ? StringEncoding.ASCII : StringEncoding.UTF16,
   );
   method(STRING, false, "lossyCString", (self) => ctx.utf8(self));
   method(STRING, false, "cStringLength", (self) => new TextEncoder().encode(text(self)).length);
@@ -247,6 +247,7 @@ function installNoCopyInitializers(ctx: FoundationContext): void {
 
 export function installStringEncodings(ctx: FoundationContext): void {
   installQueries(ctx);
+  installDefaultCStrings(ctx);
   installGetBytes(ctx);
   installNoCopyInitializers(ctx);
 }

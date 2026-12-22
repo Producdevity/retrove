@@ -1,5 +1,6 @@
 import { readCStringBytes } from "../../../memory/guest-memory";
 import { decodeText } from "../text/encoding";
+import { charsetFor } from "../text/legacy-encodings";
 import { CFEncoding, nsEncodingFor } from "../string-encodings";
 import {
   Argument,
@@ -11,11 +12,23 @@ import {
 const MUTABLE_STRING = "NSMutableString";
 const UTF8_UNIT_BYTES = 3;
 const UTF16_UNIT_BYTES = 2;
+const UTF32_UNIT_BYTES = 4;
 const UTF16_ENCODINGS: readonly number[] = [
   CFEncoding.Unicode,
   CFEncoding.UTF16BE,
   CFEncoding.UTF16LE,
 ];
+const UTF32_ENCODINGS: readonly number[] = [
+  CFEncoding.UTF32,
+  CFEncoding.UTF32BE,
+  CFEncoding.UTF32LE,
+];
+function maximumUnitBytes(encoding: number): number {
+  if (encoding === CFEncoding.UTF8) return UTF8_UNIT_BYTES;
+  if (UTF16_ENCODINGS.includes(encoding)) return UTF16_UNIT_BYTES;
+  if (UTF32_ENCODINGS.includes(encoding)) return UTF32_UNIT_BYTES;
+  return charsetFor(encoding)?.longest ?? 1;
+}
 const SURROUNDING_WHITESPACE = /^[\s\0]+|[\s\0]+$/gu;
 /** CFStringCompareFlags. */
 const CompareFlag = { CaseInsensitive: 1, Localized: 32, Numerically: 64 } as const;
@@ -67,12 +80,7 @@ export function mutableStringFunctions(
     },
     _CFStringGetLength: (a) => text(a(Argument.First)).length,
     _CFStringGetMaximumSizeForEncoding: (a) =>
-      a(Argument.First) *
-      (a(Argument.Second) === CFEncoding.UTF8
-        ? UTF8_UNIT_BYTES
-        : UTF16_ENCODINGS.includes(a(Argument.Second))
-          ? UTF16_UNIT_BYTES
-          : 1),
+      a(Argument.First) * maximumUnitBytes(a(Argument.Second)),
     _CFStringCompare: (a) =>
       compareStrings(text(a(Argument.First)), text(a(Argument.Second)), a(Argument.Third)),
     _CFStringHasPrefix: test((value, part) => value.startsWith(part)),

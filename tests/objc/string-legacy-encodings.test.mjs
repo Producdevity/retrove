@@ -1,0 +1,52 @@
+import {test} from 'vite-plus/test';
+import assert from 'node:assert/strict';
+import {fixture} from './fixture.mjs';
+import {guestValues} from './guest-values.mjs';
+const SHIFT_JIS=8,EUC_JP=3,UTF16=10,UTF32LE=0x9c000100,GB18030=0x80000632,LATIN2=9;
+const CF_GB18030=0x0632,CF_CP932=0x0420,CF_SHIFT_JIS=0x0a01,CF_UTF32=0x0c000100;
+const JAPANESE=[0x93,0xfa,0x96,0x7b],GB_TEXT=[0xd6,0xd0,0xce,0xc4,0x94,0x39,0xfc,0x36];
+const setup=async t=>{
+ const x=await fixture(t),values=guestValues(x);
+ const put=bytes=>{const at=x.heap.alloc(Math.max(1,bytes.length));x.cpu.write(at,Uint8Array.from(bytes));return at;};
+ const data=async pointer=>pointer?Array.from(x.cpu.read(await x.send(pointer,'bytes'),await x.send(pointer,'length'))):null;
+ return {x,...values,put,data};
+};
+test('NSString reads and writes East Asian encodings',async t=>{
+ const {x,str,text,put,data}=await setup(t);
+ const make=async(bytes,encoding)=>x.send(await x.send(x.cls('NSString'),'alloc'),'initWithBytes:length:encoding:',put(bytes),bytes.length,encoding);
+ assert.equal(await text(await make(JAPANESE,SHIFT_JIS)),'日本');
+ assert.equal(await text(await make(GB_TEXT,GB18030)),'中文😀');
+ assert.equal(await make([0x93],SHIFT_JIS),0);
+ const japanese=await str('日本');
+ assert.deepEqual(await data(await x.send(japanese,'dataUsingEncoding:',SHIFT_JIS)),JAPANESE);
+ assert.deepEqual(await data(await x.send(japanese,'dataUsingEncoding:',EUC_JP)),[0xc6,0xfc,0xcb,0xdc]);
+ assert.deepEqual(await data(await x.send(await str('a'),'dataUsingEncoding:',UTF16)),[0xff,0xfe,0x61,0]);
+ assert.deepEqual(await data(await x.send(await str('😀'),'dataUsingEncoding:',UTF32LE)),[0,0xf6,1,0]);
+ const c=await x.send(japanese,'cStringUsingEncoding:',SHIFT_JIS);
+ assert.deepEqual(Array.from(x.cpu.read(c,5)),[...JAPANESE,0]);
+ assert.equal(await x.send(japanese,'lengthOfBytesUsingEncoding:',SHIFT_JIS),4);
+ assert.equal(await x.send(japanese,'maximumLengthOfBytesUsingEncoding:',GB18030),8);
+ assert.equal(await x.send(japanese,'canBeConvertedToEncoding:',LATIN2),0);
+ assert.equal(await x.send(japanese,'cStringUsingEncoding:',LATIN2),0);
+ assert.equal(await text(await x.send(japanese,'stringByAddingPercentEscapesUsingEncoding:',SHIFT_JIS)),'%93%FA%96%7B');
+});
+test('dataUsingEncoding: loses characters only when it may',async t=>{
+ const {x,str,data}=await setup(t),value=await str('Á日x');
+ assert.equal(await x.send(value,'dataUsingEncoding:',1),0);
+ const lossy=await data(await x.send(value,'dataUsingEncoding:allowLossyConversion:',1,1));
+ assert.equal(String.fromCharCode(...lossy),'A?x');
+ assert.equal(await x.send(value,'dataUsingEncoding:allowLossyConversion:',0x7777,1),0);
+});
+test('CFString converts between encoding names, numbers and bytes',async t=>{
+ const {x,str,text,put}=await setup(t);
+ assert.equal(await x.f('_CFStringConvertEncodingToNSStringEncoding',CF_GB18030),GB18030);
+ assert.equal(await x.f('_CFStringConvertNSStringEncodingToEncoding',SHIFT_JIS),CF_CP932);
+ assert.equal(await x.f('_CFStringConvertIANACharSetNameToEncoding',await str('Shift_JIS')),CF_SHIFT_JIS);
+ assert.equal(await text(await x.f('_CFStringConvertEncodingToIANACharSetName',CF_GB18030)),'gb18030');
+ assert.equal(await text(await x.f('_CFStringCreateWithBytes',0,put(GB_TEXT),GB_TEXT.length,CF_GB18030,0)),'中文😀');
+ assert.equal(await x.f('_CFStringGetMaximumSizeForEncoding',3,CF_CP932),6);
+ assert.equal(await x.f('_CFStringGetMaximumSizeForEncoding',3,CF_UTF32),12);
+ const buffer=x.heap.zero(8);
+ assert.equal(await x.f('_CFStringGetCString',await str('日本'),buffer,8,CF_SHIFT_JIS),1);
+ assert.deepEqual(Array.from(x.cpu.read(buffer,5)),[...JAPANESE,0]);
+});
