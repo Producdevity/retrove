@@ -9,6 +9,7 @@ import { errorMessage } from "../domain/validation";
 import { browserLibrary } from "../library/browser";
 import { DownloadError } from "../pwa/kept-files";
 import { action, element } from "../ui/dom";
+import { GlassIntensity } from "../ui/glass/intensity";
 import { onUserActivation } from "./activation";
 import { BootSequence } from "./boot/sequence";
 import { PlayerDisplay } from "./display";
@@ -24,6 +25,8 @@ import { PlayerSession } from "./session";
 import { DebugOverlay } from "./debug-overlay";
 
 initializeAppearance();
+// Sets how solid the controls look; the only WebGL context here is the game's own.
+new GlassIntensity();
 const LOADER_AREAS = new Set(["ipa", "guest"]);
 const status = element("status", HTMLHeadingElement);
 const detail = element("detail", HTMLParagraphElement);
