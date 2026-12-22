@@ -54,6 +54,8 @@ REMOVED = {
         "ADInterstitialAd": "cancelAction delegate init isActionInProgress isLoaded presentFromViewController: presentInView: setDelegate:",
     },
 }
+# Members the headers date to iOS 7.1 or older, but inside a protocol so new that clang gives them its date.
+REDATED = {"GameController": {"GCController": "vendorName"}}
 # Every class may adopt these; listing them on each would drown its own API.
 COMMON_PROTOCOLS = {"NSCoding", "NSSecureCoding", "NSCopying", "NSMutableCopying", "NSFastEnumeration", "NSObject"}
 APP_PROTOCOL = re.compile(r"(Delegate|DataSource|Delegate.*Layout)$")
@@ -172,6 +174,8 @@ def collect(name, graphs, exported):
             entry["parent"] = parent["parent"]
     for owner, members in REMOVED.get(name, {}).items():
         classes[owner] = {"parent": "UIView" if owner.endswith("View") else "NSObject", "instance": set(members.split()), "class": set()}
+    for owner, members in REDATED.get(name, {}).items():
+        classes[owner]["instance"].update(members.split())
     for graph in graphs:
         for link in graph["relationships"]:
             if link["kind"] == "conformsTo":
