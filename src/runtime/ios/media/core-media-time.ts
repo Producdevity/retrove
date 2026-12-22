@@ -112,7 +112,16 @@ const timeRangeBytes = (start: Parts, duration: Parts): Uint8Array => {
   return bytes;
 };
 
-/** The CMTime and CMTimeRange constants CoreMedia exports, as the bytes of each symbol. */
+const CMSampleTimingInfoBytes = CMTime.Bytes + CMTime.Bytes + CMTime.Bytes;
+/** CVTime: a 64-bit value, a 32-bit scale and flags, of which bit 0 marks an indefinite time. */
+const CVTime = { Flags: 12, Bytes: 16, Indefinite: 1 } as const;
+function indefiniteVideoTime(): Uint8Array {
+  const bytes = new Uint8Array(CVTime.Bytes);
+  bytes[CVTime.Flags] = CVTime.Indefinite;
+  return bytes;
+}
+
+/** The time structures CoreMedia and CoreVideo export, as the bytes of each symbol. */
 export const CORE_MEDIA_CONSTANTS: ReadonlyMap<string, Uint8Array> = new Map([
   ["_kCMTimeZero", timeBytes(ZERO_TIME)],
   ["_kCMTimeInvalid", timeBytes(INVALID_TIME)],
@@ -121,5 +130,8 @@ export const CORE_MEDIA_CONSTANTS: ReadonlyMap<string, Uint8Array> = new Map([
   ["_kCMTimeNegativeInfinity", timeBytes(infinity(true))],
   ["_kCMTimeRangeZero", timeRangeBytes(ZERO_TIME, ZERO_TIME)],
   ["_kCMTimeRangeInvalid", timeRangeBytes(INVALID_TIME, INVALID_TIME)],
+  ["_kCMTimingInfoInvalid", new Uint8Array(CMSampleTimingInfoBytes)],
+  ["_kCVZeroTime", new Uint8Array(CVTime.Bytes)],
+  ["_kCVIndefiniteTime", indefiniteVideoTime()],
 ]);
 export const TIME_BYTES = CMTime.Bytes;

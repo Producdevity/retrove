@@ -53,6 +53,14 @@ export async function wideNumber(
 export const ownedProperty = (host: MediaHost, value: unknown): number =>
   host.retain(host.foundation.property(value));
 
+/** Stores a word where the caller asked for one. */
+export function store(host: MediaHost, address: number, value: number): void {
+  if (address) host.write(address, value);
+}
+/** Writes consecutive floats, as a CGSize, a CGRect or a texture coordinate holds them. */
+export const writeFloats = (host: MediaHost, address: number, values: readonly number[]): void =>
+  host.cpu.write(address, new Uint8Array(Float32Array.from(values).buffer));
+
 /** An empty mutable dictionary that the caller owns. */
 export async function newDictionary(host: MediaHost): Promise<number> {
   const memory = Number(await host.send(classPointer(host, "NSMutableDictionary"), "alloc"));
