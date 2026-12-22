@@ -33,6 +33,11 @@ export const CORE_FOUNDATION_TYPES = [
   "CFBinaryHeap",
   "CFTree",
   "CFStringTokenizer",
+  "CMBlockBuffer",
+  "CMFormatDescription",
+  "CMSampleBuffer",
+  "CVPixelBuffer",
+  "CVPixelBufferPool",
 ] as const;
 export type CoreFoundationType = (typeof CORE_FOUNDATION_TYPES)[number];
 

@@ -87,6 +87,9 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
       ...mediaFunctions({
         ...host,
         pairs: (pointer) => collections.entries(pointer) ?? host.foundation.entries(pointer),
+        defaultAllocator: allocators.current,
+        allocate: allocators.reserve,
+        deallocate: allocators.release,
       }),
     },
     resolveData: (name) => symbols.resolve(name) ?? allocators.data(name),

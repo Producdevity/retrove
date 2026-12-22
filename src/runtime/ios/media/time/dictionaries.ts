@@ -1,8 +1,8 @@
 import { allocatorDenied } from "../../foundation/core-foundation/allocator";
 import type { CoreFoundationFunction } from "../../foundation/core-foundation/types";
 import { timeBytes } from "../core-media-time";
-import { ownedProperty, textEntries, wideNumber } from "../media-host";
-import type { MediaHost } from "../media-host";
+import { ownedProperty, textEntries, wideNumber } from "../objects/media-host";
+import type { MediaHost } from "../objects/media-host";
 import { describeRange, describeTime } from "./descriptions";
 import { RANGE_WORDS, rangeArgument, rangeBytes, TIME_WORDS, timeArgument } from "./functions";
 import { INVALID_RANGE } from "./ranges";

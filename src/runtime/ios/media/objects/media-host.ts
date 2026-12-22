@@ -1,4 +1,5 @@
-import type { CoreFoundationHost, Pair } from "../foundation/core-foundation/types";
+import { classPointer } from "../../foundation/core-foundation/types";
+import type { CoreFoundationHost, Pair } from "../../foundation/core-foundation/types";
 
 const WIDE_BITS = 64;
 
@@ -6,6 +7,11 @@ const WIDE_BITS = 64;
 export interface MediaHost extends CoreFoundationHost {
   /** The pairs of any CFDictionary, whichever framework created it. */
   readonly pairs: (dictionary: number) => readonly Pair[];
+  /** The allocator that a null argument stands for right now. */
+  readonly defaultAllocator: () => number;
+  /** Zero when the allocator refuses. */
+  readonly allocate: (allocator: number, bytes: number) => Promise<number>;
+  readonly deallocate: (allocator: number, address: number) => Promise<void>;
 }
 
 /** The values of a dictionary whose keys are strings, by key text. */
@@ -46,3 +52,9 @@ export async function wideNumber(
 /** An object for a property-list value that the caller owns, as Create and Copy functions return. */
 export const ownedProperty = (host: MediaHost, value: unknown): number =>
   host.retain(host.foundation.property(value));
+
+/** An empty mutable dictionary that the caller owns. */
+export async function newDictionary(host: MediaHost): Promise<number> {
+  const memory = Number(await host.send(classPointer(host, "NSMutableDictionary"), "alloc"));
+  return Number(await host.send(memory, "init"));
+}
