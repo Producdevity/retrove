@@ -274,6 +274,10 @@ describe("code after data", () => {
     expect(labelled(code, true, Code + 6)).toEqual([0]);
     expect(labelled(code, true, Code + 6, [(Code + 2) | 1])).toEqual([0, 2]);
   });
+  test("the first instruction wins over a target inside it", () => {
+    // b.w into its own second halfword
+    expect(labelled(image([0xbffff7ff]), true, Code + 4)).toEqual([0]);
+  });
   test("an instruction that ran wins over a target inside it", () => {
     // cmp r0, #0; beq into the next instruction; movw r0, #0x200a; bx lr
     const code = image([0xd0002800, 0x200af242, 0x4770]);
@@ -282,9 +286,12 @@ describe("code after data", () => {
   });
 });
 
-test("a return address made with mov lr, pc is an entry", () => {
-  // push {r4, lr}; mov lr, pc; bx r1; add r0, r0, #1; pop {r4, pc}
-  const code = image([0xe92d4010, 0xe1a0e00f, 0xe12fff11, 0xe2800001, 0xe8bd8010]);
+test.each([
+  ["mov lr, pc", 0xe1a0e00f],
+  ["add lr, pc, #0", 0xe28fe000],
+])("a return address made with %s is an entry", (_, link) => {
+  // push {r4, lr}; the link; bx r1; add r0, r0, #1; pop {r4, pc}
+  const code = image([0xe92d4010, link, 0xe12fff11, 0xe2800001, 0xe8bd8010]);
   expect(labelled(code, false, Code + 20)).toEqual([0, 12]);
 });
 test("a Thumb-1 far jump made with BL enters the same function", () => {

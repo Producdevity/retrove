@@ -60,7 +60,7 @@ function decodeArm(range: FunctionRange, input: TranslationInput): Decoded[] {
 function decodeThumb(range: FunctionRange, input: TranslationInput): readonly Decoded[] {
   const roots = new Set<number>(),
     splits = new Set<number>(),
-    entries = new Set(input.entries);
+    entries = new Set([range.start, ...input.entries]);
   const half = halfReader(input.readWord);
   let decoded: readonly Decoded[] = [];
   for (let round = 0; round < RootRounds; round++) {

@@ -39,13 +39,15 @@ function instructionAt(e: Emitter, address: number): Decoded {
   return d;
 }
 
-/** Where a call made as `mov lr, pc` and a jump returns to. */
+/** Where a call made as `mov lr, pc` or `add lr, pc, #offset` and a jump returns to. */
 function linkedReturn(e: Emitter, address: number, i: Instruction): number | undefined {
-  if (e.thumb || i.kind !== "data" || i.rd !== Register.LR || i.op !== DataOp.MOV) return undefined;
-  const { operand } = i;
-  return operand.kind === "reg" && operand.rm === Register.PC && !operand.amount
-    ? e.pcValue(address)
-    : undefined;
+  if (e.thumb || i.kind !== "data" || i.rd !== Register.LR) return undefined;
+  const { operand } = i,
+    pc = e.pcValue(address);
+  if (i.op === DataOp.ADD && i.rn === Register.PC && operand.kind === "imm")
+    return pc + operand.value;
+  const copied = operand.kind === "reg" && operand.rm === Register.PC && !operand.amount;
+  return i.op === DataOp.MOV && copied ? pc : undefined;
 }
 
 /** Whether straight-line decoding stops after `i`: unconditional jumps, returns, tables and unsupported code. */
