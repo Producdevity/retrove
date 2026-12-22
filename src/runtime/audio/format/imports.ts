@@ -1,10 +1,13 @@
 import type { GuestMemory } from "../../memory/guest-memory";
 import { read32, write32 } from "../../memory/guest-memory";
 import type { GuestArguments } from "../../ios/objc/host";
+import { parseAacConfig } from "../codecs/aac-config";
+import { AAC, MP3, MPEG_FORMATS } from "../codecs/mpeg-decoder";
 import {
   ASBD_BYTES,
   bytesView,
   FORMAT_ITEM_BYTES,
+  formatList,
   formatListItem,
   LINEAR_PCM,
   readDescription,
@@ -13,6 +16,7 @@ import {
   u32,
 } from "../files/audio-file-format";
 import type { StreamFormat } from "../files/audio-file-format";
+import { aacFormats } from "../files/packets/packet-record";
 import { ID3_HEADER_BYTES, id3Bytes } from "../files/stream/stream-header";
 import type { AudioFileImport } from "../files/types";
 import { AudioFileError, audioStatus } from "../files/types";
@@ -37,13 +41,18 @@ const Argument = { Id: 0, SpecifierSize: 1, Specifier: 2, Size: 3, Data: 4 } as 
 const WORD_BYTES = 4;
 const BITS_PER_BYTE = 8;
 const PACKED = 8;
-const MP3 = tag(".mp3");
 const IMA4 = tag("ima4");
 /** Below this rate an MPEG layer III frame holds half as many samples. */
 const MPEG1_MIN_RATE = 32000;
 const HALF = 2;
+/** The magic cookie of an AudioFormatInfo, after its description. */
+const Cookie = { Pointer: 40, Size: 44, InfoBytes: 48 } as const;
+/** kAudioDecoderComponentType and kAppleSoftwareAudioCodecManufacturer. */
+const Codec = { Decoder: tag("adec"), Software: tag("appl") } as const;
+const PLAYABLE: readonly number[] = [LINEAR_PCM, IMA4, ...MPEG_FORMATS];
 
-type Property = (specifier: Uint8Array, value: () => Uint8Array) => Uint8Array;
+type Read = (pointer: number, bytes: number) => Uint8Array;
+type Property = (specifier: Uint8Array, value: () => Uint8Array, read: Read) => Uint8Array;
 
 const fail = (status: number): never => {
   throw new AudioFileError(status);
@@ -94,15 +103,35 @@ function firstPlayable(list: Uint8Array): Uint8Array {
   if (!list.length || list.length % FORMAT_ITEM_BYTES) fail(Status.BadSpecifierSize);
   for (let at = 0; at < list.length; at += FORMAT_ITEM_BYTES) {
     const { format } = readDescription(list.subarray(at));
-    if (format === LINEAR_PCM || format === IMA4) return u32(at / FORMAT_ITEM_BYTES);
+    if (PLAYABLE.includes(format)) return u32(at / FORMAT_ITEM_BYTES);
   }
   return fail(Status.UnsupportedFormat);
 }
 
-/** The empty list of codecs for the format ID in `specifier`. */
+const words = (values: readonly number[]): Uint8Array =>
+  Uint8Array.from(values.flatMap((value) => [...u32(value)]));
+
+/** The empty list of encoders for the format ID in `specifier`. */
 function noCodecs(specifier: Uint8Array): Uint8Array {
   word(specifier);
   return new Uint8Array();
+}
+/** An AudioClassDescription for each decoder of the format ID in `specifier`. */
+function decoders(specifier: Uint8Array): Uint8Array {
+  const id = word(specifier);
+  return words(MPEG_FORMATS.includes(id) ? [Codec.Decoder, id, Codec.Software] : []);
+}
+
+/** What a stream can be decoded to, best first; its magic cookie may tell more than its format. */
+function streamFormats(specifier: Uint8Array, _: () => Uint8Array, read: Read): Uint8Array {
+  const format = description(specifier);
+  if (format.format === AAC && specifier.length >= Cookie.InfoBytes) {
+    const view = bytesView(specifier),
+      size = view.getUint32(Cookie.Size, true),
+      config = size ? parseAacConfig(read(view.getUint32(Cookie.Pointer, true), size)) : null;
+    if (config) return formatList(aacFormats(config));
+  }
+  return formatListItem(completed(format));
 }
 
 const layoutOf = (specifier: Uint8Array) => readLayout(specifier) ?? fail(Status.BadSpecifierSize);
@@ -110,7 +139,7 @@ const layoutOf = (specifier: Uint8Array) => readLayout(specifier) ?? fail(Status
 const PROPERTIES: ReadonlyMap<number, Property> = new Map(
   Object.entries({
     fmti: (_, value) => streamDescription(completed(description(value()))),
-    flst: (specifier) => formatListItem(completed(description(specifier))),
+    flst: streamFormats,
     fvbr: variable,
     fexf: variable,
     cryp: (specifier) => {
@@ -118,11 +147,11 @@ const PROPERTIES: ReadonlyMap<number, Property> = new Map(
       if (id !== LINEAR_PCM) known(packetFormat(id));
       return u32(0);
     },
-    // AudioConverter here converts between linear PCM formats only and has no codecs.
-    acif: () => u32(LINEAR_PCM),
+    acif: () => words([LINEAR_PCM, ...MPEG_FORMATS]),
+    // AudioConverter here has no encoders.
     acof: () => u32(LINEAR_PCM),
     aven: noCodecs,
-    avde: noCodecs,
+    avde: decoders,
     fpfl: firstPlayable,
     nchm: (specifier) => u32(layoutOf(specifier).channels),
     cmpl: (specifier) => describedLayout(known(labelsOfTag(word(specifier)))),
@@ -157,7 +186,7 @@ export function audioFormatImports(cpu: GuestMemory): Record<string, AudioFileIm
       const input = specifier
           ? cpu.read(specifier, args(Argument.SpecifierSize))
           : new Uint8Array(),
-        value = find(input, current);
+        value = find(input, current, (pointer, bytes) => cpu.read(pointer, bytes));
       if (output) {
         if (!size || read32(cpu, size) < value.length) return Status.BadPropertySize;
         cpu.write(output, value);

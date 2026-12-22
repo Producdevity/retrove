@@ -80,19 +80,37 @@ test("only formats with packets of varying size are VBR and externally framed", 
 
 test("codec queries report what the runtime can really decode", () => {
   const { describe, words, get, size } = fixture();
-  expect(get("acif", 0)).toEqual([tag("lpcm")]);
+  expect(get("acif", 0)).toEqual(["lpcm", "aac ", "aach", ".mp3"].map(tag));
   expect(get("acof", 0)).toEqual([tag("lpcm")]);
   words(SPECIFIER, [tag("aac ")]);
   expect(size("aven", 4)).toEqual([0, 0]);
-  expect(get("avde", 4)).toEqual([]);
+  expect(get("avde", 4)).toEqual(["adec", "aac ", "appl"].map(tag));
   expect(get("cryp", 4)).toEqual([0]);
-  describe(SPECIFIER, 44100, [tag("aac "), 0, 0, 1024, 0, 2]);
+  words(SPECIFIER, [tag("alac")]);
+  expect(get("avde", 4)).toEqual([]);
+  describe(SPECIFIER, 44100, [tag("alac"), 0, 0, 4096, 0, 2]);
   expect(get("fpfl", 44)).toBe(tag("fmt?"));
   describe(SPECIFIER + 44, 44100, [tag("lpcm"), 12, 4, 1, 4, 2, 16]);
+  expect(get("fpfl", 88)).toEqual([1]);
+  describe(SPECIFIER + 44, 44100, [tag("aac "), 0, 0, 1024, 0, 2]);
   expect(get("fpfl", 88)).toEqual([1]);
   const list = get("flst", 40);
   expect(list).toHaveLength(11);
   expect(list).toContain(STEREO);
+});
+
+test("the format list of an AAC stream comes from its magic cookie", () => {
+  const { describe, words, view, get } = fixture(),
+    cookie = 0x300;
+  // AudioSpecificConfig: SBR at 44.1 kHz over a stereo AAC-LC core at 22.05 kHz.
+  [0x2b, 0x92, 0x08].forEach((byte, index) => view.setUint8(cookie + index, byte));
+  describe(SPECIFIER, 0, [tag("aac ")]);
+  words(SPECIFIER + 40, [cookie, 3]);
+  const list = get("flst", 48);
+  if (typeof list === "number") throw new Error("no list");
+  expect(list).toHaveLength(22);
+  expect([list[2], list[5], list[7]]).toEqual([tag("aach"), 2048, 2]);
+  expect([list[13], list[16], list[18]]).toEqual([tag("aac "), 1024, 2]);
 });
 
 test("channel layouts convert between tags, bitmaps and descriptions", () => {

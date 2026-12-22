@@ -1,4 +1,6 @@
 import { decodeIMA4, IMA4_PACKET_BYTES, IMA4_PACKET_FRAMES } from "../codecs/ima4";
+import { MPEG_FORMATS } from "../codecs/mpeg-decoder";
+import { sampleReader } from "../files/sample-reader";
 import type { AudioFileRecord, AudioSource } from "../files/types";
 const Tag = {
   Format: 0x64666d74,
@@ -21,6 +23,7 @@ const PCMFlag = { Float: 1, BigEndian: 2, Signed: 4, Packed: 8, Known: 15 } as c
 const SampleBits = { Byte: 8, Short: 16, Integer: 32, Double: 64 } as const;
 const MAX_DECODED_BYTES = 67108864;
 const MAX_CHANNELS = 8;
+const PIECE_FRAMES = 65536;
 const MIN_RATE = 1000;
 const MAX_RATE = 384000;
 const ASBD_BYTES = 40;
@@ -74,6 +77,29 @@ function pcm(bytes: Uint8Array, format: DataView, channels: number): Float32Arra
     samples[i] = pcmSample(data, (i * bits) / SampleBits.Byte, bits, flags);
   return samples;
 }
+/** A file of packets that a decoder here plays, without the frames that only surround the audio. */
+async function packetAudio(file: AudioFileRecord, context: BaseAudioContext): Promise<AudioBuffer> {
+  const reader = await sampleReader(file);
+  if (!reader?.frames) throw new Error("Unsupported CAF audio codec.");
+  const { rate, channels } = reader.format;
+  try {
+    if (reader.frames * channels * Float32Array.BYTES_PER_ELEMENT > MAX_DECODED_BYTES)
+      throw new Error("Decoded audio exceeds the memory limit.");
+    const buffer = context.createBuffer(channels, reader.frames, rate);
+    for (let at = 0; at < reader.frames; at += PIECE_FRAMES) {
+      const frames = Math.min(PIECE_FRAMES, reader.frames - at),
+        samples = await reader.read(at, frames);
+      for (let channel = 0; channel < channels; channel++) {
+        const target = buffer.getChannelData(channel);
+        for (let frame = 0; frame < frames; frame++)
+          target[at + frame] = samples[frame * channels + channel] ?? 0;
+      }
+    }
+    return buffer;
+  } finally {
+    reader.close();
+  }
+}
 async function container(
   bytes: Uint8Array,
   context: BaseAudioContext,
@@ -99,6 +125,7 @@ async function container(
     rate > MAX_RATE
   )
     throw new Error("Unsupported audio stream dimensions.");
+  if (MPEG_FORMATS.includes(id)) return packetAudio(file, context);
   const payload = await file.read(file.dataAt, file.dataSize);
   let samples: Float32Array | null;
   if (id === Tag.IMA4) {

@@ -33,7 +33,9 @@ export interface PacketTable extends FrameCounts {
 export interface PacketLayout {
   count: number;
   max: number;
-  offsets?: Float64Array;
+  offsets?: ArrayLike<number>;
+  /** Where each packet starts in the file, when they do not follow one another. */
+  starts?: ArrayLike<number>;
   frames?: Uint32Array;
 }
 

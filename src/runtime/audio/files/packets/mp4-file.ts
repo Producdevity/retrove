@@ -5,7 +5,7 @@ import type { AudioFileRecord } from "../types";
 import { boxAt, BoxFields, boxesIn, movieBox } from "./mp4-boxes";
 import { trackCounts } from "./mp4-gapless";
 import { samplePlaces, sampleTicks } from "./mp4-samples";
-import { aacFormats, packetRecord } from "./packet-record";
+import { aacFormats, packetRecord, type PacketFile } from "./packet-record";
 
 const VERSION_BYTES = 4;
 const HANDLER_TYPE_AT = 8;
@@ -37,11 +37,11 @@ function streamDescriptor(descriptions: Uint8Array): Uint8Array | undefined {
 }
 
 /** The first AAC track of an MPEG-4 file, or undefined if it has none this can read. */
-export async function mp4File(
+export async function mp4Track(
   read: ReadBytes,
   size: number,
   head: Uint8Array,
-): Promise<AudioFileRecord | undefined> {
+): Promise<PacketFile | undefined> {
   const movie = await movieBox(read, size),
     tracks = boxesIn(movie).filter((box) => box.name === "trak");
   for (const { body: track } of tracks) {
@@ -63,7 +63,16 @@ export async function mp4File(
       ticks: sampleTicks(tables),
     });
     const type = AUDIO_BRANDS.includes(fourText(head, BRAND_AT)) ? FileType.Audio : FileType.Movie;
-    return packetRecord({ type, formats, places, counts, cookie }, read);
+    return { type, formats, places, counts, cookie };
   }
   return undefined;
+}
+
+export async function mp4File(
+  read: ReadBytes,
+  size: number,
+  head: Uint8Array,
+): Promise<AudioFileRecord | undefined> {
+  const track = await mp4Track(read, size, head);
+  return track && packetRecord(track, read);
 }

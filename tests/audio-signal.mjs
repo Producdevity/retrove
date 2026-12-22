@@ -27,3 +27,20 @@ export async function packetsOf(name, headers = false) {
     if (!mp3 || !xingFrame(bytes,at,frame)) packets.push(bytes.slice(headers ? at : at + frame.headerBytes,at + frame.bytes));
   return packets;
 }
+
+const u32 = value => [value >>> 24 & 255,value >>> 16 & 255,value >>> 8 & 255,value & 255], u64 = value => [0,0,0,0,...u32(value)], text = value => [...value].map(letter => letter.charCodeAt(0));
+/** A packet size as CAF writes it: seven bits to a byte, the last one without the top bit. */
+const packetSize = value => value > 127 ? [value >> 7 | 128,value & 127] : [value];
+/** A CAF file with a packet table, as Apple's afconvert writes for games. */
+export function cafOf(packets, {id, rate, frames, channels, valid, priming, remainder, cookie}) {
+  const chunk = (name, body) => [...text(name),...u64(body.length),...body];
+  return Uint8Array.from([...text('caff'),0,1,0,0,
+    ...chunk('desc',[...new Uint8Array(Float64Array.of(rate).buffer).reverse(),...text(id),...u32(0),...u32(0),...u32(frames),...u32(channels),...u32(0)]),
+    ...cookie ? chunk('kuki',cookie) : [],
+    ...chunk('pakt',[...u64(packets.length),...u64(valid),...u32(priming),...u32(remainder),...packets.flatMap(packet => packetSize(packet.length))]),
+    ...chunk('data',[...u32(0),...packets.flatMap(packet => [...packet])])]);
+}
+export const CAF = {
+  'stereo.mp3':{id:'.mp3',rate:44100,frames:1152,channels:2,valid:40000,priming:1105,remainder:367},
+  'mono.aac':{id:'aac ',rate:22050,frames:1024,channels:1,valid:20000,priming:1024,remainder:480,cookie:[0x13,0x88]},
+};

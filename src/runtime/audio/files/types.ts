@@ -10,6 +10,7 @@ export const AudioFileStatus = {
   Invalid: 0x6474613f,
   Operation: 0x6f703f3f,
   Permissions: 0x70726d3f,
+  NotOptimized: 0x6f70746d,
 } as const;
 export const AUDIO_READ_CHUNK_BYTES = 65536;
 export interface AudioSource {

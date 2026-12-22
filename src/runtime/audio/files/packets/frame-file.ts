@@ -3,7 +3,7 @@ import type { ReadBytes } from "../audio-file-packets";
 import { adtsFrame, frameFormat, mpegFrame, sameStream } from "../stream/frames";
 import type { FrameHeader, FrameParser } from "../stream/frames";
 import { frameCounts, xingFrame, type Gapless } from "../stream/xing";
-import { ID3_HEADER_BYTES, id3Bytes, StreamStatus } from "../stream/stream-header";
+import { ID3_HEADER_BYTES, id3Bytes, PROBE_PACKETS, StreamStatus } from "../stream/stream-header";
 import { AUDIO_READ_CHUNK_BYTES, AudioFileError, AudioFileStatus } from "../types";
 import type { AudioFileRecord } from "../types";
 import { aacFormats, PacketPlaces, packetRecord } from "./packet-record";
@@ -13,7 +13,6 @@ import { readPacketList } from "./packet-bytes";
 const FRAME_ROOM = 8400;
 /** How far a stream may start after its tag. */
 const MAX_LEAD_BYTES = 65536;
-const REPLICATION_PROBE_PACKETS = 4;
 
 /** Reads a file from front to back, with a view of the bytes around the place a parser is at. */
 class ForwardReader {
@@ -121,7 +120,7 @@ async function adtsFile(read: ReadBytes, size: number, start: number) {
     } as const;
   const config = { rate, channels, short: false, replicatedRate: undefined },
     plain = packetRecord({ ...file, formats: aacFormats(config) }, read),
-    probe = await readPacketList(plain, 0, Math.min(REPLICATION_PROBE_PACKETS, places.count));
+    probe = await readPacketList(plain, 0, Math.min(PROBE_PACKETS, places.count));
   if (!(await replicatesBands(rate, channels, probe))) return plain;
   return packetRecord(
     { ...file, formats: aacFormats({ ...config, replicatedRate: rate + rate }) },

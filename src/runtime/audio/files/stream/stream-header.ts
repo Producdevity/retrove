@@ -1,10 +1,13 @@
-import { tag } from "../audio-file-format";
+import { replicatesBands } from "../../codecs/mpeg-decoder";
+import { fourText, tag } from "../audio-file-format";
 import type { StreamFormat } from "../audio-file-format";
 import { containerOf, HEADER_BYTES, scanChunks } from "../audio-file-inspect";
 import type { Container } from "../audio-file-inspect";
 import { packetLayout } from "../audio-file-packets";
-import type { FrameCounts, PacketLayout } from "../audio-file-packets";
-import { AudioFileError } from "../types";
+import type { FrameCounts, PacketLayout, ReadBytes } from "../audio-file-packets";
+import { mp4Track } from "../packets/mp4-file";
+import { aacFormats } from "../packets/packet-record";
+import { AudioFileError, AudioFileStatus } from "../types";
 import { adtsFrame, FRAME_HEADER_BYTES, frameFormat, mpegFrame, sameStream } from "./frames";
 import type { FrameHeader, FrameParser } from "./frames";
 import { frameCounts, xingFrame } from "./xing";
@@ -14,7 +17,7 @@ export const StreamStatus = {
   UnsupportedFormat: tag("fmt?"),
   UnsupportedProperty: tag("pty?"),
   BadPropertySize: tag("!siz"),
-  NotOptimized: tag("optm"),
+  NotOptimized: AudioFileStatus.NotOptimized,
   InvalidPacketOffset: tag("pck?"),
   InvalidFile: tag("dta?"),
   ValueUnknown: tag("unk?"),
@@ -49,6 +52,9 @@ export const ID3_HEADER_BYTES = 10;
 const ID3 = { Name: "ID3", SizeAt: 6, FooterFlag: 0x10, FlagsAt: 5 } as const;
 const SYNCHSAFE_BASE = 128;
 const SIZE_BYTES = 4;
+const BRAND_AT = 4;
+/** Packets looked at to tell HE-AAC from AAC. */
+export const PROBE_PACKETS = 4;
 const LAYER_DIGIT_BASE = tag(".mp1");
 /** How far a hinted stream may start before its first frame. */
 const MAX_SYNC_BYTES = 65536;
@@ -59,11 +65,34 @@ const fail = (code: number): never => {
   throw new AudioFileError(code);
 };
 
-async function containerInfo(bytes: Uint8Array, container: Container): Promise<StreamInfo> {
-  const read = (offset: number, length: number) =>
+/** Reads what has arrived of a stream. */
+const arrived =
+  (bytes: Uint8Array): ReadBytes =>
+  (offset, length) =>
     offset + length > bytes.length
       ? Promise.reject(new NeedMore())
       : Promise.resolve(bytes.subarray(offset, offset + length));
+
+async function mp4Info(bytes: Uint8Array): Promise<StreamInfo> {
+  const track = await mp4Track(arrived(bytes), Infinity, bytes);
+  if (!track) return fail(StreamStatus.UnsupportedFormat);
+  const { type, formats, places, counts, cookie } = track,
+    { count, max, dataAt, dataSize } = places;
+  return {
+    type: tag(type),
+    format: formats.at(-1) ?? formats[0],
+    formats,
+    dataAt,
+    dataSize,
+    packetCount: count,
+    layout: { count, max, ...places.table() },
+    ...(counts ? { table: counts } : {}),
+    ...(cookie ? { cookie } : {}),
+  };
+}
+
+async function containerInfo(bytes: Uint8Array, container: Container): Promise<StreamInfo> {
+  const read = arrived(bytes);
   const { format, dataAt, dataSize, cookie, table } = await scanChunks(read, Infinity, container);
   if (dataAt === undefined) return fail(StreamStatus.InvalidFile);
   if (!format) return fail(StreamStatus.NotOptimized);
@@ -119,17 +148,38 @@ export function findFrame(
   return undefined;
 }
 
-function frameInfo(
+/** What the AAC packets that have arrived can be decoded to. */
+async function adtsFormats(bytes: Uint8Array, start: number, { rate, channels }: FrameHeader) {
+  const packets: Uint8Array[] = [];
+  for (let at = start; packets.length < PROBE_PACKETS;) {
+    const frame = adtsFrame(bytes, at);
+    if (!frame || at + frame.bytes > bytes.length) break;
+    packets.push(bytes.subarray(at + frame.headerBytes, at + frame.bytes));
+    at += frame.bytes;
+  }
+  const replicated = await replicatesBands(rate, channels, packets);
+  return aacFormats({
+    rate,
+    channels,
+    short: false,
+    replicatedRate: replicated ? rate + rate : undefined,
+  });
+}
+
+async function frameInfo(
   bytes: Uint8Array,
   start: number,
   parser: FrameParser,
   limit: number,
-): StreamInfo | null {
+): Promise<StreamInfo | null> {
   const found = findFrame(bytes, start, parser, limit);
   if (!found) return found === null ? null : fail(StreamStatus.UnsupportedType);
   const { at, frame } = found,
     format = frameFormat(frame);
-  if (parser === adtsFrame) return { type: HINTS.adts, format, dataAt: at, parser };
+  if (parser === adtsFrame) {
+    const formats = await adtsFormats(bytes, at, frame);
+    return { type: HINTS.adts, format, formats, dataAt: at, parser };
+  }
   const counts = xingFrame(bytes, at, frame),
     type = HINTS.layers[frame.formatId - LAYER_DIGIT_BASE] ?? 0;
   const whole = (counts?.frames ?? 0) * frame.frames,
@@ -151,9 +201,9 @@ function frameInfo(
 export async function streamInfo(bytes: Uint8Array, hint: number): Promise<StreamInfo | null> {
   if (bytes.length < HEADER_BYTES) return null;
   const container = containerOf(bytes);
-  if (container)
+  if (container || fourText(bytes, BRAND_AT) === "ftyp")
     try {
-      return await containerInfo(bytes, container);
+      return await (container ? containerInfo(bytes, container) : mp4Info(bytes));
     } catch (error) {
       if (error instanceof NeedMore) return null;
       throw error;

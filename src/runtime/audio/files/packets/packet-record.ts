@@ -3,7 +3,7 @@ import { AAC, HE_AAC } from "../../codecs/mpeg-decoder";
 import { formatList, tag, u32 } from "../audio-file-format";
 import type { StreamFormat } from "../audio-file-format";
 import { fileProperties } from "../audio-file-packets";
-import type { FrameCounts, ReadBytes } from "../audio-file-packets";
+import type { FrameCounts, PacketLayout, ReadBytes } from "../audio-file-packets";
 import type { AudioFileRecord } from "../types";
 
 const FRAMES = 1024;
@@ -39,7 +39,7 @@ export class PacketPlaces {
     const last = this.count - 1;
     return (this.#starts[last] ?? 0) + this.dataSize - (this.#offsets[last] ?? 0);
   }
-  table(): Pick<AudioFileRecord, "offsets" | "starts"> {
+  table(): Pick<PacketLayout, "offsets" | "starts"> {
     const offsets = Float64Array.from(this.#offsets);
     return this.#contiguous ? { offsets } : { offsets, starts: Float64Array.from(this.#starts) };
   }

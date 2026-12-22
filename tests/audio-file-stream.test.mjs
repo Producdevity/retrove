@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {audioFileStreams} from '../src/runtime/audio/files/stream/imports.ts';
 import {inspectAudioFile,tag} from '../src/runtime/audio/files/audio-file.ts';
 import {read32,write32} from '../src/runtime/memory/guest-memory.ts';
+import {fixture,packetsOf} from './audio-signal.mjs';
 
 const ascii=s=>[...s].map(c=>c.charCodeAt(0));
 const be32=n=>[n>>>24,n>>>16&255,n>>>8&255,n&255], be16=n=>[n>>8&255,n&255];
@@ -172,4 +173,38 @@ test('unknown data, sizes and properties are refused, and a listener may close t
   const c=open(0,(id,stream,handle)=>{if(id===tag('redy')) stream.call('Close',handle);});
   assert.equal(await c.parse(wav(ramp(8))),0); assert.equal(c.packets.length,0);
   assert.equal(await c.parse([1]),-50); assert.equal(c.live.size,0);
+});
+
+/** The format, rate and packet frames of each entry in a stream's format list. */
+const formatList=s=>{const v=new DataView(s.get('flst',256).buffer);return Array.from({length:v.byteLength/44},(_,i)=>[v.getUint32(i*44+8,true),v.getFloat64(i*44,true),v.getUint32(i*44+20,true)]);};
+const plain=packets=>packets.map(packet=>[...packet]);
+
+for(const chunk of [61,4096])
+  test(`compressed streams in chunks of ${chunk} bytes announce what a decoder needs`,async()=>{
+    const mp3=open(tag('MPG3'));await mp3.feed(await fixture('stereo.mp3'),chunk);
+    assert.deepEqual(mp3.packets,plain(await packetsOf('stereo.mp3')));assert.ok(mp3.properties.includes(tag('pnfo')));
+    const counts=new DataView(mp3.get('pnfo').buffer);assert.deepEqual([Number(counts.getBigInt64(0,true)),counts.getInt32(8,true),counts.getInt32(12,true)],[40000,1105,367]);
+    const he=open(tag('adts'));await he.feed(await fixture('he.aac'),chunk);
+    assert.deepEqual(he.packets,plain(await packetsOf('he.aac')));
+    assert.deepEqual(formatList(he),[[tag('aach'),44100,2048],[tag('aac '),22050,1024]]);
+  });
+
+/** The fixture with its movie box before or after the samples. */
+async function movie(first){
+  const bytes=await fixture('stereo.m4a'),v=new DataView(bytes.buffer),boxes=[];
+  for(let at=0;at<bytes.length;at+=v.getUint32(at))boxes.push(bytes.slice(at,at+v.getUint32(at)));
+  const name=box=>String.fromCharCode(...box.subarray(4,8)),moov=boxes.find(box=>name(box)==='moov'),others=boxes.filter(box=>box!==moov);
+  const order=first?[others[0],moov,...others.slice(1)]:[...others,moov],start=list=>{let at=0;for(const box of list){if(name(box)==='mdat')return at;at+=box.length;}};
+  const moved=start(order)-start(boxes),table=new DataView(moov.buffer),at=Buffer.from(moov).indexOf('stco');
+  for(let i=0;i<table.getUint32(at+8);i++)table.setUint32(at+12+i*4,table.getUint32(at+12+i*4)+moved);
+  return Uint8Array.from(order.flatMap(box=>[...box]));
+}
+test('an MPEG-4 file is a stream when its movie box comes first',async()=>{
+  const bytes=await movie(true),file=await inspectAudioFile(async(at,n)=>bytes.subarray(at,at+n),bytes.length);
+  for(const chunk of [97,1000,bytes.length]){
+    const s=open(tag('m4af'));await s.feed(bytes,chunk);
+    assert.equal(s.packets.length,file.count);assert.deepEqual(s.packets.flat(),[...await file.read(file.dataAt,file.dataSize)]);
+    assert.deepEqual([s.wide('pcnt'),s.wide('doff')],[file.count,file.dataAt]);assert.equal(s.get('mgic')[0],3);assert.equal(s.live.size,0);
+  }
+  const late=open();assert.equal(await late.parse(await movie(false)),tag('optm'));
 });

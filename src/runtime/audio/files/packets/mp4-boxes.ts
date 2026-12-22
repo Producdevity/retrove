@@ -61,12 +61,17 @@ export function boxAt(bytes: Uint8Array, ...path: readonly string[]): Uint8Array
   return body;
 }
 
-/** The movie box of a file, which may lie before or after the samples. */
+/**
+ * The movie box of a file, which may lie before or after the samples. In a stream, which has an
+ * infinite `size`, it has to come first.
+ */
 export async function movieBox(read: ReadBytes, size: number): Promise<Uint8Array> {
   for (let at = 0, boxes = 0; at < size && boxes < MAX_BOXES; boxes++) {
     const head = await read(at, Math.min(WIDE_HEADER_BYTES, size - at)),
       header = boxHeader(head, 0, size - at);
     if (!header) break;
+    if (header.name === "mdat" && size === Infinity)
+      throw new AudioFileError(AudioFileStatus.NotOptimized);
     if (header.name === "moov" && header.size <= MAX_MOVIE_BYTES)
       return read(at + header.headerBytes, header.size - header.headerBytes);
     at += header.size;
