@@ -102,6 +102,16 @@ export async function packetLayout(
   return { count, max: packetBytes };
 }
 
+/** The AudioFilePacketTableInfo of `table`. */
+export function tableInfo(table: PacketTable): Uint8Array {
+  const bytes = new Uint8Array(PNFO_BYTES),
+    view = bytesView(bytes);
+  view.setBigInt64(0, table.valid, true);
+  view.setInt32(PnfoAt.Priming, table.priming, true);
+  view.setInt32(PnfoAt.Remainder, table.remainder, true);
+  return bytes;
+}
+
 export function fileProperties(
   type: string,
   format: StreamFormat,
@@ -129,13 +139,6 @@ export function fileProperties(
     ).map(([name, value]) => [tag(name), value]),
   );
   if (cookie) props.set(tag("mgic"), cookie);
-  if (table) {
-    const bytes = new Uint8Array(PNFO_BYTES),
-      view = bytesView(bytes);
-    view.setBigInt64(0, table.valid, true);
-    view.setInt32(PnfoAt.Priming, table.priming, true);
-    view.setInt32(PnfoAt.Remainder, table.remainder, true);
-    props.set(tag("pnfo"), bytes);
-  }
+  if (table) props.set(tag("pnfo"), tableInfo(table));
   return props;
 }

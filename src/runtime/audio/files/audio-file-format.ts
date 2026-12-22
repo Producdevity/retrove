@@ -1,9 +1,18 @@
 import { AudioFileError } from "./types";
 
 const CODE_RANGE = 256;
-const ASBD_BYTES = 40;
+export const ASBD_BYTES = 40;
 const ASBD_FIELDS_AT = 8;
 const FIELD_BYTES = 4;
+const AsbdField = {
+  Format: 0,
+  Flags: 1,
+  PacketBytes: 2,
+  PacketFrames: 3,
+  FrameBytes: 4,
+  Channels: 5,
+  Bits: 6,
+} as const;
 const Caf = {
   Rate: 0,
   Format: 8,
@@ -60,6 +69,21 @@ export function streamDescription(format: StreamFormat): Uint8Array {
     format.bits,
   ].forEach((value, index) => view.setUint32(ASBD_FIELDS_AT + index * FIELD_BYTES, value, true));
   return bytes;
+}
+/** Reads an AudioStreamBasicDescription. */
+export function readDescription(bytes: Uint8Array): StreamFormat {
+  const view = bytesView(bytes),
+    word = (index: number) => view.getUint32(ASBD_FIELDS_AT + index * FIELD_BYTES, true);
+  return {
+    rate: view.getFloat64(0, true),
+    format: word(AsbdField.Format),
+    flags: word(AsbdField.Flags),
+    packetBytes: word(AsbdField.PacketBytes),
+    packetFrames: word(AsbdField.PacketFrames),
+    frameBytes: word(AsbdField.FrameBytes),
+    channels: word(AsbdField.Channels),
+    bits: word(AsbdField.Bits),
+  };
 }
 export function u32(value: number): Uint8Array {
   const bytes = new Uint8Array(FIELD_BYTES);

@@ -23,6 +23,9 @@ export const MAX_COMPRESSED_BYTES = 33_554_432;
 const SIGNED_PACKED = 12;
 const MPEG_SYNC = 0xff;
 const MPEG_SYNC_MASK = 0xe0;
+/** ADTS has the MPEG sync word with a zero layer. */
+const ADTS_SYNC = 0xf0;
+const ADTS_SYNC_MASK = 0xf6;
 const ID3_TAG = "ID3";
 const MP4_BRAND_AT = 4;
 const MP4_BRAND = "ftyp";
@@ -43,6 +46,7 @@ export function compressedFileType(head: Uint8Array): number | undefined {
   if (word(head, MP4_BRAND_AT, MP4_BRAND.length) === MP4_BRAND) return fourcc("m4af");
   if (word(head, 0, ID3_TAG.length) === ID3_TAG) return fourcc("MPG3");
   const [first = 0, second = 0] = head;
+  if (first === MPEG_SYNC && (second & ADTS_SYNC_MASK) === ADTS_SYNC) return fourcc("adts");
   if (first === MPEG_SYNC && (second & MPEG_SYNC_MASK) === MPEG_SYNC_MASK) return fourcc("MPG3");
   return undefined;
 }

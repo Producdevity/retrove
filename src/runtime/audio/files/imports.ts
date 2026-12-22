@@ -28,7 +28,18 @@ interface AudioFilesHost {
   writeWord(pointer: number, value: number): void;
   write(pointer: number, bytes: Uint8Array): void;
 }
-function signedOffset(low: number, high: number): number {
+/** The OSStatus of file work: 0 once it is done, or the error it failed with. */
+export async function fileStatus(work: Promise<void>): Promise<number> {
+  try {
+    await work;
+    return 0;
+  } catch (error) {
+    const status = audioStatus(error);
+    if (status === undefined) throw error;
+    return status;
+  }
+}
+export function signedOffset(low: number, high: number): number {
   return Number(BigInt.asIntN(OFFSET_BITS, BigInt(low) | (BigInt(high) << BigInt(WORD_BITS))));
 }
 async function openURL(host: AudioFilesHost, args: GuestArguments): Promise<number> {
@@ -175,7 +186,7 @@ export function audioFileReading(host: AudioFilesHost): {
         const file = host.lookup(args(0));
         if (!file) return AudioFileStatus.NotOpen;
         host.remove(args(0));
-        return file.close ? file.close().then(() => 0) : 0;
+        return file.close ? fileStatus(file.close()) : 0;
       },
     },
     close: async () => {
