@@ -23,7 +23,8 @@ function fixture() {
   >();
   const retain = vi.fn((value: number) => value);
   const called: number[] = [],
-    copied = new Set<number>();
+    copied = new Set<number>(),
+    running = { thread: 1 };
   const release = vi.fn((_value: number) => Promise.resolve());
   const host: OperationHost = {
     hostClass(name, parent) {
@@ -88,6 +89,7 @@ function fixture() {
       }
       throw new Error(`Missing ${self} ${selector}`);
     },
+    currentThread: () => running.thread,
     worker(_operation, task, exited) {
       jobs.push({ task, exited });
     },
@@ -115,10 +117,12 @@ function fixture() {
     host,
     operations,
     make,
+    classes,
     jobs,
     flush,
     types,
     destroyed,
+    running,
     waits,
     retain,
     release,
@@ -251,4 +255,24 @@ test("addOperationWithBlock: and addOperations:waitUntilFinished: queue block op
   x.host.method("NSObject", false, "copy", (self) => self);
   await x.host.send(queue, "setName:", [name]);
   expect(await x.host.send(queue, "name")).toBe(name);
+});
+
+test("currentQueue is the main queue on the main thread and the starting queue in a worker", async () => {
+  const x = fixture(),
+    queue = x.make("NSOperationQueue"),
+    queueClass = x.classes.get("NSOperationQueue") ?? 0;
+  expect(await x.host.send(queueClass, "currentQueue")).toBe(
+    await x.host.send(queueClass, "mainQueue"),
+  );
+  const seen: HostResult[] = [];
+  const operation = x.make("NSOperation");
+  x.host.method("NSOperation", false, "main", async () => {
+    seen.push(await x.host.send(queueClass, "currentQueue"));
+  });
+  await x.host.send(queue, "init");
+  await x.host.send(queue, "addOperation:", [operation]);
+  x.running.thread = 2;
+  await x.flush();
+  expect(seen).toEqual([queue]);
+  expect(await x.host.send(queueClass, "currentQueue")).toBe(0);
 });

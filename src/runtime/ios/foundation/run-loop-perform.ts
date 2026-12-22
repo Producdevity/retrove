@@ -1,6 +1,6 @@
 import { readString } from "../../memory/guest-memory";
 import { doubleFromBits } from "../abi/scalars";
-import type { GuestArguments, HostResult } from "../objc/host";
+import type { GuestArguments, HostMethod, HostResult } from "../objc/host";
 import type { QueuedCall, RunLoopHost, SelectorCall } from "./run-loop-host";
 import { ThreadDeliveries } from "./thread-delivery";
 
@@ -57,18 +57,18 @@ export class SelectorQueue {
     return wait ? { wait: () => (call.done ? 0 : undefined) } : undefined;
   }
 
-  private async cancelDelayed(
+  private async sameCall(call: SelectorCall, selector: number, arg: number): Promise<boolean> {
+    if (call.name !== readString(this.host.cpu, selector)) return false;
+    if (call.arg === arg) return true;
+    return !!call.arg && !!arg && !!(await this.host.send(call.arg, "isEqual:", [arg]));
+  }
+
+  private async cancelCalls(
     target: number,
-    matches: (call: SelectorCall) => Promise<boolean> | boolean,
+    matches: (call: SelectorCall) => Promise<boolean> | boolean | undefined,
   ): Promise<void> {
     for (const call of this.calls.slice()) {
-      if (
-        !isSelectorCall(call) ||
-        !call.delayed ||
-        call.target !== target ||
-        !(await matches(call))
-      )
-        continue;
+      if (!isSelectorCall(call) || call.target !== target || !(await matches(call))) continue;
       this.calls.splice(this.calls.indexOf(call), 1);
       await this.host.release(call.target);
       await this.host.release(call.arg);
@@ -110,32 +110,52 @@ export class SelectorQueue {
           (self, a) => this.performOnThread(self, a),
         );
     }
-    host.method("NSRunLoop", false, "performSelector:target:argument:order:modes:", (_, a) => {
+    this.installOrdered();
+    this.installCancelling();
+  }
+
+  private installOrdered(): void {
+    const { host } = this,
+      loopMethod = (selector: string, run: HostMethod) =>
+        host.method("NSRunLoop", false, selector, run);
+    loopMethod("performSelector:target:argument:order:modes:", (self, a) => {
       this.calls.push({
         target: host.retain(a(Ordered.Target)),
         name: readString(host.cpu, a(Ordered.Selector)),
         arg: host.retain(a(Ordered.Argument)),
         at: 0,
+        ordered: true,
+        loop: self,
       });
     });
+    loopMethod("cancelPerformSelector:target:argument:", (self, a) =>
+      this.cancelCalls(
+        a(Ordered.Target),
+        (call) =>
+          call.ordered &&
+          call.loop === self &&
+          this.sameCall(call, a(Ordered.Selector), a(Ordered.Argument)),
+      ),
+    );
+    loopMethod("cancelPerformSelectorsWithTarget:", (self, a) =>
+      this.cancelCalls(a(Cancel.Target), (call) => call.ordered && call.loop === self),
+    );
+  }
+
+  private installCancelling(): void {
+    const { host } = this;
     host.method("NSObject", true, "cancelPreviousPerformRequestsWithTarget:", (_, a) =>
-      this.cancelDelayed(a(Cancel.Target), () => true),
+      this.cancelCalls(a(Cancel.Target), (call) => call.delayed),
     );
     host.method(
       "NSObject",
       true,
       "cancelPreviousPerformRequestsWithTarget:selector:object:",
-      (_, a) => {
-        const name = readString(host.cpu, a(Cancel.Selector)),
-          arg = a(Cancel.Object);
-        return this.cancelDelayed(
+      (_, a) =>
+        this.cancelCalls(
           a(Cancel.Target),
-          async (call) =>
-            call.name === name &&
-            (call.arg === arg ||
-              (!!call.arg && !!arg && !!(await host.send(call.arg, "isEqual:", [arg])))),
-        );
-      },
+          (call) => call.delayed && this.sameCall(call, a(Cancel.Selector), a(Cancel.Object)),
+        ),
     );
   }
 
@@ -147,6 +167,7 @@ export class SelectorQueue {
       arg: host.retain(a(Delay.Object)),
       at: performance.now() + MS_PER_SECOND * doubleFromBits(a(Delay.DelayLow), a(Delay.DelayHigh)),
       delayed: true,
+      loop: host.runLoop(),
     });
   }
 
@@ -176,10 +197,20 @@ export class SelectorQueue {
     return this.deliveries.pending(id, mode);
   }
 
-  async pumpDue(now: number): Promise<void> {
+  private madeOn(call: QueuedCall, loop: number): boolean {
+    const own = isSelectorCall(call) ? call.loop : undefined;
+    return (own ?? this.host.runLoop(MAIN_THREAD)) === loop;
+  }
+
+  /** The performance.now() time the next call of `loop` is due; Infinity without one. */
+  nextDue(loop: number): number {
+    return Math.min(...this.calls.filter((call) => this.madeOn(call, loop)).map(({ at }) => at));
+  }
+
+  async pumpDue(now: number, loop: number): Promise<void> {
     const { host } = this;
     for (const call of this.calls.slice()) {
-      if (call.at > now) continue;
+      if (call.at > now || !this.madeOn(call, loop)) continue;
       this.calls.splice(this.calls.indexOf(call), 1);
       if (!isSelectorCall(call)) {
         await call.run();

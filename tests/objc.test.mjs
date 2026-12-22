@@ -334,7 +334,9 @@ test('a port run loop yields until its deadline and exposes the current mode whi
   assert.equal(blocked.wait(), undefined);
   assert.equal(readString(x.cpu, await x.send(await x.send(loop,'currentMode'),'UTF8String')), 'GameMode');
   vi.setSystemTime(2000);
-  assert.equal(blocked.wait(), 1);
+  assert.equal(blocked.again, true);
+  assert.equal(blocked.wait(), loop);
+  assert.equal(await x.send(loop, 'runMode:beforeDate:', mode, date), 1);
   assert.equal(await x.send(loop, 'currentMode'), 0);
 });
 

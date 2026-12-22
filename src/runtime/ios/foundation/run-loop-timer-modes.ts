@@ -7,7 +7,7 @@ const MS_PER_SECOND = 1000;
 export interface TimerSchedule {
   readonly commonModes: RunLoopModes;
   timerDue(timer: number): number | undefined;
-  scheduledTimers(): number[];
+  scheduledTimers(loop: number): number[];
   addTimer(loop: number, timer: number, mode: number): Promise<void>;
   removeTimer(timer: number): Promise<void>;
   text(pointer: number): string;
@@ -48,7 +48,7 @@ export class RunLoopTimerModes {
   nextFireDate(loop: number, mode: string): number {
     const names = this.host.commonModes.expand(loop, mode);
     const due = this.host
-      .scheduledTimers()
+      .scheduledTimers(loop)
       .filter((timer) => names.some((name) => this.in(loop, timer, name)))
       .flatMap((timer) => this.host.timerDue(timer) ?? []);
     if (!due.length) return 0;

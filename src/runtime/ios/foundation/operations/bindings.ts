@@ -89,6 +89,7 @@ function installOperationMethods(host: OperationHost, operations: Operations): v
 function installQueueMethods(host: OperationHost, queues: OperationQueues): void {
   const queue = OperationClass.Queue;
   host.method(queue, true, "mainQueue", () => queues.main());
+  host.method(queue, true, "currentQueue", () => queues.current());
   host.method(queue, false, "init", (self) => {
     queues.get(self);
     return self;

@@ -5,8 +5,18 @@ import { findAll } from "./string-search";
 import { textRange } from "./string-queries";
 import { Argument, type CoreFoundationFunction, type CoreFoundationHost } from "./types";
 
+/** By CFStringNormalizationForm. */
+const NORMALIZATION_FORMS = ["NFD", "NFKD", "NFC", "NFKC"] as const;
 type Arguments = (index: number) => number;
 
+/** `value` cut to `length`, or filled up to it from the filler's character at `from`. */
+function padded(value: string, filler: string, length: number, from: number): string {
+  if (length <= value.length || !filler) return value.slice(0, length);
+  let extra = "";
+  for (let i = 0; value.length + extra.length < length; i++)
+    extra += filler.charAt((from + i) % filler.length);
+  return value + extra;
+}
 /** The mutable-string operations that rewrite a string from its text. */
 export function stringEdits(host: CoreFoundationHost): Record<string, CoreFoundationFunction> {
   const { text, makeString } = host;
@@ -24,16 +34,6 @@ export function stringEdits(host: CoreFoundationHost): Record<string, CoreFounda
       const result = await host.send(a(0), selector);
       if (typeof result === "number") set(a(0), text(result));
     };
-  const pad: CoreFoundationFunction = (a) => {
-    const value = text(a(0)),
-      filler = a(1) ? text(a(1)) : "",
-      length = a(Argument.Third);
-    if (length <= value.length || !filler) return set(a(0), value.slice(0, length));
-    let extra = "";
-    for (let i = 0; value.length + extra.length < length; i++)
-      extra += filler.charAt((a(Argument.Fourth) + i) % filler.length);
-    set(a(0), value + extra);
-  };
   const trim: CoreFoundationFunction = (a) => {
     const part = text(a(1));
     let value = text(a(0));
@@ -65,12 +65,17 @@ export function stringEdits(host: CoreFoundationHost): Record<string, CoreFounda
       set(a(0), value.slice(0, a(1)) + text(a(Argument.Third)) + value.slice(a(1)));
     },
     _CFStringDelete: (a) => splice(a, ""),
-    _CFStringPad: pad,
+    _CFStringPad: (a) =>
+      set(a(0), padded(text(a(0)), a(1) ? text(a(1)) : "", a(Argument.Third), a(Argument.Fourth))),
     _CFStringTrim: trim,
     _CFStringFindAndReplace: replaceFound,
     _CFStringLowercase: convert("lowercaseString"),
     _CFStringUppercase: convert("uppercaseString"),
     _CFStringCapitalize: convert("capitalizedString"),
+    _CFStringNormalize: (a) => {
+      const form = NORMALIZATION_FORMS[a(1)];
+      if (form) set(a(0), text(a(0)).normalize(form));
+    },
     _CFStringAppendCString: (a) => {
       const value = decodeText(readCStringBytes(host.cpu, a(1)), nsEncodingFor(a(Argument.Third)));
       if (value !== null) set(a(0), text(a(0)) + value);

@@ -11,9 +11,16 @@ export interface RunLoop {
   pending(): number;
   /** The performance.now() time a scheduled timer fires, or undefined when it is not scheduled. */
   timerDue(pointer: number): number | undefined;
-  scheduledTimers(): number[];
+  scheduledTimers(loop: number): number[];
+  /** One pass over the main run loop: its timers, delayed performs and view animations. */
   pump(): Promise<void>;
+  /** Fires the due timers and delayed performs of another thread's run loop. */
+  pumpLoop(loop: number): Promise<void>;
+  /** The performance.now() time `loop` next has a timer or perform; Infinity without one. */
+  nextDue(loop: number): number;
 }
+
+const MAIN_THREAD = 1;
 
 export function foundationRunLoop(host: RunLoopHost): RunLoop {
   const timers = new RunLoopTimers(host);
@@ -30,13 +37,20 @@ export function foundationRunLoop(host: RunLoopHost): RunLoop {
       const timer = timers.scheduled.get(pointer);
       return timer?.valid ? timer.at : undefined;
     },
-    scheduledTimers: () => [...timers.scheduled.keys()],
+    scheduledTimers: (loop) => timers.scheduledOn(loop),
     pending: () => timers.scheduled.size + selectors.calls.length + animations.pending,
     async pump() {
-      const now = performance.now();
-      await selectors.pumpDue(now);
+      const now = performance.now(),
+        loop = host.runLoop(MAIN_THREAD);
+      await selectors.pumpDue(now, loop);
       await animations.pumpDue(now);
-      await timers.fireDue(now);
+      await timers.fireDue(now, loop);
     },
+    async pumpLoop(loop) {
+      const now = performance.now();
+      await selectors.pumpDue(now, loop);
+      await timers.fireDue(now, loop);
+    },
+    nextDue: (loop) => Math.min(selectors.nextDue(loop), timers.nextDue(loop)),
   };
 }

@@ -1,3 +1,4 @@
+import type { RunLoopTurns } from "./run-loop-turns";
 import type { TouchUIKit } from "../uikit/touch/touch";
 import type { CoreFoundation } from "../foundation/corefoundation";
 import type { foundation } from "../foundation/foundation";
@@ -21,6 +22,7 @@ export interface LateBindings {
   files?: FileObjects;
   scheduler?: FoundationRunLoop;
   runLoopSources?: RunLoopSources;
+  runLoopTurns?: RunLoopTurns;
   coreFoundation?: CoreFoundation;
   dispatch?: DispatchService;
   movies?: MoviePlayers;
@@ -37,6 +39,8 @@ export interface LateServices {
   readonly nibs: () => NibLoader;
   readonly files: () => FileObjects;
   readonly scheduler: () => FoundationRunLoop;
+  readonly runLoopSources: () => RunLoopSources;
+  readonly runLoopTurns: () => RunLoopTurns;
   readonly dispatch: () => DispatchService;
   readonly movies: () => MoviePlayers;
   readonly graphics: () => GlInvoke;
@@ -50,6 +54,8 @@ export function lateServices(): LateServices {
     nibs: () => initialized(bindings.nibs, "nibs"),
     files: () => initialized(bindings.files, "fileObjects"),
     scheduler: () => initialized(bindings.scheduler, "scheduler"),
+    runLoopSources: () => initialized(bindings.runLoopSources, "runLoopSources"),
+    runLoopTurns: () => initialized(bindings.runLoopTurns, "runLoopTurns"),
     dispatch: () => initialized(bindings.dispatch, "dispatchService"),
     movies: () => initialized(bindings.movies, "movies"),
     graphics: () => initialized(bindings.graphics, "graphicsCalls"),

@@ -20,6 +20,8 @@ export interface OperationHost extends FoundationHost {
   };
   array(items: number[]): number;
   items(pointer: number): number[];
+  /** The thread running now; 1 is the main one. */
+  currentThread(): number;
   worker(operation: number, task: () => Promise<void>, exited: () => Promise<void>): void;
   waitMethod(
     className: string,

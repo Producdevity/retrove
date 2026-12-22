@@ -3,7 +3,7 @@ import { installRequestHeaders } from "../http-headers";
 import { installOperations } from "../operations/bindings";
 import { RequestProperties } from "../url-protocol/request-properties";
 import { installRequestOptions, type RequestPart } from "../url-request";
-import { BLOCK_INVOKE_OFFSET } from "./constants";
+import { BLOCK_INVOKE_OFFSET, MAIN_THREAD_ID } from "./constants";
 import type { FoundationContext } from "./types";
 
 const REQUEST = "NSURLRequest";
@@ -55,6 +55,7 @@ export function installOperationService(ctx: FoundationContext) {
     returnType: ctx.returnType,
     selector: (pointer) => readString(cpu, pointer),
     waitMethod: (cls, name, handler) => method(cls, false, name, handler),
+    currentThread: () => threads?.funcs._pthread_self() ?? MAIN_THREAD_ID,
     worker: (operation, task, exited) => {
       if (!hostGate || !threads) throw new Error("Operation workers are unavailable");
       gate ??= hostGate(

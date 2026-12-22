@@ -1,3 +1,4 @@
+import { installFormatters } from "./formatters";
 import { Argument } from "../objc/host";
 import type { GuestArguments } from "../objc/host";
 import type { FoundationContext } from "./host/types";
@@ -101,7 +102,7 @@ class ByteCountFormatters {
   }
   install(): void {
     const { method } = this.ctx;
-    this.ctx.hostClass("NSFormatter", "NSObject");
+    installFormatters(this.ctx);
     this.ctx.hostClass(CLASS, "NSFormatter");
     method(CLASS, false, "init", (self) => {
       this.of(self);

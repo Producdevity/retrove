@@ -29,21 +29,30 @@ export interface MainLoopParts {
   readonly displays: DisplayLinks;
   readonly runLoop: RunLoopServices;
 }
+/** UIKit's part in the runs a game makes of the main run loop itself. */
+export interface NestedUI {
+  /** Whether UIApplicationMain has started, which gives the main run loop its sources. */
+  readonly started: () => boolean;
+  /** Whether a display refresh has passed since the last pump. */
+  readonly ready: () => boolean;
+  /** Pumps timers, events and drawing at most twice per refresh; true when it did. */
+  readonly pump: () => Promise<boolean>;
+}
 /**
  * Games that run their own loop with CFRunLoopRunInMode still get timers, delayed performs,
  * touches and UIKit drawing on the main thread: all are sources in the default and common modes.
  */
-export function nestedUIPump(core: ObjcCore, application: Application): () => Promise<void> {
+export function nestedUIPump(core: ObjcCore, application: Application): NestedUI {
   let nestedUIAt = -Infinity,
     nestedUIBusy = false;
-  return async () => {
+  const pump = async (): Promise<boolean> => {
     const now = performance.now();
     if (
       nestedUIBusy ||
       !application.lifecycle.active ||
       now - nestedUIAt < DISPLAY_INTERVAL_MS * NESTED_UI_REFRESHES
     )
-      return;
+      return false;
     nestedUIAt = now;
     nestedUIBusy = true;
     try {
@@ -53,6 +62,15 @@ export function nestedUIPump(core: ObjcCore, application: Application): () => Pr
     } finally {
       nestedUIBusy = false;
     }
+    return true;
+  };
+  return {
+    started: () => application.state.application !== 0,
+    ready: () =>
+      application.lifecycle.active &&
+      !nestedUIBusy &&
+      performance.now() - nestedUIAt >= DISPLAY_INTERVAL_MS,
+    pump,
   };
 }
 function hasEventSource({ core, frameworks, displays, runLoop }: MainLoopParts): boolean {

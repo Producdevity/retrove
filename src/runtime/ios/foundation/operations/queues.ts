@@ -1,6 +1,7 @@
 import { OperationClass, type OperationHost } from "./host";
 const DEFAULT_CONCURRENCY = -1;
 const WORKER_LIMIT = 4;
+const MAIN_THREAD = 1;
 interface Queue {
   readonly pending: number[];
   readonly active: Set<number>;
@@ -12,6 +13,8 @@ interface Queue {
 export class OperationQueues {
   private readonly queues = new Map<number, Queue>();
   private readonly queued = new Set<number>();
+  /** The queue whose operation each worker thread runs. */
+  private readonly running = new Map<number, number>();
   private pumping = false;
   private mainPointer = 0;
   constructor(
@@ -31,6 +34,20 @@ export class OperationQueues {
       });
     }
     return this.mainPointer;
+  }
+  /** The queue that started the running operation; on the main thread always the main queue. */
+  current(): number {
+    const thread = this.host.currentThread();
+    return thread === MAIN_THREAD ? this.main() : (this.running.get(thread) ?? 0);
+  }
+  private async start(queue: number, operation: number): Promise<void> {
+    const thread = this.host.currentThread();
+    this.running.set(thread, queue);
+    try {
+      await this.host.send(operation, "start");
+    } finally {
+      this.running.delete(thread);
+    }
   }
   get(self: number): Queue {
     let state = this.queues.get(self);
@@ -63,7 +80,7 @@ export class OperationQueues {
     if (this.pumping) return;
     this.pumping = true;
     try {
-      for (const state of this.queues.values()) {
+      for (const [queue, state] of this.queues) {
         for (const operation of [...state.active])
           if (await this.host.send(operation, "isFinished")) await this.finished(state, operation);
         const maximum = state.main
@@ -84,9 +101,7 @@ export class OperationQueues {
           } else
             this.host.worker(
               operation,
-              async () => {
-                await this.host.send(operation, "start");
-              },
+              () => this.start(queue, operation),
               async () => {
                 await this.pump(false);
               },

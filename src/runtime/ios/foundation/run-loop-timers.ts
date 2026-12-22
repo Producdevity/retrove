@@ -27,6 +27,8 @@ interface Timer {
   readonly interval: number;
   at: number;
   valid: boolean;
+  /** The run loop that fires the timer once it is scheduled. */
+  loop: number;
 }
 
 interface TimerOptions {
@@ -71,6 +73,7 @@ export class RunLoopTimers {
       interval,
       at: options.at ?? performance.now() + interval,
       valid: true,
+      loop: host.runLoop(),
     };
     this.timers.set(pointer, timer);
     if (options.schedule) this.scheduled.set(host.retain(pointer), timer);
@@ -82,11 +85,18 @@ export class RunLoopTimers {
     if (typeof bits !== "bigint") throw new Error("Invalid NSTimer fire date");
     return performance.now() + doubleFromBigInt(bits) * MS_PER_SECOND;
   }
+  scheduledOn(loop: number): number[] {
+    return [...this.scheduled].filter(([, timer]) => timer.loop === loop).map(([at]) => at);
+  }
+  /** The performance.now() time the next timer of `loop` fires; Infinity without one. */
+  nextDue(loop: number): number {
+    return Math.min(...this.scheduledOn(loop).map((at) => this.scheduled.get(at)?.at ?? Infinity));
+  }
   /** The earliest scheduled fire time, or the distant future when no timer is scheduled. */
-  private limitDate(): Promise<HostResult> {
+  private limitDate(loop: number): Promise<HostResult> {
     const { host } = this;
     const dates = host.names.get("NSDate") ?? 0;
-    const next = Math.min(...[...this.scheduled.values()].map(({ at }) => at));
+    const next = this.nextDue(loop);
     if (!Number.isFinite(next)) return host.send(dates, "distantFuture");
     const seconds = (next - performance.now()) / MS_PER_SECOND;
     return host.send(dates, "dateWithTimeIntervalSinceNow:", doubleWords(seconds));
@@ -124,9 +134,9 @@ export class RunLoopTimers {
     if (this.scheduled.delete(pointer)) await this.host.release(pointer);
   }
 
-  async fireDue(now: number): Promise<void> {
+  async fireDue(now: number, loop: number): Promise<void> {
     for (const [pointer, timer] of [...this.scheduled])
-      if (timer.valid && timer.at <= now) await this.fire(pointer);
+      if (timer.valid && timer.loop === loop && timer.at <= now) await this.fire(pointer);
   }
 
   private install(): void {
@@ -153,10 +163,12 @@ export class RunLoopTimers {
       this.timers.delete(self);
       destroy(self);
     });
-    method(RUN_LOOP_CLASS, false, "addTimer:forMode:", (_, a) => {
+    method(RUN_LOOP_CLASS, false, "addTimer:forMode:", (self, a) => {
       const pointer = a(0),
         timer = this.timers.get(pointer);
-      if (timer?.valid && !this.scheduled.has(pointer)) this.scheduled.set(retain(pointer), timer);
+      if (!timer?.valid || this.scheduled.has(pointer)) return;
+      timer.loop = self;
+      this.scheduled.set(retain(pointer), timer);
     });
   }
   private installVariants(): void {
@@ -206,7 +218,7 @@ export class RunLoopTimers {
         doubleWords(seconds),
       );
     });
-    method(RUN_LOOP_CLASS, false, "limitDateForMode:", () => this.limitDate());
+    method(RUN_LOOP_CLASS, false, "limitDateForMode:", (self) => this.limitDate(self));
     method(RUN_LOOP_CLASS, false, "getCFRunLoop", (self) => self);
   }
 }

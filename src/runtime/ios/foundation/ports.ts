@@ -1,3 +1,4 @@
+import { doubleFromBigInt } from "../abi/scalars";
 import { Argument, type FoundationHost, type HostResult } from "../objc/host";
 export const RunLoopMode = {
   Default: "kCFRunLoopDefaultMode",
@@ -7,21 +8,26 @@ const PORT_CLASS = "NSPort";
 const MACH_PORT_CLASS = "NSMachPort";
 const RUN_LOOP_CLASS = "NSRunLoop";
 const MILLISECONDS_PER_SECOND = 1000;
-const DOUBLE_BYTES = 8;
 export interface PortHost extends FoundationHost {
-  hasPendingSource?(loop: number, mode: string): boolean;
-  /** Whether a CFRunLoopSource keeps the loop alive in this mode. */
-  hasRunLoopSource?(loop: number, mode: string): boolean;
-  pollSources?(loop: number, mode: string): Promise<boolean>;
+  /** Whether something other than a port has work for the loop now. */
+  hasPendingSource(loop: number, mode: string): boolean;
+  /** Whether something other than a port keeps the loop alive in this mode. */
+  hasRunLoopSource(loop: number, mode: string): boolean;
+  /** Delivers what is ready; `resumed` when the loop has waited since the run began. */
+  pollSources(loop: number, mode: string, resumed: boolean): Promise<boolean>;
+  /** The mode another way of running the loop has it in. */
+  runningMode(loop: number): string | undefined;
   send(self: number, name: string, args?: number[]): Promise<HostResult>;
   waitMethod(
     className: string,
     name: string,
-    implementation: (
-      self: number,
-      args: (index: number) => number,
-    ) => Promise<number | { wait(): number | undefined }>,
+    implementation: (self: number, args: (index: number) => number) => Promise<HostResult>,
   ): void;
+}
+/** The Date.now() time an NSDate stands for; nil has passed. */
+export async function runDeadline(send: PortHost["send"], date: number): Promise<number> {
+  const value = date ? await send(date, "timeIntervalSince1970") : 0;
+  return typeof value === "bigint" ? doubleFromBigInt(value) * MILLISECONDS_PER_SECOND : 0;
 }
 interface Registration {
   readonly port: number;
@@ -31,6 +37,8 @@ export class PortRunLoops {
   private readonly ports = new Set<number>();
   private readonly registrations = new Map<number, Registration[]>();
   private readonly modes = new Map<number, string>();
+  /** The mode each parked run is to go on in. */
+  private readonly waiting = new Map<number, string>();
   constructor(private readonly host: PortHost) {}
   initialize(self: number): number {
     this.ports.add(self);
@@ -75,50 +83,45 @@ export class PortRunLoops {
     );
   }
   private hasSource(loop: number, mode: string): boolean {
-    return this.hasPort(loop, mode) || (this.host.hasRunLoopSource?.(loop, mode) ?? false);
+    return this.hasPort(loop, mode) || this.host.hasRunLoopSource(loop, mode);
   }
+  /** Handles one source or waits for the date; timers fire meanwhile without ending the run. */
   async run(
     loop: number,
     mode: number,
     date: number,
-  ): Promise<number | { wait(): number | undefined }> {
+  ): Promise<number | { again: true; wait(): number | undefined }> {
     const name = this.host.text(mode),
-      previous = this.modes.get(loop);
+      resumed = this.waiting.get(loop) === name;
+    if (resumed) {
+      this.waiting.delete(loop);
+      this.modes.delete(loop);
+    }
+    const previous = this.modes.get(loop);
     this.modes.set(loop, name);
     try {
-      if (await this.host.pollSources?.(loop, name)) return 1;
+      if (await this.host.pollSources(loop, name, resumed)) return 1;
     } finally {
       if (previous === undefined) this.modes.delete(loop);
       else this.modes.set(loop, previous);
     }
-    if (!this.hasSource(loop, name)) return 0;
-    const value = await this.host.send(date, "timeIntervalSince1970");
-    if (typeof value !== "bigint") throw new Error("Invalid run loop deadline.");
-    const scratch = new DataView(new ArrayBuffer(DOUBLE_BYTES));
-    scratch.setBigUint64(0, value, true);
-    const deadline = scratch.getFloat64(0, true) * MILLISECONDS_PER_SECOND;
-    if (!Number.isFinite(deadline)) throw new Error("Invalid run loop deadline.");
+    if (!this.hasSource(loop, name)) return Number(resumed);
+    const deadline = await runDeadline((...message) => this.host.send(...message), date);
     if (Date.now() >= deadline) return 1;
     this.modes.set(loop, name);
-    return {
-      wait: () => {
-        if (
-          Date.now() < deadline &&
-          this.hasSource(loop, name) &&
-          !this.host.hasPendingSource?.(loop, name)
-        )
-          return;
-        this.modes.delete(loop);
-        return 1;
-      },
-    };
+    this.waiting.set(loop, name);
+    const idle = () =>
+      Date.now() < deadline &&
+      this.hasSource(loop, name) &&
+      !this.host.hasPendingSource(loop, name);
+    return { again: true, wait: () => (idle() ? undefined : loop) };
   }
   destroy(self: number): void {
     this.ports.delete(self);
     this.host.destroy(self);
   }
   currentMode(loop: number): number {
-    const mode = this.modes.get(loop);
+    const mode = this.modes.get(loop) ?? this.host.runningMode(loop);
     return mode === undefined ? 0 : this.host.string(mode);
   }
 }

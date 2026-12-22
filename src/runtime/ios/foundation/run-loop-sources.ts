@@ -1,4 +1,5 @@
 import { WORD_BYTES, doubleFromBits } from "../abi/scalars";
+import type { HostResult } from "../objc/host";
 import { RunLoopMode } from "./ports";
 import { registrationKey as key } from "./run-loop-modes";
 import { RunLoopActivity } from "./run-loop-observers";
@@ -270,6 +271,23 @@ export class RunLoopSources {
     this.runs.set(thread, run);
     await observers.beforeWaiting(run.loop, run.mode);
     return { again: true, wait: () => (this.ready(run) ? resume : undefined) };
+  }
+  /** The mode of the loop's innermost CFRunLoopRunInMode, CFRunLoopRun or -[NSRunLoop run]. */
+  mode(loop: number): string | undefined {
+    return [...this.runs.values()].find((run) => run.loop === loop)?.mode;
+  }
+  /** -[NSRunLoop run] and runUntilDate: go on after CFRunLoopStop, until the date or without sources. */
+  async runUntil(thread: number, loop: number, deadline: number): Promise<HostResult> {
+    let result: WaitResult;
+    do
+      result = await this.run(thread, loop, () => ({
+        loop,
+        mode: RunLoopMode.Default,
+        deadline,
+        once: false,
+      }));
+    while (result === RunLoopResult.Stopped);
+    return typeof result === "number" ? undefined : result;
   }
   runInMode(thread: number, args: Arguments): Promise<WaitResult> {
     return this.run(thread, args(RunArgument.Mode), () => {
