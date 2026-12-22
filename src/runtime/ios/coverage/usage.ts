@@ -27,7 +27,7 @@ export interface ApiUsage {
 }
 
 /** Reads the file contents behind guest addresses. */
-function imageReader(image: MachOImage) {
+export function imageReader(image: MachOImage) {
   const data = view(image.bytes);
   const offset = (address: number): number => {
     for (const segment of image.segments) {
