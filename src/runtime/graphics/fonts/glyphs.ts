@@ -62,11 +62,22 @@ export function installedGlyphs(bytes: Uint8Array): Glyphs {
   };
   const forward = read(characterGlyphs),
     backward = read(glyphCharacters);
+  const count = fontMetrics(bytes)?.glyphCount;
   return {
     glyph: (character) => forward().get(character) ?? 0,
     character: (glyph) => backward().get(glyph),
-    has: (glyph) => glyph < (fontMetrics(bytes)?.glyphCount ?? 0),
+    // Without a glyph count, the cmap tells which glyphs there are.
+    has: (glyph) => (count === undefined ? backward().has(glyph) : glyph < count),
   };
+}
+
+/** Whether a font file maps any character to a glyph. */
+export function hasCharacters(bytes: Uint8Array): boolean {
+  try {
+    return characterGlyphs(bytes).size > 0;
+  } catch {
+    return false;
+  }
 }
 
 /** The text that makes canvas draw `glyphs`. */

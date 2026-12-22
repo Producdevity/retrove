@@ -67,6 +67,19 @@ function open(bytes: Uint8Array, tag: string): { data: DataView; at: number } | 
   }
 }
 
+/** What a font reports when the tables with its metrics are missing or cut short. */
+export const NO_METRICS: FontMetrics = {
+  unitsPerEm: 0,
+  ascent: 0,
+  descent: 0,
+  leading: 0,
+  capHeight: 0,
+  xHeight: 0,
+  box: [0, 0, 0, 0],
+  italicAngle: 0,
+  glyphCount: 0,
+};
+
 /** The vertical metrics, bounding box and glyph count of a TrueType font; undefined when unreadable. */
 export function fontMetrics(bytes: Uint8Array): FontMetrics | undefined {
   const head = open(bytes, "head"),
@@ -164,6 +177,7 @@ export function fontName(bytes: Uint8Array, kind: keyof typeof NAME_IDS): string
       const platform = data.getUint16(record + Name.Platform);
       const length = data.getUint16(record + Name.Length),
         from = strings + data.getUint16(record + Name.Offset);
+      if (from + length > data.byteLength) continue;
       const raw = new Uint8Array(data.buffer, data.byteOffset + from, length);
       if (platform === Name.Windows) return new TextDecoder("utf-16be").decode(raw);
       if (platform === Name.Macintosh) return new TextDecoder("macintosh").decode(raw);

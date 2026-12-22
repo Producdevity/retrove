@@ -22,9 +22,9 @@ export function fontManagerImports(platform: CoreTextPlatform): Imports {
     if (output) storeWords(memory, output, [await host.fontError(code, url)]);
     return 0;
   };
-  /** Names must be new; a font whose names are taken is registered already. */
+  /** False when the font is registered already; faces of one family share names and may all register. */
   const register = (font: InstalledFont): boolean => {
-    if (font.names.some((name) => installed.find(name))) return false;
+    if (installed.has(font)) return false;
     installed.register(font);
     return true;
   };

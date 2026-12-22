@@ -1,6 +1,7 @@
-import { fontNames } from "../../ios/uikit/font-names";
-import { fontMetrics } from "../core-graphics/font-metrics";
-import { installedFace, type Face } from "../core-text/faces";
+import { fontNames, type FontNames } from "../../ios/uikit/font-names";
+import { fontMetrics, NO_METRICS } from "../core-graphics/font-metrics";
+import { FontTrait, installedFace, type Face } from "../core-text/faces";
+import { hasCharacters } from "./glyphs";
 
 /** A font file the app declared, or registered while running. */
 export interface FontFile {
@@ -12,7 +13,7 @@ export interface InstalledFont extends FontFile {
   /** The family canvas text knows the font by. */
   readonly family: string;
   /** The names that find the font, in lower case. */
-  readonly names: readonly string[];
+  readonly names: FontNames;
   readonly unload: () => void;
 }
 /** Makes a font usable by canvas text under `family`; calling the result takes it away again. */
@@ -31,6 +32,8 @@ export const loadFace: LoadFace = async (family, bytes) => {
   fonts?.add(face);
   return () => void fonts?.delete(face);
 };
+
+const lowerCase = (names: readonly string[]) => names.map((name) => name.toLowerCase());
 
 /** The fonts of one app: those its Info.plist declares and those it registers. */
 export class InstalledFonts {
@@ -52,9 +55,28 @@ export class InstalledFonts {
   ready(): Promise<void> | undefined {
     return this.loaded ? undefined : (this.loading ??= this.loadDeclared());
   }
+  /** The font with this PostScript name, else this full name, else the regular face of this family. */
   find(name: string): InstalledFont | undefined {
     const wanted = name.toLowerCase();
-    return this.fonts.find((font) => font.names.includes(wanted));
+    const having = (kind: keyof FontNames) =>
+      this.fonts.filter((font) => font.names[kind].includes(wanted));
+    const family = having("family"),
+      styled = FontTrait.Bold | FontTrait.Italic;
+    return (
+      having("postScript")[0] ??
+      having("full")[0] ??
+      family.find((font) => !(font.face.traits & styled)) ??
+      family[0]
+    );
+  }
+  /** Whether this font is registered, which its PostScript name or its file tells. */
+  has(font: InstalledFont): boolean {
+    return this.fonts.some(
+      (known) =>
+        known === font ||
+        (font.path !== undefined && known.path === font.path) ||
+        known.names.postScript.some((name) => font.names.postScript.includes(name)),
+    );
   }
   at(path: string): InstalledFont | undefined {
     return this.fonts.find((font) => font.path === path);
@@ -67,22 +89,30 @@ export class InstalledFonts {
     const loading = this.ready();
     return loading ? loading.then(() => use(this.find(name))) : use(this.find(name));
   }
-  /** Loads a font for drawing without letting names find it; undefined when it is not a font. */
+  /**
+   * Loads a font for drawing without letting names find it; undefined when it is not a font. One
+   * without readable names or metrics is still good for drawing its glyphs.
+   */
   async open({ bytes, path }: FontFile): Promise<InstalledFont | undefined> {
     const family = `retrove-guest-font-${this.families}`;
     const metrics = fontMetrics(bytes);
-    if (!metrics) return undefined;
-    let names: string[];
+    if (!metrics && !hasCharacters(bytes)) return undefined;
+    const { postScript, full, family: families } = fontNames(bytes);
+    this.families++;
+    let unload: () => void;
     try {
-      names = fontNames(bytes);
+      unload = await this.load(family, bytes);
     } catch {
+      // The browser reads the glyphs, so what it refuses cannot be drawn.
       return undefined;
     }
-    this.families++;
-    const unload = await this.load(family, bytes);
     const font: InstalledFont = {
-      ...{ bytes, path, family, face: installedFace(family, bytes, metrics) },
-      names: names.map((name) => name.toLowerCase()),
+      ...{ bytes, path, family, face: installedFace(family, bytes, metrics ?? NO_METRICS) },
+      names: {
+        postScript: lowerCase(postScript),
+        full: lowerCase(full),
+        family: lowerCase(families),
+      },
       unload: () => {
         this.opened.delete(font);
         unload();

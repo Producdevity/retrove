@@ -1,10 +1,13 @@
-/** A TrueType file whose capital letters are glyphs 1 to 26, each `advance` units of 1000 wide. */
-export function fontFile({ family = 'Guest', style = 'Regular', advance = 700, bold = false } = {}) {
+/**
+ * A TrueType file whose capital letters are glyphs 1 to 26, each `advance` units of 1000 wide.
+ * `without` leaves a table out, and `damage` changes the bytes of tables.
+ */
+export function fontFile({ family = 'Guest', style = 'Regular', advance = 700, bold = false, italic = false, without, damage = {} } = {}) {
   const tables = new Map();
   const make = (tag, size, fill) => { const bytes = new Uint8Array(size); fill(new DataView(bytes.buffer), bytes); tables.set(tag, bytes); };
   const glyphs = 27, names = [[1, family], [2, style], [4, `${family} ${style}`], [6, `${family}-${style}`]];
   make('head', 54, d => {
-    d.setUint16(18, 1000); d.setUint16(44, bold ? 1 : 0);
+    d.setUint16(18, 1000); d.setUint16(44, (bold ? 1 : 0) | (italic ? 2 : 0));
     [-50, -200, 900, 800].forEach((value, i) => d.setInt16(36 + i * 2, value)); d.setInt16(50, 1);
   });
   make('hhea', 36, d => { d.setInt16(4, 800); d.setInt16(6, -200); d.setInt16(8, 100); d.setUint16(34, glyphs); });
@@ -26,6 +29,8 @@ export function fontFile({ family = 'Guest', style = 'Regular', advance = 700, b
       bytes.set(new TextEncoder().encode(value), strings + at); at += value.length;
     });
   });
+  tables.delete(without);
+  for (const [tag, change] of Object.entries(damage)) change(tables.get(tag));
   let offset = 12 + tables.size * 16;
   const out = new Uint8Array(offset + [...tables.values()].reduce((sum, bytes) => sum + bytes.length, 0)), data = new DataView(out.buffer);
   data.setUint16(4, tables.size);

@@ -41,8 +41,8 @@ export function faceAdvances(
   glyphs: readonly number[],
   measure: TextMeasurer,
 ): number[] | undefined {
-  if (face.bytes)
-    return glyphAdvances(face.bytes, glyphs)?.map((advance) => advance / face.unitsPerEm);
+  const advances = face.bytes && glyphAdvances(face.bytes, glyphs);
+  if (advances) return advances.map((advance) => advance / face.unitsPerEm);
   if (glyphs.some((glyph) => glyph && !face.glyphs.has(glyph))) return undefined;
   const css = face.css(MEASURE_SIZE);
   return glyphs.map((glyph) => measure.width(css, glyphText(face.glyphs, [glyph])) / MEASURE_SIZE);

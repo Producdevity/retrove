@@ -1,4 +1,4 @@
-import {test} from 'vite-plus/test';
+import {test,vi} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {coreTextFixture,double,float} from './core-text-fixture.mjs';
 import {fontFile} from './font-file.mjs';
@@ -105,4 +105,47 @@ test('contexts draw glyphs at positions, with advances and from the text positio
  assert.deepEqual(await drawn('CGContextShowGlyphs',glyphs,2),[['at',9,12],['AB',0,0]]);assert.deepEqual(position(),[29,12]);
  x.drawn.length=0;await x.call('CTFontDrawGlyphs',await x.makeFont('Helvetica',10),x.at([65]),pairs,1,context);
  assert.deepEqual(x.drawn.filter(([a])=>a!=='matrix').map(entry=>entry.slice(0,3)),[['at',29,12],['A',3,-4]]);
+});
+
+const FACES=[['Bold',{style:'Bold',bold:true,advance:800}],['Regular',{}],['Italic',{style:'Italic',italic:true,advance:600}]];
+test('the faces of one family register side by side and are found by the name that is meant',async t=>{
+ const files=new Map(FACES.map(([name,options])=>[`/${name}.ttf`,fontFile(options)])),x=await coreTextFixture(t,{files}),error=x.at();
+ const register=async name=>x.call('CTFontManagerRegisterFontsForURL',await url(x,`/${name}.ttf`),1,error);
+ const found=async name=>x.text(await x.send(await x.send(x.cls('UIFont'),'fontWithName:size:',await x.str(name),...x.F(10)),'fontName'));
+ for(const [name] of FACES)assert.equal(await register(name),1);
+ for(const [name] of FACES){assert.equal(await found(`Guest-${name}`),`Guest-${name}`);assert.equal(await found(`guest ${name}`),`Guest-${name}`);}
+ assert.equal(await found('Guest'),'Guest-Regular');
+ assert.deepEqual((await x.texts(await x.send(x.cls('UIFont'),'fontNamesForFamilyName:',await x.str('Guest')))).sort(),['Guest-Bold','Guest-Italic','Guest-Regular']);
+ assert.equal(await register('Bold'),0);assert.equal(await x.send(x.read(error),'code'),105);
+ assert.equal(await x.call('CTFontManagerRegisterGraphicsFont',await graphicsFont(x),error),0);
+ assert.equal(await x.call('CTFontManagerRegisterGraphicsFont',await graphicsFont(x,fontFile({style:'Light'})),error),1);
+});
+
+test('a PostScript name wins over the same text as the full or family name of another font',async t=>{
+ const files=new Map([['/family.ttf',fontFile({family:'Alpha-Regular',style:'Regular'})],['/exact.ttf',fontFile({family:'Alpha'})]]),x=await coreTextFixture(t,{files});
+ for(const path of files.keys())assert.equal(await x.call('CTFontManagerRegisterFontsForURL',await url(x,path),1,0),1);
+ assert.equal(await x.text(x.call('CTFontCopyPostScriptName',await x.makeFont('Alpha-Regular',10))),'Alpha-Regular');
+});
+
+test('fonts without readable names or metrics still draw their glyphs',async t=>{
+ const x=await coreTextFixture(t),context=await x.context(),glyphs=x.at([1|2<<16]),out=x.at();
+ const drawn=async font=>{x.drawn.length=0;x.call('CGContextSetFont',context,font);x.call('CGContextSetFontSize',context,x.F(20));await x.call('CGContextShowGlyphsAtPoint',context,x.F(1),x.F(2),glyphs,2);return x.drawn.filter(([a])=>a!=='matrix').map(([a])=>a);};
+ const unnamed=await graphicsFont(x,fontFile({damage:{name:bytes=>bytes.fill(0xff,16)}}));
+ assert.ok(unnamed);assert.deepEqual(await drawn(unnamed),['at','AB']);assert.equal(x.call('CGFontGetAscent',unnamed),800);
+ assert.equal(await x.call('CTFontManagerRegisterGraphicsFont',unnamed,0),1);
+ for(const without of ['head','hhea','maxp']){
+  const font=await graphicsFont(x,fontFile({without}));
+  assert.ok(font,without);assert.deepEqual(await drawn(font),['at','AB']);assert.equal(x.call('CGFontGetUnitsPerEm',font),0);
+  const text=x.call('CTFontCreateWithGraphicsFont',font,x.F(10),0,0);
+  assert.equal(double(x.call('CTFontGetAdvancesForGlyphs',text,0,glyphs,out,2)),10);
+ }
+ assert.equal(await graphicsFont(x,fontFile({without:'cmap'}))>0,true);
+ assert.equal(await graphicsFont(x,new Uint8Array(40)),0);
+});
+
+test('a font the browser refuses is no font',async t=>{
+ const x=await coreTextFixture(t,{files:new Map([[PATH,fontFile()]])}),error=x.at();
+ vi.stubGlobal('FontFace',class { load() { return Promise.reject(new DOMException('refused','SyntaxError')); } });
+ assert.equal(await graphicsFont(x),0);
+ assert.equal(await x.call('CTFontManagerRegisterFontsForURL',await url(x),1,error),0);assert.equal(await x.send(x.read(error),'code'),103);
 });
