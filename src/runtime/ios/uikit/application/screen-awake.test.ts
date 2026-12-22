@@ -147,6 +147,17 @@ test("a refused request is logged once and repeated on a gesture, not on every o
   expect(held()).toBe(0);
 });
 
+test("an app that disables the idle timer in every frame does not repeat a refused request", async () => {
+  const { awake, request } = fixture();
+  request.mockRejectedValue(refused());
+  awake.start();
+  for (let frame = 0; frame < 100; frame++) {
+    awake.idleTimerDisabled = true;
+    await settle();
+  }
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
 test("a lock the browser takes away in view comes back with a gesture", async () => {
   const { awake, locks, request, held, page } = fixture();
   awake.start();

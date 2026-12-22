@@ -47,6 +47,7 @@ export class ScreenAwake {
     return this.#disabled;
   }
   set idleTimerDisabled(disabled: boolean) {
+    if (disabled === this.#disabled) return;
     this.#disabled = disabled;
     this.#update();
   }
@@ -64,7 +65,7 @@ export class ScreenAwake {
     this.#controllerTimer = undefined;
     this.#update();
   }
-  /** The player uses a controller; called for every frame in which that is so. */
+  /** The player has done something with a controller. */
   controllerUsed(): void {
     this.#controllerAt = performance.now();
     if (!this.#running || this.#controllerTimer !== undefined) return;
