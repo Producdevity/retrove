@@ -1,0 +1,50 @@
+name: Game crash
+description: A game stopped working in Retrove.
+title: "Crash: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Retrove fills this in when you report from the app. Everyone can read it, so check it before you post. Please don't attach the game or its files.
+  - type: input
+    id: game
+    attributes:
+      label: Game
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Game version
+  - type: input
+    id: bundle
+    attributes:
+      label: Bundle ID
+      placeholder: com.example.game
+  - type: input
+    id: sha256
+    attributes:
+      label: SHA-256 of the executable
+      description: Tells us which build of the game you have. It's the hash of the program inside the IPA, not of the IPA.
+  - type: input
+    id: build
+    attributes:
+      label: Retrove build
+      description: In Retrove, under Settings, About.
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      placeholder: Safari 18.2 on iPhone, iOS 18.2
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: Optional. What were you doing, and does it happen every time?
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: If this was shortened and Retrove copied the full log, you can paste that here instead.
+      render: text
