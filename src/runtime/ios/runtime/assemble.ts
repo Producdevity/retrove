@@ -1,5 +1,6 @@
 import { createCPU, type GuestCPU } from "../../cpu/cpu";
 import { ExecutionBudget } from "../../cpu/execution-budget";
+import { selectLibraries } from "../../cxx/library/select";
 import { ownCpuEnabled } from "../../cpu/translation/settings";
 import { translationAppKey } from "../../cpu/translation/translation-data";
 import { Heap } from "../../memory/guest-memory";
@@ -42,6 +43,8 @@ export interface Linked {
   readonly startup: Startup;
   readonly unresolved: number;
   readonly lookup: ImportLookup;
+  /** Initializers of the guest C++ libraries, which run before any of the app's own code. */
+  readonly libraryInitializers: readonly number[];
 }
 
 /** Reads, patches and parses the executable, then starts the CPU that will run it. */
@@ -117,7 +120,10 @@ export async function assemble(
     "dyld_stub_binder",
     lazyBinder(context, () => load),
   );
-  const linked = linkGuest(context, { system, frameworks, funcs, words, calls });
+  const hosted = (name: string) =>
+    funcs.has(name) || system.cxx.data.has(name) || system.sys.data.has(name);
+  const libraries = await selectLibraries(image, hosted);
+  const linked = linkGuest(context, { system, frameworks, funcs, words, calls, libraries });
   load = linked.load;
   runner.mainLoop = {
     dispatch: frameworks.dispatch,
@@ -127,7 +133,7 @@ export async function assemble(
   return {
     ...{ context, system, frameworks, calls, load },
     ...{ startup: linked.startup, unresolved: linked.unsupported.length },
-    lookup: linked.lookup,
+    ...{ lookup: linked.lookup, libraryInitializers: linked.libraryInitializers },
   };
 }
 
