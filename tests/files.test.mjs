@@ -288,3 +288,14 @@ test("dup2 redirects stdout to a file and restores it from a saved copy", async 
   assert.equal(await call("_write", 1, scratch, 2), 2);
   await files.closeFiles();
 });
+
+test("/dev/urandom reads fill the whole buffer with fresh bytes", async () => {
+  const { call, heap, cpu } = fixture("random", memoryStorage());
+  const fd = await call("_open", heap.string("/dev/urandom"), 0), first = heap.zero(32), second = heap.zero(32);
+  assert.ok(fd >= 3);
+  assert.equal(await call("_read", fd, first, 32), 32);
+  assert.equal(await call("_read", fd, second, 32), 32);
+  assert.notDeepEqual(cpu.read(first, 32), cpu.read(second, 32));
+  assert.equal(await call("_close", fd), 0);
+  assert.equal(await call("_open", heap.string("/dev/random"), 0) >= 3, true);
+});

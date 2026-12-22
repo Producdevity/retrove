@@ -18,6 +18,7 @@ import {
 } from "./loopback-network";
 import { resolverImports } from "./network-resolver";
 import { interfaceImports } from "./network-interfaces";
+import { pollDescriptors } from "./network-poll";
 import { selectSockets } from "./network-select";
 import { recvFrom, sendTo } from "./network-datagrams";
 import { getOption, IPPROTO_TCP, Option, setOption } from "./socket-options";
@@ -133,5 +134,6 @@ export function networkImports(
     _setsockopt: (a) =>
       network.check(a(Option.Socket), (socket) => setOption(cpu, network, socket, a)),
     _select: (a) => selectSockets(cpu, network, a),
+    _poll: (a) => pollDescriptors(cpu, network, a),
   };
 }
