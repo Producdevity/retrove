@@ -10,6 +10,7 @@ import type { TierStatistics } from "./tier-statistics";
 import type { FunctionRange } from "./translation-types";
 
 const WORD_BYTES = 4;
+const THUMB_BIT = 1;
 export const pageOf = (address: number): number => Math.floor(address / PageBytes);
 
 interface CodeSpaceParts {
@@ -112,10 +113,9 @@ export class CodeSpace {
       if (this.foreign.entry(place.page) === place.slot + 1) this.foreign.remove(place.page);
       return;
     }
-    const { range, slot } = place;
-    if (this.index.get(range.start) !== slot + 1) return;
-    this.index.set(range, 0);
-    this.translated.delete(range.start);
-    this.#refetches.dropped([range.start]);
+    this.index.release(place.range, place.slot + 1, (address) => {
+      for (const start of [address, address | THUMB_BIT])
+        if (this.translated.delete(start)) this.#refetches.dropped([start]);
+    });
   }
 }

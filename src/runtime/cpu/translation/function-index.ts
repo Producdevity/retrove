@@ -30,6 +30,22 @@ export class FunctionIndex {
   clear(): void {
     for (const range of [...this.#indexed.values()]) this.set(range, 0);
   }
+  /**
+   * Sends back to 0 the halfwords of `range` that still hold `entry`, calling `cleared` for each.
+   * Ranges can overlap (windows of large functions, code with no listed function), so halfwords
+   * another module took since stay as they are.
+   */
+  release(range: FunctionRange, entry: number, cleared: (address: number) => void): void {
+    const view = this.view();
+    for (let at = range.start & ~THUMB_BIT; at < range.end; at += HALFWORD_BYTES) {
+      const address = this.#address(at);
+      if (view.getUint32(address, true) !== entry) continue;
+      view.setUint32(address, 0, true);
+      cleared(at);
+    }
+    if (this.#indexed.get(range.start) === range && !this.get(range.start))
+      this.#indexed.delete(range.start);
+  }
   set(range: FunctionRange, entry: number): void {
     const view = this.view();
     for (let at = range.start & ~THUMB_BIT; at < range.end; at += HALFWORD_BYTES)
