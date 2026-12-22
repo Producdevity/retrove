@@ -1,0 +1,18 @@
+--- a/libcxx/include/__hash_table
++++ b/libcxx/include/__hash_table
+@@ -857,7 +857,6 @@
+         _NOEXCEPT_(
+             is_nothrow_default_constructible<__bucket_list>::value &&
+             is_nothrow_default_constructible<__first_node>::value &&
+-            is_nothrow_default_constructible<__node_allocator>::value &&
+             is_nothrow_default_constructible<hasher>::value &&
+             is_nothrow_default_constructible<key_equal>::value);
+     __hash_table(const hasher& __hf, const key_equal& __eql);
+@@ -871,7 +870,6 @@
+         _NOEXCEPT_(
+             is_nothrow_move_constructible<__bucket_list>::value &&
+             is_nothrow_move_constructible<__first_node>::value &&
+-            is_nothrow_move_constructible<__node_allocator>::value &&
+             is_nothrow_move_constructible<hasher>::value &&
+             is_nothrow_move_constructible<key_equal>::value);
+     __hash_table(__hash_table&& __u, const allocator_type& __a);

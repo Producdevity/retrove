@@ -93,6 +93,7 @@ export function libcData(cpu: GuestMemory, heap: GuestHeap): Map<string, number>
   word("_h_errno", 0);
   word("_getdate_err", 0);
   word("_sys_nerr", SYS_NERR);
+  word("___mb_cur_max", 1);
   word("_timezone", zone.offset);
   word("_daylight", Number(zone.daylight));
   table("_tzname", [zone.standardName, zone.daylightName]);

@@ -1,8 +1,9 @@
 import { readFile } from "node:fs/promises";
-import { expect, test } from "vite-plus/test";
+import { afterEach, expect, test, vi } from "vite-plus/test";
 import { openIPA } from "../package/ipa";
 import { parseReference, type ApiReference } from "./api";
-import { runtimeSurface } from "./surface";
+import { fetchShipped } from "../../cxx/library/shipped-files";
+import { libraryExports, runtimeSurface } from "./surface";
 
 const SMOKE = new URL("../../../../tests/fixtures/smoke.ipa", import.meta.url);
 
@@ -11,8 +12,11 @@ async function reference(): Promise<ApiReference> {
   return parseReference(JSON.parse(text));
 }
 
+afterEach(() => vi.unstubAllGlobals());
+
 // Run `vp test -u src/runtime/ios/coverage` after adding or removing an API.
 test("the published API list matches what the runtime implements", async () => {
+  vi.stubGlobal("fetch", fetchShipped);
   const { frameworks } = await reference();
   const ipa = await openIPA(new Blob([await readFile(SMOKE)]));
   const surface = await runtimeSurface(ipa, [
@@ -32,6 +36,10 @@ test("the published API list matches what the runtime implements", async () => {
         },
       ]),
   );
-  const text = JSON.stringify({ symbols: surface.symbols.join(" "), classes }, null, 2);
+  const libraries = Object.fromEntries(
+    [...(await libraryExports())].map(([name, symbols]) => [name, symbols.join(" ")]),
+  );
+  const contents = { symbols: surface.symbols.join(" "), classes, libraries };
+  const text = JSON.stringify(contents, null, 2);
   await expect(`${text}\n`).toMatchFileSnapshot("./implemented-api.json");
 });

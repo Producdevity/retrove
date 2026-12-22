@@ -7,6 +7,7 @@ import { openIPA } from "../runtime/ios/package/ipa";
 import { Platform, type ApplicationId } from "../domain/application";
 import { errorMessage } from "../domain/validation";
 import { browserLibrary } from "../library/browser";
+import { DownloadError } from "../pwa/kept-files";
 import { action, element } from "../ui/dom";
 import { onUserActivation } from "./activation";
 import { BootSequence } from "./boot/sequence";
@@ -29,6 +30,8 @@ const tile = loading.querySelector("canvas");
 const steps = loading.querySelector(".boot-steps");
 if (!tile || !(steps instanceof HTMLElement)) throw new Error("Missing loading interface.");
 const boot = new BootSequence(tile, steps, status, detail);
+const retry = element("retry", HTMLButtonElement);
+retry.addEventListener("click", () => location.reload());
 let motionPending = false;
 window.addEventListener(MOTION_ACCESS_REQUESTED, () => {
   motionPending = true;
@@ -63,7 +66,10 @@ const fail = (error: unknown): void => {
   document.body.classList.remove("playing");
   document.body.classList.add("failed");
   status.textContent = errorMessage(error);
-  detail.textContent = "Open the report for details, or return to your library.";
+  retry.hidden = !(error instanceof DownloadError);
+  detail.textContent = retry.hidden
+    ? "Open the report for details, or return to your library."
+    : "The app has not started, and its saved data is unchanged.";
 };
 const showImage = (): void => {
   if (imageVisible) return;

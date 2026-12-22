@@ -1,0 +1,40 @@
+import { KEPT_CACHE } from "./kept-files";
+import { SHELL_CACHE_PREFIX } from "./update-protocol";
+
+/** The kept files of a build: each file's own name and the address of its current version. */
+export type KeptAddresses = Readonly<Record<string, string>>;
+
+/** Whether `path` is some version of the file `name`: builds put a hash before the extension. */
+function isVersionOf(path: string, name: string): boolean {
+  const dot = name.lastIndexOf(".");
+  return path.startsWith(`/assets/${name.slice(0, dot)}-`) && path.endsWith(name.slice(dot));
+}
+async function paths(cacheName: string): Promise<string[]> {
+  const requests = await (await caches.open(cacheName)).keys();
+  return requests.map(({ url }) => new URL(url).pathname);
+}
+
+/** Fetches this build's version of every file this device has kept, so its uses stay offline. */
+export async function refreshKept(files: KeptAddresses, signal?: AbortSignal): Promise<void> {
+  const names = await caches.keys(),
+    kept = names.includes(KEPT_CACHE) ? await paths(KEPT_CACHE) : [];
+  // Builds before this one had some of these files in the shell.
+  const shells = names.filter((name) => name.startsWith(SHELL_CACHE_PREFIX));
+  const known = [...kept, ...(await Promise.all(shells.map(paths))).flat()];
+  await Promise.all(
+    Object.entries(files).map(async ([name, path]) => {
+      if (kept.includes(path) || !known.some((entry) => isVersionOf(entry, name))) return;
+      const response = await fetch(path, { cache: "no-cache", ...(signal ? { signal } : {}) });
+      if (!response.ok) throw new Error(`Could not update ${name} (${response.status}).`);
+      await (await caches.open(KEPT_CACHE)).put(path, response);
+    }),
+  );
+}
+
+/** Removes kept versions that this build does not use. */
+export async function discardKept(files: KeptAddresses): Promise<void> {
+  if (!(await caches.has(KEPT_CACHE))) return;
+  const current = new Set(Object.values(files)),
+    cache = await caches.open(KEPT_CACHE);
+  for (const path of await paths(KEPT_CACHE)) if (!current.has(path)) await cache.delete(path);
+}

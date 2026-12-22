@@ -117,3 +117,21 @@ test('recvfrom on a stream reports the peer and a blocked read completes later',
   assert.equal(pending.wait(),3);assert.equal(readString(cpu,buffer),'hey');
   assert.deepEqual([...cpu.read(from,8)].slice(0,2),[16,2]);assert.deepEqual([...cpu.read(from+4,4)],[127,0,0,1]);
 });
+
+test('poll reports readable, writable and unknown descriptors',()=>{
+  const {cpu,heap,f,address}=sockets(),listen=f._socket(args(AF_INET,1,0)),client=f._socket(args(AF_INET,1,0)),at=address([127,0,0,1],0x5ac2);
+  f._bind(args(listen,at,16));f._listen(args(listen,5));f._connect(args(client,at,16));
+  const accepted=f._accept(args(listen,0,0)),fd=typeof accepted==='number'?accepted:accepted.wait();
+  const set=heap.zero(24),IN=1,OUT=4,NVAL=0x20;
+  const poll=(timeout,...entries)=>{
+    entries.forEach(([descriptor,events],i)=>{write32(cpu,set+8*i,descriptor);write32(cpu,set+8*i+4,events);});
+    return f._poll(args(set,entries.length,timeout));
+  };
+  const returned=i=>read32(cpu,set+8*i+4)>>>16;
+  assert.equal(poll(0,[fd,IN]),0);assert.equal(returned(0),0);
+  assert.equal(poll(0,[fd,IN|OUT],[99,IN],[-1>>>0,IN]),2);
+  assert.deepEqual([returned(0),returned(1),returned(2)],[OUT,NVAL,0]);
+  const waiting=poll(-1>>>0,[fd,IN]);assert.equal(waiting.wait(),undefined);
+  assert.equal(f._send(args(client,heap.string('hi'),2,0)),2);
+  assert.equal(waiting.wait(),1);assert.equal(returned(0),IN);
+});
