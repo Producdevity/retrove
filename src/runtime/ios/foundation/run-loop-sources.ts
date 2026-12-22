@@ -1,5 +1,4 @@
 import { WORD_BYTES, doubleFromBits } from "../abi/scalars";
-import type { HostResult } from "../objc/host";
 import { RunLoopMode } from "./ports";
 import { registrationKey as key } from "./run-loop-modes";
 import { RunLoopActivity } from "./run-loop-observers";
@@ -16,7 +15,7 @@ const RunArgument = { Mode: 0, SecondsLow: 1, SecondsHigh: 2, ReturnAfterSource:
 const MILLISECONDS_PER_SECOND = 1000;
 
 type Arguments = (index: number) => number;
-type WaitResult = number | { again: true; wait(): number | undefined };
+export type WaitResult = number | { again: true; wait(): number | undefined };
 
 /** CFRunLoopSource version 0 and the CFRunLoop run, stop and wake functions. */
 export class RunLoopSources {
@@ -61,11 +60,8 @@ export class RunLoopSources {
     return this.host.text(mode);
   }
   private loop(pointer: number): LoopState {
-    let state = this.loops.get(pointer);
-    if (!state) {
-      state = { stopped: false, woken: false };
-      this.loops.set(pointer, state);
-    }
+    const state = this.loops.get(pointer) ?? { stopped: false, woken: false };
+    this.loops.set(pointer, state);
     return state;
   }
   async create(order: number, context: number): Promise<number> {
@@ -275,19 +271,6 @@ export class RunLoopSources {
   /** The mode of the loop's innermost CFRunLoopRunInMode, CFRunLoopRun or -[NSRunLoop run]. */
   mode(loop: number): string | undefined {
     return [...this.runs.values()].find((run) => run.loop === loop)?.mode;
-  }
-  /** -[NSRunLoop run] and runUntilDate: go on after CFRunLoopStop, until the date or without sources. */
-  async runUntil(thread: number, loop: number, deadline: number): Promise<HostResult> {
-    let result: WaitResult;
-    do
-      result = await this.run(thread, loop, () => ({
-        loop,
-        mode: RunLoopMode.Default,
-        deadline,
-        once: false,
-      }));
-    while (result === RunLoopResult.Stopped);
-    return typeof result === "number" ? undefined : result;
   }
   runInMode(thread: number, args: Arguments): Promise<WaitResult> {
     return this.run(thread, args(RunArgument.Mode), () => {

@@ -14,6 +14,7 @@ import { RunLoopModes } from "../foundation/run-loop-modes";
 import { runLoopObserverFunctions } from "../foundation/run-loop-observer-functions";
 import { RunLoopObservers } from "../foundation/run-loop-observers";
 import { RunLoopSources } from "../foundation/run-loop-sources";
+import { runLoopUntil } from "../foundation/run-loop-until";
 import { RunLoopTimerModes } from "../foundation/run-loop-timer-modes";
 import { foundationRunLoop, type RunLoop } from "../foundation/runloop";
 import { installAudioPlayers } from "../media/audio-player";
@@ -89,7 +90,7 @@ function installMedia(
 /** -[NSRunLoop run] and runUntilDate:. */
 function installRuns({ registry, messenger, ownership }: ObjcCore, sources: RunLoopSources): void {
   const runUntil = (loop: number, deadline: number) =>
-    sources.runUntil(ownership.threadId(), loop, deadline);
+    runLoopUntil(sources, ownership.threadId(), loop, deadline);
   registry.method("NSRunLoop", false, "run", (self) => runUntil(self, Infinity));
   registry.method("NSRunLoop", false, "runUntilDate:", async (self, args) =>
     runUntil(self, await runDeadline(messenger.send, args(0))),
