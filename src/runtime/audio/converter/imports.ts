@@ -3,13 +3,15 @@ import { read32, write32 } from "../../memory/guest-memory";
 import type { GuestArguments } from "../../ios/objc/host";
 import type { GuestCall, GuestHeap } from "../guest-host";
 import type { AudioFileImport } from "../files/types";
-import { FORMAT_BYTES } from "../queue/audio-queue-format";
-import { BufferList, listBytes, readBufferList, writeEmptyList } from "./buffer-list";
+import { MPEG_FORMATS } from "../codecs/mpeg-decoder";
+import { FORMAT_BYTES, queueFormat } from "../queue/audio-queue-format";
+import { BufferList, readBufferList } from "./buffer-list";
 import type { BufferEntry } from "./buffer-list";
 import { Converter } from "./converter";
-import type { PulledInput } from "./converter";
-import { ConverterStatus, decodeFrames, encodeFrames, pcmLayout } from "./format";
+import { buffersFrames, inputPull, scratchBytes } from "./input-pull";
+import { ConverterStatus, encodeFrames, pcmLayout } from "./format";
 import type { PcmLayout } from "./format";
+import { PacketInput } from "./packet-input";
 import { PropertyId, WORD_BYTES, propertyValue, propertyWritable, setProperty } from "./properties";
 import { supportedMix } from "./stream";
 
@@ -19,17 +21,8 @@ const Fill = { Converter: 0, Proc: 1, UserData: 2, Packets: 3, Output: 4 } as co
 const Complex = { Converter: 0, Frames: 1, Input: 2, Output: 3 } as const;
 const Plain = { Converter: 0, InputSize: 1, Input: 2, OutputSize: 3, Output: 4 } as const;
 const Create = { Source: 0, Destination: 1, Output: 2, SpecificOutput: 4 } as const;
-const SCRATCH_HEADER_BYTES = 4;
 
-function status(value: number | bigint): number {
-  return Number(value) | 0;
-}
-
-function buffersFrames(entries: readonly BufferEntry[], frameBytes: number): number {
-  return Math.min(...entries.map(({ size }) => Math.floor(size / frameBytes)));
-}
-
-/** AudioConverter for linear PCM: sample format, channel count and sample-rate conversion. */
+/** AudioConverter to linear PCM: decoding, sample format, channel count and sample-rate conversion. */
 class AudioConverters {
   readonly #converters = new Map<number, Converter>();
   #next = 0;
@@ -39,18 +32,26 @@ class AudioConverters {
     private readonly guest: GuestCall,
   ) {}
 
-  create(source: number, destination: number, output: number): number {
+  create(source: number, destination: number, output: number): number | Promise<number> {
     if (!source || !destination || !output) return ConverterStatus.Param;
     write32(this.cpu, output, 0);
-    const input = pcmLayout(this.cpu.read(source, FORMAT_BYTES)),
+    const description = this.cpu.read(source, FORMAT_BYTES),
+      { id, rate, channels } = queueFormat(description),
       target = pcmLayout(this.cpu.read(destination, FORMAT_BYTES));
-    if (!input || !target || !supportedMix(input.channels, target.channels))
+    if (!target || !supportedMix(channels, target.channels))
       return ConverterStatus.FormatNotSupported;
+    if (!MPEG_FORMATS.includes(id)) return this.#add(pcmLayout(description), target, output);
+    if (!(rate > 0)) return ConverterStatus.FormatNotSupported;
+    return PacketInput.open(description).then((input) => this.#add(input, target, output));
+  }
+  #add(input: PcmLayout | PacketInput | null | undefined, target: PcmLayout, output: number) {
+    if (!input) return ConverterStatus.FormatNotSupported;
     this.#converters.set(++this.#next, new Converter(input, target));
     write32(this.cpu, output, this.#next);
     return 0;
   }
   dispose(ref: number): number {
+    this.#converters.get(ref)?.close();
     return this.#converters.delete(ref) ? 0 : ConverterStatus.Param;
   }
   reset(ref: number): number {
@@ -68,7 +69,7 @@ class AudioConverters {
     if (!value) return ConverterStatus.PropertyNotSupported;
     if (args(Argument.Size)) write32(this.cpu, args(Argument.Size), value.length);
     if (args(Argument.Data))
-      this.cpu.write(args(Argument.Data), Uint8Array.of(Number(propertyWritable(id))));
+      this.cpu.write(args(Argument.Data), Uint8Array.of(Number(propertyWritable(converter, id))));
     return 0;
   }
   property(args: GuestArguments): number {
@@ -93,10 +94,8 @@ class AudioConverters {
       data = args(Argument.Data);
     if (!converter || !data) return ConverterStatus.Param;
     const id = args(Argument.Id);
-    if (!propertyWritable(id)) return ConverterStatus.PropertyNotSupported;
-    if (args(Argument.Size) !== WORD_BYTES) return ConverterStatus.BadPropertySize;
-    setProperty(converter, id, this.cpu.read(data, WORD_BYTES));
-    return 0;
+    if (!propertyWritable(converter, id)) return ConverterStatus.PropertyNotSupported;
+    return setProperty(converter, id, this.cpu.read(data, args(Argument.Size)));
   }
 
   convertBuffer(args: GuestArguments): number {
@@ -108,6 +107,7 @@ class AudioConverters {
     const { input: from, output: to } = converter,
       inputSize = args(Plain.InputSize);
     if (
+      from instanceof PacketInput ||
       converter.changesRate ||
       (from.planar && from.channels > 1) ||
       (to.planar && to.channels > 1)
@@ -117,7 +117,7 @@ class AudioConverters {
     const frames = inputSize / from.frameBytes;
     if (read32(this.cpu, sizePointer) < frames * to.frameBytes)
       return ConverterStatus.InvalidOutputSize;
-    const [bytes] = converter.convertFrames([this.cpu.read(input, inputSize)], frames);
+    const [bytes] = converter.convertFrames(from, [this.cpu.read(input, inputSize)], frames);
     if (bytes) this.cpu.write(output, bytes);
     write32(this.cpu, sizePointer, frames * to.frameBytes);
     return 0;
@@ -129,9 +129,10 @@ class AudioConverters {
       inputList = args(Complex.Input),
       outputList = args(Complex.Output);
     if (!converter || !inputList || !outputList) return ConverterStatus.Param;
-    if (converter.changesRate) return ConverterStatus.OperationNotSupported;
-    const { input: from, output: to } = converter,
-      source = readBufferList(this.cpu, inputList, from.buffers),
+    const { input: from, output: to } = converter;
+    if (from instanceof PacketInput || converter.changesRate)
+      return ConverterStatus.OperationNotSupported;
+    const source = readBufferList(this.cpu, inputList, from.buffers),
       target = readBufferList(this.cpu, outputList, to.buffers);
     if (!source || !target) return ConverterStatus.Param;
     if (buffersFrames(source, from.frameBytes) < frames) return ConverterStatus.InvalidInputSize;
@@ -139,6 +140,7 @@ class AudioConverters {
     this.#store(
       target,
       converter.convertFrames(
+        from,
         source.map(({ data }) => this.cpu.read(data, frames * from.frameBytes)),
         frames,
       ),
@@ -162,43 +164,17 @@ class AudioConverters {
     );
     write32(this.cpu, packets, 0);
     const { input } = converter,
-      scratch = this.heap.zero(SCRATCH_HEADER_BYTES + listBytes(input.buffers));
+      scratch = this.heap.zero(scratchBytes(input));
     if (!scratch) return MEMORY_ERROR;
     try {
-      const result = await converter.fill(limit, (frames) =>
-        this.#pull(ref, proc, userData, input, scratch, frames),
-      );
+      const call = { converter: ref, proc, userData, scratch },
+        result = await converter.fill(limit, inputPull(this.cpu, this.guest, call, input));
       this.#store(target, encodeFrames(converter.output, result.samples));
       write32(this.cpu, packets, result.frames);
       return result.status;
     } finally {
       this.heap.free(scratch);
     }
-  }
-
-  async #pull(
-    ref: number,
-    proc: number,
-    userData: number,
-    layout: PcmLayout,
-    scratch: number,
-    frames: number,
-  ): Promise<PulledInput> {
-    const list = scratch + SCRATCH_HEADER_BYTES;
-    write32(this.cpu, scratch, frames);
-    writeEmptyList(this.cpu, list, layout.buffers, layout.bufferChannels);
-    const result = status(await this.guest(proc, [ref, scratch, list, 0, userData]));
-    if (result) return { status: result, samples: new Float64Array() };
-    const entries = readBufferList(this.cpu, list, layout.buffers),
-      delivered = read32(this.cpu, scratch);
-    if (!delivered || !entries) return { status: 0, samples: new Float64Array() };
-    const count = Math.min(delivered, buffersFrames(entries, layout.frameBytes));
-    const samples = decodeFrames(
-      layout,
-      entries.map(({ data }) => this.cpu.read(data, count * layout.frameBytes)),
-      count,
-    );
-    return { status: 0, samples };
   }
 
   #store(target: readonly BufferEntry[], bytes: readonly Uint8Array[]): void {
