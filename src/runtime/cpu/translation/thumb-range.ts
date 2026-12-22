@@ -26,13 +26,15 @@ const It = {
 /**
  * Decodes a Thumb range sequentially so IT blocks assign conditions to the instructions they cover. Control flow
  * never enters an IT block, so IT state restarts at every address in `roots`; this keeps literal data that happens
- * to look like an IT instruction from conditionalizing the code after it.
+ * to look like an IT instruction from conditionalizing the code after it. An instruction never spans an address in
+ * `splits`, so code after literal data decodes from its own start.
  */
 export function decodeThumbRange(
   start: number,
   end: number,
   half: (address: number) => number | undefined,
   roots: ReadonlySet<number> = new Set(),
+  splits: ReadonlySet<number> = new Set(),
 ): ThumbDecoded[] {
   const out: ThumbDecoded[] = [];
   let it = 0,
@@ -40,13 +42,13 @@ export function decodeThumbRange(
   for (let address = start; address < end;) {
     if (roots.has(address)) it = 0;
     const h1 = half(address);
-    if (h1 === undefined) {
+    const wide = h1 !== undefined && h1 >>> Wide.Shift >= Wide.Minimum;
+    if (h1 === undefined || (wide && splits.has(address + HalfBytes))) {
       out.push({ address, size: HalfBytes, instruction: unsupported(Condition.Always) });
       address += HalfBytes;
       it = 0;
       continue;
     }
-    const wide = h1 >>> Wide.Shift >= Wide.Minimum;
     const inIt = (it & It.Pending) !== 0;
     const cond = inIt ? it >>> It.ConditionShift : Condition.Always;
     let instruction: Instruction;

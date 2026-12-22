@@ -160,13 +160,13 @@ export class Emitter {
   }
 
   inside(address: number): boolean {
+    return this.covers(address) && this.at.has(address);
+  }
+
+  /** Whether an instruction could start at `address`, even if decoding placed it inside another one. */
+  covers(address: number): boolean {
     const alignment = this.thumb ? Mode.ThumbBit : Mode.ArmAlignment;
-    return (
-      address >= this.base &&
-      address < this.range.end &&
-      (address & alignment) === 0 &&
-      this.at.has(address)
-    );
+    return address >= this.base && address < this.range.end && (address & alignment) === 0;
   }
 
   /** Label table slot of `address`. */

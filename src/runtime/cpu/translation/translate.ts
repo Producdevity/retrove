@@ -1,4 +1,4 @@
-import { WordBytes } from "./bits";
+import { HalfBytes, WordBytes } from "./bits";
 import { decode } from "./decode-arm";
 import { discover, halfReader } from "./discover";
 import { emitDispatch } from "./dispatch";
@@ -52,17 +52,26 @@ function decodeArm(range: FunctionRange, input: TranslationInput): Decoded[] {
   return decoded;
 }
 
-/** Thumb decoding restarts IT state at every control-flow root, which depends on the decoding itself. */
+/**
+ * Thumb decoding restarts IT state at every control-flow root, which depends on the decoding itself. A target inside
+ * a 32-bit instruction means that one of the two is data. The target wins unless only the instruction is known to
+ * run; running the loser makes it known and translates the function again.
+ */
 function decodeThumb(range: FunctionRange, input: TranslationInput): readonly Decoded[] {
-  const roots = new Set<number>();
+  const roots = new Set<number>(),
+    splits = new Set<number>(),
+    entries = new Set(input.entries);
   const half = halfReader(input.readWord);
   let decoded: readonly Decoded[] = [];
   for (let round = 0; round < RootRounds; round++) {
-    decoded = decodeThumbRange(range.start & ~ThumbBit, range.end, half, roots);
-    const found = discover(new Emitter(range, decoded, 0, input, NoFunction)).leaders;
-    const before = roots.size;
-    for (const address of found) roots.add(address);
-    if (roots.size === before) break;
+    decoded = decodeThumbRange(range.start & ~ThumbBit, range.end, half, roots, splits);
+    const found = discover(new Emitter(range, decoded, 0, input, NoFunction));
+    const before = roots.size + splits.size;
+    for (const address of found.leaders) roots.add(address);
+    for (const address of found.missed)
+      if (!entries.has((address - HalfBytes) | ThumbBit) || entries.has(address | ThumbBit))
+        splits.add(address);
+    if (roots.size + splits.size === before) break;
   }
   const blocked = decoded.filter(
     (d) => d.instruction.kind === "unsupported" && d.itStart !== undefined,
