@@ -1,4 +1,5 @@
 import type { GuestArguments } from "../../ios/objc/host";
+import { packetOffset, readPacketBytes } from "./packets/packet-bytes";
 import { AUDIO_READ_CHUNK_BYTES, AudioFileStatus, audioStatus } from "./types";
 import type { AudioFileImport, AudioFileRecord, AudioSource } from "./types";
 const WORD_BITS = 32;
@@ -91,9 +92,6 @@ async function readBytes(host: AudioFilesHost, args: GuestArguments): Promise<nu
   host.writeWord(count, length);
   return length < wanted ? AudioFileStatus.EndOfFile : 0;
 }
-function packetOffset(file: AudioFileRecord, index: number): number {
-  return file.offsets?.[index] ?? index * file.packetBytes;
-}
 function packetCount(
   file: AudioFileRecord,
   start: number,
@@ -157,11 +155,7 @@ async function readPackets(
     first = packetOffset(file, start),
     length = packetOffset(file, start + count) - first;
   try {
-    for (let at = 0; at < length; at += AUDIO_READ_CHUNK_BYTES)
-      host.write(
-        output + at,
-        await file.read(file.dataAt + first + at, Math.min(AUDIO_READ_CHUNK_BYTES, length - at)),
-      );
+    await readPacketBytes(file, start, count, (at, bytes) => host.write(output + at, bytes));
   } catch (error) {
     const status = audioStatus(error);
     if (status !== undefined) return status;

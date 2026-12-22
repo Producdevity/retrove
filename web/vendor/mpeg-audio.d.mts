@@ -7,6 +7,8 @@ export interface MpegAudio {
   output(): number;
   /** Channels of the packet decoded last. */
   channels(): number;
+  /** 1 when the AAC packet decoded last has data for spectral band replication. */
+  replicated(): number;
   openMp3(): void;
   /** Takes the AudioSpecificConfig in the input, and returns 0 if it cannot decode that. */
   openAac(size: number, replicateBands: number): number;

@@ -3,17 +3,11 @@ import type { StreamFormat } from "../audio-file-format";
 import { containerOf, HEADER_BYTES, scanChunks } from "../audio-file-inspect";
 import type { Container } from "../audio-file-inspect";
 import { packetLayout } from "../audio-file-packets";
-import type { PacketLayout, PacketTable } from "../audio-file-packets";
+import type { FrameCounts, PacketLayout } from "../audio-file-packets";
 import { AudioFileError } from "../types";
-import {
-  adtsFrame,
-  FRAME_HEADER_BYTES,
-  frameFormat,
-  mpegFrame,
-  sameStream,
-  xingCounts,
-} from "./frames";
+import { adtsFrame, FRAME_HEADER_BYTES, frameFormat, mpegFrame, sameStream } from "./frames";
 import type { FrameHeader, FrameParser } from "./frames";
+import { frameCounts, xingFrame } from "./xing";
 
 export const StreamStatus = {
   UnsupportedType: tag("typ?"),
@@ -33,12 +27,14 @@ export const StreamStatus = {
 export interface StreamInfo {
   readonly type: number;
   readonly format: StreamFormat;
+  /** Everything the packets can be decoded to, best first, when that is more than `format`. */
+  readonly formats?: readonly StreamFormat[];
   readonly dataAt: number;
   /** Bytes and packets of sound data, when the header tells them. */
   readonly dataSize?: number;
   readonly packetCount?: number;
   readonly layout?: PacketLayout;
-  readonly table?: PacketTable;
+  readonly table?: FrameCounts;
   readonly cookie?: Uint8Array;
   /** Finds the length of each frame of a stream without a packet table. */
   readonly parser?: FrameParser;
@@ -134,8 +130,10 @@ function frameInfo(
   const { at, frame } = found,
     format = frameFormat(frame);
   if (parser === adtsFrame) return { type: HINTS.adts, format, dataAt: at, parser };
-  const counts = xingCounts(bytes, at, frame),
+  const counts = xingFrame(bytes, at, frame),
     type = HINTS.layers[frame.formatId - LAYER_DIGIT_BASE] ?? 0;
+  const whole = (counts?.frames ?? 0) * frame.frames,
+    played = counts?.gapless && whole ? frameCounts(counts.gapless, whole) : undefined;
   // The byte count of a Xing header includes the frame that holds it.
   return {
     type,
@@ -143,6 +141,7 @@ function frameInfo(
     parser,
     dataAt: counts ? at + frame.bytes : at,
     bitRate: frame.bitRate,
+    ...(played ? { table: played } : {}),
     ...(counts?.frames ? { packetCount: counts.frames } : {}),
     ...(counts?.bytes ? { dataSize: counts.bytes - frame.bytes } : {}),
   };

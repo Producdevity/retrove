@@ -15,6 +15,8 @@ const REPLICATED = 2;
 const MP3_PACKET_FRAMES = 1152;
 const HALF_MP3_PACKET_FRAMES = 576;
 const MPEG1_MIN_RATE = 32000;
+/** Band replication doubles the rate of the AAC-LC layer, to at most 48 kHz. */
+const MAX_REPLICATED_CORE_RATE = 24000;
 const MP3_MAX_CHANNELS = 2;
 /** Decoders kept for the next stream, because browsers are slow to give up WebAssembly memory. */
 const MAX_IDLE = 4;
@@ -42,6 +44,22 @@ export interface PacketDecoder {
 }
 
 const idle: MpegAudio[] = [];
+async function acquire(): Promise<MpegAudio | undefined> {
+  try {
+    return idle.pop() ?? (await createMpegAudio());
+  } catch {
+    return undefined;
+  }
+}
+function release(module: MpegAudio): void {
+  if (idle.length < MAX_IDLE) idle.push(module);
+}
+/** Copies bytes to the module's input. */
+function put(module: MpegAudio, bytes: Uint8Array): boolean {
+  const at = module.input(bytes.length);
+  if (at) new Uint8Array(module.memory.buffer, at, bytes.length).set(bytes);
+  return at !== 0;
+}
 
 /** Raw AAC data never starts with an ADTS sync word, so a packet that does has a header. */
 function withoutHeader(packet: Uint8Array): Uint8Array {
@@ -103,14 +121,8 @@ class MpegDecoder implements PacketDecoder {
       return true;
     }
     return (
-      this.#put(module, config) &&
-      module.openAac(config.length, Number(this.format.id === HE_AAC)) !== 0
+      put(module, config) && module.openAac(config.length, Number(this.format.id === HE_AAC)) !== 0
     );
-  }
-  #put(module: MpegAudio, bytes: Uint8Array): boolean {
-    const at = module.input(bytes.length);
-    if (at) new Uint8Array(module.memory.buffer, at, bytes.length).set(bytes);
-    return at !== 0;
   }
   reset(): void {
     this.#open();
@@ -121,7 +133,7 @@ class MpegDecoder implements PacketDecoder {
       output = new Float32Array(packetFrames * channels),
       module = this.#module,
       data = this.#config ? withoutHeader(packet) : packet;
-    if (!module || !data.length || !this.#put(module, data)) return output;
+    if (!module || !data.length || !put(module, data)) return output;
     const frames = Math.min(this.#run(module, data.length), packetFrames),
       decoded = module.channels();
     if (frames < 0) this.#open();
@@ -145,9 +157,38 @@ class MpegDecoder implements PacketDecoder {
     }
   }
   close(): void {
-    if (this.#module && idle.length < MAX_IDLE) idle.push(this.#module);
+    if (this.#module) release(this.#module);
     this.#module = undefined;
   }
+}
+
+/**
+ * Whether the first packets of an AAC stream have data for spectral band replication, which an ADTS
+ * header does not tell. The rate and channels are those of the AAC-LC layer.
+ */
+export async function replicatesBands(
+  rate: number,
+  channels: number,
+  packets: readonly Uint8Array[],
+): Promise<boolean> {
+  const config = specificConfigBytes({ rate, channels, short: false, replicatedRate: undefined });
+  if (rate > MAX_REPLICATED_CORE_RATE || !config) return false;
+  const module = await acquire();
+  if (!module) return false;
+  let found = false;
+  try {
+    found =
+      put(module, config) &&
+      module.openAac(config.length, 1) !== 0 &&
+      packets.some(
+        (packet) =>
+          put(module, packet) && module.decode(packet.length) > 0 && module.replicated() !== 0,
+      );
+  } catch {
+    return false;
+  }
+  release(module);
+  return found;
 }
 
 /** A decoder for a stream, or null when it cannot be decoded here. */
@@ -156,12 +197,8 @@ export async function openPacketDecoder(
   cookie?: Uint8Array,
 ): Promise<PacketDecoder | null> {
   if (!MPEG_FORMATS.includes(format.id)) return null;
-  let module: MpegAudio;
-  try {
-    module = idle.pop() ?? (await createMpegAudio());
-  } catch {
-    return null;
-  }
+  const module = await acquire();
+  if (!module) return null;
   const decoder = new MpegDecoder(module, format);
   // A cookie can describe a stream whose rate has no code of its own, so it goes first.
   if (cookie?.length ? decoder.configure(cookie) : decoder.start()) return decoder;

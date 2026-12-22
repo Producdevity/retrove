@@ -1,0 +1,69 @@
+import { parseAacConfig } from "../../codecs/aac-config";
+import { fourText } from "../audio-file-format";
+import type { ReadBytes } from "../audio-file-packets";
+import type { AudioFileRecord } from "../types";
+import { boxAt, BoxFields, boxesIn, movieBox } from "./mp4-boxes";
+import { trackCounts } from "./mp4-gapless";
+import { samplePlaces, sampleTicks } from "./mp4-samples";
+import { aacFormats, packetRecord } from "./packet-record";
+
+const VERSION_BYTES = 4;
+const HANDLER_TYPE_AT = 8;
+const TIMESCALE = { short: 12, wide: 20 } as const;
+const BRAND_AT = 8;
+/** kAudioFileM4AType and kAudioFileMPEG4Type. */
+const FileType = { Audio: "m4af", Movie: "mp4f" } as const;
+const AUDIO_BRANDS: readonly string[] = ["M4A ", "M4B "];
+/** The sample description: a count, then entries that are boxes. */
+const DESCRIPTIONS_AT = 8;
+const Entry = { Version: 8, Bytes: 28 } as const;
+/** What QuickTime's versions of the audio description add to it. */
+const Extension = { None: 0, First: 16, Second: 36 } as const;
+const EXTENSIONS: readonly number[] = Object.values(Extension);
+
+const timescale = (header: Uint8Array | undefined): number => {
+  const fields = new BoxFields(header);
+  return fields.word(fields.version === 1 ? TIMESCALE.wide : TIMESCALE.short);
+};
+
+/** The elementary stream descriptor of the track's only AAC description. */
+function streamDescriptor(descriptions: Uint8Array): Uint8Array | undefined {
+  const entries = boxesIn(descriptions.subarray(DESCRIPTIONS_AT)),
+    entry = entries[0];
+  if (entries.length !== 1 || entry?.name !== "mp4a") return undefined;
+  const version = new BoxFields(entry.body).half(Entry.Version),
+    boxes = entry.body.subarray(Entry.Bytes + (EXTENSIONS[version] ?? 0));
+  return (boxAt(boxes, "esds") ?? boxAt(boxes, "wave", "esds"))?.subarray(VERSION_BYTES);
+}
+
+/** The first AAC track of an MPEG-4 file, or undefined if it has none this can read. */
+export async function mp4File(
+  read: ReadBytes,
+  size: number,
+  head: Uint8Array,
+): Promise<AudioFileRecord | undefined> {
+  const movie = await movieBox(read, size),
+    tracks = boxesIn(movie).filter((box) => box.name === "trak");
+  for (const { body: track } of tracks) {
+    const handler = boxAt(track, "mdia", "hdlr"),
+      tables = boxAt(track, "mdia", "minf", "stbl"),
+      descriptions = tables && boxAt(tables, "stsd"),
+      cookie = descriptions && streamDescriptor(descriptions),
+      config = cookie && parseAacConfig(cookie);
+    if (!handler || fourText(handler, HANDLER_TYPE_AT) !== "soun" || !config) continue;
+    const formats = aacFormats(config),
+      core = formats.at(-1) ?? formats[0],
+      places = samplePlaces(tables, size);
+    if (!places.count) return undefined;
+    const counts = trackCounts(movie, track, {
+      movie: { scale: timescale(boxAt(movie, "mvhd")) },
+      media: { scale: timescale(boxAt(track, "mdia", "mdhd")) },
+      rate: core.rate,
+      total: places.count * core.packetFrames,
+      ticks: sampleTicks(tables),
+    });
+    const type = AUDIO_BRANDS.includes(fourText(head, BRAND_AT)) ? FileType.Audio : FileType.Movie;
+    return packetRecord({ type, formats, places, counts, cookie }, read);
+  }
+  return undefined;
+}

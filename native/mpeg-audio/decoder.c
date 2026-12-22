@@ -15,6 +15,7 @@ static mp3dec_t s_mp3;
 static unsigned char* s_input;
 static size_t s_inputSize;
 static int s_channels;
+static int s_replicated;
 static float s_output[MAX_FRAMES * MAX_OUTPUT_CHANNELS];
 
 /* Memory for the next packet or configuration, or 0. */
@@ -36,6 +37,12 @@ EXPORT( output ) const float* output( void )
 EXPORT( channels ) int channels( void )
 {
 	return s_channels;
+}
+
+/* Whether the AAC packet decoded last has data for spectral band replication. */
+EXPORT( replicated ) int replicated( void )
+{
+	return s_replicated;
 }
 
 static void close_aac( void )
@@ -81,6 +88,7 @@ static int decode_aac( size_t size )
 	if ( !NeAACDecDecode2( s_aac, &info, s_input, size, &samples, sizeof( s_output ) ) || info.error || !info.channels )
 		return 0;
 	s_channels = info.channels;
+	s_replicated = info.sbr == SBR_UPSAMPLED;
 	return info.samples / info.channels;
 }
 

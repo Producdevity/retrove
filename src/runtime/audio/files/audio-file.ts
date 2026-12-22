@@ -10,6 +10,8 @@ import type { AudioFileImport, AudioFileRecord } from "./types";
 import { AudioFileError } from "./types";
 import { inspectAudioFile } from "./audio-file-inspect";
 import { tag } from "./audio-file-format";
+import { packetMap } from "./packets/packet-bytes";
+import { translate, translationBytes } from "./packet-translation";
 import { audioFileCreation, audioFileWriting } from "./write/imports";
 
 export { tag } from "./audio-file-format";
@@ -22,6 +24,28 @@ const EREAD_EOF = -39;
 const Property = { File: 0, Id: 1, Size: 2, Output: 3 } as const;
 const OpenArgument = { Client: 0, Reader: 1, SizeProc: 3, Output: 6 } as const;
 
+/** The properties whose value is also the question: which packet a frame or byte is in, and back. */
+function translation(
+  cpu: GuestMemory,
+  file: AudioFileRecord,
+  args: GuestArguments,
+  info: boolean,
+  bytes: number,
+): number {
+  const size = args(Property.Size),
+    data = args(Property.Output);
+  if (info) {
+    write32(cpu, size, bytes);
+    if (data) write32(cpu, data, 0);
+    return 0;
+  }
+  if (!data || read32(cpu, size) < bytes) return BAD_SIZE;
+  const value = cpu.read(data, bytes).slice();
+  if (!translate(packetMap(file), args(Property.Id), value)) return BAD_PROPERTY;
+  cpu.write(data, value);
+  return 0;
+}
+
 function property(
   cpu: GuestMemory,
   files: ReadonlyMap<number, AudioFileRecord>,
@@ -30,6 +54,8 @@ function property(
 ): number {
   const file = files.get(args(Property.File));
   if (!file || !args(Property.Size)) return AudioFileStatus.Parameter;
+  const translated = translationBytes(args(Property.Id));
+  if (translated) return translation(cpu, file, args, info, translated);
   const value = file.props.get(args(Property.Id));
   if (!value) return BAD_PROPERTY;
   if (info) {

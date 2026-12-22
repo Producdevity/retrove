@@ -1,5 +1,6 @@
 import {readFile} from 'node:fs/promises';
-import {adtsFrame, mpegFrame, xingCounts} from '../src/runtime/audio/files/stream/frames.ts';
+import {adtsFrame, mpegFrame} from '../src/runtime/audio/files/stream/frames.ts';
+import {xingFrame} from '../src/runtime/audio/files/stream/xing.ts';
 import {id3Bytes} from '../src/runtime/audio/files/stream/stream-header.ts';
 
 /** The signal tests/audio-fixture.py compressed: a rising sweep on the left, a falling one on the right. */
@@ -23,6 +24,6 @@ export function difference(samples, {rate, channels, first = 0, from = 0, to = s
 export async function packetsOf(name, headers = false) {
   const bytes = await fixture(name), mp3 = name.endsWith('.mp3'), parse = mp3 ? mpegFrame : adtsFrame, packets = [];
   for (let at = mp3 ? id3Bytes(bytes) : 0, frame; (frame = parse(bytes,at)); at += frame.bytes)
-    if (!mp3 || !xingCounts(bytes,at,frame)) packets.push(bytes.slice(headers ? at : at + frame.headerBytes,at + frame.bytes));
+    if (!mp3 || !xingFrame(bytes,at,frame)) packets.push(bytes.slice(headers ? at : at + frame.headerBytes,at + frame.bytes));
   return packets;
 }

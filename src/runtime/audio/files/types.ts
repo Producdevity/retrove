@@ -47,7 +47,10 @@ export interface AudioFileRecord {
   dataSize: number;
   count: number;
   packetBytes: number;
+  /** Where each packet of varying size starts, and the last one ends, with nothing between them. */
   offsets?: ArrayLike<number> | undefined;
+  /** Where each packet starts in the file, when something does lie between them. */
+  starts?: ArrayLike<number> | undefined;
   frames?: ArrayLike<number> | undefined;
   read(offset: number, length: number): Promise<Uint8Array>;
   close?: () => Promise<void>;

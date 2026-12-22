@@ -1,11 +1,14 @@
 import { compressedFileType, decodedAudioFile, MAX_COMPRESSED_BYTES } from "./decoded";
 import type { AudioDecode } from "./decoded";
+import { parseAacConfig } from "../codecs/aac-config";
+import { AAC } from "../codecs/mpeg-decoder";
 import { AudioFileError, AudioFileStatus } from "./types";
 import type { AudioFileRecord, ChunkPlace } from "./types";
 import { aiffFormat, COMMON_BYTES, COMPRESSED_COMMON_BYTES } from "./aiff";
 import {
   bytesView,
   cafFormat,
+  formatList,
   fourText,
   tag,
   UNSUPPORTED_TYPE,
@@ -14,8 +17,12 @@ import {
 import type { StreamFormat } from "./audio-file-format";
 import { fileProperties, packetLayout, packetTable } from "./audio-file-packets";
 import type { PacketTable, ReadBytes } from "./audio-file-packets";
+import { frameFile } from "./packets/frame-file";
+import { mp4File } from "./packets/mp4-file";
+import { aacFormats } from "./packets/packet-record";
 
 const DECODE_RATE = 44100;
+const MPEG4 = tag("m4af");
 export const HEADER_BYTES = 12;
 const CAF_CHUNK = 12;
 const IFF_CHUNK = 8;
@@ -170,6 +177,8 @@ async function inspectLinear(
     };
   const layout = await packetLayout(read, format, table, dataSize),
     props = fileProperties(container, format, dataSize, dataAt, layout, table, cookie);
+  const config = format.format === AAC && cookie ? parseAacConfig(cookie) : null;
+  if (config) props.set(tag("flst"), formatList(aacFormats(config)));
   return {
     props,
     dataAt,
@@ -193,6 +202,10 @@ export async function inspectAudioFile(
     container = containerOf(head);
   if (container) return inspectLinear(read, size, container);
   const type = compressedFileType(head);
-  if (type === undefined || size > MAX_COMPRESSED_BYTES) fail(UNSUPPORTED_TYPE);
+  if (type === undefined) fail(UNSUPPORTED_TYPE);
+  const packets = type === MPEG4 ? await mp4File(read, size, head) : await frameFile(read, size);
+  if (packets) return packets;
+  // Other codecs, such as Apple Lossless, play only where the browser decodes the whole file.
+  if (size > MAX_COMPRESSED_BYTES) fail(UNSUPPORTED_TYPE);
   return decodedAudioFile(await read(0, size), type, decode);
 }

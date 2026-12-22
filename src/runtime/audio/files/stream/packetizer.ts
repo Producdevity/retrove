@@ -1,3 +1,4 @@
+import type { PacketMap } from "../packet-translation";
 import { AudioFileError } from "../types";
 import { FRAME_HEADER_BYTES } from "./frames";
 import type { StreamInfo } from "./stream-header";
@@ -17,7 +18,7 @@ export interface Slice {
 }
 
 /** Splits the sound data of a stream into packets, wherever its chunks happen to end. */
-export class Packetizer {
+export class Packetizer implements PacketMap {
   #index = 0;
   #position = 0;
   #synced = true;
@@ -36,6 +37,9 @@ export class Packetizer {
     if (layout?.offsets && layout.count) return (layout.offsets[layout.count] ?? 0) / layout.count;
     if (dataSize && packetCount) return dataSize / packetCount;
     return this.#seen ? this.#bytes / this.#seen : 0;
+  }
+  get packetFrames(): number {
+    return this.#info.format.packetFrames;
   }
   get largestBytes(): number {
     return this.#info.layout?.max ?? this.#largest;

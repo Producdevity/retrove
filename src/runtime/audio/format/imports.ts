@@ -4,6 +4,8 @@ import type { GuestArguments } from "../../ios/objc/host";
 import {
   ASBD_BYTES,
   bytesView,
+  FORMAT_ITEM_BYTES,
+  formatListItem,
   LINEAR_PCM,
   readDescription,
   streamDescription,
@@ -12,7 +14,6 @@ import {
 } from "../files/audio-file-format";
 import type { StreamFormat } from "../files/audio-file-format";
 import { ID3_HEADER_BYTES, id3Bytes } from "../files/stream/stream-header";
-import { FORMAT_ITEM_BYTES, formatListItem } from "../files/stream/stream-properties";
 import type { AudioFileImport } from "../files/types";
 import { AudioFileError, audioStatus } from "../files/types";
 import {

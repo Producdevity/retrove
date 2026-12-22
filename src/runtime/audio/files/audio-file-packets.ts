@@ -2,6 +2,7 @@ import { AudioFileError, AudioFileStatus } from "./types";
 import {
   bytesView,
   f64,
+  formatList,
   streamDescription,
   tag,
   u32,
@@ -18,11 +19,14 @@ const PNFO_BYTES = 16;
 const PnfoAt = { Priming: 8, Remainder: 12 } as const;
 
 export type ReadBytes = (offset: number, length: number) => Promise<Uint8Array>;
-export interface PacketTable {
-  count: number;
+/** The frames to play, and those before and after them that only surround the audio. */
+export interface FrameCounts {
   valid: bigint;
   priming: number;
   remainder: number;
+}
+export interface PacketTable extends FrameCounts {
+  count: number;
   at: number;
   bytes: number;
 }
@@ -103,7 +107,7 @@ export async function packetLayout(
 }
 
 /** The AudioFilePacketTableInfo of `table`. */
-export function tableInfo(table: PacketTable): Uint8Array {
+export function tableInfo(table: FrameCounts): Uint8Array {
   const bytes = new Uint8Array(PNFO_BYTES),
     view = bytesView(bytes);
   view.setBigInt64(0, table.valid, true);
@@ -118,7 +122,7 @@ export function fileProperties(
   dataSize: number,
   dataAt: number,
   layout: PacketLayout,
-  table: PacketTable | undefined,
+  table: FrameCounts | undefined,
   cookie: Uint8Array | undefined,
 ): Map<number, Uint8Array> {
   const frameCount = Number(table?.valid ?? layout.count * format.packetFrames),
@@ -128,6 +132,7 @@ export function fileProperties(
       [
         ["ffmt", u32(tag(type))],
         ["dfmt", streamDescription(format)],
+        ["flst", formatList([format])],
         ["bcnt", u64(BigInt(dataSize))],
         ["pcnt", u64(BigInt(layout.count))],
         ["psze", u32(layout.max)],
