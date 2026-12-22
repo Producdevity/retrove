@@ -19,8 +19,19 @@
   --scrim: light-dark(rgb(15 18 24 / 24%), rgb(0 0 0 / 52%));
 
   --glass-ink: light-dark(#0f1218, #f4f5f8);
-  --glass-base: light-dark(rgb(255 255 255 / 34%), rgb(40 42 50 / 38%));
-  --glass-thick: light-dark(rgb(250 251 253 / 72%), rgb(30 31 37 / 72%));
+  --glass-alpha: 34%;
+  --glass-alpha-thick: 72%;
+  --glass-blur: 9px;
+  --glass-blur-thick: 28px;
+  --glass-tint: var(--tint);
+  --glass-base: light-dark(
+    rgb(255 255 255 / var(--glass-alpha)),
+    rgb(40 42 50 / calc(var(--glass-alpha) + 4%))
+  );
+  --glass-thick: light-dark(
+    rgb(250 251 253 / var(--glass-alpha-thick)),
+    rgb(30 31 37 / var(--glass-alpha-thick))
+  );
   --glass-rim: light-dark(rgb(255 255 255 / 55%), rgb(255 255 255 / 16%));
   --glass-shadow:
     0 8px 28px light-dark(rgb(16 20 32 / 14%), rgb(0 0 0 / 50%)),
@@ -32,8 +43,8 @@
     inset 0 1px 0.5px light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 22%)),
     inset 0 -1px 1px light-dark(rgb(255 255 255 / 30%), rgb(255 255 255 / 8%)),
     inset 0 0 12px light-dark(rgb(255 255 255 / 18%), rgb(255 255 255 / 5%));
-  --glass-filter: blur(9px) saturate(2) brightness(1.06);
-  --glass-filter-thick: blur(28px) saturate(1.8);
+  --glass-filter: blur(var(--glass-blur)) saturate(2) brightness(1.06);
+  --glass-filter-thick: blur(var(--glass-blur-thick)) saturate(1.8);
 
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
@@ -78,6 +89,30 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
+}
+/* How strong the glass is. Without a level it is balanced, the values above. */
+:root[data-glass-level="0"] {
+  --glass-alpha: 88%;
+  --glass-alpha-thick: 94%;
+  --glass-blur: 18px;
+  --glass-blur-thick: 18px;
+  /* Reads at 4.5:1 or better on the frosted bar, even over a black or white cover. */
+  --glass-tint: light-dark(#1a47c4, #b0c8ff);
+}
+:root[data-glass-level="1"] {
+  --glass-alpha: 58%;
+  --glass-alpha-thick: 84%;
+  --glass-blur: 14px;
+}
+:root[data-glass-level="3"] {
+  --glass-alpha: 24%;
+  --glass-alpha-thick: 64%;
+  --glass-blur: 7px;
+}
+:root[data-glass-level="4"] {
+  --glass-alpha: 14%;
+  --glass-alpha-thick: 56%;
+  --glass-blur: 5px;
 }
 @media (prefers-reduced-motion: reduce) {
   :root {

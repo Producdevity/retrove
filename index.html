@@ -8,11 +8,14 @@
     <!-- Paints the chosen theme's ground before the stylesheets load, so a dark launch never flashes light. -->
     <script>
       (() => {
-        let preference = "system";
+        let preference = "system",
+          glass = null;
         try {
           preference = localStorage.getItem("retrove.appearance") ?? "system";
+          glass = localStorage.getItem("retrove.glass");
         } catch {}
         const root = document.documentElement;
+        if (glass) root.dataset.glassLevel = glass;
         if (preference === "light" || preference === "dark") root.dataset.theme = preference;
         const dark =
           preference === "dark" ||
@@ -246,7 +249,23 @@
                 >Dark</label
               >
             </fieldset>
+            <div class="glass-level">
+              <label for="glass-level">Liquid glass</label>
+              <input
+                id="glass-level"
+                class="slider"
+                type="range"
+                min="0"
+                max="4"
+                step="1"
+                aria-describedby="glass-level-note"
+              />
+              <div class="slider-ends" aria-hidden="true">
+                <span>Frosted</span><span>Clear</span>
+              </div>
+            </div>
           </div>
+          <p id="glass-level-note" class="group-footer"></p>
           <h2 class="section-title">Emulation</h2>
           <div class="group">
             <fieldset id="cpu-method" class="segmented pair">
