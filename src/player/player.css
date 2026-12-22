@@ -7,8 +7,22 @@
   --toolbar: 56px;
   --glass-ink: #f4f5f8;
   --glass-base: rgb(52 54 62 / 46%);
+  --control-alpha: 92%;
   --glass-rim: rgb(255 255 255 / 18%);
   --glass-shadow: 0 6px 22px rgb(0 0 0 / 50%);
+}
+:root[data-glass-level="0"] {
+  --control-alpha: 100%;
+}
+:root[data-glass-level="1"] {
+  --control-alpha: 96%;
+}
+:root[data-glass-level="3"] {
+  --control-alpha: 82%;
+}
+/* Still dark enough to read the button that floats over a bright game. */
+:root[data-glass-level="4"] {
+  --control-alpha: 72%;
 }
 * {
   box-sizing: border-box;
@@ -69,7 +83,7 @@ a {
 }
 /* No backdrop-filter here: the game's WebGL canvas must keep the GPU to itself. */
 .glass {
-  background: rgb(46 48 56 / 92%);
+  background: rgb(46 48 56 / var(--control-alpha));
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
