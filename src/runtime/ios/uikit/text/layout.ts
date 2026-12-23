@@ -98,7 +98,9 @@ export interface LayoutOptions {
   /** The line break mode that cuts the last line when text is left over. */
   readonly truncation?: number | undefined;
   /** Finds room for a line at or below a height; undefined when there is none left. */
-  readonly fragment?: ((y: number, height: number) => Fragment | undefined) | undefined;
+  readonly fragment?:
+    | ((y: number, height: number, start: number) => Fragment | undefined)
+    | undefined;
 }
 export type Measure = (text: string, style: Style) => number;
 

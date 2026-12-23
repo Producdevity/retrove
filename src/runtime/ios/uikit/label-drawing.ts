@@ -36,7 +36,7 @@ export class LabelDrawing {
       Math.min(height, lines.length * fontLineHeight(font)),
     ];
   }
-  private measurementContext(): CanvasRenderingContext2D {
+  measurementContext(): CanvasRenderingContext2D {
     const context = this.canvas();
     if (!context) throw new Error("UIKit text measurement requires a browser canvas.");
     return context;

@@ -25,6 +25,11 @@ export const DEMANDED: readonly DemandedFramework[] = [
     () => import("../accessories/framework-accessories"),
   ),
   part("MultipeerConnectivity", /^k?MC[A-Z]/u, () => import("../multipeer/framework-multipeer")),
+  part(
+    "TextKit",
+    /^NS(?:LayoutManager|TextStorage|TextContainer|TextAttachment|TextTab|TabColumnTerminators)/u,
+    () => import("../text-kit/framework-text-kit"),
+  ),
   part("PassKit", /^PK(?:Pass|Object|AddPasses)/u, () => import("../passkit/framework-passkit")),
 ];
 

@@ -85,6 +85,10 @@ export class InputStates {
     if (!state) this.states.set(self, (state = newState()));
     return state;
   }
+  /** The state of an object that has one already. */
+  peek(self: number): InputState | undefined {
+    return this.states.get(self);
+  }
   async dispose(self: number): Promise<void> {
     const state = this.states.get(self);
     this.states.delete(self);

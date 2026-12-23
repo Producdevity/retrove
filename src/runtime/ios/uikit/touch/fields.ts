@@ -18,7 +18,6 @@ import { createFieldLayout } from "./field-layout";
 
 const VIEW_CLASS = "UIView";
 const SCROLL_CLASS = "UIScrollView";
-const MUTABLE_ATTRIBUTED_CLASS = "NSMutableAttributedString";
 const CONTROL_SELECTOR = "sendActionsForControlEvents:";
 
 function installScrollers(ctx: UiContext, uiHost: TouchUiHost) {
@@ -121,12 +120,12 @@ export function installFieldWidgets(
   );
   const input = installTextInput(host, {
     measure: (text, font) => labels.width(text, font),
-    storageDealloc: (self) =>
-      callImplementation(
-        lookup(classPointer(names, MUTABLE_ATTRIBUTED_CLASS), "dealloc"),
-        self,
-        NO_ARGUMENTS,
-      ),
+    textKit: {
+      loadClass: ctx.loadClass,
+      sendStructure: ctx.sendStructure,
+      parts: labels.text.styles.parts,
+      onTextSet: labels.onTextSet,
+    },
   });
   services.textFields.set(
     installTextFields({

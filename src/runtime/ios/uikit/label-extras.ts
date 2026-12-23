@@ -140,10 +140,11 @@ function installAttributedText(
       return;
     }
     const text = objectResult(await host.send(pointer, "string"));
-    await labels.replace(self, "text", text);
+    await labels.replace(self, "text", text, false);
     sources.set(self, host.retain(pointer));
     attributed.runs.set(self, await styledRuns(host, fonts, styles, model));
     labels.changed(self);
+    await labels.textSet?.(self);
   });
 }
 

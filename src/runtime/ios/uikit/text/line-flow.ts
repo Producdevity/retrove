@@ -77,7 +77,7 @@ export class LineFlow {
       { width, fragment } = this.options;
     const before = first && this.#lines.length ? (paragraph?.before ?? 0) : 0,
       y = this.#bottom + before;
-    const place = fragment ? fragment(y, lineBox([style]).height) : { x: 0, y, width };
+    const place = fragment ? fragment(y, lineBox([style]).height, start) : { x: 0, y, width };
     if (!place) {
       this.#exhausted = true;
       return;

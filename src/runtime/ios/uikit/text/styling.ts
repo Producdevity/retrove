@@ -26,7 +26,8 @@ export function cssColor(host: Pick<UIKitHost, "read">, pointer: number): string
   return `rgba(${red},${green},${blue},${channel(ColorField.Alpha)})`;
 }
 
-const BASE: Style = {
+/** What text without attributes looks like. */
+export const DEFAULT_STYLE: Style = {
   font: { ...defaultFont, size: DEFAULT_FONT_SIZE },
   color: "black",
   background: undefined,
@@ -79,10 +80,10 @@ export async function styledRuns(
       shadow = styles.shadow(pointer(TextAttribute.Shadow) ?? 0),
       attachment = attached ? pointer(TextAttribute.Attachment) : undefined,
       outline = await number(pointer(TextAttribute.StrokeWidth)),
-      color = colorPointer ? cssColor(host, colorPointer) : (extra.color ?? BASE.color),
+      color = colorPointer ? cssColor(host, colorPointer) : (extra.color ?? DEFAULT_STYLE.color),
       strokeColor = pointer(TextAttribute.StrokeColor);
     return {
-      ...BASE,
+      ...DEFAULT_STYLE,
       ...extra,
       ...(fontPointer ? { font: fonts.get(fontPointer) } : {}),
       color,

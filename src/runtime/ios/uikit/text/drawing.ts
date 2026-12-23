@@ -4,9 +4,10 @@ import { TextAlignment } from "../text-layout";
 
 type Canvas = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 const HALF = 2;
-const UNDERLINE_OFFSET = 0.12;
-const STRIKE_OFFSET = 0.3;
-const RULE_WIDTH = 0.07;
+/** Where rules go and how thick they are, as shares of the font size. */
+export const UNDERLINE_OFFSET = 0.12;
+export const STRIKE_OFFSET = 0.3;
+export const RULE_WIDTH = 0.07;
 
 export function measureWith(context: Canvas): (text: string, style: Style) => number {
   return (text, style) => {
@@ -35,15 +36,24 @@ function drawText(context: Canvas, { text, style }: Piece, left: number, base: n
   context.lineJoin = "round";
   context.strokeText(text, left, base);
 }
-/** One piece with its background, shadow and rules; `top` is the top of its line. */
-function drawPiece(context: Canvas, piece: Piece, line: Line, left: number, top: number): void {
+type LineBox = Pick<Line, "baseline" | "height">;
+/** The background of a piece; `top` is the top of its line. */
+export function drawPieceBackground(
+  context: Canvas,
+  { style, width }: Piece,
+  line: LineBox,
+  left: number,
+  top: number,
+): void {
+  if (!style.background) return;
+  context.fillStyle = style.background;
+  context.fillRect(left, top, width, line.height);
+}
+/** The text or attachments of a piece with its shadow and rules. */
+export function drawPieceText(context: Canvas, piece: Piece, left: number, baseline: number): void {
   const { style } = piece,
-    base = top + line.baseline - style.baseline;
+    base = baseline - style.baseline;
   context.font = canvasFont(style.font);
-  if (style.background) {
-    context.fillStyle = style.background;
-    context.fillRect(left, top, piece.width, line.height);
-  }
   if (style.attachment) {
     const { draw, y, height, width } = style.attachment;
     for (let index = 0; index < piece.length; index++)
@@ -87,7 +97,8 @@ export function drawLines(
     for (const line of lines) {
       let left = x + lineLeft(line, width);
       for (const piece of line.pieces) {
-        drawPiece(context, piece, line, left, y + line.top);
+        drawPieceBackground(context, piece, line, left, y + line.top);
+        drawPieceText(context, piece, left, y + line.top + line.baseline);
         left += piece.width;
       }
     }

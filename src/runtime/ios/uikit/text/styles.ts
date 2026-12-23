@@ -59,6 +59,8 @@ export interface TextParts {
   tabs?: (array: number) => readonly TabStop[];
   /** Asks an NSTextAttachment for its size and image. */
   attachment?: (pointer: number, index: number) => Promise<Attachment>;
+  /** Told when edits to an NSTextStorage have been processed. */
+  edited?: (storage: number) => Promise<void>;
 }
 
 export interface TextStylesHost extends UIKitHost {
