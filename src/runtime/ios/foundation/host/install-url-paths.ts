@@ -1,6 +1,7 @@
 import { readString } from "../../../memory/guest-memory";
 import { Argument, type GuestArguments } from "../../objc/host";
 import { pathWithComponents } from "../paths";
+import { UrlComponent, urlPart } from "../url-parts";
 import type { FoundationContext } from "./types";
 
 const URL_CLASS = "NSURL";
@@ -78,7 +79,10 @@ export function installFileUrlPaths(ctx: FoundationContext, urlOf: (self: number
   method(URL_CLASS, false, "fileReferenceURL", (self) =>
     urlOf(self).protocol === "file:" ? make(new URL(urlOf(self))) : 0,
   );
-  method(URL_CLASS, false, "parameterString", () => 0);
+  method(URL_CLASS, false, "parameterString", (self) => {
+    const part = urlPart(urlOf(self).href, UrlComponent.ParameterString);
+    return part === undefined ? 0 : ctx.string(part);
+  });
   installUrlInitializers(ctx, urlOf);
 }
 
@@ -107,7 +111,7 @@ function installUrlInitializers(ctx: FoundationContext, urlOf: (self: number) =>
       !base || path.startsWith("/")
         ? path
         : `${decodeURIComponent(withoutSlash(base.pathname))}/${path}`;
-    return h.fileURL(resolved + (args(Argument.Second) ? "/" : ""));
+    return h.fileURL(resolved + (args(Argument.Second) && !resolved.endsWith("/") ? "/" : ""));
   };
   method(
     URL_CLASS,

@@ -1,5 +1,6 @@
 import { Argument } from "../../objc/host";
 import { fileAttributes } from "../file-attribute-reader";
+import { ErrorField } from "../errors";
 import { ErrorDomain } from "../host/constants";
 import { stringLastPathComponent } from "../paths";
 import type { HostFiles } from "./host-files";
@@ -32,6 +33,8 @@ const CocoaError = {
 const POSIX_NO_ENTRY = 2;
 const DIRECTORY_TYPE = "NSFileTypeDirectory";
 const REGULAR_TYPE = "NSFileTypeRegular";
+/** The error detail that lists the values a failed change left alone. */
+const UNSET_KEYS = "NSURLKeysOfUnsetValuesKey";
 type Values = Map<string, unknown>;
 
 /** Resource values of file URLs, computed from the guest file system. */
@@ -143,8 +146,17 @@ function installUrlSetters(
     set(self, host.text(args(Argument.Second)), args(Argument.First), args(Argument.Third)),
   );
   host.method(URL_CLASS, false, "setResourceValues:error:", async (self, args) => {
-    for (const [key, value] of host.entries(args(Argument.First)))
-      if (!(await set(self, host.text(key), value, args(Argument.Second)))) return 0;
+    const pending = host.entries(args(Argument.First)).map(([key, value]) => ({ key, value }));
+    for (const [index, { key, value }] of pending.entries())
+      if (!(await set(self, host.text(key), value, args(Argument.Second)))) {
+        const unset = pending.slice(index).map((entry) => host.text(entry.key));
+        if (args(Argument.Second))
+          host.write(
+            host.read(args(Argument.Second)) + ErrorField.UserInfo,
+            host.retain(host.property({ [UNSET_KEYS]: unset })),
+          );
+        return 0;
+      }
     return 1;
   });
   for (const selector of ["removeAllCachedResourceValues", "removeCachedResourceValueForKey:"])
