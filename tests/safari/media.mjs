@@ -159,4 +159,5 @@ for (const [name, run] of Object.entries(PARTS)) {
   document.querySelector('#buttons').append(button);
 }
 document.querySelector('#copy').onclick = () => navigator.clipboard.writeText(lines.join('\n'));
+if (!isSecureContext) tell('❌', 'Retrove needs HTTPS or localhost; over plain HTTP from another machine nothing here can run.');
 globalThis.mediaCheck = {parts: PARTS, lines};

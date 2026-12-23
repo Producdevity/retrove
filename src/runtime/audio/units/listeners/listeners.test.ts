@@ -1,4 +1,4 @@
-import { expect, test } from "vite-plus/test";
+import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { fakeScheduling } from "../../toolbox/testing/callbacks";
 import {
   double,
@@ -12,6 +12,10 @@ import {
 const INPUT = 1;
 const [VOLUME, PAN] = [0, 2];
 const BUS_COUNT = 11;
+
+// Intervals count from the last delivery, so a slow machine must not move the clock.
+beforeEach(() => void vi.useFakeTimers({ toFake: ["performance"], now: 1000 }));
+afterEach(() => void vi.useRealTimers());
 
 async function guest() {
   const parts: { cpu?: ReturnType<typeof toolboxGuest>["cpu"] } = {};
