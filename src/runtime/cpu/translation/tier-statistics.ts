@@ -11,6 +11,7 @@ export interface TierStatistics {
   cachedModules: number;
   translateMs: number;
   compileMs: number;
+  /** Bytes of all modules so far, without the freed ones of `BlockRests`, which can be many. */
   wasmBytes: number;
   foreignPages: number;
   unsupported: number;

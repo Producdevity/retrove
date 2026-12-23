@@ -151,3 +151,34 @@ test.each(["_glFinish", "_decode"])(
     expect(endSlice).toHaveBeenCalledTimes(THREAD_TIMING_STRIDE);
   },
 );
+
+test("a signal that comes while a call runs is handled before the call waits", async () => {
+  const cpu = await createCPU(),
+    gates = new HostGates(new ImportMetrics()),
+    report = new GuestReport(
+      new RunState(),
+      () => {},
+      () => {},
+    ),
+    threads = threadImports(cpu, new Heap(cpu), RETURN),
+    calls = new HostCalls(cpu, threads, gates.stubs, report),
+    called: number[] = [],
+    handler = 0x7001;
+  let waiting = false;
+  calls.signals = {
+    get waiting() {
+      return waiting;
+    },
+    begin: () => ({ resume: handler }),
+    retrying: true,
+    called: (thread) => called.push(thread),
+  };
+  calls.pending = gates.hostGate({ name: "_wait" }, async () => {
+    await Promise.resolve();
+    waiting = true;
+    return { wait: () => undefined };
+  });
+  cpu.setReg(LINK_REGISTER, CALLER);
+  expect(await calls.finishPending()).toEqual({ pc: handler, wait: undefined });
+  expect(called).toEqual([1]);
+});

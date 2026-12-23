@@ -127,7 +127,7 @@ static void waiting(int (*call)(void *), void *argument, void (*wake)(void *)) {
   CHECK(pthread_create(&thread, NULL, runWait, &wait) == 0);
   thread_act_t port = pthread_mach_thread_np(thread);
   awaitFlag(&wait.ready);
-  usleep(5000);
+  usleep(SETTLE);
   CHECK(thread_suspend(port) == KERN_SUCCESS && stateOf(port, &state) == KERN_SUCCESS);
   /* The C functions between use r4 to r7. */
   CHECK(state.__r[8] == SEED + 8 && state.__r[10] == SEED + 10 && state.__r[11] == SEED + 11);
@@ -206,9 +206,11 @@ static void itself(void) {
   void *status;
   CHECK(pthread_create(&thread, NULL, sleeper, NULL) == 0);
   awaitFlag(&asleep);
+  thread_act_t port = pthread_mach_thread_np(thread);
+  while (!suspensions(port)) usleep(500);
   usleep(5000);
   CHECK(!awake);
-  CHECK(thread_resume(pthread_mach_thread_np(thread)) == KERN_SUCCESS);
+  CHECK(thread_resume(port) == KERN_SUCCESS);
   CHECK(pthread_join(thread, &status) == 0 && status == KERN_SUCCESS && awake);
 }
 

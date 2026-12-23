@@ -2,11 +2,13 @@ import type { MemoryAccess } from "../../../cpu/translation/runner";
 import { write32 } from "../../../memory/guest-memory";
 import type { ThreadControl } from "../../threads/thread-control";
 import { programCounter } from "../../threads/thread-registers";
+import { readThreadState } from "../../threads/thread-state";
 import type { GuestThread, ThreadCpu, WaitPoll } from "../../threads/thread-types";
 import type { GuestResume } from "../../objc/host";
 import { Errno } from "../bsd-errno";
 import type { SystemValue } from "../system/types";
 import type { IntervalTimers } from "./timers";
+import { FaultRetries, type FaultAttempt } from "./fault-retries";
 import { enterHandler, leaveHandler, SENT, type SignalCause } from "./frame";
 import type { SignalStacks } from "./stacks";
 import { ActionFlag, Signal, signalBit, type SignalTable } from "./table";
@@ -22,7 +24,9 @@ const FaultStatus = { Translation: 0x5, Write: 0x800 } as const;
 /** What interrupted code goes on with: the wait it is in, or a host call that failed with EINTR. */
 interface Unfinished {
   readonly wait?: WaitPoll | undefined;
-  readonly failed?: boolean;
+  readonly failed?: boolean | undefined;
+  /** The fault that stopped it. */
+  readonly fault?: FaultAttempt | undefined;
 }
 /** A handler that has not returned: its frame, and what it interrupted. */
 interface Interrupted extends Unfinished {
@@ -45,6 +49,7 @@ export class SignalDelivery {
   readonly #interrupted = new Map<number, Interrupted[]>();
   /** Masks sigsuspend replaced, which come back once the handler returned. */
   readonly #replaced = new Map<number, number>();
+  readonly #retries = new FaultRetries();
   /** Timer signals for worker threads that did not stand still yet. */
   #sending: WaitPoll[] = [];
   private readonly cpu: ThreadCpu;
@@ -60,7 +65,11 @@ export class SignalDelivery {
   arrive(pc: number): number {
     return this.#arrive(pc).resume;
   }
-  /** `left` is what the code at `pc` goes on with: the first handler's frame keeps it. */
+  /** The same for a thread whose host call begins to wait, and returns to `pc` afterwards. */
+  begin(pc: number, wait: WaitPoll): GuestResume {
+    return this.#arrive(pc, { wait });
+  }
+  /** `left` is what the code at `pc` goes on with: the first handler ends its wait, or its frame keeps it. */
   #arrive(pc: number, left: Unfinished = {}): GuestResume {
     const { table } = this,
       thread = this.control.current;
@@ -69,7 +78,7 @@ export class SignalDelivery {
       const number = table.take(thread.id, ~table.mask(thread.id) & ALL_SIGNALS);
       if (!number) break;
       if (!this.#caught(number)) continue;
-      resume = this.#start(thread, number, resume, SENT, left);
+      resume = this.#start(thread, number, resume, SENT, left.wait ? this.#cut(left.wait) : left);
       left = {};
     }
     if (left.failed) this.#fail(thread);
@@ -136,18 +145,29 @@ export class SignalDelivery {
       }
     }
   }
-  /** Starts the handler for a fault at `pc`; undefined when the guest does not catch it. */
+  /** Whether `called` has anything to note. */
+  get retrying(): boolean {
+    return this.#retries.any;
+  }
+  /** Notes that the thread calls the system, so a fault after it is no retry. */
+  called(thread: number): void {
+    this.#retries.forget(thread);
+  }
+  /** Starts the handler for a fault at `pc`; undefined when the guest does not catch it, or not to any effect. */
   fault(pc: number, { address, access }: MemoryAccess): number | undefined {
     const { table, control } = this,
       thread = control.current;
     if (!table.handler(Signal.Segment) || table.blocks(thread.id, Signal.Segment)) return undefined;
+    const attempt = this.#retries.next(thread.id, pc, address, readThreadState(this.cpu));
+    if (!attempt) return undefined;
     const fetch = access === "fetch",
       status = FaultStatus.Translation | (access === "write" ? FaultStatus.Write : 0);
-    return this.#start(thread, Signal.Segment, pc, {
+    const cause: SignalCause = {
       code: NOT_MAPPED,
       address,
       exception: [fetch ? Exception.Prefetch : Exception.Data, status, address],
-    });
+    };
+    return this.#start(thread, Signal.Segment, pc, cause, { fault: attempt });
   }
   /** Replaces the thread's mask until a handler ran. */
   replaceMask(mask: number): void {
@@ -168,11 +188,14 @@ export class SignalDelivery {
     frames.length = at;
     const { pc, mask } = leaveHandler(cpu, interrupted.frame);
     this.table.setMask(id, mask);
-    return this.#arrive(pc, interrupted);
+    const { wait, failed, fault } = interrupted;
+    if (fault) this.#retries.returned(id, fault, pc);
+    return this.#arrive(pc, { wait, failed });
   };
   forget(thread: number): void {
     this.#interrupted.delete(thread);
     this.#replaced.delete(thread);
+    this.#retries.forget(thread);
   }
   /** Whether a handler catches the signal; one that ends the process does so now. */
   #caught(number: number): boolean {
@@ -187,7 +210,7 @@ export class SignalDelivery {
     number: number,
     pc: number,
     cause: SignalCause,
-    { wait, failed = false }: Unfinished = {},
+    { wait, failed, fault }: Unfinished,
   ): number {
     const { table, cpu, control } = this,
       { stacks } = this.parts,
@@ -214,7 +237,7 @@ export class SignalDelivery {
     const frames = (this.#interrupted.get(id) ?? []).filter(
       (left) => left.alternate !== alternate || left.frame > frame,
     );
-    this.#interrupted.set(id, [...frames, { frame, alternate, wait, failed }]);
+    this.#interrupted.set(id, [...frames, { frame, alternate, wait, failed, fault }]);
     const own = flags & ActionFlag.NoDefer ? 0 : signalBit(number);
     table.setMask(id, table.mask(id) | mask | own);
     if (flags & ActionFlag.ResetHandler) table.resetAction(number);
@@ -229,6 +252,10 @@ export class SignalDelivery {
     const { wait } = thread;
     if (!wait) return {};
     thread.wait = this.control.settled(thread);
+    return this.#cut(wait);
+  }
+  /** Ends a wait that can end early, its value in r0; the result is what goes on later. */
+  #cut(wait: WaitPoll): Unfinished {
     if (!wait.interrupted) return { wait };
     this.cpu.setReg(0, Number(wait.interrupted()));
     return { failed: true };

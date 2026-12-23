@@ -31,6 +31,11 @@ export interface InstalledModule {
   readonly labels: number;
   readonly labelBytes: number;
 }
+/** A module whose one function is in no table; `free` gives back its label block. */
+export interface LoneModule {
+  readonly run: unknown;
+  readonly free: () => void;
+}
 interface InstallerParts {
   readonly memory: WebAssembly.Memory;
   readonly table: WebAssembly.Table;
@@ -164,17 +169,21 @@ export class ModuleInstaller {
       label,
     );
   }
-  /** Translates `job`, whose function runs once and is never installed; `done` frees its label block. */
-  once(job: TranslationJob): { readonly run: unknown; readonly done: () => void } {
-    const { statistics, pages, labels } = this.parts,
+  /** Translates `job`, whose function only the caller runs. */
+  alone(job: TranslationJob): LoneModule {
+    const { statistics, pages, labels, budget } = this.parts,
       { translation } = runJob(job, (address) => pages.word(address)),
       { block, labelBytes, imports } = this.#imports(translation),
       { exports } = instantiateTranslationNow(translation, imports, statistics),
-      { resets } = labels;
+      { resets } = labels,
+      bytes = translation.wasm.length;
     writeLabels(pages.bytes, translation, block);
+    budget.add(bytes);
     return {
       run: exports[translation.functions[0]?.exportName ?? ""],
-      done: () => {
+      free: () => {
+        budget.remove(bytes);
+        statistics.wasmBytes -= bytes;
         if (labels.resets === resets) labels.free(block, labelBytes);
       },
     };

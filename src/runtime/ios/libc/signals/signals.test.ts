@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "vite-plus/test";
 import { createCPU, type GuestCPU } from "../../../cpu/cpu";
 import { Heap, read32, write32 } from "../../../memory/guest-memory";
 import { threadImports } from "../../threads/threads";
+import { FAULT_RETRIES } from "./fault-retries";
 import { Errno } from "../bsd-errno";
 import { Signal, signalBit } from "./table";
 import { guestSignals } from "./signals";
@@ -12,7 +13,10 @@ const HANDLER = 0x7000;
 const CALLER = 0x2468;
 const SIGUSR1 = 30;
 const SIGUSR2 = 31;
+const MAIN_THREAD = 1;
 const STACK = 0x8000;
+const USER_MODE = 0x10;
+const PC = 15;
 const How = { Block: 1, Unblock: 2, SetMask: 3 } as const;
 const Register = { Number: 0, Info: 1, Context: 2, Sp: 13, Lr: 14 } as const;
 const MachineRegisters = { ContextPointer: 28, FirstRegister: 12 } as const;
@@ -27,7 +31,7 @@ async function setup() {
   const heap = new Heap(cpu);
   cpu.map(RETURN, PAGE);
   const { control } = threadImports(cpu, heap, RETURN),
-    { funcs, delivery } = guestSignals(cpu, control, () => RETURN),
+    { funcs, delivery, table } = guestSignals(cpu, control, () => RETURN),
     self = control.current.pointer;
   const call = (name: string, ...args: number[]): unknown => {
     const fn = funcs[name];
@@ -47,16 +51,8 @@ async function setup() {
     for (const number of numbers) call("_sigaddset", pointer, number);
     return pointer;
   };
-  return {
-    cpu,
-    heap,
-    call,
-    catches,
-    set,
-    delivery,
-    error: () => read32(cpu, control.errno()),
-    self,
-  };
+  const error = (): number => read32(cpu, control.errno());
+  return { cpu, heap, call, catches, set, delivery, table, error, self };
 }
 
 describe("signals", () => {
@@ -151,6 +147,73 @@ describe("signals", () => {
     expect(delivery.finish().resume).toBe(CALLER | 1);
     call("_sigprocmask", How.Block, set(Signal.Segment), 0);
     expect(delivery.fault(CALLER, fault)).toBeUndefined();
+  });
+});
+
+describe("a handler that returns to its fault", () => {
+  const fault = { address: 12, access: "read" } as const;
+  /** Faults and returns `times` times; whether the last fault still started the handler. */
+  function repeat(
+    { delivery }: Awaited<ReturnType<typeof setup>>,
+    times: number,
+    between = (): void => {},
+  ): boolean {
+    for (let turn = 0; turn < times; turn++) {
+      if (delivery.fault(CALLER, fault) === undefined) return false;
+      expect(delivery.finish().resume).toBe(CALLER);
+      between();
+    }
+    return true;
+  }
+  test("may do so a few times, then the fault is reported", async () => {
+    const guest = await setup();
+    guest.cpu.cpsr = USER_MODE;
+    guest.cpu.setReg(PC, CALLER);
+    guest.catches(Signal.Segment);
+    expect(repeat(guest, FAULT_RETRIES)).toBe(true);
+    expect(guest.delivery.retrying).toBe(true);
+    expect(repeat(guest, 1)).toBe(false);
+  });
+  test("goes on as long as registers change or the thread calls the system", async () => {
+    const guest = await setup();
+    guest.catches(Signal.Segment);
+    let turn = 0;
+    expect(repeat(guest, 3 * FAULT_RETRIES, () => guest.cpu.setReg(4, ++turn))).toBe(true);
+    const called = (): void => guest.delivery.called(MAIN_THREAD);
+    expect(repeat(guest, 3 * FAULT_RETRIES, called)).toBe(true);
+  });
+  test("may go on elsewhere and come back to the same fault", async () => {
+    const { cpu, catches, delivery } = await setup();
+    catches(Signal.Segment);
+    for (let turn = 0; turn < 3 * FAULT_RETRIES; turn++) {
+      expect(delivery.fault(CALLER, fault)).toBe(HANDLER);
+      const machine = read32(cpu, cpu.getReg(Register.Context) + MachineRegisters.ContextPointer);
+      write32(cpu, machine + MachineRegisters.FirstRegister + 4 * 15, CALLER + 4);
+      expect(delivery.finish().resume).toBe(CALLER + 4);
+    }
+  });
+});
+
+describe("a signal that came before a wait began", () => {
+  test("ends a wait that can be interrupted", async () => {
+    const { cpu, catches, delivery, table, error } = await setup();
+    catches(SIGUSR1);
+    table.post(SIGUSR1, MAIN_THREAD);
+    const wait = Object.assign(() => undefined, { interrupted: () => -1 });
+    expect(delivery.begin(CALLER, wait)).toEqual({ resume: HANDLER });
+    expect(delivery.finish()).toEqual({ resume: CALLER, wait: undefined });
+    expect([cpu.getReg(0), error()]).toEqual([0xffffffff, Errno.Interrupted]);
+  });
+  test("runs its handler before any other wait, which then goes on", async () => {
+    const { call, catches, set, delivery, table } = await setup();
+    catches(SIGUSR1);
+    const wait = (): undefined => undefined;
+    table.post(SIGUSR1, MAIN_THREAD);
+    expect(delivery.begin(CALLER, wait)).toEqual({ resume: HANDLER });
+    expect(delivery.finish()).toEqual({ resume: CALLER, wait });
+    call("_sigprocmask", How.Block, set(SIGUSR1), 0);
+    table.post(SIGUSR1, MAIN_THREAD);
+    expect(delivery.begin(CALLER, wait)).toEqual({ resume: CALLER, wait });
   });
 });
 

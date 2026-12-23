@@ -1,4 +1,5 @@
 import { PageBytes } from "./layout";
+import type { BlockRests } from "./block-rests";
 import type { CodeWindows } from "./code-windows";
 import type { Executable } from "./executable";
 import type { ForeignPages, ForeignQueue } from "./foreign-pages";
@@ -20,6 +21,7 @@ export interface InvalidationParts {
   readonly translator: Translator;
   readonly index: FunctionIndex;
   readonly translated: Set<number>;
+  readonly rests: BlockRests;
   readonly windows: CodeWindows;
   readonly statistics: TierStatistics;
 }
@@ -32,6 +34,7 @@ export interface InvalidationParts {
 export function invalidateCode(parts: InvalidationParts, address: number, length: number): boolean {
   const { foreign, foreignQueue, executable, statistics } = parts,
     end = address + length;
+  parts.rests.forget(address, end);
   for (let page = pageOf(address); page <= pageOf(end - 1); page++)
     if (foreign.remove(page)) {
       foreignQueue.forget(page);

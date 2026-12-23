@@ -86,17 +86,13 @@ export class TranslatedTier {
       this.pages.shared,
       options.faults === true,
     );
+    const { table, pages, statistics } = this,
+      { slots, budget } = this.#code;
     this.#modules = new ModuleInstaller({
-      memory,
-      table: this.table,
-      slots: this.#code.slots,
-      pages: this.pages,
+      ...{ memory, table, slots, pages, budget, statistics, options },
       layout: () => this.layout,
       labels: this.#labels,
-      budget: this.#code.budget,
-      statistics: this.statistics,
       translator: this.#translator,
-      options,
     });
   }
   #discover(): void {
@@ -107,10 +103,9 @@ export class TranslatedTier {
     const { codeStart: start, codeEnd: end } = executable;
     this.layout = { ...this.layout, index: { ...this.layout.index, start, end } };
     for (const code of this.pages.snapshots(start, end)) this.#translator.setCode(code);
-    const cache = this.#options.cache;
+    const { cache, profile } = this.#options;
     if (cache && this.#options.ahead !== false && translationAheadEnabled())
       this.#startAot(executable, cache);
-    const profile = this.#options.profile;
     if (!profile) return;
     const limit = this.#code.budget.limit;
     for (const job of this.#jobs.replay(profile, this.#profile, executable, limit, cache)) {
@@ -192,8 +187,10 @@ export class TranslatedTier {
     for (const [page, entries] of this.#foreignQueue.take()) {
       const start = page * PageBytes,
         pages = this.pages.snapshots(start, start + PageBytes + PageBytes);
+      // The page can be written or unmapped meanwhile.
       const compiled = await this.#compile(
         this.#jobs.build([{ start, end: start + PageBytes }], entries, pages),
+        () => unchanged(this.pages, pages),
       );
       if (this.#closed) return;
       if (compiled) this.#code.placePage(page, compiled);
@@ -239,9 +236,9 @@ export class TranslatedTier {
       await this.#install(this.#jobs.build(ranges, this.#profile.entriesOf(ranges), []), false);
   }
   /** Compiles a job and points the index at its functions; replayed functions retranslated meanwhile are skipped. */
-  #compile(job: TranslationJob) {
+  #compile(job: TranslationJob, current = () => true) {
     const epoch = this.#epoch;
-    return this.#modules.compile(job, () => !this.#closed && epoch === this.#epoch);
+    return this.#modules.compile(job, () => !this.#closed && epoch === this.#epoch && current());
   }
   async #install(job: TranslationJob, replay: boolean, record = true): Promise<void> {
     const compiled = await this.#compile(job);
@@ -304,8 +301,12 @@ export class TranslatedTier {
     const again = planned.window && !this.windows.runs(pc) ? this.planCode(pc) : undefined;
     return !again || now(again);
   }
-  /** Code for one run of the rest of the IT block at `pc`, which a fault stopped in with state `it`. */
-  readonly restOfBlock = (pc: number, it: number) => this.#modules.once(this.#jobs.rest(pc, it));
+  /** Code for the rest of the IT block at `pc`, which a fault stopped in with state `it`. */
+  readonly restOfBlock = (pc: number, it: number) =>
+    this.#code.rests.take(pc, it, () => {
+      this.#makeRoom();
+      return this.#modules.alone(this.#jobs.rest(pc, it));
+    });
   #place(planned: PlannedCode, installed: InstalledModule, milliseconds = 0): boolean {
     const { pc, range, window, job } = planned,
       slot = installed.slots[0];
@@ -323,9 +324,9 @@ export class TranslatedTier {
   /** Drops translations covering written guest memory; later entries retranslate from new bytes. */
   invalidate(address: number, length: number): void {
     const { pages, windows, statistics } = this,
-      { foreign, index, translated } = this.#code,
+      { foreign, index, translated, rests } = this.#code,
       queue = { foreignQueue: this.#foreignQueue, translator: this.#translator },
-      code = { foreign, index, translated, windows, executable: this.#executable };
+      code = { foreign, index, translated, rests, windows, executable: this.#executable };
     if (invalidateCode({ ...queue, ...code, pages, statistics }, address, length)) this.#epoch++;
     this.sweep();
   }

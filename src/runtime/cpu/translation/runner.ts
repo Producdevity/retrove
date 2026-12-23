@@ -43,26 +43,28 @@ function begin(tier: TranslatedTier, budget: number, baseDepth: number): void {
   view.setUint32(layout.depth, baseDepth, true);
   view.setInt32(layout.budget, budget, true);
 }
-/** Runs what is left at `start` of the IT block the CPU stopped in, and on until the next budget point. */
+/** Runs what is left at `start` of the IT block the CPU stopped in with state `it`, and on until the next budget point. */
 export function runRestOfBlock(
   tier: TranslatedTier,
   cpu: { pc: number; it: number },
+  it: number,
+  { run, done }: ReturnType<TranslatedTier["restOfBlock"]>,
   start: number,
   baseDepth: number,
 ): TranslatedRun {
-  const { it } = cpu;
-  cpu.it = 0;
-  // Only Thumb code has IT blocks.
-  if (!(start & 1)) return { reason: "budget", pc: start };
-  const { run, done } = tier.restOfBlock(start, it);
   if (!translatedEntry(run)) throw new Error("The rest of an IT block is not callable.");
   try {
     begin(tier, 1, baseDepth);
     const pc = run(start) >>> 0,
-      { view } = tier.pages;
+      { view } = tier.pages,
+      stopped = view.getUint32(tier.layout.stopped, true);
     cpu.pc = pc;
-    if (view.getUint32(tier.layout.stopped, true) === StopState.Fault)
-      return translatedFault(view, tier.layout, pc);
+    if (stopped === StopState.Fault) return translatedFault(view, tier.layout, pc);
+    // A worker that needs this thread can end the run before its first instruction.
+    if (pc === start && stopped === StopState.Budget) {
+      cpu.it = it;
+      return { reason: "budget", pc };
+    }
     return pc === start ? { reason: "fallback", pc, lostIn: 0 } : { reason: "budget", pc };
   } finally {
     done();
