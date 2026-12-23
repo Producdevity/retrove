@@ -160,14 +160,7 @@ export class Documents {
         else await this.store.finish([self], block, () => Promise.resolve(YES));
       });
     this.#method("closeWithCompletionHandler:", (self, args) =>
-      this.store.finish([self], args(Argument.First), async () => {
-        const done = (await this.store.send(self, "hasUnsavedChanges"))
-          ? await this.store.save(self, this.store.get(self).url, OVERWRITING)
-          : YES;
-        await this.store.setState(self, this.store.get(self).state | DocumentState.Closed);
-        this.store.follow(self);
-        return done;
-      }),
+      this.store.close(self, args(Argument.First)),
     );
     this.#method("writeContents:andAttributes:safelyToURL:forSaveOperation:error:", (self, args) =>
       this.store.send(self, "writeContents:toURL:forSaveOperation:originalContentsURL:error:", [

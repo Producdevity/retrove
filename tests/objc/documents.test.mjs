@@ -48,7 +48,8 @@ async function app(t, overrides = []) {
   const hide = async () => { page.hidden = true; page.dispatchEvent(new Event('visibilitychange')); await x.turn(); };
   const wait = async ms => { skipped += ms; await x.turn(); };
   const blocks = () => x.calls.filter(([pc]) => pc === Guest.Block).map(([, [, ...args]]) => args);
-  return {...x, cls, url, open, saved, change, count, hide, wait, blocks, closing, names, setLevel: value => { level = value; }};
+  const answer = (block, ...args) => gates.get(x.read(block + 12))([block, ...args]);
+  return {...x, answer, cls, url, open, saved, change, count, hide, wait, blocks, closing, names, setLevel: value => { level = value; }};
 }
 
 test('a document that is released right after closing is saved, and its completion runs', async t => {
@@ -170,4 +171,18 @@ test('a task that throws lets go of the document and of the completion block', a
   await store.finish([1, 0, 2], 10, async () => { throw new Error('broken'); });
   await assert.rejects(tasks[0](), /broken/);
   assert.deepEqual(log, ['retain 1', 'retain 2', 'release block 11', 'release 1', 'release 2']);
+});
+
+test('closing saves through the autosave a subclass overrides, and ends when that answers', async t => {
+  const x = await app(t, ['autosaveWithCompletionHandler:']), document = await x.open(), {pointer} = x.block(), closed = 1;
+  let answer;
+  x.hooks.set(x.selectorFor(x.names.indexOf('autosaveWithCompletionHandler:')), ([, , block]) => { answer = block; return 0; });
+  await x.change(document, 6);
+  await x.send(document, 'closeWithCompletionHandler:', pointer);
+  await x.turn();
+  assert.equal(await x.send(document, 'documentState') & closed, 0);
+  assert.deepEqual(x.blocks(), []);
+  await x.answer(answer, NO);
+  assert.equal(await x.send(document, 'documentState') & closed, closed);
+  assert.deepEqual(x.blocks(), [[NO]]);
 });

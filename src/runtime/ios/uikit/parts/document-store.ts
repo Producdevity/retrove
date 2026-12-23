@@ -1,6 +1,7 @@
 import { ExceptionName, GuestRaise } from "../../foundation/exceptions";
 import { HostBlocks } from "../../foundation/url-session/host-block";
 import type { ObjcCore } from "../../objc/core";
+import { Argument } from "../../objc/host";
 import type { ServiceHost } from "../../services/host";
 import type { ChangeCount } from "./document-state";
 import { ChangeKind, DocumentState } from "./document-state";
@@ -108,6 +109,25 @@ export class DocumentStore {
     };
     this.#tasks.push(run);
     host.later(run);
+  }
+  /** Closes a document once its autosave, which its class may override, has answered. */
+  async close(self: number, block: number): Promise<void> {
+    const { host } = this,
+      copy = block ? await host.copyBlock(block) : 0;
+    host.retain(self);
+    const saved = this.#blocks.create(async (args) => {
+      // Whoever calls the block still lets go of it afterwards.
+      host.later(async () => this.#blocks.free(saved));
+      try {
+        await this.setState(self, this.get(self).state | DocumentState.Closed);
+        this.follow(self);
+        if (copy) await host.callBlock(copy, [args(Argument.Second)]);
+      } finally {
+        if (copy) await host.releaseBlock(copy);
+        await host.release(self);
+      }
+    });
+    await this.send(self, "autosaveWithCompletionHandler:", [saved]);
   }
   async #runTasks(): Promise<void> {
     for (const run of [...this.#tasks]) await run();
