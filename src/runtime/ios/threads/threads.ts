@@ -143,10 +143,7 @@ export function threadImports(
     connect(connection) {
       service.connected = connection;
     },
-    idle(promise, served) {
-      if (!remote) return promise;
-      return remote.idle(promise, served ? () => service.service().then(served) : service.service);
-    },
+    idle: scheduler.idle,
     wakesAt: () => turns.wakesAt([...table.workers.values()].filter((t) => !control.holds(t))),
     exists: (id) => table.exists(id),
     running: () => table.running,

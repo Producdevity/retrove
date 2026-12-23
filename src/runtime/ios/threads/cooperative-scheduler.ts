@@ -66,6 +66,17 @@ export class CooperativeScheduler {
   }
   /** Whether other threads have anything to do. */
   readonly ready = (): boolean => this.remote.remote !== undefined || this.#first() !== undefined;
+  /** `GuestThreads.idle`. The answers can end the wait of an urgent thread, which `wakesAt` then tells. */
+  readonly idle = <T>(promise: Promise<T>, served?: () => void): Promise<T> => {
+    const { remote, service } = this.remote;
+    if (!remote) return promise;
+    if (!served) return remote.idle(promise, service);
+    return remote.idle(promise, async () => {
+      await service();
+      this.#next(true);
+      served();
+    });
+  };
   /** The first thread that can run, an urgent one if there is any. */
   #first(): SpawnedThread | undefined {
     return this.#next(true) ?? this.#next(false);
