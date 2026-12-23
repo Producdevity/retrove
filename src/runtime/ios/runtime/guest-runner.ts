@@ -11,12 +11,10 @@ import type { GuestReport } from "./guest-report";
 import { THREAD_TIMING_STRIDE, type HostCalls } from "./host-calls";
 import { RETURN, type HostStub } from "./host-gates";
 import { inOrder, unsettled, type Pump } from "./in-order";
-import { STACK_LEVELS } from "./stack-levels";
+import { nestedCall, nestedStack, type RuntimeCall } from "./nested-call";
 
-const Register = { Arguments: 4, Sp: 13, Lr: 14, High: 1 } as const;
+const Register = { Arguments: 4, Sp: 13, Lr: 14 } as const;
 const WORD_BYTES = 4;
-const STACK_ALIGNMENT = 16;
-const MIN_NESTED_FRAME = 32;
 /** Guest call boundary room below the raw startup stack. */
 const BASE_FRAME = 32;
 const SLICE_INSTRUCTIONS = 65536;
@@ -28,16 +26,11 @@ const SLICE = {
   translatingMs: TRANSLATING_SLICE_MS,
 } as const;
 const SERVICE_INTERVAL_MS = 4;
+/** A thread whose wait has ended gets its turn earlier, but no more often than this. */
+const WAKE_INTERVAL_MS = 1;
 const YIELD_INTERVAL_MS = 16;
 /** Worker time a blocked caller gives runnable threads per wait poll. */
 const BLOCKED_SERVICE_MS = 8;
-const HIGH_WORD_SHIFT = 32n;
-
-/** Runs guest code on the current thread's stack; `wide` asks for the r1:r0 result. */
-export interface RuntimeCall {
-  (entry: number, args: readonly number[]): Promise<number>;
-  (entry: number, args: readonly number[], wide?: boolean): Promise<number | bigint>;
-}
 
 /** The main run loop's per-turn work, once the frameworks behind it exist. */
 export interface MainLoop {
@@ -51,6 +44,8 @@ export class GuestRunner {
   #startup: Startup | undefined;
   #lastYield = 0;
   #lastService = 0;
+  /** When busy guest code next gives the other threads a turn. */
+  #nextService = 0;
   readonly #pumps: readonly Pump[] = [() => this.report.state.parts.audio?.pump()];
   readonly #mainPumps: readonly Pump[] = [
     ...this.#pumps,
@@ -117,8 +112,11 @@ export class GuestRunner {
         pc = result.pc;
         if (result.wait) await this.#block(result.wait);
         // Worker threads wait on their host calls; answer them at every slice boundary.
-        if (threads.remote?.pending()) await threads.serviceRemote();
-        if (result.budget || performance.now() - this.#lastService > SERVICE_INTERVAL_MS) {
+        if (threads.remote?.pending()) {
+          await threads.serviceRemote();
+          this.#planService();
+        }
+        if (result.budget || performance.now() > this.#nextService) {
           const serving = this.service();
           if (serving) await serving;
         }
@@ -148,16 +146,8 @@ export class GuestRunner {
   #callSync(entry: number, args: readonly number[]): number {
     const { cpu, calls } = this,
       { sliceStarted } = calls;
-    const state = cpu.saveState();
-    const sp =
-      Math.floor(
-        (cpu.getReg(Register.Sp) - Math.max(MIN_NESTED_FRAME, args.length * WORD_BYTES)) /
-          STACK_ALIGNMENT,
-      ) * STACK_ALIGNMENT;
-    if (sp < this.threads.stackBottom) {
-      cpu.freeState(state);
-      throw Error("Guest stack exhausted");
-    }
+    const sp = nestedStack(this, args),
+      state = cpu.saveState();
     try {
       cpu.setReg(Register.Sp, sp);
       cpu.setReg(Register.Lr, RETURN);
@@ -210,9 +200,18 @@ export class GuestRunner {
   readonly service = (workerBudgetMs = 0, mainRunLoopTurn = false): Promise<void> | undefined => {
     this.#lastService = performance.now();
     const running = this.threads.advance(this.step, this.nested, workerBudgetMs);
-    return running ? running.then(() => this.#pump(mainRunLoopTurn)) : this.#pump(mainRunLoopTurn);
+    if (running) return running.then(() => this.#pump(mainRunLoopTurn));
+    return this.#pump(mainRunLoopTurn);
   };
+  #planService(): void {
+    const last = this.#lastService,
+      // Zero for a thread that can run now, which waits for its share of the time.
+      wakes = this.threads.wakesAt(last) || Infinity;
+    this.#nextService =
+      last + Math.min(SERVICE_INTERVAL_MS, Math.max(WAKE_INTERVAL_MS, wakes - last));
+  }
   #pump(mainRunLoopTurn: boolean): Promise<void> | undefined {
+    this.#planService();
     const onMain = mainRunLoopTurn && this.threads.funcs._pthread_main_np();
     return inOrder(onMain ? this.#mainPumps : this.#pumps);
   }
@@ -275,45 +274,4 @@ export class GuestRunner {
     }
     return calls.finishPending();
   }
-}
-
-/** Calls guest code on the current thread's stack below the caller's frame, then restores the caller. */
-function nestedCall(runner: GuestRunner): RuntimeCall {
-  let levels = 0;
-  function nested(entry: number, args: readonly number[]): Promise<number>;
-  function nested(entry: number, args: readonly number[], wide?: boolean): Promise<number | bigint>;
-  function nested(entry: number, args: readonly number[], wide = false): Promise<number | bigint> {
-    if (levels >= STACK_LEVELS) return Promise.resolve().then(() => nested(entry, args, wide));
-    levels++;
-    try {
-      return run(entry, args, wide);
-    } finally {
-      levels--;
-    }
-  }
-  async function run(
-    entry: number,
-    args: readonly number[],
-    wide: boolean,
-  ): Promise<number | bigint> {
-    const { cpu, threads } = runner;
-    const state = cpu.saveState();
-    const stack =
-      Math.floor(
-        (cpu.getReg(Register.Sp) - Math.max(MIN_NESTED_FRAME, args.length * WORD_BYTES)) /
-          STACK_ALIGNMENT,
-      ) * STACK_ALIGNMENT;
-    if (stack < threads.stackBottom) {
-      cpu.freeState(state);
-      throw Error("Guest stack exhausted");
-    }
-    try {
-      const lo = await runner.call(entry, args, false, stack);
-      return wide ? (BigInt(cpu.getReg(Register.High)) << HIGH_WORD_SHIFT) | BigInt(lo) : lo;
-    } finally {
-      cpu.restoreState(state);
-      cpu.freeState(state);
-    }
-  }
-  return nested;
 }

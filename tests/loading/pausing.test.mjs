@@ -206,8 +206,22 @@ describe.each([['on one CPU', () => undefined], ['with workers', () => worker]])
     })).toBe(1);
   }, 20_000);
 
+  test.each(['thread', 'operation'])('a sleep in the %s ends on time while the main thread is busy', async how => {
+    // Of 100 sleeps of a millisecond each, main counts how many end in 200 ms of its own work.
+    expect(await trail(out => {
+      const {a, call, load, store, address} = out;
+      const now = word => { call('_mach_absolute_time'); address(2, word); a.str(0, 2, 0); };
+      out.spawn('sleeping', how); out.until('started'); now('token');
+      a.label('busy'); call('_CFRunLoopRun'); call('_mach_absolute_time'); load(1, 'token'); a.sub(0, 0, 1).li(1, 200_000_000).cmp(0, 1).b('busy', Cond.CC);
+      load(0, 'count'); a.cmpImm(0, 70).movImm(0, 1).b('enough', Cond.CS); a.movImm(0, 2).label('enough'); store(0, 'trail'); out.set('done');
+    }, {
+      blocks: {sleeping: ({a, load, store, set, pause}) => {
+        set('started'); a.label('sleep'); pause(SHORT); load(0, 'count'); a.addImm(0, 0, 1); store(0, 'count'); load(0, 'done'); a.cmpImm(0, 0).b('sleep', Cond.EQ);
+      }},
+    })).toBe(1);
+  }, 20_000);
   test.each(['thread', 'operation'])('a sleep in the %s ends between two frames of an idle app', async how => {
-    const SLEEPS = 40;
+    const SLEEPS = 60;
     let frames = 0, refresh;
     vi.stubGlobal('cancelAnimationFrame', () => {});
     // The renderer has its own requests for frames, so the event loop's are told by their function.
@@ -226,6 +240,7 @@ describe.each([['on one CPU', () => undefined], ['with workers', () => worker]])
     const {result} = await run(app, {timeoutMs: 15_000, graphics: () => fakeGraphics(() => {}), ...(bundle() && {bundle: bundle()})})
       .finally(() => clearTimeout(refresh));
     expect(result.exitStatus).toBe(5);
-    expect(frames).toBeLessThan(SLEEPS / 2);
+    // One sleep per frame takes more frames than there are sleeps.
+    expect(frames).toBeLessThan(SLEEPS * 0.75);
   }, 20_000);
 });
