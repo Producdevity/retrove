@@ -28,6 +28,9 @@ export interface FrameObject {
   readonly box: { readonly x: number; readonly y: number };
   readonly range: Range;
   readonly visible: Range;
+  /** The CGPath and CFDictionary the frame was made with, which it keeps. */
+  readonly path: number;
+  readonly attributes: number;
   /** The lines as an NSArray, made on first request. */
   array: number;
 }
@@ -36,6 +39,7 @@ const Arg = {
   Location: 1,
   Length: 2,
   Path: 3,
+  Attributes: 4,
   Width: 5,
   Height: 6,
   Fit: 7,
@@ -117,6 +121,8 @@ export function frameImports(
         box: { x: left, y: bottom },
         range: { location: offset, length: sub.text.length },
         visible: { location: offset, length: rangeEnd(fitted, 0) },
+        path: host.retain(a(Arg.Path)),
+        attributes: a(Arg.Attributes) ? host.retain(a(Arg.Attributes)) : 0,
         array: 0,
       });
     },

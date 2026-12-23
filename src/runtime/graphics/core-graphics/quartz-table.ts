@@ -2,6 +2,13 @@ export interface TableMemory {
   allocate(bytes: number): number;
   free(pointer: number): void;
 }
+export const tableMemory = (heap: {
+  zero(bytes: number): number;
+  free(pointer: number): void;
+}): TableMemory => ({
+  allocate: (size) => heap.zero(size),
+  free: (pointer) => heap.free(pointer),
+});
 const HANDLE_BYTES = 4;
 
 /** Reference-counted Quartz objects behind guest handles. */

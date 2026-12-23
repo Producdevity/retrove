@@ -1,4 +1,4 @@
-import type { LinePiece, Measure, TextLine } from "./layout";
+import type { LinePiece, Measure, TextLine, TextRun } from "./layout";
 import type { CtFont } from "./fonts";
 
 const NEWLINES = /[\n\r\u2028\u2029]/g;
@@ -30,13 +30,22 @@ export function pieceStops(piece: LinePiece, measure: Measure): readonly Stop[] 
   if (cached) return cached;
   const reversed = isRightToLeft(piece),
     stops: Stop[] = [];
+  if (piece.tab) {
+    const { width, text } = piece;
+    stops.push({
+      ...{ index: 0, length: 1, x: 0, newline: false, width },
+      character: text.codePointAt(0) ?? 0,
+    });
+    known.set(piece, stops);
+    return stops;
+  }
   let index = 0,
     seen = "",
     from = 0;
   for (const text of piece.text) {
     const newline = NEWLINE.test(text);
     if (!newline) seen += text;
-    const to = newline ? from : measure(piece.run.font, seen);
+    const to = newline ? from : measure(piece.run, seen);
     stops.push({
       ...{ index, length: text.length, newline, width: to - from },
       character: text.codePointAt(0) ?? 0,
@@ -49,8 +58,17 @@ export function pieceStops(piece: LinePiece, measure: Measure): readonly Stop[] 
   return stops;
 }
 
+/** The heights a run gives its line; a delegate's come instead of the font's. */
+export function runMetrics({
+  delegate,
+  font,
+}: Pick<TextRun, "font" | "delegate">): Pick<CtFont, "ascent" | "descent" | "leading" | "lineGap"> {
+  return delegate
+    ? { ascent: delegate.ascent, descent: delegate.descent, leading: 0, lineGap: 0 }
+    : font;
+}
 /** Points a frame reserves above and below the baseline; they are whole numbers. */
-function boxOf(fonts: readonly CtFont[]): Pick<TextLine, "above" | "below"> {
+function boxOf(fonts: readonly ReturnType<typeof runMetrics>[]): Pick<TextLine, "above" | "below"> {
   return {
     above: Math.max(0, ...fonts.map((font) => Math.round(font.ascent) + font.lineGap)),
     below: Math.max(0, ...fonts.map((font) => Math.round(font.descent) + Math.round(font.leading))),
@@ -63,7 +81,7 @@ export function lineOf(
   trailing: number,
   fallback: CtFont | undefined,
 ): TextLine {
-  const fonts = pieces.map((piece) => piece.run.font);
+  const fonts = pieces.map((piece) => runMetrics(piece.run));
   const used = fonts.length ? fonts : fallback ? [fallback] : [];
   return {
     ...range,
@@ -81,7 +99,7 @@ export function cutPiece(piece: LinePiece, from: number, to: number, measure: Me
   const text = piece.text.slice(from, to);
   return {
     ...{ text, run: piece.run, start: piece.start + from, end: piece.start + to },
-    width: measure(piece.run.font, visibleText(text)),
+    width: measure(piece.run, visibleText(text)),
   };
 }
 /** Alternating pieces of spaces and of everything else. */
@@ -96,4 +114,4 @@ export function splitSpaces(piece: LinePiece, measure: Measure): LinePiece[] {
       return cutPiece(piece, from, at, measure);
     });
 }
-export const isSpace = (piece: LinePiece): boolean => SPACES.test(piece.text);
+export const isSpace = (piece: LinePiece): boolean => !piece.tab && SPACES.test(piece.text);

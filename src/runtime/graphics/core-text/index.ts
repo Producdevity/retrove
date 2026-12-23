@@ -10,13 +10,19 @@ import type { CoreTextPlatform } from "./host";
 import { lineImports } from "./line-imports";
 import { paragraphImports } from "./paragraph-imports";
 import { runImports } from "./run-imports";
-import { coreTextTables } from "./tables";
+import { coreTextTables, type CoreTextTables } from "./tables";
 import { typesetterImports } from "./typesetter-imports";
 
 export interface CoreText {
   readonly imports: Imports;
   readonly tables: readonly HandleTable[];
   readonly types: ReadonlyArray<readonly [HandleTable, QuartzType]>;
+  readonly access: CoreTextAccess;
+}
+/** What the rarely used CoreText functions are built on. */
+export interface CoreTextAccess {
+  readonly platform: CoreTextPlatform;
+  readonly tables: CoreTextTables;
 }
 
 /** The CoreText subset apps use for measuring and drawing styled text. */
@@ -48,6 +54,7 @@ export function coreText(platform: CoreTextPlatform): CoreText {
     [tables.typesetters, "CTTypesetter"],
     [tables.frames, "CTFrame"],
     [tables.styles, "CTParagraphStyle"],
+    [tables.delegates, "CTRunDelegate"],
   ];
-  return { imports, tables: types.map(([table]) => table), types };
+  return { imports, tables: types.map(([table]) => table), types, access: { platform, tables } };
 }

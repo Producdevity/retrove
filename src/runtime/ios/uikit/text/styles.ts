@@ -1,7 +1,9 @@
 import { WORD_BYTES, floatBits, floatFromBits } from "../../abi/scalars";
-import { Argument } from "../../objc/host";
+import { Argument, type HostMethod } from "../../objc/host";
 import { setterName } from "../../objc/instance-values";
 import { structureMethod, type UIKitHost } from "../host";
+import type { Attachment, ParagraphLayout, TabStop } from "./layout";
+import { installTabStops } from "./tab-stop-property";
 
 export const PARAGRAPH_STYLE = "NSParagraphStyle";
 export const MUTABLE_PARAGRAPH_STYLE = "NSMutableParagraphStyle";
@@ -37,6 +39,7 @@ export interface ParagraphValues {
   lineSpacing: number;
   minimumLineHeight: number;
   maximumLineHeight: number;
+  layout: ParagraphLayout;
 }
 export interface ShadowValues {
   offset: [number, number];
@@ -48,9 +51,29 @@ export interface TextStyles {
   shadow(pointer: number): ShadowValues | undefined;
   context(pointer: number): { minimumScaleFactor: number; actual: number } | undefined;
   setActualScale(pointer: number, value: number): void;
+  readonly parts: TextParts;
+}
+/** What the parts for TextKit and documents add once an app uses them. */
+export interface TextParts {
+  /** The stops in an NSArray of NSTextTab objects. */
+  tabs?: (array: number) => readonly TabStop[];
+  /** Asks an NSTextAttachment for its size and image. */
+  attachment?: (pointer: number, index: number) => Promise<Attachment>;
+  /** Told when edits to an NSTextStorage have been processed. */
+  edited?: (storage: number) => Promise<void>;
+  /** Reads and writes documents, by selector. */
+  documents?: ReadonlyMap<string, HostMethod>;
 }
 
-function installParagraphStyles(host: UIKitHost): (pointer: number) => ParagraphValues | undefined {
+export interface TextStylesHost extends UIKitHost {
+  /** A class by its name, loading the framework that has it, or 0. */
+  loadClass(name: string): number | Promise<number>;
+}
+
+function installParagraphStyles(
+  host: TextStylesHost,
+  parts: TextParts,
+): (pointer: number) => ParagraphValues | undefined {
   host.hostClass(PARAGRAPH_STYLE, "NSObject");
   host.hostClass(MUTABLE_PARAGRAPH_STYLE, PARAGRAPH_STYLE);
   const styles = new Map<number, Map<string, number>>();
@@ -61,9 +84,13 @@ function installParagraphStyles(host: UIKitHost): (pointer: number) => Paragraph
     if (!values) styles.set(self, (values = new Map<string, number>()));
     return values;
   };
+  const tabStops = installTabStops(host, PARAGRAPH_STYLE, MUTABLE_PARAGRAPH_STYLE);
   const make = (className: string, from?: number): number => {
     const pointer = host.alloc(host.hostClass(className, "NSObject"));
-    if (from) styles.set(pointer, new Map<string, number>(styles.get(from) ?? []));
+    if (from) {
+      styles.set(pointer, new Map<string, number>(styles.get(from) ?? []));
+      tabStops.copy(from, pointer);
+    }
     return host.autorelease(pointer);
   };
   for (const name of PARAGRAPH_DEFAULTS.keys()) {
@@ -80,23 +107,39 @@ function installParagraphStyles(host: UIKitHost): (pointer: number) => Paragraph
     () => NATURAL_DIRECTION,
   );
   for (const name of ["copy", "copyWithZone:"])
-    host.method(PARAGRAPH_STYLE, false, name, (self) => make(PARAGRAPH_STYLE, self));
+    host.method(PARAGRAPH_STYLE, false, name, (self) => host.retain(make(PARAGRAPH_STYLE, self)));
   for (const name of ["mutableCopy", "mutableCopyWithZone:"])
-    host.method(PARAGRAPH_STYLE, false, name, (self) => make(MUTABLE_PARAGRAPH_STYLE, self));
-  host.method(PARAGRAPH_STYLE, false, "dealloc", (self) => {
+    host.method(PARAGRAPH_STYLE, false, name, (self) =>
+      host.retain(make(MUTABLE_PARAGRAPH_STYLE, self)),
+    );
+  host.method(PARAGRAPH_STYLE, false, "dealloc", async (self) => {
     styles.delete(self);
+    await tabStops.drop(self);
     host.destroy(self);
   });
-  return (pointer) =>
-    pointer
-      ? {
-          alignment: value(pointer, "alignment"),
-          lineBreakMode: value(pointer, "lineBreakMode"),
-          lineSpacing: floatFromBits(value(pointer, "lineSpacing")),
-          minimumLineHeight: floatFromBits(value(pointer, "minimumLineHeight")),
-          maximumLineHeight: floatFromBits(value(pointer, "maximumLineHeight")),
-        }
-      : undefined;
+  const points = (pointer: number, name: keyof typeof ParagraphProperty) =>
+    floatFromBits(value(pointer, name));
+  return (pointer) => {
+    if (!pointer) return undefined;
+    const stops = tabStops.get(pointer);
+    return {
+      alignment: value(pointer, "alignment"),
+      lineBreakMode: value(pointer, "lineBreakMode"),
+      lineSpacing: points(pointer, "lineSpacing"),
+      minimumLineHeight: points(pointer, "minimumLineHeight"),
+      maximumLineHeight: points(pointer, "maximumLineHeight"),
+      layout: {
+        firstIndent: points(pointer, "firstLineHeadIndent"),
+        headIndent: points(pointer, "headIndent"),
+        tailIndent: points(pointer, "tailIndent"),
+        heightMultiple: points(pointer, "lineHeightMultiple"),
+        before: points(pointer, "paragraphSpacingBefore"),
+        after: points(pointer, "paragraphSpacing"),
+        tabs: stops ? parts.tabs?.(stops) : undefined,
+        tabInterval: points(pointer, "defaultTabInterval"),
+      },
+    };
+  };
 }
 
 function installShadows(host: UIKitHost): (pointer: number) => ShadowValues | undefined {
@@ -194,9 +237,11 @@ function installDrawingContexts(host: UIKitHost) {
 }
 
 /** NSParagraphStyle, NSShadow and NSStringDrawingContext, with readers for text layout. */
-export function installTextStyles(host: UIKitHost): TextStyles {
+export function installTextStyles(host: TextStylesHost): TextStyles {
+  const parts: TextParts = {};
   return {
-    paragraph: installParagraphStyles(host),
+    parts,
+    paragraph: installParagraphStyles(host, parts),
     shadow: installShadows(host),
     ...installDrawingContexts(host),
   };

@@ -12,7 +12,7 @@ export const double = value => new Float64Array(new BigUint64Array([value]).buff
  * CoreText over a runtime whose canvas makes every character half the font size wide, with ink from
  * the baseline to 70 percent of the size. Numbers in a call are integers; F and D make floats and doubles.
  */
-export async function coreTextFixture(t, { files = new Map(), info } = {}) {
+export async function coreTextFixture(t, { files = new Map(), info, guest = () => {} } = {}) {
   const drawn = [], font = canvas => Number(/([\d.]+)px/.exec(canvas.font)[1]);
   const canvas = {
     font: '', fillStyle: '', putImageData() {}, createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
@@ -28,7 +28,7 @@ export async function coreTextFixture(t, { files = new Map(), info } = {}) {
   canvas.canvas = { width: 1, height: 1 };
   vi.stubGlobal('OffscreenCanvas', class { getContext() { return canvas; } });
   t.onTestFinished(() => vi.unstubAllGlobals());
-  const x = await fixture(t, () => {}, files, {}, info ? { info } : {}), values = guestValues(x);
+  const x = await fixture(t, guest, files, {}, info ? { info } : {}), values = guestValues(x);
   const cg = coreGraphics(x.cpu, x.heap, { ...x.objc, fonts: x.objc.installedFonts }, {
     readFile: async path => files.get(path), urlPath: url => x.objc.fileURLPath(url),
   });

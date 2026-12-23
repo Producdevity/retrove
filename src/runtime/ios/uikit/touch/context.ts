@@ -94,6 +94,10 @@ export interface TouchParams {
   /** Moves a block to the heap so it outlives the call that received it. */
   copyBlock: (block: number) => Promise<number>;
   releaseBlock: (block: number) => Promise<void>;
+  /** Lends `count` zeroed guest words to `use`. */
+  withWords: <T>(count: number, use: (address: number) => Promise<T>) => Promise<T>;
+  /** A class by its name, loading the framework that has it, or 0. */
+  loadClass: (name: string) => number | Promise<number>;
   movieVideo?: ((view: number) => HTMLElement | null | undefined) | undefined;
   viewSurface?: ((view: number) => HTMLElement | undefined) | undefined;
   viewPainter?:

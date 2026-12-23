@@ -3,7 +3,11 @@ import type { QuartzTable } from "../core-graphics/quartz-table";
 import type { CGFont, TextCanvas, TextState } from "../core-graphics/text";
 import type { InstalledFonts } from "../fonts/installed";
 import type { TextMeasurer } from "../fonts/measure";
+import type { TabStop } from "../../ios/uikit/text/layout";
+import type { WantedFace } from "../../ios/uikit/font-matching";
+import type { Face } from "./faces";
 import type { Rgba } from "./layout";
+import type { ParagraphStyle } from "./paragraph";
 
 export interface HostRun {
   readonly start: number;
@@ -16,6 +20,28 @@ export interface HostRun {
   readonly paragraph: number;
   /** The run's attributes, an owned NSDictionary (+1). */
   readonly attributes: number;
+  /** The kCTRunDelegateAttributeName value, 0 when the run has none. */
+  readonly delegate?: number;
+  readonly kern?: number;
+  /** A CTUnderlineStyle. */
+  readonly underline?: number;
+  readonly underlineColor?: number;
+  /** In percent of the font size. */
+  readonly strokeWidth?: number;
+  readonly strokeColor?: number;
+}
+/** What CoreText needs of a UIFont, which it takes for a CTFont. */
+export interface HostFont {
+  readonly name: string;
+  readonly size: number;
+  readonly bold: boolean;
+  readonly italic: boolean;
+}
+export interface WantedFont extends WantedFace {
+  readonly size: number;
+  readonly matrix: readonly number[];
+  /** A file the app opened without registering it. */
+  readonly opened?: Face | undefined;
 }
 export interface HostAttributed {
   readonly text: string;
@@ -33,7 +59,24 @@ export interface CoreTextHost {
   array(pointers: readonly number[]): number;
   /** An owned CTFontManager error (+1) about the font at `url`, 0 for one without a file. */
   fontError(code: number, url: number): Promise<number>;
+  retain(pointer: number): number;
   release(pointer: number): void;
+  /** A UIFont; undefined for any other object. */
+  font(pointer: number): HostFont | undefined;
+  /** A UIColor; undefined for any other object. */
+  color(pointer: number): Rgba | undefined;
+  /** An NSParagraphStyle in CTParagraphStyle values; undefined for any other object. */
+  paragraph(pointer: number): HostParagraph | undefined;
+  /** The stops in a CFArray of CTTextTab objects. */
+  tabs(array: number): readonly TabStop[] | undefined;
+  /** What a CTFontDescriptor asks for; undefined for any other object. */
+  descriptor(pointer: number): WantedFont | undefined;
+  /** The stops of a paragraph that sets none, as a CFArray that the caller does not own. */
+  defaultTabs(): Promise<number>;
+}
+export interface HostParagraph {
+  readonly style: ParagraphStyle;
+  readonly tabs: readonly TabStop[] | undefined;
 }
 export interface CoreTextPlatform {
   readonly host: CoreTextHost;

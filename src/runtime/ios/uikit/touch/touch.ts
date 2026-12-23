@@ -91,6 +91,8 @@ export interface TouchUIKit {
   readonly colors: ReturnType<UiContext["services"]["uiColors"]["get"]>;
   readonly screenScale: number;
   readonly fonts: Fonts;
+  /** The fonts, styles and attributed strings of UIKit text. */
+  readonly text: ReturnType<UiContext["services"]["textViews"]["get"]>["text"];
   readonly webViews: ReturnType<UiContext["services"]["webViews"]["get"]>;
   readonly drawableGeometry: TouchContext["geo"]["drawableGeometry"];
   /** A point of a view in the coordinates of its window. */
@@ -127,6 +129,13 @@ function closeServices({ services }: UiContext): void {
   services.alerts.get().close();
   services.actionSheets.get().close();
 }
+
+const collectionAccess = (
+  collections: TouchContext["collections"],
+): Pick<TouchUIKit, "items" | "array"> => ({
+  items: collections.items,
+  array: (items, mutable) => collections.collection(mutable ? "NSMutableArray" : "NSArray", items),
+});
 
 export function touchUIKit(params: TouchParams): TouchUIKit {
   const base = createBase(params);
@@ -172,8 +181,10 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
     colors: services.uiColors.get(),
     screenScale: ctx.phoneScreen.scale,
     fonts: services.textViews.get().text.fonts,
+    text: services.textViews.get().text,
     webViews: services.webViews.get(),
     drawableGeometry: ctx.geo.drawableGeometry,
+    controllerTree: services.controllerTree.get(),
     toWindow: (point, view) => ctx.geo.convertPoint(point, view, 0),
     snapshot: () => ({
       ...state.inputMetrics.snapshot(),
@@ -202,10 +213,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
     },
     cancelTouches,
     hasWindow: () => !!state.window,
-    controllerTree: services.controllerTree.get(),
     launchStoryboard: (application) => launchMainStoryboard(ctx, application),
-    items: collections.items,
-    array: (items, mutable) =>
-      collections.collection(mutable ? "NSMutableArray" : "NSArray", items),
+    ...collectionAccess(collections),
   };
 }

@@ -79,6 +79,11 @@ export const QUARTZ_TYPES = [
   "CTRun",
   "CTTypesetter",
   "CTParagraphStyle",
+  "CTRunDelegate",
+  "CTFontDescriptor",
+  "CTFontCollection",
+  "CTTextTab",
+  "CTGlyphInfo",
 ] as const;
 /** Types of the PDF part, which brings the functions that report them. */
 const PDF_TYPES = ["CGPDFDocument", "CGPDFPage"] as const;

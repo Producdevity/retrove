@@ -134,16 +134,17 @@ function installAttributedText(
   host.method(className, false, "setAttributedText:", async (self, args) => {
     const pointer = args(Argument.First);
     await clear(self);
-    const model = strings.model(pointer);
+    const model = await strings.source(pointer);
     if (!pointer || !model) {
       await labels.replace(self, "text", 0);
       return;
     }
     const text = objectResult(await host.send(pointer, "string"));
-    await labels.replace(self, "text", text);
+    await labels.replace(self, "text", text, false);
     sources.set(self, host.retain(pointer));
     attributed.runs.set(self, await styledRuns(host, fonts, styles, model));
     labels.changed(self);
+    await labels.textSet?.(self);
   });
 }
 

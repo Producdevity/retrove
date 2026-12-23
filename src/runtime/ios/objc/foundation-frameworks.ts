@@ -1,3 +1,4 @@
+import { WORD_BYTES } from "../abi/scalars";
 import { touchUIKit, type TouchUIKit } from "../uikit/touch/touch";
 import { parsePlist } from "../../formats/plist";
 import { compareExchange32, store32 } from "../../memory/guest-atomics";
@@ -59,6 +60,15 @@ function installInput(core: ObjcCore, application: Application): TouchUIKit {
       core.guest.callGuest(memory.read(block + BLOCK_INVOKE_OFFSET), [block, ...args]),
     copyBlock: (block) => late.dispatch().copy(block),
     releaseBlock: (block) => late.dispatch().release(block),
+    withWords: async (count, use) => {
+      const address = memory.zero(count * WORD_BYTES);
+      try {
+        return await use(address);
+      } finally {
+        core.guest.heap.free(address);
+      }
+    },
+    loadClass: (name) => late.bindings.classNamed?.(name) ?? registry.names.get(name) ?? 0,
     className: (pointer: number) => registry.classes.get(memory.read(pointer))?.name ?? "unknown",
     nameOfClass: (cls) => registry.record(cls).name,
     heap: core.guest.heap,

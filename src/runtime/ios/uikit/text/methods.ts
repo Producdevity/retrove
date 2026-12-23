@@ -2,7 +2,7 @@ import { WORD_BYTES, floatBits, floatFromBits } from "../../abi/scalars";
 import type { GuestArguments } from "../../objc/host";
 import { structureMethod, type UIKitHost } from "../host";
 import { AttributedText } from "./attributed-model";
-import { ATTRIBUTED } from "./attributed-string";
+import { ATTRIBUTED } from "./attributed-tools";
 import { StringOption, TextEngine, UNBOUNDED, type TextDrawingHost } from "./engine";
 
 const STRING = "NSString";
@@ -23,7 +23,7 @@ function write(host: UIKitHost, destination: number, values: number[]): void {
 }
 
 function installAttributed(host: UIKitHost, engine: TextEngine, deps: TextDrawingHost): void {
-  const model = (self: number) => deps.strings.model(self) ?? empty();
+  const model = async (self: number) => (await deps.strings.source(self)) ?? empty();
   const structure = (
     selector: string,
     body: (self: number, args: GuestArguments) => Promise<number[]>,
@@ -38,7 +38,7 @@ function installAttributed(host: UIKitHost, engine: TextEngine, deps: TextDrawin
     );
   structure("size", async (self) => {
     const measured = await engine.measure(
-      model(self),
+      await model(self),
       UNBOUNDED,
       UNBOUNDED,
       StringOption.LineFragmentOrigin,
@@ -47,19 +47,26 @@ function installAttributed(host: UIKitHost, engine: TextEngine, deps: TextDrawin
   });
   structure("boundingRectWithSize:options:context:", async (self, args) => {
     const measured = await engine.measure(
-      model(self),
+      await model(self),
       float(args, Size.Width),
       float(args, Size.Height),
       args(Size.Options),
     );
     return [0, 0, measured.width, measured.height];
   });
-  host.method(ATTRIBUTED, false, "drawAtPoint:", (self, args) =>
-    engine.draw(model(self), float(args, Field.X), float(args, Field.Y), UNBOUNDED, UNBOUNDED, 0),
-  );
-  const rect = (self: number, args: GuestArguments, options: number) =>
+  host.method(ATTRIBUTED, false, "drawAtPoint:", async (self, args) =>
     engine.draw(
-      model(self),
+      await model(self),
+      float(args, Field.X),
+      float(args, Field.Y),
+      UNBOUNDED,
+      UNBOUNDED,
+      0,
+    ),
+  );
+  const rect = async (self: number, args: GuestArguments, options: number) =>
+    engine.draw(
+      await model(self),
       float(args, Field.X),
       float(args, Field.Y),
       float(args, Field.Width),

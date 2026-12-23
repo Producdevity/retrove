@@ -3,6 +3,10 @@ import { Argument } from "../objc/host";
 import { InstalledFonts, type FontFile } from "../../graphics/fonts/installed";
 import { installFontExtras } from "./font-extras";
 import { UIKitClass, type UIKitHost } from "./host";
+import { catalogFont } from "./font-catalog";
+import { FontDescriptors } from "./font-descriptors";
+import { systemFace, type Face } from "../../graphics/core-text/faces";
+import type { AttributedHost } from "./text/attributed-host";
 
 export const SYSTEM_FONT_SIZE = 17;
 const LABEL_FONT_SIZE = 17;
@@ -46,20 +50,30 @@ async function bundledFont(ipa: UIKitHost["ipa"], path: string): Promise<FontFil
   if (!ipa.has(entry)) return undefined;
   return { bytes: await ipa.read(entry, { maxBytes: FONT_READ_LIMIT }), path };
 }
+export type FontHost = UIKitHost & Pick<AttributedHost, "loadClass" | "withWords">;
+/** A face of CoreText as UIKit draws it. */
+export const faceFont = ({ postScript, canvas }: Face, size: number): Font => ({
+  ...{ name: postScript, size },
+  ...canvas,
+});
 export class Fonts {
   private readonly objects = new Map<number, Font>();
   /** The fonts the app brought, which CoreGraphics and CoreText find too. */
   readonly installed: InstalledFonts;
   private readonly classPointer: number;
-  constructor(private readonly host: UIKitHost) {
+  /** The font behind a CTFont, which apps may pass for a UIFont. */
+  coreText: ((pointer: number) => Font | undefined) | undefined;
+  readonly descriptors: FontDescriptors;
+  constructor(private readonly host: FontHost) {
     this.installed = new InstalledFonts(declaredFonts(host.ipa.info), (path) =>
       bundledFont(host.ipa, path),
     );
     this.classPointer = host.hostClass(UIKitClass.Font, UIKitClass.Object);
+    this.descriptors = new FontDescriptors(host, this);
   }
   get(pointer: number): Font {
     if (!pointer) return defaultFont;
-    const font = this.objects.get(pointer);
+    const font = this.objects.get(pointer) ?? this.coreText?.(pointer);
     if (!font) throw new Error("UIFont has not been initialized.");
     return font;
   }
@@ -100,7 +114,16 @@ export class Fonts {
         style: name.includes("Italic") ? "italic" : "normal",
       };
     }
-    return undefined;
+    const face = systemFace(name);
+    return face ? faceFont(face, size) : catalogFont(name, size);
+  }
+  /** The system font of a text style. */
+  preferred(size = defaultFont.size, bold = false): number {
+    return this.create({ ...defaultFont, size, weight: bold ? "bold" : "normal" });
+  }
+  /** The family of the app's own or the system's font with this name. */
+  familyOf(name: string): string | undefined {
+    return (this.installed.find(name)?.face ?? systemFace(name))?.family;
   }
   install(): void {
     const host = this.host;

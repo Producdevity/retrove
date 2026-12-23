@@ -36,7 +36,15 @@ export function installPrimaryWidgets(ctx: UiContext, uiHost: TouchUiHost): void
   installBezierPaths({ ...uiHost, coreGraphics: getCoreGraphics });
   services.textViews.set(
     installLabels(
-      { ...uiHost, selector: ctx.selector, linkedText: ctx.linkedText },
+      {
+        ...uiHost,
+        selector: ctx.selector,
+        linkedText: ctx.linkedText,
+        lookup: ctx.lookup,
+        callBlock: ctx.callBlock,
+        withWords: ctx.withWords,
+        loadClass: ctx.loadClass,
+      },
       (draw) => getCoreGraphics()?.drawCurrent(draw) ?? false,
     ),
   );

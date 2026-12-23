@@ -2,7 +2,7 @@ import type { GuestArguments } from "../../ios/objc/host";
 import { WORD_BYTES } from "../../ios/abi/scalars";
 import type { Imports } from "../core-graphics/context-calls";
 import type { QuartzTable } from "../core-graphics/quartz-table";
-import { readWords } from "./guest-values";
+import { readWords, storeWords } from "./guest-values";
 import type { CoreTextPlatform } from "./host";
 import { Specifier, styleValue, type ParagraphStyle } from "./paragraph";
 
@@ -15,7 +15,7 @@ const LAST = Specifier.LineSpacingAdjustment;
 
 /** CTParagraphStyle. */
 export function paragraphImports(
-  { memory }: Pick<CoreTextPlatform, "memory">,
+  { memory, host }: Pick<CoreTextPlatform, "memory" | "host">,
   styles: QuartzTable<ParagraphStyle>,
 ): Imports {
   const sizeOf = (specifier: number): number =>
@@ -32,8 +32,7 @@ export function paragraphImports(
     if (specifier > LAST || !pointer || size < sizeOf(specifier)) return [];
     if (specifier === Specifier.TabStops) {
       const [stops = 0] = readWords(memory, pointer, 1);
-      if (stops) throw new Error("CTParagraphStyle tab stops are not supported.");
-      return [];
+      return stops ? [[specifier, host.retain(stops)]] : [];
     }
     return [[specifier, read(specifier, pointer)]];
   };
@@ -48,6 +47,7 @@ export function paragraphImports(
     },
     _CTParagraphStyleCreateCopy: (a: GuestArguments) => {
       const style = styles.get(a(0));
+      if (style) host.retain(style.get(Specifier.TabStops) ?? 0);
       return style ? styles.add(style) : 0;
     },
     _CTParagraphStyleGetValueForSpecifier: (a: GuestArguments) => {
@@ -55,6 +55,14 @@ export function paragraphImports(
         specifier = a(Value.Specifier);
       if (!style || specifier > LAST || a(Value.Size) < sizeOf(specifier) || !a(Value.Buffer))
         return 0;
+      if (specifier === Specifier.TabStops) {
+        const store = (stops: number) => {
+          storeWords(memory, a(Value.Buffer), [stops]);
+          return 1;
+        };
+        const own = style.get(specifier);
+        return own ? store(own) : host.defaultTabs().then(store);
+      }
       const value = styleValue(style, specifier),
         bytes =
           sizeOf(specifier) === 1

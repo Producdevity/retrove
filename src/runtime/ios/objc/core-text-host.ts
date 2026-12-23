@@ -1,56 +1,62 @@
 import type { CoreTextHost, HostRun } from "../../graphics/core-text/host";
-import { WORD_BYTES } from "../abi/scalars";
+import { floatFromBits } from "../abi/scalars";
+import { isBold, isItalic } from "../uikit/font-catalog";
+import type { Attributes } from "../uikit/text/attributed-model";
+import { TextAttribute } from "../uikit/text/symbols";
+import { DEFAULT_STOPS } from "../uikit/text/tab-stop-property";
+import { coreTextParagraph } from "./core-text-paragraph";
 import { isKind } from "./core";
-import { constantString } from "./exported-data";
 import type { Runtime } from "./objc";
 import { pointerResult } from "./runtime-types";
 
 const ATTRIBUTED = "NSAttributedString";
-const FONT_KEY = "NSFont";
-const COLOR_KEY = "CTForegroundColor";
-const PARAGRAPH_KEY = "NSParagraphStyle";
+/** The attribute names CoreText does not share with UIKit. */
+const Key = {
+  Font: TextAttribute.Font,
+  Color: "CTForegroundColor",
+  Delegate: "CTRunDelegate",
+  StrokeColor: "CTStrokeColor",
+  UnderlineColor: "CTUnderlineColor",
+} as const;
 const FONT_ERROR_DOMAIN = "com.apple.CoreText.CTFontManagerErrorDomain";
 const FONT_ERROR_URLS = "CTFontManagerErrorFontURLs";
-const RANGE_BYTES = WORD_BYTES + WORD_BYTES;
 
 /** CoreText's view of NSAttributedString: its text and the font and color of each run. */
 export function coreTextHost({ core }: Pick<Runtime, "core">): CoreTextHost {
-  const { memory, ownership, strings, messenger, guest, late, registry } = core;
+  const { ownership, strings, messenger, late, registry } = core;
   const send = async (receiver: number, selector: string, args?: number[]) =>
     pointerResult(await messenger.send(receiver, selector, args));
-  const fontKey = constantString(core, FONT_KEY),
-    colorKey = constantString(core, COLOR_KEY),
-    paragraphKey = constantString(core, PARAGRAPH_KEY);
+  /** The attribute values of a run; the dictionary keeps them alive. */
+  const readRun = async (found: Attributes): Promise<Omit<HostRun, "start" | "length">> => {
+    const at = (name: string) => found.get(name) ?? 0;
+    const number = async (name: string): Promise<number> =>
+      at(name) ? floatFromBits(await send(at(name), "floatValue")) : 0;
+    return {
+      font: at(Key.Font),
+      color: at(Key.Color) || at(TextAttribute.ForegroundColor),
+      paragraph: at(TextAttribute.ParagraphStyle),
+      delegate: at(Key.Delegate),
+      kern: await number(TextAttribute.Kern),
+      underline: await number(TextAttribute.UnderlineStyle),
+      underlineColor: at(Key.UnderlineColor) || at(TextAttribute.UnderlineColor),
+      strokeWidth: await number(TextAttribute.StrokeWidth),
+      strokeColor: at(Key.StrokeColor) || at(TextAttribute.StrokeColor),
+      attributes: ownership.retain(
+        await late.input().text.strings.tools.dictionary(new Map(found)),
+      ),
+    };
+  };
   return {
     async attributed(pointer) {
       if (!pointer || !isKind(core, pointer, ATTRIBUTED)) return undefined;
-      const text = strings.text(await send(pointer, "string"));
-      const runs: HostRun[] = [],
-        range = memory.zero(RANGE_BYTES);
-      try {
-        for (let index = 0; index < text.length;) {
-          const attributes = await send(pointer, "attributesAtIndex:effectiveRange:", [
-            index,
-            range,
-          ]);
-          const value = (key: number) =>
-            attributes ? send(attributes, "objectForKey:", [key]) : 0;
-          const start = memory.read(range),
-            length = memory.read(range + WORD_BYTES);
-          runs.push({
-            start,
-            length,
-            font: await value(fontKey),
-            color: await value(colorKey),
-            paragraph: await value(paragraphKey),
-            attributes: attributes ? ownership.retain(attributes) : 0,
-          });
-          index = Math.max(index + 1, start + length);
-        }
-      } finally {
-        guest.heap.free(range);
+      const model = await late.input().text.strings.source(pointer);
+      const runs: HostRun[] = [];
+      let start = 0;
+      for (const { length, attributes } of [...(model?.runs ?? [])]) {
+        runs.push({ start, length, ...(await readRun(attributes)) });
+        start += length;
       }
-      return { text, runs };
+      return { text: model?.text ?? "", runs };
     },
     text: (pointer) =>
       pointer && isKind(core, pointer, "NSString") ? strings.text(pointer) : undefined,
@@ -72,6 +78,27 @@ export function coreTextHost({ core }: Pick<Runtime, "core">): CoreTextHost {
       if (info) await ownership.releaseFromHost(info);
       return ownership.retain(error);
     },
+    retain: (pointer) => ownership.retain(pointer),
     release: (pointer) => void ownership.releaseFromHost(pointer),
+    font(pointer) {
+      const { fonts } = late.input();
+      if (!pointer || !fonts.has(pointer)) return undefined;
+      const font = fonts.get(pointer);
+      return { name: font.name, size: font.size, bold: isBold(font), italic: isItalic(font) };
+    },
+    color: (pointer) =>
+      pointer && isKind(core, pointer, "UIColor") ? late.input().colors.rgba(pointer) : undefined,
+    paragraph(pointer) {
+      if (!pointer || !isKind(core, pointer, "NSParagraphStyle")) return undefined;
+      const values = late.input().text.styles.paragraph(pointer);
+      return values && coreTextParagraph(values);
+    },
+    tabs: (array) => late.input().text.styles.parts.tabs?.(array),
+    descriptor(pointer) {
+      const { descriptors } = late.input().fonts;
+      return descriptors.has(pointer) ? descriptors.get(pointer) : undefined;
+    },
+    defaultTabs: async () =>
+      send((await late.bindings.classNamed?.("NSTextTab")) ?? 0, DEFAULT_STOPS),
   };
 }

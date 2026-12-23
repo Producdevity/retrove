@@ -1,32 +1,51 @@
-import type { CoreTextPlatform } from "./host";
+import type { CoreTextPlatform, HostParagraph } from "./host";
 import { createFont, DEFAULT_FONT_NAME, DEFAULT_FONT_SIZE } from "./fonts";
-import type { AttributedInput, TextRun } from "./layout";
+import type { AttributedInput, DelegateMetrics, TextRun } from "./layout";
+import { Specifier } from "./paragraph";
 import { Shared } from "./shared";
 import type { CoreTextTables } from "./tables";
+
+const PERCENT = 100;
 
 /** The text of an attributed string with each run's font and color resolved; fonts that are not CTFonts fall back to Helvetica. */
 export async function readInput(
   platform: CoreTextPlatform,
-  { fonts, styles }: Pick<CoreTextTables, "fonts" | "styles">,
+  { fonts, styles, delegates }: Pick<CoreTextTables, "fonts" | "styles" | "delegates">,
   pointer: number,
 ): Promise<AttributedInput | undefined> {
-  const source = await platform.host.attributed(pointer);
+  const { host } = platform,
+    source = await host.attributed(pointer);
   if (!source) return undefined;
+  const metrics = new Map<number, DelegateMetrics>();
+  for (const { delegate = 0, start } of source.runs) {
+    const found = await delegates.get(delegate)?.metrics();
+    if (found) metrics.set(start, found);
+  }
+  const color = (value = 0) => platform.color(value) ?? host.color(value);
+  const paragraph = (value: number): HostParagraph | undefined => {
+    const style = styles.get(value);
+    if (!style) return host.paragraph(value);
+    const stops = style.get(Specifier.TabStops);
+    return { style, tabs: stops ? host.tabs(stops) : undefined };
+  };
   const fallback = createFont(DEFAULT_FONT_NAME, DEFAULT_FONT_SIZE);
   const runs = source.runs.flatMap((run): TextRun[] => {
     const font = fonts.get(run.font) ?? fallback;
-    return font
-      ? [
-          {
-            ...{ start: run.start, length: run.length, font, attributes: run.attributes },
-            color: platform.color(run.color),
-            style: styles.get(run.paragraph),
-          },
-        ]
-      : [];
+    if (!font) return [];
+    const { start, length, attributes, underline, strokeWidth = 0 } = run;
+    return [
+      {
+        ...{ start, length, font, attributes, ...paragraph(run.paragraph) },
+        ...{ color: color(run.color), kern: run.kern ?? 0, delegate: metrics.get(start) },
+        underline: underline ? { style: underline, color: color(run.underlineColor) } : undefined,
+        stroke: strokeWidth
+          ? { width: strokeWidth / PERCENT, color: color(run.strokeColor) }
+          : undefined,
+      },
+    ];
   });
   const hold = new Shared(() => {
-    for (const { attributes } of source.runs) if (attributes) platform.host.release(attributes);
+    for (const { attributes } of source.runs) if (attributes) host.release(attributes);
   });
   return { text: source.text, runs, hold };
 }

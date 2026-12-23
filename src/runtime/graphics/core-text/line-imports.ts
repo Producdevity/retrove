@@ -31,6 +31,10 @@ export function inkBox(
   let at = x;
   return unionBox(
     pieces.map((piece): GlyphBox => {
+      if (piece.run.delegate) {
+        at += piece.width;
+        return [at, 0, 0, 0];
+      }
       const [left, bottom, width, height] = platform.measurer.ink(
         cssFont(piece.run.font),
         visibleText(piece.text),

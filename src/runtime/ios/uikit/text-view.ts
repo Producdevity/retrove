@@ -1,17 +1,16 @@
-import type { LinkedText } from "../objc/string-objects";
 import { Argument } from "../objc/host";
 import { GeometryField, floatFromBits } from "../abi/scalars";
 import { defaultFont, type Fonts } from "./fonts";
 import type { Labels, OwnedLabelField } from "./label-state";
 import { LineBreak } from "./text-layout";
 import type { UIKitHost } from "./host";
+import type { AttributedHost } from "./text/attributed-host";
 import type { TextInputSystem } from "./text-input";
 import { installTextViewActions } from "./text-view-actions";
 import { installTextViewTraits, newTraits, type TextViewTraits } from "./text-view-traits";
 
-export interface LabelHost extends UIKitHost {
+export interface LabelHost extends AttributedHost {
   selector(name: string): number;
-  readonly linkedText: LinkedText;
 }
 const CLASS = "UITextView";
 const SUPERCLASS = "UIScrollView";
