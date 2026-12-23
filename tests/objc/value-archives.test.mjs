@@ -22,7 +22,6 @@ const VALUES = {
   indexes: x => x.send(x.cls('NSIndexSet'), 'indexSetWithIndex:', 3),
   uuid: x => x.send(x.cls('NSUUID'), 'UUID'),
   url: (x, v) => url(x, v, 'http://example.invalid/a'),
-  request: async (x, v) => x.send(x.cls('NSURLRequest'), 'requestWithURL:', await url(x, v, 'http://example.invalid/a')),
   'attributed string': async (x, v) => make(x, 'NSAttributedString', 'initWithString:', await v.str('abc')),
   error: async (x, v) => x.send(x.cls('NSError'), 'errorWithDomain:code:userInfo:', await v.str('d'), 3, 0),
   predicate: async (x, v) => x.send(x.cls('NSPredicate'), 'predicateWithFormat:', await v.str('a == 1')),

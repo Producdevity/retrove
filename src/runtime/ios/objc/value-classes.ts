@@ -8,6 +8,7 @@ import { installValueDescriptions } from "../services/value-descriptions";
 import { installValueEquality } from "../services/value-equality";
 import { isKind, type ObjcCore } from "./core";
 import type { FoundationFrameworks } from "./foundation-frameworks";
+import { returned } from "./guest-raise";
 import { typeSize } from "./invocation/encoding";
 import { pointerResult } from "./runtime-types";
 import { structureSender } from "./structure-send";
@@ -23,6 +24,7 @@ export function installValueClasses(
   const { memory, registry, guest, late } = core;
   const host: CodingHost = {
     ...service,
+    send: async (...message) => returned(await service.send(...message)),
     structure: structureSender(core),
     values: foundation,
     selector: registry.selector,

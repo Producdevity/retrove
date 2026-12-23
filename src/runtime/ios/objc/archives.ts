@@ -14,6 +14,7 @@ import { ClassField } from "./class-registry";
 import type { ObjcCore } from "./core";
 import { isKind, responds, standardHost } from "./core";
 import type { FoundationFrameworks } from "./foundation-frameworks";
+import { returned } from "./guest-raise";
 import { connectOutlet } from "./outlets";
 import { pointerResult } from "./runtime-types";
 
@@ -21,6 +22,11 @@ import { pointerResult } from "./runtime-types";
 function pointerSend(core: ObjcCore) {
   return async (receiver: number, selector: string, args?: number[]): Promise<number> =>
     pointerResult(await core.messenger.send(receiver, selector, args));
+}
+/** The same for coders, whose objects may raise while they are coded. */
+function coderSend(core: ObjcCore): ReturnType<typeof pointerSend> {
+  return async (receiver, selector, args) =>
+    pointerResult(returned(await core.messenger.send(receiver, selector, args)));
 }
 function dataBytes({ memory }: ObjcCore, pointer: number): Uint8Array {
   return memory.bytes(
@@ -99,7 +105,7 @@ function installNibs(core: ObjcCore, frameworks: FoundationFrameworks) {
     loadClass: async (name) => {
       if (classFor(name) === undefined) await late.bindings.classNamed?.(name);
     },
-    send,
+    send: coderSend(core),
     responds: (pointer, name) => !!pointer && responds(core, pointer, name),
     error: (code, domain) => files.error(code, domain),
     cString: memory.cString,
@@ -146,7 +152,7 @@ function installArchiving(core: ObjcCore, frameworks: FoundationFrameworks) {
   const send = pointerSend(core);
   const encode = installArchiver({
     ...standardHost(core),
-    send,
+    send: coderSend(core),
     responds: (pointer, name) => !!pointer && responds(core, pointer, name),
     className: (classPointer) => registry.classes.get(classPointer)?.name ?? "",
     hasClass: (name) => registry.names.has(name),

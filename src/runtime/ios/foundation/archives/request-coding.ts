@@ -1,6 +1,13 @@
-import { propertyCoding, type ObjectCoding, type ObjectReader } from "./object-coding";
+import { ExceptionName, GuestRaise } from "../exceptions";
+import { ArchiveFormatError } from "./graph";
+import type { ObjectCoding, ObjectReader } from "./object-coding";
 
 const pointer = (value: unknown): number => (typeof value === "number" ? value : 0);
+/** The URL of a response; Apple's archives number the parts, and those cannot be read. */
+async function responseURL(reader: ObjectReader): Promise<number> {
+  if (await reader.has("URL")) return reader.object("URL");
+  throw new ArchiveFormatError("Archived URL response has an unknown layout");
+}
 /** The parts of a response that its initializers take. */
 const response: ObjectCoding = {
   async encode(self, writer) {
@@ -12,7 +19,7 @@ const response: ObjectCoding = {
     const [length = 0] = await reader.words("long", "expectedContentLength");
     return pointer(
       await reader.host.send(self, "initWithURL:MIMEType:expectedContentLength:textEncodingName:", [
-        await reader.object("URL"),
+        await responseURL(reader),
         await reader.object("MIMEType"),
         length,
         await reader.object("textEncodingName"),
@@ -29,43 +36,31 @@ const httpResponse: ObjectCoding = {
   decode: async (self, reader) =>
     pointer(
       await reader.host.send(self, "initWithURL:statusCode:HTTPVersion:headerFields:", [
-        await reader.object("URL"),
+        await responseURL(reader),
         await reader.integer("statusCode"),
         0,
         await reader.object("allHeaderFields"),
       ]),
     ),
 };
-const request = propertyCoding(
-  {
-    object: "URL mainDocumentURL HTTPMethod allHTTPHeaderFields HTTPBody",
-    integer: "cachePolicy networkServiceType",
-    flag: "HTTPShouldHandleCookies HTTPShouldUsePipelining allowsCellularAccess",
-    double: "timeoutInterval",
+/** Apple archives a request as numbered parts in an order that it has not published. */
+const request: ObjectCoding = {
+  encode() {
+    throw new GuestRaise(
+      ExceptionName.InvalidArchiveOperation,
+      "NSURLRequest cannot be archived: the order of its archived parts is not known",
+    );
   },
-  async (_self, { host }) =>
-    pointer(
-      await host.send(
-        pointer(await host.send(host.classNamed("NSMutableURLRequest"), "alloc")),
-        "init",
-      ),
-    ),
-);
-/** Only the mutable class has setters, so both are read into one and an immutable one is a copy. */
-const readRequest = async (self: number, reader: ObjectReader): Promise<number> => {
-  const { host } = reader;
-  const mutable = await request.decode(self, reader);
-  const cls = await host.send(self, "class");
-  await host.release(self);
-  if (cls !== host.classNamed("NSURLRequest")) return mutable;
-  const copy = pointer(await host.send(mutable, "copy"));
-  await host.release(mutable);
-  return copy;
+  decode() {
+    throw new ArchiveFormatError(
+      "Archived NSURLRequest cannot be read: the order of its parts is not known",
+    );
+  },
 };
 
 /** URL requests and responses. */
 export const REQUEST_CODINGS: Readonly<Record<string, ObjectCoding>> = {
   NSURLResponse: response,
   NSHTTPURLResponse: httpResponse,
-  NSURLRequest: { encode: (self, writer) => request.encode(self, writer), decode: readRequest },
+  NSURLRequest: request,
 };
