@@ -1,3 +1,4 @@
+import { isAac, rollGroups } from "./aac-track";
 import { fullBox, joinBytes, words } from "./boxes";
 
 /** Samples of a track that follow one another in the file and are alike. */
@@ -42,10 +43,11 @@ const table = (name: string, entries: readonly (readonly number[])[], version = 
     joinBytes(entries.map((entry) => words(...entry))),
   );
 
-const count = ({ runs }: Chunk): number => runs.reduce((total, run) => total + run.count, 0);
+const sampleCount = (runs: readonly SampleRun[]): number =>
+  runs.reduce((total, run) => total + run.count, 0);
 
 function sizes(runs: readonly SampleRun[]): Uint8Array {
-  const total = runs.reduce((sum, run) => sum + run.count, 0),
+  const total = sampleCount(runs),
     each = runs.map((run) => run.bytes / run.count),
     [first = 0] = each;
   if (each.every((size) => size === first)) return fullBox("stsz", {}, words(first, total));
@@ -57,7 +59,7 @@ function sizes(runs: readonly SampleRun[]): Uint8Array {
 function chunkRuns(chunks: readonly Chunk[]): number[][] {
   const entries: number[][] = [];
   chunks.forEach((chunk, index) => {
-    const entry = [index + 1, count(chunk), (chunk.runs[0]?.description ?? 0) + 1],
+    const entry = [index + 1, sampleCount(chunk.runs), (chunk.runs[0]?.description ?? 0) + 1],
       last = entries.at(-1);
     if (last?.[1] !== entry[1] || last?.at(-1) !== entry.at(-1)) entries.push(entry);
   });
@@ -104,5 +106,6 @@ export function sampleTables(
       "stco",
       places.map((place) => [place]),
     ),
+    ...(descriptions.some(isAac) ? rollGroups(sampleCount(runs)) : []),
   ];
 }

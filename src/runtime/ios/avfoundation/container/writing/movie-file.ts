@@ -1,6 +1,7 @@
 import type { TrackTransform } from "../../track-probe";
 import { IDENTITY_TRANSFORM } from "../../track-probe";
 import type { MovieEdit } from "../movie";
+import { quickTimeEntry } from "./aac-track";
 import { box, fixed, fullBox, halves, joinBytes, matrix, text, words } from "./boxes";
 import { sampleTables } from "./sample-tables";
 import type { Chunk, SampleRun } from "./sample-tables";
@@ -102,13 +103,17 @@ function editBox(edits: readonly MovieEdit[]): Uint8Array[] {
   );
   return [box("edts", fullBox("elst", {}, words(edits.length), ...entries))];
 }
-function trackBox(
-  track: TrackFile,
-  id: number,
-  timescale: number,
-  places: readonly number[],
-): Uint8Array {
-  const { shape, descriptions, chunks, edits } = track,
+interface Placement {
+  readonly id: number;
+  readonly kind: MovieKind;
+  /** The movie clock. */
+  readonly timescale: number;
+  /** Where the chunks are in the file. */
+  readonly places: readonly number[];
+}
+function trackBox(track: TrackFile, { id, kind, timescale, places }: Placement): Uint8Array {
+  const { shape, chunks, edits } = track,
+    descriptions = kind === "movie" ? track.descriptions.map(quickTimeEntry) : track.descriptions,
     sound = shape.handler === "soun",
     { width = 0, height = 0, transform = IDENTITY_TRANSFORM, volume = 1 } = shape,
     { enabled = true, group = 0 } = shape;
@@ -191,12 +196,12 @@ export class MovieFile {
   }
   #movieBox(tracks: readonly TrackFile[], places: ReadonlyMap<Chunk, number>): Uint8Array {
     const boxes = tracks.map((track, index) =>
-      trackBox(
-        track,
-        index + 1,
-        this.timescale,
-        track.chunks.map((chunk) => places.get(chunk) ?? 0),
-      ),
+      trackBox(track, {
+        id: index + 1,
+        kind: this.kind,
+        timescale: this.timescale,
+        places: track.chunks.map((chunk) => places.get(chunk) ?? 0),
+      }),
     );
     const duration = Math.max(0, ...tracks.map((track) => track.shown(this.timescale)));
     return box(
