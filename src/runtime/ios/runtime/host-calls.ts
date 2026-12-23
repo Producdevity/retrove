@@ -1,6 +1,7 @@
 import type { GuestCPU } from "../../cpu/cpu";
 import { GuestLandingPad } from "../../cxx/landing-pad";
 import { GuestWords } from "../objc/host";
+import { DRAW_CALLS } from "../../graphics/draw-calls";
 import { read32 } from "../../memory/guest-memory";
 import { registerValue, type StepResult, type WaitPoll } from "../threads/thread-types";
 import type { GuestThreads } from "../threads/threads";
@@ -224,7 +225,7 @@ export class HostCalls {
     if (host.symbol === "_glClear") {
       render.clearCalls++;
       report.onRender();
-    } else if (host.symbol === "_glDrawArrays" || host.symbol === "_glDrawElements") {
+    } else if (DRAW_CALLS.has(host.symbol ?? "")) {
       render.drawCalls++;
       report.onRender();
     }

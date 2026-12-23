@@ -1,6 +1,6 @@
 import type { GuestArguments } from "../../ios/objc/host";
 import type { GraphicsContext } from "../gl-parameters";
-import { float, words2, words3, words4 } from "./arguments";
+import { float, signed, words2, words3, words4 } from "./arguments";
 import { PACK_ALIGNMENTS, Gles } from "./constants";
 import type { GlesContext } from "./context";
 
@@ -28,12 +28,9 @@ const PASS_THROUGH: Readonly<Record<string, StateCall>> = {
   CullFace: (gl, a) => gl.cullFace(a(0)),
   DepthFunc: (gl, a) => gl.depthFunc(a(0)),
   DepthMask: (gl, a) => gl.depthMask(Boolean(a(0))),
-  Disable: (gl, a) => gl.disable(a(0)),
-  Enable: (gl, a) => gl.enable(a(0)),
   Finish: (gl) => gl.finish(),
   Flush: (gl) => gl.flush(),
   FrontFace: (gl, a) => gl.frontFace(a(0)),
-  GenerateMipmap: (gl, a) => gl.generateMipmap(a(0)),
   Hint: (gl, a) => gl.hint(...words2(a)),
   Scissor: (gl, a) => gl.scissor(...words4(a)),
   StencilFunc: (gl, a) => gl.stencilFunc(...words3(a)),
@@ -42,8 +39,6 @@ const PASS_THROUGH: Readonly<Record<string, StateCall>> = {
   StencilMaskSeparate: (gl, a) => gl.stencilMaskSeparate(...words2(a)),
   StencilOp: (gl, a) => gl.stencilOp(...words3(a)),
   StencilOpSeparate: (gl, a) => gl.stencilOpSeparate(...words4(a)),
-  TexParameteri: (gl, a) => gl.texParameteri(...words3(a)),
-  Viewport: (gl, a) => gl.viewport(...words4(a)),
   CheckFramebufferStatus: (gl, a) => gl.checkFramebufferStatus(a(0)),
   IsEnabled: (gl, a) => gl.isEnabled(a(0)),
   ClearColor: (gl, a) => gl.clearColor(...floats4(a)),
@@ -58,19 +53,27 @@ const PASS_THROUGH: Readonly<Record<string, StateCall>> = {
 export function installStateCalls(host: GlesContext): void {
   for (const [name, call] of Object.entries(PASS_THROUGH))
     host.bind(name, (a) => call(host.gl(), a));
+  for (const enabled of [true, false])
+    host.bind(enabled ? "Enable" : "Disable", (a) => {
+      if (a(0) === Gles.CullFace) host.culling = enabled;
+      if (enabled) host.gl().enable(a(0));
+      else host.gl().disable(a(0));
+    });
+  host.bind("Viewport", (a) => {
+    const [x, y, width, height] = words4(a);
+    host.viewport = [signed(x), signed(y), signed(width), signed(height)];
+    host.gl().viewport(...host.viewport);
+  });
   host.bind("Clear", (a) => {
     host.images.refresh();
     host.gl().clear(a(0));
   });
   host.bind("ActiveTexture", (a) => {
     host.gl().activeTexture(a(0));
+    host.textures.activate(a(0));
     host.shadowed((shadow) => shadow.activeTexture(a(0)));
   });
   host.bind("SampleCoverage", (a) => host.gl().sampleCoverage(float(a(0)), Boolean(a(1))));
-  host.bind("TexParameterf", (a) => {
-    const [target, name, value] = words3(a);
-    host.gl().texParameterf(target, name, float(value));
-  });
   host.bind("PixelStorei", (a) => {
     const [name, value] = words2(a);
     host.gl().pixelStorei(name, value);

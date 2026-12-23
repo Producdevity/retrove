@@ -47,13 +47,14 @@ export class Light {
   spotExponent = 0;
   spotCutoff: number = NO_SPOT_DEGREES;
   attenuation: [number, number, number] = [1, 0, 0];
-  constructor(first: boolean) {
-    this.diffuse = this.specular = first ? WHITE : NO_LIGHT;
+  constructor(readonly index: number) {
+    this.diffuse = this.specular = index ? NO_LIGHT : WHITE;
   }
 }
+let created = 0;
 /** ES 1.1 light, material and light model state with its specified initial values. */
 export class Lighting {
-  readonly lights = Array.from({ length: LIGHT_COUNT }, (_, index) => new Light(index === 0));
+  readonly lights = Array.from({ length: LIGHT_COUNT }, (_, index) => new Light(index));
   readonly material = {
     ambient: AMBIENT_MATERIAL,
     diffuse: DIFFUSE_MATERIAL,
@@ -63,6 +64,9 @@ export class Lighting {
   };
   ambient = AMBIENT_MATERIAL;
   twoSided = false;
+  /** Tells contexts apart; `revision` counts the calls that may have changed this state. */
+  readonly id = created++;
+  revision = 0;
 }
 
 interface LightingTarget {
@@ -174,7 +178,12 @@ export function installLighting(bridge: GraphicsBridge, current: () => LightingT
       const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
       return (index) => number(view.getUint32(index * WORD_BYTES, true));
     };
-    const lightOf = (target: number) => current().lighting.lights[target - GL.Light0];
+    const changed = () => {
+      const { lighting } = current();
+      lighting.revision++;
+      return lighting;
+    };
+    const lightOf = (target: number) => changed().lights[target - GL.Light0];
     bridge.register("Light" + suffix, (args) => {
       const light = lightOf(args(Call.Target));
       report(
@@ -196,12 +205,12 @@ export function installLighting(bridge: GraphicsBridge, current: () => LightingT
     });
     bridge.register("Material" + suffix, (args) => {
       if (args(Call.Target) !== FRONT_AND_BACK) return report(GL.InvalidEnum);
-      const { material } = current().lighting;
+      const { material } = changed();
       report(setShininess(material, args(Call.Name), number(args(Call.Value))));
     });
     bridge.register(`Material${suffix}v`, (args) => {
       const name = args(Call.Name),
-        { material } = current().lighting;
+        { material } = changed();
       if (args(Call.Target) !== FRONT_AND_BACK) return report(GL.InvalidEnum);
       const single = name === MaterialParameter.Shininess,
         values = read(args(Call.Value), single ? 1 : VECTOR_COMPONENTS);
@@ -216,7 +225,7 @@ export function installLighting(bridge: GraphicsBridge, current: () => LightingT
       const name = args(ModelCall.Name),
         pointer = args(ModelCall.Value);
       if (name === ModelParameter.Ambient)
-        current().lighting.ambient = vector(read(pointer, VECTOR_COMPONENTS));
+        changed().ambient = vector(read(pointer, VECTOR_COMPONENTS));
       else if (name === ModelParameter.TwoSide)
         current().lighting.twoSided = read(pointer, 1)(0) !== 0;
       else report(GL.InvalidEnum);

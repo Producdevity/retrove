@@ -1,3 +1,4 @@
+import { IDLE_HOST } from "./test-fixture";
 import { expect, test } from "vite-plus/test";
 import { floatBits } from "../../ios/abi/scalars";
 import { installFixedFunction } from "./imports";
@@ -18,16 +19,12 @@ function fixture() {
   let context = 1,
     renderingAPI = 1;
   const close = installFixedFunction({
+    ...IDLE_HOST,
     api,
     currentAPI: () => renderingAPI,
     currentContext: () => context,
-    boundArray: () => 0,
-    gl: () => {
-      throw new Error("A state-only test must not allocate a graphics context.");
-    },
     read: (pointer, length) => memory.slice(pointer, pointer + length),
     write: (pointer, bytes) => memory.set(bytes, pointer),
-    string: () => 0,
     error: (code) => errors.push(code),
   });
   const call = (name: string, ...args: number[]): unknown => {

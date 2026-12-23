@@ -19,7 +19,7 @@ function installUploads(host: GlesContext): void {
     const block = previous?.size === size ? previous.block : host.releaseMapping(previous);
     if (block) block.current = false;
     host.mapped.delete(name);
-    host.bufferData.set(name, { size, bytes, block });
+    host.bufferData.set(name, { size, bytes, block, revision: 0 });
     host.memory.Buffer.set(name, 0, size);
     host.memory.Buffer.set(name, JS_COPY, bytes ? size : 0);
   });
@@ -32,6 +32,7 @@ function installUploads(host: GlesContext): void {
     if (!backing || offset + bytes.length > backing.size) return;
     backing.bytes ??= new Uint8Array(backing.size);
     backing.bytes.set(bytes, offset);
+    backing.revision++;
     if (backing.block) backing.block.current = false;
   });
 }
@@ -119,14 +120,45 @@ function commitMapping(
   host.gl().bufferSubData(target, start, bytes);
   backing.bytes ??= new Uint8Array(backing.size);
   backing.bytes.set(bytes, start);
+  backing.revision++;
   if (backing.block) backing.block.current = true;
 }
+
+const MappingQuery = {
+  Access: 0x88bb,
+  Mapped: 0x88bc,
+  AccessFlags: 0x911f,
+  Length: 0x9120,
+  Offset: 0x9121,
+} as const;
+/** OES_mapbuffer and EXT_map_buffer_range parameters, which the driver knows nothing of. */
+const MAPPING_QUERIES = new Map<number, (host: GlesContext, buffer: number) => number>([
+  [MappingQuery.Access, () => Gles.WriteOnlyOes],
+  [MappingQuery.Mapped, (host, buffer) => Number(host.mapped.has(buffer))],
+  [
+    MappingQuery.AccessFlags,
+    (host, buffer) =>
+      host.mapRanges.get(buffer)?.access ?? (host.mapped.has(buffer) ? MapAccess.Write : 0),
+  ],
+  [
+    MappingQuery.Length,
+    (host, buffer) =>
+      host.mapRanges.get(buffer)?.length ??
+      (host.mapped.has(buffer) ? (host.bufferData.get(buffer)?.size ?? 0) : 0),
+  ],
+  [MappingQuery.Offset, (host, buffer) => host.mapRanges.get(buffer)?.offset ?? 0],
+]);
 
 export function installBuffers(host: GlesContext): void {
   installUploads(host);
   installMapping(host);
   host.bind("GetBufferParameteriv", (a) => {
-    const [target, name, pointer] = words3(a);
-    write32(host.cpu, pointer, Number(host.gl().getBufferParameter(target, name)));
+    const [target, name, pointer] = words3(a),
+      mapping = MAPPING_QUERIES.get(name);
+    if (!mapping)
+      return write32(host.cpu, pointer, Number(host.gl().getBufferParameter(target, name)));
+    const buffer = host.boundBuffer(target);
+    if (!buffer) return host.setError(Gles.InvalidOperation);
+    return write32(host.cpu, pointer, mapping(host, buffer));
   });
 }
