@@ -20,6 +20,8 @@ export interface TranslationInput {
   readonly shared?: boolean;
   /** False for engines without WebAssembly SIMD: NEON becomes integer code. */
   readonly simd?: boolean;
+  /** Accesses to addresses that are never mapped stop the CPU; see `FaultChecks`. */
+  readonly faults?: boolean;
 }
 
 export interface TranslatedFunction extends FunctionRange {

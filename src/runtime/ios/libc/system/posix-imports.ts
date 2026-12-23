@@ -10,10 +10,9 @@ import { accountImports } from "./account-imports";
 import { identityImports } from "./identity-imports";
 import { mallocImports } from "./malloc-zones";
 import { memoryProtectionImports, type ProtectableMemory } from "./memory-protection";
-import { signalImports } from "./signal-imports";
-import { signalStackImports } from "./signal-stack";
 import { credentialImports } from "./credential-imports";
 import { terminalImports } from "./terminal-imports";
+import { GuestProcess } from "../../platform";
 import type { Mappings } from "../mach/memory";
 import { spawnImports } from "./spawn-imports";
 import type { CallGuest, SystemCpu, SystemImport } from "./types";
@@ -35,7 +34,7 @@ export interface PosixServices {
 export function posixImports(services: PosixServices): Record<string, SystemImport> {
   const { cpu, heap, errno, callGuest } = services;
   return {
-    ...signalImports({ ...services, cpu }),
+    _getpid: () => GuestProcess.Identifier,
     ...identityImports({
       cpu,
       heap,
@@ -44,7 +43,6 @@ export function posixImports(services: PosixServices): Record<string, SystemImpo
       programName: services.programName,
       residentBytes: () => cpu.mappedBytes,
     }),
-    ...signalStackImports(cpu, errno, services.threadID),
     ...credentialImports(cpu, errno),
     ...terminalImports(cpu, errno, services.descriptorExists),
     ...accountImports(cpu, heap, errno),

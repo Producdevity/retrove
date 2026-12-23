@@ -80,6 +80,7 @@ export class TranslatedTier {
       () => this.layout,
       () => this.#executable,
       this.pages.shared,
+      options.faults === true,
     );
     this.#modules = new ModuleInstaller({
       memory,

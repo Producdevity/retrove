@@ -13,12 +13,14 @@ import { darwinSystem } from "./darwin-system";
 import { fenvData } from "./fenv";
 import { TASK_PORT } from "./mach/constants";
 import type { MachThreads } from "./mach-imports";
+import { guestSignals, type GuestSignals } from "./signals/signals";
 import { PAGE_BYTES } from "./darwin-memory";
 import { dynamicLoaderImports, type LoaderImage } from "./dynamic-loader";
 import { fileImports, type FileImports } from "./files";
 import type { BundleArchive, DescriptorDevice, DiagnosticSink } from "./files/types";
 import type { ScanFiles } from "./scan";
-import { guestZlibStreams, type HostGate } from "./guest-zlib";
+import { guestZlibStreams } from "./guest-zlib";
+import type { HostGate } from "../objc/runtime-types";
 import { gzipImports } from "./gzip";
 import { zlibInfoImports } from "./zlib-info";
 import { localeObjectImports, localeVariants } from "./locale-functions";
@@ -54,6 +56,7 @@ export interface SystemImports {
   readonly device: (descriptor: number) => DescriptorDevice | undefined;
   readonly openFiles: FileImports["openFiles"];
   readonly closeFiles: FileImports["closeFiles"];
+  readonly signals: GuestSignals | undefined;
 }
 
 function guestWord(
@@ -242,6 +245,8 @@ export function systemImports(
     programName: executableName(ipa) ?? "",
     machThreads,
   };
+  const signals =
+    machThreads && guestSignals(machThreads.cpu, machThreads.control, errno, hostGate);
   const funcs: Record<string, SystemImport> = {
     ...memory,
     ...darwinSystem(cpu, heap, errno, executablePath(ipa)),
@@ -260,6 +265,7 @@ export function systemImports(
     ...gzipImports(cpu, heap, errno, files),
     ...stringBlockImports(cpu, heap),
     ...posixImports({ cpu, heap, errno, callGuest, threadID, threadExists, ...posixFiles }),
+    ...signals?.funcs,
     ...locale,
     ...atomicImports(cpu),
     ...timeImports(cpu),
@@ -272,11 +278,5 @@ export function systemImports(
   };
   aliasMoves(funcs);
   Object.assign(funcs, localeVariants(funcs), localeObjectImports(cpu, heap, errno));
-  return {
-    data,
-    funcs,
-    finalizers,
-    symbols,
-    ...fileServices(files),
-  };
+  return { data, funcs, finalizers, symbols, signals, ...fileServices(files) };
 }

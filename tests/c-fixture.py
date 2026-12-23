@@ -32,7 +32,13 @@ PROGRAMS = {
                 ("-lz", "-lpthread", "-lm")),
     "libbz2": ("/usr/lib/libbz2.1.0.dylib", ("bzip2",), ()),
 }
-SYSTEM = ("c-system", "managed-runtime")
+# The system programs, and the files their bundles hold besides. An app with this file is taken to
+# have managed code, which makes null accesses fault.
+SYSTEM = {
+    "c-system": (),
+    "bench/fault-checks": (),
+    "managed-runtime": (("Data/Managed/mscorlib.dll", b"Stands in for Mono's class library."),),
+}
 NATIVE = (os.environ.get("CC", "cc"), "-O1", "-w", "-D_GNU_SOURCE")
 
 
@@ -76,13 +82,14 @@ def main():
             expected = native(files, units, libraries, out)
             (HERE / f"c-libraries/expected-{name}.txt").write_bytes(expected)
             print(name, len(program))
-        for name in SYSTEM:
-            out = work / f"{name}-program"
+        for name, files in SYSTEM.items():
+            title = Path(name).name
+            out = work / f"{title}-program"
             out.mkdir()
             image = cxx.compiled(sorted((HERE / name).glob("*.c")), [*headers, "-x", "c"], out)
             program = cxx.executable(image, "/usr/lib/libobjc.A.dylib", linked=lambda _: False)
-            cxx.package(name, program, HERE / f"fixtures/{name}.ipa")
-            print(name, len(program))
+            cxx.package(title, program, HERE / f"fixtures/{title}.ipa", files)
+            print(title, len(program))
 
 
 if __name__ == "__main__":

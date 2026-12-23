@@ -1,9 +1,30 @@
-import { StopState } from "./layout";
+import { StopState, type StateLayout } from "./layout";
 import type { TranslatedTier } from "./tier";
 
+/** A guest access nothing is mapped at, or a jump to such an address. */
+export interface MemoryAccess {
+  readonly address: number;
+  readonly access: "read" | "write" | "fetch";
+}
+/** Such an access in translated code; the instruction at `pc` changed nothing. */
+export interface TranslatedFault extends MemoryAccess {
+  readonly reason: "fault";
+  readonly pc: number;
+}
+/** The fault a state block records. */
+export function translatedFault(view: DataView, L: StateLayout, pc: number): TranslatedFault {
+  const write = view.getUint32(L.faultWrite, true) !== 0;
+  return {
+    reason: "fault",
+    pc,
+    address: view.getUint32(L.faultAddress, true),
+    access: write ? "write" : "read",
+  };
+}
 type TranslatedEntry = (pc: number) => number;
 export type TranslatedRun =
   | { readonly reason: "budget" | "until"; readonly pc: number }
+  | TranslatedFault
   | {
       readonly reason: "fallback";
       readonly pc: number;
@@ -44,6 +65,7 @@ export function runTranslated(
     bridge.pc = pc;
     const stopped = tier.pages.view.getUint32(layout.stopped, true);
     if (stopped === StopState.Budget) return { reason: "budget", pc };
+    if (stopped === StopState.Fault) return translatedFault(tier.pages.view, layout, pc);
     if (stopped === StopState.Unwind) {
       tier.pages.view.setUint32(layout.stopped, StopState.Running, true);
       tier.statistics.stackUnwinds++;

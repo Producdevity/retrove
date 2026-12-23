@@ -18,6 +18,7 @@ export class TierJobs {
     private readonly layout: () => StateLayout,
     private readonly executable: () => Executable | undefined,
     private readonly shared: boolean,
+    private readonly faults = false,
   ) {}
   build(
     functions: readonly FunctionRange[],
@@ -37,6 +38,7 @@ export class TierJobs {
       cacheKey,
       shared: this.shared,
       simd: simdSupported(),
+      faults: this.faults,
     });
   }
   /** The job for `demand`, made to run the code at `pc` now. */

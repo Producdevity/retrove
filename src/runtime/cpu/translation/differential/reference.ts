@@ -30,7 +30,8 @@ const DOUBLE_BYTES = 8;
 /** Unicorn's error for an instruction fetch from unmapped memory. */
 const FETCH_UNMAPPED = 8;
 const EmulationTypes = ["number", "i64", "i64", "i64", "number"] as const;
-const Refused = -1;
+/** The PC of a case the CPU refused. */
+export const REFUSED = -1;
 
 /** Unicorn as the reference CPU: one case is a fixed number of instructions from a full state. */
 export class ReferenceCpu {
@@ -107,7 +108,7 @@ export class ReferenceCpu {
       data: uc.HEAPU8.slice(this.#cell, this.#cell + DataBytes),
       cpsr: (cpsr & CpsrFlags) >>> 0,
       fpscr: (this.#get(uc.ARM_REG_FPSCR) & FpFlags) >>> 0,
-      pc: refused ? Refused : pc >>> 0,
+      pc: refused ? REFUSED : pc >>> 0,
       saturated: ((this.#get(uc.ARM_REG_FPSCR) >>> FpSaturationShift) & 1) === 1,
     };
   }

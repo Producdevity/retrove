@@ -9,11 +9,6 @@ const EACCES = 13;
 const EINVAL = 22;
 const ENOTTY = 25;
 const ECHILD = 10;
-const SIGUSR1 = 30;
-const SIGKILL = 9;
-const SIGTERM = 15;
-const HANDLER = 0x7000;
-const MAIN_THREAD = 1;
 
 describe("environment", () => {
   test("setenv, getenv, putenv and unsetenv share one environment", async () => {
@@ -31,50 +26,6 @@ describe("environment", () => {
     expect(error()).toBe(EINVAL);
     expect(await call("_unsetenv", text("RETROVE_X"))).toBe(0);
     expect(await call("_getenv", text("RETROVE_X"))).toBe(0);
-  });
-});
-
-describe("signals", () => {
-  test("sigaction handlers run on kill and blocked signals wait for unblocking", async () => {
-    const { cpu, heap, call, calls } = await fixture();
-    const action = heap.zero(12),
-      set = heap.zero(4);
-    write32(cpu, action, HANDLER);
-    expect(await call("_sigaction", SIGUSR1, action, 0)).toBe(0);
-    expect(await call("_kill", 1, SIGUSR1)).toBe(0);
-    expect(calls.filter(([target]) => target === HANDLER)).toHaveLength(1);
-    await call("_sigemptyset", set);
-    await call("_sigaddset", set, SIGUSR1);
-    expect(await call("_sigismember", set, SIGUSR1)).toBe(1);
-    expect(await call("_sigprocmask", 1, set, 0)).toBe(0);
-    await call("_kill", 1, SIGUSR1);
-    expect(calls.filter(([target]) => target === HANDLER)).toHaveLength(1);
-    const pending = heap.zero(4);
-    expect(await call("_sigpending", pending)).toBe(0);
-    expect(read32(cpu, pending)).not.toBe(0);
-    await call("_sigprocmask", 2, set, 0);
-    expect(calls.filter(([target]) => target === HANDLER)).toHaveLength(2);
-  });
-
-  test("kill and pthread_kill report unknown targets and invalid signals", async () => {
-    const { call, error } = await fixture();
-    expect(await call("_kill", 1, 0)).toBe(0);
-    expect(await call("_kill", 4242, 0)).toBe(-1);
-    expect(error()).toBe(ESRCH);
-    expect(await call("_kill", -1, SIGTERM)).toBe(-1);
-    expect(error()).toBe(EPERM);
-    expect(await call("_kill", 1, 99)).toBe(-1);
-    expect(error()).toBe(EINVAL);
-    expect(await call("_pthread_kill", MAIN_THREAD, 0)).toBe(0);
-    expect(await call("_pthread_kill", 77, 0)).toBe(ESRCH);
-    expect(await call("_pthread_kill", MAIN_THREAD, 99)).toBe(EINVAL);
-  });
-
-  test("SIGKILL cannot be caught", async () => {
-    const { heap, call, error } = await fixture();
-    const action = heap.zero(12);
-    expect(await call("_sigaction", SIGKILL, action, 0)).toBe(-1);
-    expect(error()).toBe(EINVAL);
   });
 });
 

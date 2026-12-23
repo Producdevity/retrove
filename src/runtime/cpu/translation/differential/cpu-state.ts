@@ -33,6 +33,8 @@ export interface Outcome extends CpuState {
   readonly pc: number;
   /** FPSCR.QC; a known difference that `differences` does not report. */
   readonly saturated: boolean;
+  /** The address of an access that translated code with fault checks stopped at. */
+  readonly fault?: number | undefined;
 }
 
 const HEX = 16;

@@ -1,4 +1,5 @@
 import { WordBytes, type InstructionSize } from "./bits";
+import { FaultChecks } from "./emit-faults";
 import type { Instruction } from "./instruction";
 import type { StateLayout } from "./layout";
 import type { FunctionRange, TranslationInput } from "./translation-types";
@@ -73,6 +74,8 @@ export class Emitter {
   size: InstructionSize = WordBytes;
   itStart: number | undefined;
   debugPC = 0;
+  /** Present when accesses to unmapped addresses must fault instead of wrapping. */
+  readonly faults: FaultChecks | undefined;
 
   constructor(
     readonly range: FunctionRange,
@@ -103,6 +106,13 @@ export class Emitter {
     this.thumb = (range.start & Mode.ThumbBit) === Mode.ThumbBit;
     this.base = range.start & ~Mode.ThumbBit;
     this.labels = new Int32Array((range.end - this.base) / LabelSlotBytes).fill(NoLabel);
+    if (input.faults) {
+      const faults = new FaultChecks();
+      this.faults = faults;
+      this.c.written = (local) => {
+        faults.written(local);
+      };
+    }
     for (const entry of decoded) this.at.set(entry.address, entry);
   }
 

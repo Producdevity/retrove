@@ -18,12 +18,14 @@ export function readThreadState(cpu: ThreadCpu): Uint32Array {
   words[Register.Pc] = programCounter(cpu) & ~1;
   return words;
 }
-/** Loads a thread's core registers; an odd PC means Thumb, as the CPSR bit does. */
-export function writeThreadState(cpu: ThreadCpu, words: Uint32Array): void {
+/** Loads a thread's core registers; an odd PC means Thumb, as the CPSR bit does. Returns the PC. */
+export function writeThreadState(cpu: ThreadCpu, words: Uint32Array): number {
   const pc = words[Register.Pc] ?? 0,
     status = words[THREAD_STATE_WORDS - 1] ?? 0,
     thumb = (status & THUMB) !== 0 || (pc & 1) !== 0;
   cpu.cpsr = ((status & USER_STATUS) | USER_MODE | (thumb ? THUMB : 0)) >>> 0;
   words.subarray(0, Register.Pc).forEach((value, n) => cpu.setReg(n, value));
-  setProgramCounter(cpu, ((pc & ~1) | (thumb ? 1 : 0)) >>> 0);
+  const next = ((pc & ~1) | (thumb ? 1 : 0)) >>> 0;
+  setProgramCounter(cpu, next);
+  return next;
 }

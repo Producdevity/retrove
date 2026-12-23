@@ -1,18 +1,27 @@
+import type { MemoryAccess } from "../../cpu/translation/runner";
 import type { GuestCPU } from "../../cpu/cpu";
 import { GuestLandingPad } from "../../cxx/landing-pad";
 import { write32 } from "../../memory/guest-memory";
+import type { SignalDelivery } from "../libc/signals/delivery";
 import type { Startup } from "../macho/load";
 import type { MachOImage } from "../macho/macho";
 import { initialized } from "../objc/runtime-types";
 import { programCounter, setProgramCounter } from "../threads/thread-registers";
-import { registerValue, type Step, type StepResult, type WaitPoll } from "../threads/thread-types";
+import {
+  registerValue,
+  type FaultStep,
+  type Step,
+  type StepResult,
+  type WaitPoll,
+} from "../threads/thread-types";
 import type { GuestThreads } from "../threads/threads";
 import type { GuestReport } from "./guest-report";
 import { THREAD_TIMING_STRIDE, type HostCalls } from "./host-calls";
 import { RETURN, type HostStub } from "./host-gates";
-import { STACK_LEVELS } from "./stack-levels";
+import { faultOf, GuestMemoryFault } from "./memory-fault";
+import { nestedCall, type RuntimeCall } from "./nested-call";
 
-const Register = { Arguments: 4, Sp: 13, Lr: 14, High: 1 } as const;
+const Register = { Arguments: 4, Sp: 13, Lr: 14 } as const;
 const WORD_BYTES = 4;
 const STACK_ALIGNMENT = 16;
 const MIN_NESTED_FRAME = 32;
@@ -30,13 +39,6 @@ const SERVICE_INTERVAL_MS = 4;
 const YIELD_INTERVAL_MS = 16;
 /** Worker time a blocked caller gives runnable threads per wait poll. */
 const BLOCKED_SERVICE_MS = 8;
-const HIGH_WORD_SHIFT = 32n;
-
-/** Runs guest code on the current thread's stack; `wide` asks for the r1:r0 result. */
-export interface RuntimeCall {
-  (entry: number, args: readonly number[]): Promise<number>;
-  (entry: number, args: readonly number[], wide?: boolean): Promise<number | bigint>;
-}
 
 /** The main run loop's per-turn work, once the frameworks behind it exist. */
 export interface MainLoop {
@@ -47,6 +49,7 @@ export interface MainLoop {
 /** Drives guest code: CPU slices, host imports at gates, nested calls and cooperative threads. */
 export class GuestRunner {
   mainLoop: MainLoop | undefined;
+  signals: SignalDelivery | undefined;
   #startup: Startup | undefined;
   #lastYield = 0;
   #lastService = 0;
@@ -131,7 +134,7 @@ export class GuestRunner {
     // The slice whose host call started this one still has to unwind, and leaves its own PC behind.
     await Promise.resolve();
     setProgramCounter(this.cpu, pc);
-    await work();
+    await this.threads.control.aside(work);
     return programCounter(this.cpu);
   }
   /** Keeps a suspended thread at `pc` until another one resumes it. */
@@ -227,11 +230,14 @@ export class GuestRunner {
     this.report.state.yieldMilliseconds += performance.now() - before;
   }
   /** Host imports that return plain values complete without a microtask turn; only promises are awaited. */
-  readonly step: Step = (pc) => {
+  readonly step: Step = (pc) =>
+    this.#captured(() => this.#execute(this.signals?.waiting ? this.signals.arrive(pc) : pc));
+  readonly fault: FaultStep = (pc, fault) => this.#captured(() => this.#fault(pc, fault));
+  #captured(run: () => StepResult | Promise<StepResult>): StepResult | Promise<StepResult> {
     const { report } = this;
     // Capture before nested guest callbacks and cooperative threads restore their caller's registers.
     try {
-      const result = this.#execute(pc);
+      const result = run();
       return result instanceof Promise
         ? result.catch((error: unknown) => {
             report.captureFault(error);
@@ -242,7 +248,21 @@ export class GuestRunner {
       report.captureFault(error);
       throw error;
     }
-  };
+  }
+  #fault(pc: number, fault: MemoryAccess, cause?: unknown): StepResult {
+    const handler = this.signals?.fault(pc, fault);
+    if (handler === undefined) throw cause ?? new GuestMemoryFault(pc, fault);
+    return { pc: handler };
+  }
+  #run(pc: number): ReturnType<GuestCPU["run"]> | StepResult {
+    try {
+      return this.cpu.run(pc, SLICE);
+    } catch (error) {
+      const fault = faultOf(error);
+      if (!fault) throw error;
+      return this.#fault(programCounter(this.cpu), fault, error);
+    }
+  }
   #execute(pc: number): StepResult | Promise<StepResult> {
     const { cpu, threads, calls } = this,
       { state } = this.report;
@@ -253,17 +273,19 @@ export class GuestRunner {
     }
     calls.sliceStarted = performance.now();
     let result;
-    if (state.cpuSlices % THREAD_TIMING_STRIDE) result = cpu.run(pc, SLICE);
+    if (state.cpuSlices % THREAD_TIMING_STRIDE) result = this.#run(pc);
     else {
       // One slice in THREAD_TIMING_STRIDE is timed: reading the clock on every slice costs more than the estimate is worth.
       const started = performance.now();
-      result = cpu.run(pc, SLICE);
+      result = this.#run(pc);
       const thread = threads.funcs._pthread_self();
       state.threadCpuMs.set(
         thread,
         (state.threadCpuMs.get(thread) ?? 0) + (performance.now() - started) * THREAD_TIMING_STRIDE,
       );
     }
+    if (!("reason" in result)) return result;
+    if (result.reason === "fault") return this.#fault(result.pc, result);
     if (result.reason === "until") return { done: true, value: cpu.getReg(0) };
     if (result.reason === "budget") {
       state.budgetSlices++;
@@ -276,45 +298,4 @@ export class GuestRunner {
     }
     return calls.finishPending();
   }
-}
-
-/** Calls guest code on the current thread's stack below the caller's frame, then restores the caller. */
-function nestedCall(runner: GuestRunner): RuntimeCall {
-  let levels = 0;
-  function nested(entry: number, args: readonly number[]): Promise<number>;
-  function nested(entry: number, args: readonly number[], wide?: boolean): Promise<number | bigint>;
-  function nested(entry: number, args: readonly number[], wide = false): Promise<number | bigint> {
-    if (levels >= STACK_LEVELS) return Promise.resolve().then(() => nested(entry, args, wide));
-    levels++;
-    try {
-      return run(entry, args, wide);
-    } finally {
-      levels--;
-    }
-  }
-  async function run(
-    entry: number,
-    args: readonly number[],
-    wide: boolean,
-  ): Promise<number | bigint> {
-    const { cpu, threads } = runner;
-    const state = cpu.saveState();
-    const stack =
-      Math.floor(
-        (cpu.getReg(Register.Sp) - Math.max(MIN_NESTED_FRAME, args.length * WORD_BYTES)) /
-          STACK_ALIGNMENT,
-      ) * STACK_ALIGNMENT;
-    if (stack < threads.stackBottom) {
-      cpu.freeState(state);
-      throw Error("Guest stack exhausted");
-    }
-    try {
-      const lo = await runner.call(entry, args, false, stack);
-      return wide ? (BigInt(cpu.getReg(Register.High)) << HIGH_WORD_SHIFT) | BigInt(lo) : lo;
-    } finally {
-      cpu.restoreState(state);
-      cpu.freeState(state);
-    }
-  }
-  return nested;
 }

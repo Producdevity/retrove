@@ -1,6 +1,6 @@
 import { vi } from "vite-plus/test";
 import { i32Global } from "../install";
-import { stateLayout } from "../layout";
+import { stateLayout, StopState } from "../layout";
 import { translate, type FunctionRange } from "../translate";
 import {
   CoreRegisters,
@@ -63,6 +63,7 @@ export class TranslatedCpu {
     readonly codeStart: number,
     readonly code: Uint8Array,
     readonly simd = true,
+    readonly faults = false,
   ) {}
   #word(address: number): number | undefined {
     const at = address - this.codeStart;
@@ -79,6 +80,7 @@ export class TranslatedCpu {
       entries: [],
       stopPC: NO_STOP,
       simd: this.simd,
+      faults: this.faults,
       layout,
       labelAddress: ({ start, end }: FunctionRange) => {
         const address = labels;
@@ -127,6 +129,7 @@ export class TranslatedCpu {
     put(layout.fpscr, (state.fpscr | RUN_FAST) >>> 0);
     put(layout.budget, BUDGET);
     put(layout.depth, 0);
+    put(layout.stopped, StopState.Running);
     put(layout.exclusiveAddress, 0);
     new Uint8Array(this.#memory.buffer).set(state.data, DataStart);
     const pc = entry(start) >>> 0;
@@ -149,6 +152,7 @@ export class TranslatedCpu {
       fpscr: flags(layout.fpFlags),
       saturated: ((take(layout.fpscr) >>> FpSaturationShift) & 1) === 1,
       pc,
+      fault: take(layout.stopped) === StopState.Fault ? take(layout.faultAddress) : undefined,
     };
   }
 }

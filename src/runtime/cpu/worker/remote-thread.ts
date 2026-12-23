@@ -1,6 +1,8 @@
+import { GuestFetchFault } from "../own/faults";
 import type { StateLayout } from "../translation/layout";
+import { translatedFault, type MemoryAccess } from "../translation/runner";
 import type { ForeignModule } from "../translation/module-installer";
-import type { PlannedCode } from "../translation/tier-options";
+import type { CompiledModule, PlannedCode } from "../translation/tier-options";
 import { RequestKind, ResponseKind, type ChannelRequest, type ThreadChannel } from "./channel";
 import type { ModuleRegistry } from "./module-registry";
 import { ExecutionMessage, isFailedMessage, type ExecutionPort } from "./protocol";
@@ -36,6 +38,8 @@ export interface WorkerCpu {
 export interface RemoteRequest {
   readonly exit: boolean;
   readonly pc: number;
+  /** Set when the thread stopped at an access nothing is mapped at. */
+  readonly fault?: MemoryAccess;
 }
 
 const RESULT_REGISTER = 0;
@@ -63,6 +67,8 @@ export class RemoteThread {
   #preemption: Preemption | undefined;
   /** Times in a row that the code at one PC did not run; the worker cannot tell those from a loop's turns. */
   #failures = 0;
+  /** The worker waits for code at an address nothing is mapped at. */
+  #lost = false;
   constructor(
     private readonly cpu: WorkerCpu,
     private readonly registry: ModuleRegistry,
@@ -102,11 +108,30 @@ export class RemoteThread {
     }
     const request = this.channel.take();
     if (!request) return undefined;
-    if (request.kind === RequestKind.Code) {
+    // Another thread can have moved the waiting one, to a signal handler for example.
+    const { pc } = this.channel.park,
+      moved = pc !== request.pc;
+    if (request.kind === RequestKind.Code) return this.#codeOrFault(request, moved);
+    if (request.kind === RequestKind.Exit) return { exit: true, pc: request.pc };
+    if (request.kind !== RequestKind.Fault || moved) return { exit: false, pc };
+    const { view, layout } = this.cpu,
+      state = stateLayout(this.base, layout, layout.index);
+    return { exit: false, pc, fault: translatedFault(view, state, pc) };
+  }
+  /** Gets the worker its code; a jump to where nothing is mapped is a fault instead. */
+  #codeOrFault(request: ChannelRequest, moved: boolean): RemoteRequest | undefined {
+    try {
       this.#code(request);
       return undefined;
+    } catch (error) {
+      if (!(error instanceof GuestFetchFault)) throw error;
+      this.#lost = true;
+      if (moved) this.resume();
+      const { faultAddress } = error;
+      return moved
+        ? undefined
+        : { exit: false, pc: request.pc, fault: { address: faultAddress, access: "fetch" } };
     }
-    return { exit: request.kind === RequestKind.Exit, pc: request.pc };
   }
   #code(request: ChannelRequest): void {
     const started = performance.now();
@@ -152,14 +177,17 @@ export class RemoteThread {
   #send(slot: number, started: number): void {
     const compiled = this.registry.at(slot);
     if (!compiled) throw new Error(`No compiled module for table slot ${slot}.`);
+    this.#answerCode(compiled);
+    this.codeMs += performance.now() - started;
+  }
+  #answerCode(compiled: CompiledModule | undefined): void {
     this.channel.respond(ResponseKind.Code);
     this.port.post({
       type: ExecutionMessage.Code,
       generation: this.registry.control.generation,
-      compiled,
+      ...(compiled && { compiled }),
       index: this.cpu.layout.index,
     });
-    this.codeMs += performance.now() - started;
   }
   /** Loads the thread's registers into the CPU for the host function. */
   enter(pc: number): void {
@@ -202,7 +230,12 @@ export class RemoteThread {
       this.cpu.view.setUint32(this.base + WORD_BYTES * RESULT_REGISTER, result >>> 0, true);
     const graphics = this.graphicsState();
     if (graphics) this.channel.setGraphicsState(...graphics);
-    this.channel.respond(ResponseKind.Resume);
+    if (!this.#lost) {
+      this.channel.respond(ResponseKind.Resume);
+      return;
+    }
+    this.#lost = false;
+    this.#answerCode(undefined);
   }
   /** Ends the thread on the worker and frees its state block. */
   finish(): void {

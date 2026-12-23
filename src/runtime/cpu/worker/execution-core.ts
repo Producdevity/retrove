@@ -110,7 +110,7 @@ export class ExecutionThread {
   /** Delivers a code reply from the main thread. */
   receive(message: CodeMessage): void {
     this.#layout = { ...this.#layout, index: message.index };
-    if (message.generation === this.#control.generation) {
+    if (message.compiled && message.generation === this.#control.generation) {
       this.#renew(message.generation);
       this.#code.install(message.compiled);
     }
@@ -222,9 +222,17 @@ export class ExecutionThread {
       const next = graphics.local(pc, this.#callingThread());
       return typeof next === "number" ? next : await next;
     }
+    return this.#ask(RequestKind.HostCall, pc, graphics);
+  }
+  /** Has the main thread handle a host call or a fault at `pc`; returns where to go on. */
+  async #ask(
+    kind: RequestKind,
+    pc: number,
+    graphics: WorkerGraphics | undefined,
+  ): Promise<number | undefined> {
     this.#channel.park.leave(pc);
     const answer = this.#channel.call(
-      this.#request(RequestKind.HostCall, pc),
+      this.#request(kind, pc),
       graphics && (() => graphics.serve()),
     );
     return answer === ResponseKind.Finish ? undefined : this.#enter();
@@ -283,6 +291,10 @@ export class ExecutionThread {
         tries = result.pc === pc && this.#ready(pc) ? tries + 1 : 0;
         [pc, missing] = [result.pc, result.missing];
         lost = this.#reportsLoss(result.lostIn);
+      } else if (result.reason === "fault") {
+        const next = await this.#ask(RequestKind.Fault, result.pc, graphics);
+        if (next === undefined) return;
+        [pc, budget, tries] = [next, WORKER_SLICE, 0];
       } else if (result.reason === "budget") [pc, budget, tries] = [result.pc, WORKER_SLICE, 0];
       else pc = result.pc;
     }

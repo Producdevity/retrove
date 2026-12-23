@@ -24,6 +24,16 @@ export function reg(e: Emitter, n: number, pc: number): void {
 
 /** Turns the guest address on the stack into a host address: masked into the span, plus the arena base. */
 export function host(e: Emitter): void {
+  let checked = false;
+  if (e.faults) {
+    e.c.set(e.hostTemp);
+    checked = e.faults.access(e, e.hostTemp);
+    e.c.get(e.hostTemp);
+  }
+  translateAddress(e, checked);
+}
+/** `checked` addresses are inside the span already. */
+function translateAddress(e: Emitter, checked: boolean): void {
   const { c, L } = e,
     address = e.hostTemp,
     [, , , , , , , debug] = e.t;
@@ -32,14 +42,16 @@ export function host(e: Emitter): void {
     c.state().get(debug).memory(Op.I32Store, stateOffset(L, L.debugAddress));
     c.state().i32(e.mode(e.debugPC)).memory(Op.I32Store, stateOffset(L, L.debugPC)).get(debug);
   }
-  c.i32(L.mask).op(Op.I32And).arena().op(Op.I32Add);
+  if (!checked) c.i32(L.mask).op(Op.I32And);
+  c.arena().op(Op.I32Add);
 }
 
-/** Host address of guest word `start + offset`; each word is translated on its own since transfers may cross pages. */
+/** Host address of guest word `start + offset`, where `start` is the lowest address accessed; each word is translated on its own since transfers may cross pages. */
 export function hostAt(e: Emitter, start: number, offset: number): void {
+  const checked = e.faults?.access(e, start) === true && !offset;
   e.c.get(start);
   if (offset) e.c.i32(offset).op(Op.I32Add);
-  host(e);
+  translateAddress(e, checked);
 }
 
 /** Memory access at the host address on the stack; debug builds log each store's previous word. */

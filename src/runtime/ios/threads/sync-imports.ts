@@ -4,7 +4,7 @@ import type { GuestArguments } from "../objc/host";
 import { GuestMutexes, MutexType } from "./mutex";
 import type { SyncAttributes } from "./sync-attributes";
 import type { ThreadTable } from "./thread-table";
-import { asWait, KernReturn, ThreadError, type ThreadCpu } from "./thread-types";
+import { asWait, ThreadError, type ThreadCpu } from "./thread-types";
 
 const WORD_BYTES = 4;
 const MS_PER_SECOND = 1000;
@@ -13,13 +13,9 @@ const US_PER_MS = 1000;
 const NS_PER_SECOND = 1e9;
 /** The guest reads whole milliseconds, so a deadline it adds up can lie almost one too early. */
 const CLOCK_STEP_MS = 1;
-const Arg = { Third: 2, Fourth: 3 } as const;
+const Arg = { Third: 2 } as const;
 interface Waiter {
   signaled: boolean;
-}
-interface Semaphore {
-  value: number;
-  alive: boolean;
 }
 
 export function guestMutexes(cpu: ThreadCpu): GuestMutexes {
@@ -111,63 +107,31 @@ export function conditionImports(
   };
 }
 
-/** Mach semaphores. */
-export function semaphoreImports(cpu: ThreadCpu) {
-  const semaphores = new Map<number, Semaphore>();
-  let nextSemaphore = 1;
-  return {
-    _semaphore_create: (a: GuestArguments) => {
-      const value = a(Arg.Fourth) | 0;
-      if (value < 0) return KernReturn.InvalidArgument;
-      const key = nextSemaphore++;
-      semaphores.set(key, { value, alive: true });
-      write32(cpu, a(1), key);
-      return 0;
-    },
-    _semaphore_destroy: (a: GuestArguments) => {
-      const s = semaphores.get(a(1));
-      if (!s) return KernReturn.InvalidArgument;
-      s.alive = false;
-      semaphores.delete(a(1));
-      return 0;
-    },
-    _semaphore_signal: (a: GuestArguments) => {
-      const s = semaphores.get(a(0));
-      if (!s) return KernReturn.InvalidArgument;
-      s.value++;
-      return 0;
-    },
-    _semaphore_wait: (a: GuestArguments) => {
-      const s = semaphores.get(a(0));
-      if (!s) return KernReturn.InvalidArgument;
-      return asWait(() => {
-        if (!s.alive) return KernReturn.Terminated;
-        if (s.value) {
-          s.value--;
-          return 0;
-        }
-        return undefined;
-      });
-    },
-  };
+/** Sleeps for `ms`; a signal ends that early with what `woken` makes of the time that was left. */
+function sleepFor(ms: number, woken: (left: number) => number) {
+  const at = performance.now() + ms;
+  return asWait(
+    () => (performance.now() >= at ? 0 : undefined),
+    () => woken(Math.max(0, at - performance.now())),
+  );
 }
-
-const sleepUntil = (at: number) => asWait(() => (performance.now() >= at ? 0 : undefined));
 /** usleep, nanosleep and sleep block only the calling guest thread. */
 export function sleepImports(cpu: ThreadCpu) {
   return {
-    _usleep: (a: GuestArguments) => sleepUntil(performance.now() + a(0) / US_PER_MS),
+    _usleep: (a: GuestArguments) => sleepFor(a(0) / US_PER_MS, () => -1),
     _nanosleep: (a: GuestArguments) => {
-      const at =
-        performance.now() +
-        read32(cpu, a(0)) * MS_PER_SECOND +
-        read32(cpu, a(0) + WORD_BYTES) / NS_PER_MS;
-      if (a(1)) {
-        write32(cpu, a(1), 0);
-        write32(cpu, a(1) + WORD_BYTES, 0);
-      }
-      return sleepUntil(at);
+      const remaining = a(1);
+      const leave = (left: number, status: number): number => {
+        if (!remaining) return status;
+        write32(cpu, remaining, Math.floor(left / MS_PER_SECOND));
+        write32(cpu, remaining + WORD_BYTES, Math.floor((left % MS_PER_SECOND) * NS_PER_MS));
+        return status;
+      };
+      leave(0, 0);
+      const ms = read32(cpu, a(0)) * MS_PER_SECOND + read32(cpu, a(0) + WORD_BYTES) / NS_PER_MS;
+      return sleepFor(ms, (left) => leave(left, -1));
     },
-    _sleep: (a: GuestArguments) => sleepUntil(performance.now() + a(0) * MS_PER_SECOND),
+    _sleep: (a: GuestArguments) =>
+      sleepFor(a(0) * MS_PER_SECOND, (left) => Math.ceil(left / MS_PER_SECOND)),
   };
 }

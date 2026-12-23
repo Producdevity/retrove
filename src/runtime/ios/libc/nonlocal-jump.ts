@@ -10,21 +10,28 @@ const READ_EXECUTE = 5;
 const WORD_BYTES = 4;
 /** jmp_buf word holding the saved sp. */
 const SAVED_SP = 32;
+/** jmp_buf words holding the signal mask and sigsetjmp's second argument. */
+const SAVED_MASK = 104;
+const SAVES_MASK = 112;
 const Arg = { Buffer: 0, Value: 1 } as const;
 const Register = { Buffer: 0, Value: 1 } as const;
 
 // The ARMv7 Darwin jmp_buf is 112 bytes. Store r4-r11, sp/lr and d8-d15
 // in guest memory so copies preserve their exact integer and floating-point bits.
-// The guest supports an empty signal mask. The final word preserves its SjLj chain.
+// Then come the signal mask and the SjLj chain. Only sigsetjmp uses the word past the jmp_buf,
+// which says whether siglongjmp brings the mask back.
+const SaveChoice = {
+  StoreChoice: 0xe5801070, // str r1,[r0,#112]
+} as const;
 const Save = {
   StoreCore: 0xe8800ff0, // stmia r0,{r4-r11}
   StoreSp: 0xe580d020, // str sp,[r0,#32]
   StoreLr: 0xe580e024, // str lr,[r0,#36]
   VfpBase: 0xe280c028, // add ip,r0,#40
   StoreVfp: 0xec8c8b10, // vstmia ip,{d8-d15}
-  ZeroMask: 0xe3a01000, // mov r1,#0
-  StoreMask: 0xe5801068, // str r1,[r0,#104]
   ReadTls: 0xee1d1f70, // mrc p15,0,r1,c13,c0,3
+  LoadMask: 0xe511c008, // ldr ip,[r1,#-8]
+  StoreMask: 0xe580c068, // str ip,[r0,#104]
   LoadChain: 0xe5111004, // ldr r1,[r1,#-4]
   StoreChain: 0xe580106c, // str r1,[r0,#108]
   ReturnZero: 0xe3a00000, // mov r0,#0
@@ -44,13 +51,16 @@ const Resume = {
   ZeroToOne: 0x03a00001, // moveq r0,#1
   Return: 0xe12fff1e, // bx lr
 } as const;
-const SAVE_CODE: readonly number[] = Object.values(Save);
+const SAVE_CODE: readonly number[] = [...Object.values(SaveChoice), ...Object.values(Save)];
 const RESUME_CODE: readonly number[] = Object.values(Resume);
 
+type SetMask = (mask: number) => void;
+type LongJumpImport = (a: GuestArguments) => GuestLandingPad;
 export interface NonlocalJumps {
-  /** setjmp: guest code that records the caller's state and returns zero. */
-  readonly save: number;
-  readonly longjmp: (a: GuestArguments) => GuestLandingPad;
+  /** Guest code that records the caller's state and returns zero, by name. */
+  readonly saves: Readonly<Record<string, number>>;
+  /** The longjmp variants; `setMask` changes the calling thread's signal mask. */
+  readonly longjmps: (setMask: SetMask) => Record<string, LongJumpImport>;
 }
 
 /** setjmp/longjmp: the jump unwinds host frames like a C++ landing pad, then resumes guest code. */
@@ -81,5 +91,20 @@ export function nonlocalJumps(
       return this.pc;
     }
   }
-  return { save: base, longjmp: (a) => new LongJump(a(Arg.Buffer), a(Arg.Value)) };
+  const save = base + WORD_BYTES * Object.keys(SaveChoice).length;
+  const jump =
+    (restores: (buffer: number) => boolean, setMask: SetMask): LongJumpImport =>
+    (a) => {
+      const buffer = a(Arg.Buffer);
+      if (restores(buffer)) setMask(read32(cpu, buffer + SAVED_MASK));
+      return new LongJump(buffer, a(Arg.Value));
+    };
+  return {
+    saves: { _setjmp: save, __setjmp: save, _sigsetjmp: base },
+    longjmps: (setMask) => ({
+      _longjmp: jump(() => true, setMask),
+      __longjmp: jump(() => false, setMask),
+      _siglongjmp: jump((buffer) => read32(cpu, buffer + SAVES_MASK) !== 0, setMask),
+    }),
+  };
 }

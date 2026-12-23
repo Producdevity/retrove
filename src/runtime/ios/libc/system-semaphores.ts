@@ -1,5 +1,6 @@
 import { readString, write32, type GuestMemory } from "../../memory/guest-memory";
 import { Errno } from "./bsd-errno";
+import { asWait } from "../threads/thread-types";
 import type { GuestHeap, GuestImport } from "./guest-imports";
 
 const SEM_FAILED = 0xffff_ffff;
@@ -98,7 +99,7 @@ export function semaphoreImports(
     _sem_wait: on((semaphore, handle) => {
       const closed = (): boolean => table.get(handle) !== semaphore;
       const wait = () => take(semaphore) ?? (closed() ? fail(Errno.Invalid) : undefined);
-      return take(semaphore) ?? { wait };
+      return asWait(wait, () => -1);
     }),
     _sem_trywait: on((semaphore) => take(semaphore) ?? fail(Errno.WouldBlock)),
     _sem_post: on((semaphore) => {

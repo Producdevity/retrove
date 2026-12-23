@@ -36,6 +36,7 @@ export interface UnicornSetup {
   readonly budget: ExecutionBudget;
   readonly compilationThreshold: number;
   readonly translation: boolean;
+  readonly faults: boolean;
   readonly profile: TranslationProfile | undefined;
   readonly profileKey: string | undefined;
 }
@@ -44,11 +45,12 @@ function translated(
   { uc, core, doubles }: LoadedUnicorn,
   handle: number,
   registers: UnicornRegisters,
-  { profile, profileKey }: UnicornSetup,
+  { faults, profile, profileKey }: UnicornSetup,
 ): UnicornTranslation {
   // Translated functions share guest memory with Unicorn (uc_mem_map_ptr) and fall back to it for
   // everything they cannot run: host traps, unsupported instructions and unrepresentable state.
   const tier = new TranslatedTier(uc, {
+    faults,
     profile,
     cache: profileKey,
     codeBudget: deviceBudget().codeBytes,

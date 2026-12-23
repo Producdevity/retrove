@@ -22,7 +22,7 @@ const EXCEPTION_STATE_WORDS = 3;
 interface Flavour {
   readonly words: number;
   readonly read: (cpu: ThreadCpu) => Uint32Array;
-  readonly write?: (cpu: ThreadCpu, words: Uint32Array) => void;
+  readonly write?: (cpu: ThreadCpu, words: Uint32Array) => unknown;
 }
 const FLAVOURS: Readonly<Record<number, Flavour>> = {
   // ARM_THREAD_STATE
@@ -71,6 +71,8 @@ export function machThreadImports(services: MachThreadServices): Record<string, 
     const flavour = FLAVOURS[a(Arg.Flavour)],
       state = a(Arg.State);
     if (!flavour?.write || a(Arg.Count) < flavour.words) return Kern.InvalidArgument;
+    // A thread inside a host call goes on where that call was made, whatever its registers say.
+    if (!control.interruptible(target)) return Kern.NotSupported;
     const words = Uint32Array.from({ length: flavour.words }, (_, n) =>
       read32(cpu, state + n * WORD_BYTES),
     );

@@ -12,5 +12,7 @@ void awaitFlag(volatile int *flag) {
 int main(void) {
   checkSuspension();
   checkCollector();
+  checkSignals();
+  checkFaults();
   return failures;
 }

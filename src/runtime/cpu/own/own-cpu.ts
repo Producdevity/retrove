@@ -1,7 +1,7 @@
 import { ExecutionBudget } from "../execution-budget";
 import { HostCalls, type HostHandler } from "../translation/host-calls";
 import { Gauge, gauges } from "../../diagnostics/gauges";
-import { runTranslated, type TranslatedRun } from "../translation/runner";
+import { runTranslated, type TranslatedFault, type TranslatedRun } from "../translation/runner";
 import { arenaReservation } from "../translation/guest-pages";
 import type { StateLayout } from "../translation/layout";
 import { codeReclaim, sharedMemoryEnabled, workerThreadsEnabled } from "../translation/settings";
@@ -25,6 +25,7 @@ const RETRIES = 2;
 
 export type RunResult =
   | { readonly reason: "until" | "budget"; readonly pc: number }
+  | TranslatedFault
   | { readonly reason: "trap"; readonly address: number; readonly pc: number };
 /** Receives the CPU object the runtime holds (the facade), and the trapped address. */
 export type TrapHandler = (cpu: unknown, address: number) => void;
@@ -34,6 +35,8 @@ interface Trap {
   readonly fn: TrapHandler;
 }
 export interface OwnCpuOptions {
+  /** Accesses to addresses that are never mapped stop the CPU; see `FaultChecks`. */
+  readonly faults?: boolean | undefined;
   readonly budget?: ExecutionBudget;
   readonly profile?: TranslationProfile | undefined;
   readonly onProfile?: ((profile: TranslationProfile) => void) | undefined;

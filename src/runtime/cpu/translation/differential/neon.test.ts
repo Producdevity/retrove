@@ -1,6 +1,7 @@
 import type { Fields } from "./encoding";
 import { at, form, type Form, type FormOptions, thumbVector } from "./form";
 import { compareWithUnicorn } from "./differential";
+import { faultsLikeUnicorn } from "./fault-cases";
 
 const PC = 15;
 const REGISTERS = 32;
@@ -136,3 +137,4 @@ function element(f: Fields, small: number) {
 compareWithUnicorn("NEON instructions in ARM code", neonForms);
 compareWithUnicorn("NEON instructions in ARM code without WebAssembly SIMD", neonForms, false);
 compareWithUnicorn("NEON instructions in Thumb code", neonForms.map(thumbVector));
+faultsLikeUnicorn("NEON memory instructions", neonForms);

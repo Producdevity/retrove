@@ -13,12 +13,12 @@ import {
 export const TLS_KEYS = 512;
 const WORD_BYTES = 4;
 /**
- * Words of a thread block: a private word holding the SJLJ context chain, then the visible
- * pthread_self word and the TLS table pointer the ARM getter reads.
+ * Words of a thread block: its signal mask, which setjmp keeps, and the SJLJ context chain, then
+ * the visible pthread_self word and the TLS table pointer the ARM getter reads.
  */
 const Block = { Bytes: 16, Self: 8, Keys: 12 } as const;
 /** Offsets from the pthread_self word. */
-const SelfOffset = { Unwind: -4, Keys: 4 } as const;
+const SelfOffset = { Mask: -8, Unwind: -4, Keys: 4 } as const;
 const DEFAULT_STACK_BYTES = 524_288;
 const STACK_TOP_RESERVE = 16;
 const MAX_START_ARGUMENTS = 4;
@@ -42,6 +42,7 @@ export class ThreadTable {
   readonly keys = new Map<number, number>();
   readonly main: GuestThread;
   current: GuestThread;
+  started: ((thread: number, creator: number) => void) | undefined;
   #nextId = MAIN_THREAD + 1;
   constructor(
     private readonly cpu: ThreadCpu,
@@ -92,6 +93,9 @@ export class ThreadTable {
     const thread = this.workers.get(id);
     return thread && { top: thread.sp + STACK_TOP_RESERVE, bytes: thread.stackBytes };
   }
+  setMask(thread: GuestThread, mask: number): void {
+    write32(this.cpu, thread.pointer + SelfOffset.Mask, mask);
+  }
   keyTable(thread: GuestThread): number {
     return read32(this.cpu, thread.pointer + SelfOffset.Keys);
   }
@@ -141,6 +145,7 @@ export class ThreadTable {
       resume: undefined,
     };
     this.workers.set(id, thread);
+    this.started?.(id, this.current.id);
     const remote = this.cpu.workers;
     if (remote) {
       const { sp } = thread,

@@ -1,7 +1,7 @@
 import { createCPU, type GuestCPU } from "../../cpu/cpu";
 import { ExecutionBudget } from "../../cpu/execution-budget";
 import { loadLibrary, selectLibraries, type NamedLibrary } from "../../cxx/library/select";
-import { ownCpuEnabled } from "../../cpu/translation/settings";
+import { faultChecksSetting, ownCpuEnabled } from "../../cpu/translation/settings";
 import { translationAppKey } from "../../cpu/translation/translation-data";
 import { Heap } from "../../memory/guest-memory";
 import type { LoadedImage, Startup } from "../macho/load";
@@ -27,6 +27,7 @@ import { HostGates, RETURN } from "./host-gates";
 import { lazyBinder, linkGuest, type ImportLookup } from "./link";
 import type { ResolvedOptions } from "./options";
 import type { RunState } from "./run-state";
+import { hasManagedCode } from "./memory-fault";
 import { hex, label } from "./snapshot";
 
 export interface Executable {
@@ -79,6 +80,7 @@ export async function openExecutable(
   const cpu = await createCPU({
     budget: ExecutionBudget.Blocks,
     cpu: ownCpuEnabled() ? "own" : "unicorn",
+    faults: faultChecksSetting() ?? hasManagedCode(ipa.entries.keys()),
     translationProfile: await translationAppKey(ipa.info?.["CFBundleIdentifier"]),
   });
   state.parts.cpu = cpu;
@@ -126,17 +128,16 @@ export async function assemble(
   parts.threads = threads;
   const calls = new HostCalls(cpu, threads, gates.stubs, report);
   const runner = new GuestRunner(cpu, threads, report, calls, gates.stubs, image, options.signal);
-  threads.connect(runner.step, runner.nested);
+  threads.connect(runner);
   const context: ImportContext = {
     ...{ ipa, options, report, cpu, heap, image, gates, threads, runner, prepared, resources },
   };
   const system = systemLayer(context);
+  runner.signals = system.sys.signals?.delivery;
   const remoteGraphics = await graphicsWorker(context);
   const frameworks = frameworkLayer(context, system, remoteGraphics);
   const { funcs, words } = collectFunctions(context, system, frameworks, remoteGraphics);
   let load: LoadedImage | undefined;
-  for (const name of ["_longjmp", "__longjmp", "_siglongjmp"])
-    funcs.set(name, system.jumps.longjmp);
   funcs.set(
     "dyld_stub_binder",
     lazyBinder(context, () => load),

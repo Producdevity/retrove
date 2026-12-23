@@ -7,6 +7,7 @@ import type { ThreadRegisters } from "./thread-registers";
 import type { ThreadTable } from "./thread-table";
 import {
   registerValue,
+  type FaultStep,
   type NestedCall,
   type SpawnedThread,
   type Step,
@@ -20,6 +21,7 @@ export const CROSS_THREAD_EXCEPTION = "Cross-thread C++ exception";
 export interface Connection {
   readonly step: Step;
   readonly nested: NestedCall;
+  readonly fault: FaultStep;
 }
 
 /**
@@ -91,7 +93,9 @@ export class RemoteService {
       this.registers.adopted(t);
       let result: StepResult | Promise<StepResult> = request.exit
         ? { done: true, value: cpu.getReg(0) }
-        : connected.step(request.pc);
+        : request.fault
+          ? connected.fault(request.pc, request.fault)
+          : connected.step(request.pc);
       if (result instanceof Promise) result = await result;
       if (result.done) {
         await this.exits.finish(t, result.value, connected.nested);

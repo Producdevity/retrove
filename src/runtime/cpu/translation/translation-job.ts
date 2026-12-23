@@ -28,6 +28,8 @@ export interface TranslationJob {
   readonly shared: boolean;
   /** Whether the engine compiles WebAssembly SIMD; see `simdSupported`. */
   readonly simd: boolean;
+  /** Emit fault checks; see `FaultChecks`. */
+  readonly faults: boolean;
 }
 export interface JobResult {
   readonly translation: Translation;
@@ -85,6 +87,7 @@ export function runJob(
     layout: job.layout,
     shared: job.shared,
     simd: job.simd,
+    faults: job.faults,
     labelAddress: (range) => {
       const address = job.labels.get(range.start);
       if (address === undefined) throw new Error("Missing label table for a translated function.");

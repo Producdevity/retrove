@@ -11,16 +11,49 @@ function count(counts: Map<GuestThread, number>, thread: GuestThread, change: nu
   return next;
 }
 
+/** Hears of threads that start and end. */
+interface ThreadWatcher {
+  readonly started: (thread: number, creator: number) => void;
+  readonly ended: (thread: number) => void;
+}
+
 /** What one guest thread can do to another through Mach: stop it and work on its registers. */
 export class ThreadControl {
   readonly #suspended = new Map<GuestThread, number>();
   /** Reasons to keep a worker's thread from running: its suspension, and register accesses. */
   readonly #holds = new Map<GuestThread, number>();
+  /** Threads that stand between two instructions while others run. */
+  readonly #between = new Set<GuestThread>();
+  #watcher: ThreadWatcher | undefined;
   constructor(
     private readonly table: ThreadTable,
     private readonly registers: ThreadRegisters,
     private readonly workers: WorkerThreads | undefined,
-  ) {}
+  ) {
+    table.started = (thread, creator) => this.#watcher?.started(thread, creator);
+  }
+  watch(watcher: ThreadWatcher): void {
+    this.#watcher = watcher;
+  }
+  /** Keeps a thread's signal mask where setjmp finds it. */
+  keepMask(id: number, mask: number): void {
+    const thread = this.find(id);
+    if (thread) this.table.setMask(thread, mask);
+  }
+  /** Runs `work` while the current thread stands between two instructions. */
+  async aside(work: () => Promise<void>): Promise<void> {
+    const thread = this.current;
+    this.#between.add(thread);
+    try {
+      await work();
+    } finally {
+      this.#between.delete(thread);
+    }
+  }
+  /** Whether the thread's PC is its own to change: not in the middle of a host call. */
+  interruptible(thread: GuestThread): boolean {
+    return this.#between.has(thread) || !this.registers.owns(thread);
+  }
   /** The main thread or a guest-created one that has not ended. */
   find(id: number): GuestThread | undefined {
     if (id === this.table.main.id) return this.table.main;
@@ -77,6 +110,7 @@ export class ThreadControl {
   }
   /** Drops what is known about a thread that ended. */
   forget(id: number): void {
+    this.#watcher?.ended(id);
     const thread = this.#spawned(id);
     if (!thread) return;
     this.#suspended.delete(thread);

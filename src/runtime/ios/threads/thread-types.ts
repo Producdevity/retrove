@@ -1,4 +1,5 @@
 import type { GuestCPU } from "../../cpu/cpu";
+import type { MemoryAccess } from "../../cpu/translation/runner";
 import type { RemoteThread } from "../../cpu/worker/remote-thread";
 import type { GuestLandingPad } from "../../cxx/landing-pad";
 import type { Heap } from "../../memory/guest-memory";
@@ -15,13 +16,19 @@ export const ThreadError = {
 } as const;
 /** PTHREAD_PROCESS_SHARED and PTHREAD_PROCESS_PRIVATE. */
 export const ProcessShared = { Shared: 1, Private: 2 } as const;
-export const KernReturn = { InvalidArgument: 4, Terminated: 37 } as const;
+export const KernReturn = {
+  InvalidArgument: 4,
+  Aborted: 14,
+  Terminated: 37,
+  NotWaiting: 48,
+  TimedOut: 49,
+} as const;
 export const MAIN_THREAD = 1;
 
 /** Polls a blocked guest call: undefined while it still waits, otherwise the value for r0. */
 export interface WaitPoll {
   (): unknown;
-  /** Ends the wait early, as a signal or thread_abort does; its value goes into r0. */
+  /** Ends the wait early, as a signal or thread_abort does; its value goes into r0, and errno is EINTR. */
   readonly interrupted?: () => unknown;
 }
 /** A host result that blocks the calling guest thread until `wait` returns a value. */
@@ -42,6 +49,8 @@ export interface StepContinue {
 /** Where one CPU slice of a guest thread stopped. */
 export type StepResult = StepExit | StepContinue;
 export type Step = (pc: number) => StepResult | Promise<StepResult>;
+/** Starts the handler that catches a fault at `pc`, or throws. */
+export type FaultStep = (pc: number, fault: MemoryAccess) => StepResult | Promise<StepResult>;
 /** Runs guest code at `entry` on the current thread's stack. */
 export type NestedCall = (entry: number, args: number[]) => Promise<unknown>;
 
@@ -101,8 +110,9 @@ export interface SpawnedThread extends GuestThread {
 export function registerValue(value: unknown): number {
   return typeof value === "number" ? value : Number(value);
 }
-/** The poll's value when it is ready at once, otherwise the poll as a wait. */
-export function asWait<T>(poll: () => T | undefined): T | ThreadWait {
+/** The poll's value when it is ready at once, otherwise the poll as a wait; see `WaitPoll`. */
+export function asWait<T>(poll: () => T | undefined, interrupted?: () => unknown): T | ThreadWait {
   const value = poll();
-  return value === undefined ? { wait: poll } : value;
+  if (value !== undefined) return value;
+  return { wait: interrupted ? Object.assign(poll, { interrupted }) : poll };
 }

@@ -88,8 +88,10 @@ export class WorkerControl {
 }
 
 export const ChannelState = { Idle: 0, Request: 1, Taken: 2, Response: 3 } as const;
-export const RequestKind = { HostCall: 1, Exit: 2, Code: 3 } as const;
+export const RequestKind = { HostCall: 1, Exit: 2, Code: 3, Fault: 4 } as const;
 export type RequestKind = (typeof RequestKind)[keyof typeof RequestKind];
+const isRequest = (kind: unknown): kind is RequestKind =>
+  Object.values<unknown>(RequestKind).includes(kind);
 export const ResponseKind = { Resume: 1, Finish: 2, Code: 3 } as const;
 export type ResponseKind = (typeof ResponseKind)[keyof typeof ResponseKind];
 const Word = {
@@ -252,7 +254,7 @@ export class ThreadChannel {
     )
       return undefined;
     const kind = words[Word.Kind];
-    if (kind !== RequestKind.HostCall && kind !== RequestKind.Exit && kind !== RequestKind.Code)
+    if (!isRequest(kind))
       throw new Error(`Execution worker sent an unknown request ${String(kind)}.`);
     return {
       kind,

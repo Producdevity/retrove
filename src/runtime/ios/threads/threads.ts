@@ -1,18 +1,13 @@
 import type { WorkerThreads } from "../../cpu/worker/worker-host";
 import { ThreadAttributes } from "./attributes";
 import { CooperativeScheduler, type SchedulerTurns } from "./cooperative-scheduler";
+import { semaphoreImports } from "./mach-semaphores";
 import { attributeAccessImports } from "./pthread-attribute-imports";
 import { attributeImports, keyImports, lifecycleImports } from "./pthread-imports";
-import { RemoteService } from "./remote-service";
+import { RemoteService, type Connection } from "./remote-service";
 import { RwlockAttributes, rwlockImports } from "./rwlock";
 import { Scheduling } from "./scheduling";
-import {
-  conditionImports,
-  guestMutexes,
-  mutexImports,
-  semaphoreImports,
-  sleepImports,
-} from "./sync-imports";
+import { conditionImports, guestMutexes, mutexImports, sleepImports } from "./sync-imports";
 import { SyncAttributes } from "./sync-attributes";
 import { threadFunctions } from "./thread-code";
 import { ThreadControl } from "./thread-control";
@@ -45,7 +40,7 @@ function threadImportFunctions(cpu: ThreadCpu, table: ThreadTable) {
     ...conditionImports(cpu, table, mutexes, syncAttributes),
     ...rwlockImports(cpu, table, rwlockAttributes),
     ...rwlockAttributes.imports(cpu),
-    ...semaphoreImports(cpu),
+    ...semaphoreImports(cpu, table),
     ...sleepImports(cpu),
   };
 }
@@ -62,7 +57,7 @@ export interface GuestThreads {
   readonly serviceRemote: () => Promise<void>;
   /** Suspends threads and reads their registers for the Mach thread calls. */
   readonly control: ThreadControl;
-  connect(step: Step, nested: NestedCall): void;
+  connect(connection: Connection): void;
   /** Waits for an idle promise (a display refresh, a timer) while answering worker threads. */
   idle<T>(promise: Promise<T>): Promise<T>;
   spawnDetached(pc: number, args: readonly number[], onExit?: (value: number) => unknown): number;
@@ -104,8 +99,8 @@ export function threadImports(
     remote,
     control,
     serviceRemote: service.service,
-    connect(step, nested) {
-      service.connected = { step, nested };
+    connect(connection) {
+      service.connected = connection;
     },
     idle: (promise) => (remote ? remote.idle(promise, service.service) : promise),
     exists: (id) => table.exists(id),

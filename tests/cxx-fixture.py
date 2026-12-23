@@ -201,10 +201,10 @@ def executable(image, library, exported=(), linked=is_cxx):
     return header + bytes(HEADERS - len(header)) + body + b"".join(tables)
 
 
-def package(name, program, destination):
+def package(name, program, destination, files=()):
     info = {"CFBundleExecutable": name, "CFBundleIdentifier": f"local.runtime.{name}"}
     with zipfile.ZipFile(destination, "w") as archive:
-        for entry, contents in (("Info.plist", plistlib.dumps(info)), (name, program)):
+        for entry, contents in (("Info.plist", plistlib.dumps(info)), (name, program), *files):
             archive.writestr(zipfile.ZipInfo(f"Payload/{name}.app/{entry}"), contents,
                              compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
 

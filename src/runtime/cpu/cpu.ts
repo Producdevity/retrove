@@ -1,5 +1,5 @@
 import { ExecutionBudget } from "./execution-budget";
-import type { TrapHandler } from "./own/own-cpu";
+import type { RunResult, TrapHandler } from "./own/own-cpu";
 import { ownCpuObject } from "./own/own-cpu-object";
 import { TciTierLimit, type TciTierStatistics } from "./tci/tier";
 import { loadTranslationProfile, saveTranslationProfile } from "./translation/profile-storage";
@@ -52,10 +52,7 @@ export interface GuestCPU {
     address: number,
     /** `translatingMs`: see `OwnCpu.run`; engines that translate in the background ignore it. */
     options?: { until?: number; count?: number; translatingMs?: number },
-  ): {
-    reason: "until" | "trap" | "budget";
-    pc: number;
-  };
+  ): RunResult;
   /** Handlers receive the CPU object the runtime holds. */
   trap(address: number, handler: TrapHandler): () => void;
   trapRange(first: number, last: number, handler: TrapHandler): () => void;
@@ -71,6 +68,8 @@ export interface CpuOptions {
   readonly translation?: boolean;
   readonly translationProfile?: string | undefined;
   readonly cpu?: CpuKind;
+  /** Stops at accesses near zero and past the address span, which otherwise read zeros. */
+  readonly faults?: boolean;
 }
 
 export async function createCPU({
@@ -79,6 +78,7 @@ export async function createCPU({
   translation = translationEnabled() && deviceBudget().translation,
   translationProfile,
   cpu: kind = "unicorn",
+  faults = false,
 }: CpuOptions = {}): Promise<GuestCPU> {
   if (!Object.values(ExecutionBudget).includes(budget))
     throw new TypeError("Unknown CPU execution budget.");
@@ -88,6 +88,7 @@ export async function createCPU({
     return ownCpuObject(budget, {
       profile: key ? await loadTranslationProfile(key) : undefined,
       cache: key,
+      faults,
       codeBudget: deviceBudget().codeBytes,
       onProfile: key ? (p) => saveTranslationProfile(key, p) : undefined,
     });
@@ -98,6 +99,7 @@ export async function createCPU({
     budget,
     compilationThreshold,
     translation,
+    faults,
     profile,
     profileKey,
   });

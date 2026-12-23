@@ -49,6 +49,12 @@ function isPoll(value: unknown): value is WaitPoll {
   return typeof value === "function";
 }
 
+/** Where a thread goes on, once `wait` is over. */
+function resumption(pc: unknown, wait: unknown): StepResult {
+  if (wait !== undefined && !isPoll(wait)) throw Error("Invalid host call result");
+  return { pc: registerValue(pc), wait };
+}
+
 /** Runs host imports at their gates and turns their results into the guest's next step. */
 export class HostCalls {
   /** The gate the last trap stopped at. */
@@ -189,13 +195,12 @@ export class HostCalls {
         return { pc: site.lr };
       }
       if ("exit" in value) throw new GuestExit(registerValue(value.exit));
+      if ("resume" in value) return resumption(value.resume, Reflect.get(value, "wait"));
       if ("threadExit" in value) return { done: true, value: registerValue(value.threadExit) };
       // A resumed import re-enters through its gate with r0 set to the wait's value.
       if ("wait" in value) {
-        const wait: unknown = value.wait;
-        if (wait !== undefined && !isPoll(wait)) throw Error("Invalid host call result");
         const again: unknown = Reflect.get(value, "again");
-        return { pc: again ? site.gate : site.lr, wait };
+        return resumption(again ? site.gate : site.lr, value.wait);
       }
       if ("jump" in value) return { pc: registerValue(value.jump) };
       throw Error("Invalid host call result");

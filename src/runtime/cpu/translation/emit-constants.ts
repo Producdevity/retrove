@@ -51,7 +51,7 @@ export const Lanes = {
 } as const;
 
 /** How a translated function leaves through its shared epilogue. */
-export const ExitKind = { Return: 0, Tail: 1, Fail: 2 } as const;
+export const ExitKind = { Return: 0, Tail: 1, Fail: 2, ReadFault: 3, WriteFault: 4 } as const;
 
 export const FunctionType = 0;
 /** `(registers..., flags..., fp flags...) -> ()` and its inverse, shared by every call site in a module. */
