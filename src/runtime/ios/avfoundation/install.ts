@@ -1,7 +1,8 @@
 import { deferClasses } from "../objc/deferred";
 import { installAssets } from "./asset";
 import { installAssetExtras } from "./asset-extras";
-import { installCapture } from "./capture";
+import { CaptureClasses } from "./capture/classes";
+import { installCapture } from "./capture/session";
 import { avHost } from "./host";
 import type { AvPlatform } from "./host";
 import { installItems } from "./item";
@@ -12,6 +13,7 @@ import { installPlayers } from "./player";
 import { installQueuePlayers } from "./queue-player";
 import { ReadingClasses } from "./reading/classes";
 import { installRecorder } from "./recorder";
+import { SpeechClasses } from "./speech/classes";
 import { AvRegistry } from "./state";
 
 export interface AvFoundation {
@@ -35,6 +37,14 @@ export function installAvFoundation(platform: AvPlatform): AvFoundation {
   deferClasses(host, ReadingClasses, async () => {
     const { installReading } = await import("./reading/install");
     return installReading(host, registry);
+  });
+  deferClasses(host, CaptureClasses, async () => {
+    const { installCaptureOutputs } = await import("./capture/outputs");
+    return installCaptureOutputs(host);
+  });
+  deferClasses(host, SpeechClasses, async () => {
+    const { installSpeech } = await import("./speech/install");
+    return installSpeech(host);
   });
   return {
     videoForLayer,

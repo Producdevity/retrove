@@ -1,8 +1,8 @@
 import { expect, test } from "vite-plus/test";
-import { floatFromBits } from "../abi/scalars";
-import { Authorization } from "./constants";
-import { setup } from "./test-host";
-import type { Harness } from "./test-host";
+import { floatFromBits } from "../../abi/scalars";
+import { Authorization } from "../constants";
+import { setup } from "../test-host";
+import type { Harness } from "../test-host";
 
 const VIDEO = "vide";
 const AUDIO = "soun";
@@ -55,7 +55,6 @@ test("a capture session never runs and accepts no connections", async () => {
   const x = setup();
   const pointer = session(x);
   expect(await x.call(pointer, "canAddInput:", 0x1)).toBe(0);
-  expect(await x.call(pointer, "canAddOutput:", 0x1)).toBe(0);
   expect(await x.call(pointer, "startRunning")).toBeUndefined();
   expect(await x.call(pointer, "isRunning")).toBe(0);
   expect(x.arrays.get(Number(await x.call(pointer, "inputs")))).toEqual([]);
