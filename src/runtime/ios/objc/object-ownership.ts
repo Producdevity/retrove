@@ -120,6 +120,57 @@ export function objectOwnership(
   };
   return ownership;
 }
+type Release = (self: number) => Promise<unknown> | undefined;
+/** What the outermost of nested releases does after its own dealloc. */
+function releaseQueue(start: Release) {
+  let later: number[] = [];
+  /** Starts a release that `queue` kept; what it leaves for later joins the queue. */
+  const startQueued = (self: number, queue: number[]): Promise<unknown> | undefined => {
+    const others = later;
+    later = queue;
+    try {
+      return start(self);
+    } finally {
+      later = others;
+    }
+  };
+  /** Leaves what a failed dealloc kept from running to the next outermost release. */
+  const giveBack = (queue: number[], next: number) => void later.push(...queue.slice(next));
+  /** Each release starts after the one before ended: guest calls on a thread nest, they never overlap. */
+  const finishAfter = async (first: Promise<unknown>, queue: number[], next: number) => {
+    let at = next;
+    try {
+      await first;
+      while (at < queue.length) await startQueued(queue[at++] ?? 0, queue);
+    } catch (error) {
+      giveBack(queue, at);
+      throw error;
+    }
+  };
+  const finishQueue = (queue: number[]): Promise<unknown> | undefined => {
+    let at = 0;
+    try {
+      while (at < queue.length) {
+        const pending = startQueued(queue[at++] ?? 0, queue);
+        if (pending) return finishAfter(pending, queue, at);
+      }
+    } catch (error) {
+      giveBack(queue, at);
+      throw error;
+    }
+    return undefined;
+  };
+  return {
+    add: (self: number) => void later.push(self),
+    finish(pending: Promise<unknown> | undefined): Promise<unknown> | undefined {
+      if (!later.length) return pending;
+      // Others that release while this one waits have a queue of their own.
+      const queue = later;
+      later = [];
+      return pending ? finishAfter(pending, queue, 0) : finishQueue(queue);
+    },
+  };
+}
 /**
  * Releases for the host; a promise only when a dealloc runs guest code or waits. Deep in other
  * releases, a dealloc in the host waits for the outermost of them, which runs it before it returns:
@@ -134,8 +185,6 @@ function hostRelease(
   release: ObjectOwnership["release"],
 ): (self: number) => Promise<unknown> | undefined {
   let levels = 0;
-  /** What the outermost of the nested releases does after its own dealloc. */
-  let later: number[] = [];
   /** The guest's dealloc, when this release is the last and the guest has one. */
   const guestDealloc = (self: number, object: OwnedObject | undefined): number | undefined => {
     if (object?.count !== 1) return undefined;
@@ -158,43 +207,18 @@ function hostRelease(
       levels--;
     }
   };
-  /** Starts a release that `queue` kept; what it leaves for later joins the queue. */
-  const startQueued = (self: number, queue: number[]): Promise<unknown> | undefined => {
-    const others = later;
-    later = queue;
-    try {
-      return start(self);
-    } finally {
-      later = others;
-    }
-  };
-  /** Each release starts after the one before ended: guest calls on a thread nest, they never overlap. */
-  const finishAfter = async (first: Promise<unknown>, queue: number[], next: number) => {
-    await first;
-    for (let at = next; at < queue.length; at++) await startQueued(queue[at] ?? 0, queue);
-  };
-  const finishQueue = (queue: number[]): Promise<unknown> | undefined => {
-    for (let at = 0; at < queue.length; at++) {
-      const pending = startQueued(queue[at] ?? 0, queue);
-      if (pending) return finishAfter(pending, queue, at + 1);
-    }
-    return undefined;
-  };
+  const queue = releaseQueue(start);
   const releaseNow = (self: number): Promise<unknown> | undefined => {
     if (levels < STACK_LEVELS) {
       const pending = start(self);
-      if (levels || !later.length) return pending;
-      // Others that release while this one waits have a queue of their own.
-      const queue = later;
-      later = [];
-      return pending ? finishAfter(pending, queue, 0) : finishQueue(queue);
+      return levels ? pending : queue.finish(pending);
     }
     const object = owned.get(self);
     // Its caller waits for this promise, and the outermost release for the caller.
     if (guestDealloc(self, object) !== undefined)
       return Promise.resolve().then(() => releaseNow(self));
     if (object && object.count > 1) return start(self);
-    later.push(self);
+    queue.add(self);
     return undefined;
   };
   return releaseNow;

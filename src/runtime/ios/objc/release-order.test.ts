@@ -69,7 +69,9 @@ async function setup() {
   };
   const list = make(registry.hostClass("List", null, 2 * Uint32Array.BYTES_PER_ELEMENT)),
     box = make(registry.hostClass("Box", null, 2 * Uint32Array.BYTES_PER_ELEMENT)),
-    object = make(registry.hostClass("Guest", null, 2 * Uint32Array.BYTES_PER_ELEMENT));
+    object = make(registry.hostClass("Guest", null, 2 * Uint32Array.BYTES_PER_ELEMENT)),
+    broken = make(registry.hostClass("Broken", null, 2 * Uint32Array.BYTES_PER_ELEMENT)),
+    rejecting = make(registry.hostClass("Rejecting", null, 2 * Uint32Array.BYTES_PER_ELEMENT));
   registry.method("List", false, "dealloc", async (self) => {
     for (const each of empty(self)) await ownership.releaseFromHost(each);
   });
@@ -79,12 +81,20 @@ async function setup() {
     return ownership.poolDrain(token);
   });
   registry.method("Guest", false, "dealloc", Dealloc);
+  registry.method("Broken", false, "dealloc", (self) => {
+    empty(self);
+    throw new Error("Broken dealloc");
+  });
+  registry.method("Rejecting", false, "dealloc", async (self) => {
+    empty(self);
+    await Promise.reject(new Error("Broken dealloc"));
+  });
   const nest = (depth: number, objects: number[], wrap: (objects: number[]) => number) => {
     let inner = objects;
     for (let level = 0; level < depth; level++) inner = [wrap(inner)];
     return inner;
   };
-  return { cpu, ownership, moved, drained, list, box, object, nest };
+  return { cpu, ownership, moved, drained, list, box, object, broken, rejecting, nest };
 }
 type Setup = Awaited<ReturnType<typeof setup>>;
 
@@ -116,3 +126,18 @@ for (const [name, shape] of Object.entries(Shapes))
         expect(ownership.owned.size).toBe(0);
       }
     });
+
+for (const kind of ["broken", "rejecting"] as const)
+  test(`a ${kind} dealloc leaves what waits behind it to the next release`, async () => {
+    for (const depth of Depths.slice(STACK_LEVELS)) {
+      const { ownership, box, object, nest, ...parts } = await setup(),
+        chains = [object([]), parts[kind]([]), object([])].map(
+          (last) => nest(depth, [last], box)[0] ?? 0,
+        ),
+        self = box(chains);
+      const release = async () => await ownership.releaseFromHost(self);
+      await expect(release()).rejects.toThrow("Broken dealloc");
+      await ownership.releaseFromHost(object([]));
+      expect(ownership.owned.size, `depth ${depth}`).toBe(0);
+    }
+  });
