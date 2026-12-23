@@ -68,7 +68,7 @@ function reclaimer(tuningText: string, count: number, tick = Tick) {
   };
   return { reclaim, statistics, budget, clock, slots, install, armed, live, nextFrame };
 }
-const AT_ONCE = "frameMs=0,skipRounds=0";
+const AT_ONCE = "once";
 const quarter = Limit / ModuleBytes / 4;
 
 describe("reclaim steps", () => {
@@ -91,7 +91,7 @@ describe("reclaim steps", () => {
   });
 
   it("starts dropping near the budget, a few modules per frame, and drops past the budget at once", () => {
-    const near = reclaimer("frameMs=2,dropAt=0.875,keep=0.75", 90);
+    const near = reclaimer("frameMs=2,watch=1,dropAt=0.875,keep=0.75,idleMs=0", 90, Tick / 2);
     near.reclaim.check();
     const afterFirst = near.live().length;
     expect(afterFirst).toBeLessThan(90);
@@ -102,7 +102,7 @@ describe("reclaim steps", () => {
     }
     expect(near.live()).toHaveLength(75);
     expect(near.statistics.reclaims).toBe(1);
-    const past = reclaimer("frameMs=2,dropAt=0.875,keep=0.75", 120, FrameWindowMs);
+    const past = reclaimer("frameMs=2,dropAt=0.875,keep=0.75,idleMs=0", 120, FrameWindowMs);
     past.reclaim.check();
     expect(past.budget.exceeded).toBe(false);
   });
@@ -147,6 +147,64 @@ describe("reclaim steps", () => {
     expect(rounds("frameMs=0,skipRounds=0")).toEqual([2, 3, 4]);
   });
 
+  it("below the budget drops only modules left armed for idleMs, and waits that long after a scan that found too few", () => {
+    const { reclaim, slots, clock, live } = reclaimer(
+        "frameMs=0,skipRounds=0,dropAt=0.875,keep=0.75,idleMs=1000",
+        90,
+      ),
+      used = slots.slice(0, 30);
+    reclaim.check();
+    expect(live()).toHaveLength(90);
+    for (const slot of used) reclaim.touch(slot + 1);
+    clock.ms += 500;
+    reclaim.check();
+    expect(live()).toHaveLength(90);
+    clock.ms += 1000;
+    reclaim.check();
+    expect(live()).toHaveLength(75);
+    expect(live()).toEqual(expect.arrayContaining(used));
+  });
+
+  it("ends a round of arming that a flush cut short, so later restores are not credited to it", () => {
+    const { reclaim, statistics, slots, install, armed, clock, nextFrame } = reclaimer(
+      "frameMs=2",
+      quarter,
+    );
+    reclaim.check();
+    expect(armed().length).toBeLessThan(quarter);
+    reclaim.clear();
+    install(quarter);
+    const fresh = slots.slice(quarter);
+    for (let frame = 0; !fresh.some((slot) => armed().includes(slot)) && frame < quarter; frame++) {
+      nextFrame();
+      reclaim.check();
+    }
+    const [restored] = fresh.filter((slot) => armed().includes(slot));
+    if (restored === undefined) throw new Error("Nothing was armed again");
+    clock.ms += 1000;
+    reclaim.touch(restored + 1);
+    expect(statistics.codeEvents.map((event) => [event.kind, event.restored])).toEqual([
+      ["arm", 0],
+      ["arm", 1],
+    ]);
+  });
+
+  it("past the budget drops code never put back before code put back lately, armed or not", () => {
+    const { reclaim, slots, install, live } = reclaimer(
+        "frameMs=0,skipRounds=0,watch=0.1,dropAt=0.95,keep=0.75,idleMs=1000",
+        Limit / ModuleBytes / 10,
+      ),
+      used = [...slots];
+    reclaim.check();
+    for (const slot of used) reclaim.touch(slot + 1);
+    install(Limit / ModuleBytes - used.length - 1);
+    reclaim.check();
+    install(2);
+    reclaim.check();
+    expect(live()).toEqual(expect.arrayContaining(used));
+    expect(live().length).toBeLessThanOrEqual((Limit * 0.95) / ModuleBytes);
+  });
+
   it("logs a round of arming spread over frames as one event of several steps", () => {
     const { reclaim, statistics, armed, nextFrame } = reclaimer("frameMs=2", quarter);
     for (let frame = 0; armed().length < quarter && frame < quarter; frame++) {
@@ -161,28 +219,33 @@ describe("reclaim steps", () => {
 });
 
 describe("reclaim tuning", () => {
-  it("does each step at once by default, spreads with `spread`, and reports what it ignored", () => {
+  it("does each step at once by default and with `once`, spreads with `spread`, and reports what it ignored", () => {
     expect(parseReclaimTuning(null)).toMatchObject({
       frameMs: 0,
       skipRounds: 0,
       dropAt: 1,
+      idleMs: 0,
       ignored: [],
     });
+    expect(parseReclaimTuning("once")).toEqual(parseReclaimTuning(null));
     expect(parseReclaimTuning("spread")).toMatchObject({
       frameMs: 2,
       skipRounds: 2,
       dropAt: 0.95,
       keep: 0.75,
+      idleMs: 1000,
     });
-    const tuning = parseReclaimTuning("spread, frameMs=4, skipRounds=1.5, speed=3, keep=");
-    expect(tuning).toMatchObject({ frameMs: 4, skipRounds: 2, dropAt: 0.95 });
-    expect(tuning.ignored).toEqual(["skipRounds=1.5", "speed=3", "keep="]);
+    const tuning = parseReclaimTuning(
+      "once, frameMs=4, skipRounds=1.5, speed=3, keep=, frameMs=2=3",
+    );
+    expect(tuning).toMatchObject({ frameMs: 4, skipRounds: 0, dropAt: 1 });
+    expect(tuning.ignored).toEqual(["skipRounds=1.5", "speed=3", "keep=", "frameMs=2=3"]);
     expect(parseReclaimTuning("dropAt=0.5")).toMatchObject({
       dropAt: 0.5,
       ignored: ["keep=0.75"],
     });
-    expect(describeReclaimTuning(parseReclaimTuning("watch=0.5"))).toBe(
-      "frameMs=0,skipRounds=0,watch=0.5,dropAt=1,keep=0.75",
+    expect(describeReclaimTuning(parseReclaimTuning("once,watch=0.5"))).toBe(
+      "frameMs=0,skipRounds=0,watch=0.5,dropAt=1,keep=0.75,idleMs=0",
     );
   });
 });

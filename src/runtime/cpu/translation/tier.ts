@@ -292,10 +292,10 @@ export class TranslatedTier {
    * the main thread keeps no instance of the module until it enters the code itself.
    */
   translateNow(pc: number, forWorker = false): boolean {
-    const started = performance.now(),
-      planned = this.planCode(pc);
+    const planned = this.planCode(pc);
     if (!planned) return false;
-    const installed = this.#modules.now(planned.job, forWorker);
+    const started = performance.now(),
+      installed = this.#modules.now(planned.job, forWorker);
     return this.#place(planned, installed, performance.now() - started);
   }
   #place({ pc, range }: PlannedCode, installed: InstalledModule, milliseconds = 0): boolean {

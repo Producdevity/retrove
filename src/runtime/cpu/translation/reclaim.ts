@@ -22,8 +22,9 @@ interface Tracked extends LiveCode {
   /** What each slot held when installed, put back when the code runs again. */
   readonly functions: readonly unknown[];
   armed: boolean;
-  /** The round of arming it was last put back in. */
+  /** The round of arming it was last put back in, and when it was last armed. */
   restoredIn: number;
+  armedAt: number;
 }
 export interface ReclaimParts {
   readonly table: WebAssembly.Table;
@@ -70,6 +71,9 @@ export class CodeReclaimer {
   #rounds = 0;
   #round: Round | undefined;
   #dropping: CodeEpisode | undefined;
+  /** Where dropping below the budget goes on from, and when it may start over after finding too little. */
+  #scan: Iterator<Tracked> | undefined;
+  #rescanAt = 0;
   /** Start of the current frame window and the milliseconds worked in it. */
   #window = -Infinity;
   #worked = 0;
@@ -91,6 +95,7 @@ export class CodeReclaimer {
         functions,
         armed: false,
         restoredIn: -Infinity,
+        armedAt: 0,
       };
     this.#live.add(tracked);
     for (const slot of code.slots) this.#bySlot.set(slot, tracked);
@@ -119,8 +124,8 @@ export class CodeReclaimer {
     }
     const { frameMs } = this.parts.tuning,
       deadline = frameMs ? started + frameMs - this.#worked : Infinity;
-    this.#drop(deadline);
     this.#arm(deadline);
+    this.#drop(deadline);
     const ended = this.#now(),
       { statistics } = this.parts;
     this.#worked += ended - started;
@@ -131,30 +136,96 @@ export class CodeReclaimer {
     this.#live.clear();
     this.#bySlot.clear();
     this.#installed = 0;
+    if (this.#round) this.#events.finish(this.#round.episode);
     this.#round = undefined;
-    if (this.#dropping) this.#events.finish(this.#dropping);
-    this.#dropping = undefined;
+    this.#finishDropping(0);
   }
+  /**
+   * From `dropAt`, drops in steps down to `keep` the modules idle since they were armed (any, with
+   * `idleMs` 0); after a scan that found too few, waits `idleMs` before scanning again. Then, past
+   * the budget, drops modules down to it at once, and on to `dropAt` while the frame allows.
+   */
   #drop(deadline: number): void {
-    const { budget, tuning, statistics } = this.parts,
+    const spell = this.#scanIdle(deadline);
+    if (this.parts.budget.exceeded) this.#dropPast(spell, deadline);
+  }
+  /** Scans for idle modules; returns the spell it worked in, even one it just ended. */
+  #scanIdle(deadline: number): CodeEpisode | undefined {
+    const { budget, tuning } = this.parts,
       keep = budget.limit * tuning.keep;
-    if (!this.#dropping && budget.live > budget.limit * tuning.dropAt) {
-      this.#dropping = this.#events.start("drop", this.#now());
-      statistics.reclaims++;
+    if (!this.#dropping) {
+      if (budget.live <= budget.limit * tuning.dropAt || this.#now() < this.#rescanAt) return;
+      this.#startDropping();
     }
     const episode = this.#dropping;
-    if (!episode) return;
-    const started = this.#now();
+    if (!episode) return undefined;
+    const started = this.#now(),
+      scan = (this.#scan ??= this.#live.values());
     let slots = 0;
-    for (const tracked of this.#live) {
-      if (budget.live <= keep || (!budget.exceeded && this.#now() >= deadline)) break;
-      this.#dropOne(tracked);
-      slots += tracked.slots.length;
+    for (;;) {
+      if (budget.live <= keep) return this.#finishDropping(0, episode, started, slots);
+      if (this.#now() >= deadline) break;
+      const next = scan.next();
+      if (next.done) return this.#finishDropping(tuning.idleMs, episode, started, slots);
+      if (!this.#idle(next.value)) continue;
+      this.#dropOne(next.value);
+      slots += next.value.slots.length;
     }
     if (slots) this.#events.step(episode, started, this.#now(), slots);
-    if (budget.live > keep && this.#live.size) return;
-    this.#events.finish(episode);
+    return episode;
+  }
+  /**
+   * Which modules go first past the budget: those left armed for `idleMs`, then those neither armed
+   * nor put back in the last `skipRounds` rounds, then any; each in the order they were used.
+   */
+  readonly #pastOrder: readonly ((tracked: Tracked) => boolean)[] = [
+    (tracked) => this.#idle(tracked),
+    (tracked) => tracked.restoredIn < this.#rounds - this.parts.tuning.skipRounds - 1,
+    () => true,
+  ];
+  /**
+   * Drops modules in `#pastOrder` down to the budget, then on to `dropAt` while the frame allows; as
+   * a step of `spell` if given.
+   */
+  #dropPast(spell: CodeEpisode | undefined, deadline: number): void {
+    const { budget, statistics, tuning } = this.parts,
+      down = budget.limit * tuning.dropAt,
+      started = this.#now();
+    let slots = 0;
+    for (const may of this.#pastOrder)
+      for (const tracked of this.#live) {
+        if (budget.live <= down || (!budget.exceeded && this.#now() >= deadline)) break;
+        if (!may(tracked)) continue;
+        this.#dropOne(tracked);
+        slots += tracked.slots.length;
+      }
+    if (spell) return this.#events.step(spell, started, this.#now(), slots);
+    this.#events.once("drop", started, this.#now(), slots);
+    statistics.reclaims++;
+  }
+  #startDropping(): void {
+    this.#dropping = this.#events.start("drop", this.#now());
+    this.parts.statistics.reclaims++;
+    this.#scan = undefined;
+  }
+  /** Ends the spell of dropping, logging its last step; scans again `wait` ms from now. */
+  #finishDropping(
+    wait: number,
+    episode?: CodeEpisode,
+    started = 0,
+    slots = 0,
+  ): CodeEpisode | undefined {
+    if (episode && slots) this.#events.step(episode, started, this.#now(), slots);
+    if (this.#dropping) this.#events.finish(this.#dropping);
     this.#dropping = undefined;
+    this.#scan = undefined;
+    this.#rescanAt = wait ? this.#now() + wait : 0;
+    return episode;
+  }
+  /** Whether a module may be dropped below the budget. */
+  #idle(tracked: Tracked): boolean {
+    const { idleMs } = this.parts.tuning;
+    return !idleMs || (tracked.armed && this.#now() - tracked.armedAt >= idleMs);
   }
   #arm(deadline: number): void {
     const { budget, tuning, table } = this.parts;
@@ -180,6 +251,7 @@ export class CodeReclaimer {
         continue;
       }
       tracked.armed = true;
+      tracked.armedAt = started;
       for (const slot of tracked.slots) table.set(slot, trap);
       armed += tracked.slots.length;
     }

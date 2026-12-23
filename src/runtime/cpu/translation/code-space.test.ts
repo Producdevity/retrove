@@ -5,7 +5,7 @@ import { CodeSpace } from "./code-space";
 import { demandAt, DEMAND_WINDOW_BYTES } from "./code-range";
 import { PageEntries } from "./foreign-pages";
 import { LabelAreas } from "./label-areas";
-import { DEFAULT_RECLAIM_TUNING } from "./reclaim-tuning";
+import { ONCE_RECLAIM_TUNING } from "./reclaim-tuning";
 import { arenaRegion, PageBytes } from "./layout";
 import { emptyStatistics } from "./tier-statistics";
 import { layout } from "./test-machine";
@@ -53,7 +53,7 @@ function space(now = clock().now) {
       labels,
       statistics,
       codeBudget: Budget,
-      reclaim: { trap: () => callable, tuning: DEFAULT_RECLAIM_TUNING },
+      reclaim: { trap: () => callable, tuning: ONCE_RECLAIM_TUNING },
       now,
     });
   /** Installs one function, as a module of `bytes`, at `range`. */
@@ -170,13 +170,13 @@ describe("code events", () => {
       "arm",
       "arm",
       "arm",
-      "drop",
       "arm",
+      "drop",
       "flush",
     ]);
     expect(events[0]).toMatchObject({ steps: 1, slots: 1, restored: 1 });
     expect(events[0]?.restoreMs).toBeGreaterThan(0);
-    expect(events[4]).toMatchObject({ slots: 2, restored: 0 });
+    expect(events[5]).toMatchObject({ slots: 2, restored: 0 });
     expect(events[6]).toMatchObject({ slots: 3, refetched: 1, refetchMs: 7 });
     expect(events[6]?.atMs).toBeGreaterThan(10_000);
     expect(events[6]?.atMs).toBeLessThan(10_000 + 1000);
