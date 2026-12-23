@@ -124,9 +124,18 @@ export class DataEndpoint extends MemoryEndpoint {
     super();
     files.host.retain(data);
   }
+  get #left(): number {
+    return this.files.host.read(this.data + DataField.Length) - this.#offset;
+  }
+  override ready(): boolean {
+    return this.#left > 0;
+  }
+  override ended(): boolean {
+    return !this.ready();
+  }
   lend(limit: number): { address: number; length: number } {
     const { read } = this.files.host;
-    const length = Math.min(limit, read(this.data + DataField.Length) - this.#offset),
+    const length = Math.min(limit, this.#left),
       address = read(this.data + DataField.Bytes) + this.#offset;
     this.#offset += length;
     return { address, length };

@@ -56,6 +56,8 @@ test('CF streams over memory lend and collect bytes', async t => {
   assert.equal(readText(x, buffer, 1), 'c');
   assert.equal(await x.f('_CFReadStreamGetBuffer', input, 0, length), bytes + 3);
   assert.equal(x.read(length), 3);
+  assert.equal(await x.f('_CFReadStreamGetStatus', input), Status.AtEnd);
+  assert.equal(await x.f('_CFReadStreamHasBytesAvailable', input), 0);
   assert.equal(await x.f('_CFReadStreamGetBuffer', input, 0, length), 0);
   assert.equal(await x.f('_CFReadStreamGetStatus', input), Status.AtEnd);
 
@@ -90,8 +92,8 @@ test('a CF stream calls its client from the run loop', async t => {
   const loop = await x.f('_CFRunLoopGetCurrent'), mode = await x.str(DEFAULT);
   await x.f('_CFReadStreamScheduleWithRunLoop', input, loop, mode);
   await x.f('_CFReadStreamOpen', input);
-  for (let turn = 0; turn < 4; turn++) assert.equal(await x.run(1, DEFAULT, 1), RunResult.HandledSource);
-  assert.deepEqual(events, [Event.Opened, Event.HasBytes, Event.HasBytes, Event.End]);
+  for (let turn = 0; turn < 3; turn++) assert.equal(await x.run(1, DEFAULT, 1), RunResult.HandledSource);
+  assert.deepEqual(events, [Event.Opened, Event.HasBytes, Event.End]);
   await x.f('_CFReadStreamSetClient', input, 0, 0, 0);
   assert.deepEqual(counts, ['retain', 'release 120']);
   await x.f('_CFReadStreamUnscheduleFromRunLoop', input, loop, mode);
