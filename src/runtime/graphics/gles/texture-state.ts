@@ -53,6 +53,8 @@ export interface TextureRecord {
   complete: boolean | undefined;
   /** Whether level 0 came as PVRTC that the host decoded, which every level must then follow. */
   decoded: boolean;
+  /** The blocks of each level of native PVRTC storage, which no framebuffer could read back. */
+  blocks: Map<number, Uint8Array> | undefined;
   minFilter: number;
   magFilter: number;
   compareMode: number;
@@ -72,6 +74,7 @@ export const newRecord = (target: number): TextureRecord => ({
   levels: new Map(),
   complete: undefined,
   decoded: false,
+  blocks: undefined,
   minFilter: Filter.NearestMipmapLinear,
   magFilter: Filter.Linear,
   compareMode: 0,
@@ -86,6 +89,10 @@ const isMipmapped = (filter: number): boolean => filter >= Filter.NearestMipmapN
 /** The levels a complete mipmap of this size has. */
 export const levelCount = (width: number, height: number): number =>
   Math.floor(Math.log2(Math.max(width, height, 1))) + 1;
+
+/** The last level to sample: native PVRTC storage is mutable to the driver, which may want more. */
+export const lastLevel = ({ maxLevel, immutableLevels }: TextureRecord): number =>
+  immutableLevels ? Math.min(maxLevel, immutableLevels - 1) : maxLevel;
 
 export const mipSize = (size: number, level: number): number => Math.max(1, size >> level);
 

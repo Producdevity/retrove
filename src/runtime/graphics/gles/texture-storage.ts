@@ -1,15 +1,18 @@
 import { hasBlit, objectParameter } from "../gl-parameters";
-import { TEXEL_BYTES } from "../gpu-memory";
-import { PVRTC_LAYOUTS } from "../pvrtc";
+import { TEXEL_BYTES, texturePart } from "../gpu-memory";
+import { pvrtcBytes, PVRTC_LAYOUTS } from "../pvrtc";
 import { signed, words4, words5 } from "./arguments";
 import { Gles } from "./constants";
+import { takesPvrtc } from "./compressed";
 import type { GlesContext } from "./context";
 import { Sized, STORAGE_FORMATS } from "./texture-formats";
 import { planFor } from "./texture-uploads";
 import {
   CUBE_FACES,
+  lastLevel,
   levelCount,
   mipSize,
+  TextureParameter,
   TextureTarget,
   type TextureRecord,
 } from "./texture-state";
@@ -24,12 +27,16 @@ const SHARED_FORMATS: ReadonlySet<number> = new Set([
 ]);
 const powerOfTwo = (value: number): boolean => (value & (value - 1)) === 0;
 
-/** The unsized format of texels in a storage format; PVRTC is stored as its decoded texels. */
+/** The unsized format of a storage format's texels, which for PVRTC are the decoded ones. */
 function texelsOf(format: number): { readonly format: number; readonly type: number } | undefined {
   const pvrtc = PVRTC_LAYOUTS.get(format);
   if (pvrtc) return { format: pvrtc.srgb ? Gles.SrgbAlpha : Gles.Rgba, type: Gles.UnsignedByte };
   return STORAGE_FORMATS.get(format);
 }
+
+/** What the guest's texture has channels for: PVRTC without alpha is decoded with it. */
+const baseFormat = (format: number, texels: number): number =>
+  PVRTC_LAYOUTS.get(format)?.opaque ? Gles.Rgb : texels;
 
 function storageError(
   record: TextureRecord,
@@ -40,6 +47,34 @@ function storageError(
   if (!name || record.immutableLevels || levels > levelCount(width, height))
     return Gles.InvalidOperation;
   return levels !== 1 && !(powerOfTwo(width) && powerOfTwo(height)) ? Gles.InvalidOperation : 0;
+}
+
+/**
+ * PVRTC storage in the driver's own format. WebGL has no immutable PVRTC textures, so the driver
+ * gets a mutable one that ends at the last level, and the host refuses what would change it.
+ */
+function blockStorage(
+  host: GlesContext,
+  target: number,
+  faces: readonly number[],
+  format: number,
+  size: number,
+): void {
+  const gl = host.gl(),
+    record = host.textures.bound(target),
+    empty = new Uint8Array(pvrtcBytes(format, size, size));
+  record.storage = format;
+  record.decoded = false;
+  record.blocks = new Map();
+  for (const face of faces)
+    for (let level = 0; level < record.immutableLevels; level++) {
+      const side = mipSize(size, level),
+        bytes = pvrtcBytes(format, side, side);
+      gl.compressedTexImage2D(face, level, format, side, side, 0, empty.subarray(0, bytes));
+      host.textures.specified(face, level, side, side, baseFormat(format, Gles.Rgba));
+      host.textureLevel(face, level, bytes);
+    }
+  gl.texParameteri(target, TextureParameter.MaxLevel, lastLevel(record));
 }
 
 function storage(host: GlesContext, words: readonly [number, number, number, number, number]) {
@@ -54,13 +89,17 @@ function storage(host: GlesContext, words: readonly [number, number, number, num
     size = [signed(levels), signed(width), signed(height)] as const,
     error = storageError(record, host.textures.name(target), size);
   if (error) return host.setError(error);
+  const faces = target === TextureTarget.CubeMap ? CUBE_FACES : [target];
   record.immutableLevels = levels;
+  if (takesPvrtc(host, format, width, height)) {
+    blockStorage(host, target, faces, format, width);
+    return undefined;
+  }
   const plan = planFor(host, record, texels.format, texels.type);
   if (!plan) {
     record.immutableLevels = 0;
     return undefined;
   }
-  const faces = target === TextureTarget.CubeMap ? CUBE_FACES : [target];
   const unsized = plan.internal === plan.format,
     internal = !unsized ? plan.internal : SHARED_FORMATS.has(format) ? format : Sized.Rgba8;
   gl.texStorage2D(target, levels, internal, width, height);
@@ -68,10 +107,11 @@ function storage(host: GlesContext, words: readonly [number, number, number, num
     for (let level = 0; level < levels; level++) {
       const w = mipSize(width, level),
         h = mipSize(height, level);
-      host.textures.specified(face, level, w, h, texels.format);
+      host.textures.specified(face, level, w, h, baseFormat(format, texels.format));
       host.textureLevel(face, level, w * h * TEXEL_BYTES);
     }
   record.storage = format;
+  record.decoded = PVRTC_LAYOUTS.has(format);
   return undefined;
 }
 
@@ -125,6 +165,34 @@ function copyLevel(
   return true;
 }
 
+interface BlockCopy {
+  /** The destination texture. */
+  readonly name: number;
+  readonly source: TextureRecord;
+  readonly destination: TextureRecord;
+  readonly base: number;
+  readonly first: number;
+  readonly count: number;
+}
+/** Copies levels of native PVRTC storage, which no framebuffer can hold, from the kept blocks. */
+function copyBlocks(host: GlesContext, copy: BlockCopy): void {
+  const { name, source, destination, base, first, count } = copy,
+    { target, storage: format } = source;
+  if (!source.blocks || !destination.blocks) return host.setError(Gles.InvalidOperation);
+  const { blocks } = source,
+    gl = host.gl();
+  host.textures.withBound(target, name, () => {
+    for (const face of target === TextureTarget.CubeMap ? CUBE_FACES : [target])
+      for (let index = 0; index < count; index++) {
+        const data = blocks.get(texturePart(face, base + index)),
+          side = mipSize(source.width, base + index);
+        if (!data) continue;
+        gl.compressedTexSubImage2D(face, first + index, 0, 0, side, side, format, data);
+        destination.blocks?.set(texturePart(face, first + index), data);
+      }
+  });
+}
+
 function copyLevels(host: GlesContext, words: readonly [number, number, number, number]) {
   const [destinationName, sourceName, baseWord, countWord] = words,
     base = signed(baseWord),
@@ -145,6 +213,8 @@ function copyLevels(host: GlesContext, words: readonly [number, number, number, 
     first + count > destination.immutableLevels
   )
     return host.setError(Gles.InvalidOperation);
+  if (source.blocks || destination.blocks)
+    return copyBlocks(host, { name: destinationName, source, destination, base, first, count });
   const from = host.handles.getTexture(sourceName),
     to = host.handles.getTexture(destinationName);
   if (!from || !to) return host.setError(Gles.InvalidOperation);

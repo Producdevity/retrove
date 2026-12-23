@@ -1,11 +1,13 @@
 import { RenderingAPI } from "../fixed-function/host";
 import { TEXEL_BYTES } from "../gpu-memory";
+import type { TextureDecoder } from "../../../../web/vendor/texture2ddecoder.mjs";
 import { decodeLevel, pvrtcBytes, pvrtcDecoder, PVRTC_LAYOUTS, validPvrtcSize } from "../pvrtc";
 import { words8, words9 } from "./arguments";
 import { Gles } from "./constants";
 import type { GlesContext } from "./context";
 import { sourceBytes, uploadBytes } from "./data";
 import { pvrtcSupported } from "./extensions";
+import { texturePart } from "../gpu-memory";
 import { isPaletteFormat, uploadPalette } from "./palette-textures";
 import { planFor } from "./texture-uploads";
 import type { TextureRecord } from "./texture-state";
@@ -36,13 +38,25 @@ export function tightlyPacked(host: GlesContext, use: () => void): void {
 }
 
 /**
- * Whether the driver takes the level as PVRTC. Apple's GPUs want square PVRTC textures and WebGL
- * has no sRGB ones, so the host decodes those; every level follows the first.
+ * Whether the driver takes a PVRTC texture whose first level has this size. Apple's GPUs want
+ * square ones and WebGL has no sRGB ones, so the host decodes those.
  */
+export const takesPvrtc = (
+  host: GlesContext,
+  format: number,
+  width: number,
+  height: number,
+): boolean =>
+  PVRTC_LAYOUTS.get(format)?.srgb === false &&
+  width === height &&
+  validPvrtcSize(width, height) &&
+  pvrtcSupported(host.gl());
+
+/** Whether the driver takes the level as PVRTC; every level follows the first. */
 function isNative(host: GlesContext, record: TextureRecord, image: CompressedLevel): boolean {
-  if (PVRTC_LAYOUTS.get(image.format)?.srgb || record.immutableLevels) return false;
-  if (image.level > 0 && record.levels.has(0)) return !record.decoded;
-  return image.width === image.height && pvrtcSupported(host.gl());
+  if (PVRTC_LAYOUTS.get(image.format)?.srgb) return false;
+  if (record.immutableLevels || (image.level > 0 && record.levels.has(0))) return !record.decoded;
+  return takesPvrtc(host, image.format, image.width, image.height);
 }
 
 function uploadDecoded(host: GlesContext, image: CompressedLevel, rgba: Uint8Array | null): void {
@@ -66,9 +80,12 @@ function uploadDecoded(host: GlesContext, image: CompressedLevel, rgba: Uint8Arr
 
 function uploadNative(host: GlesContext, image: CompressedLevel, sub: boolean): void {
   const { target, level, format, width, height, size, pointer } = image,
-    data = pointer ? uploadBytes(host.cpu, pointer, size) : new Uint8Array(size),
+    { blocks } = host.textures.bound(target),
+    read = blocks ? sourceBytes : uploadBytes,
+    data = pointer ? read(host.cpu, pointer, size) : new Uint8Array(size),
     gl = host.gl();
   if (sub) {
+    blocks?.set(texturePart(target, level), data);
     gl.compressedTexSubImage2D(target, level, 0, 0, width, height, format, data);
     return;
   }
@@ -95,16 +112,20 @@ function uploadPvrtc(
     uploadDecoded(host, image, null);
     return undefined;
   }
+  // While the decoder loads, other guest threads may reuse the memory, bind or delete textures.
+  const data = sourceBytes(host.cpu, pointer, size),
+    record = host.textures.bound(target),
+    name = host.textures.name(target),
+    upload = (decoder: TextureDecoder) =>
+      uploadDecoded(host, image, decodeLevel(decoder, format, [width, height], data));
   const decoder = pvrtcDecoder();
   if (!(decoder instanceof Promise)) {
-    const data = sourceBytes(host.cpu, pointer, size);
-    uploadDecoded(host, image, decodeLevel(decoder, format, [width, height], data));
+    upload(decoder);
     return undefined;
   }
-  // Another guest thread may bind its own texture while the decoder loads.
-  const name = host.textures.name(target);
-  return decoder.then(() => {
-    host.textures.withBound(target, name, () => void uploadPvrtc(host, image, sub));
+  return decoder.then((loaded) => {
+    if (!name || host.textures.find(name) === record)
+      host.textures.withBound(target, name, () => upload(loaded));
     return undefined;
   });
 }
@@ -151,7 +172,8 @@ function compressedSub(host: GlesContext, a: (n: number) => number): unknown {
         record.levels.has(level) &&
         width === Math.max(1, record.width >> level) &&
         height === Math.max(1, record.height >> level);
-    if (!whole) return host.setError(Gles.InvalidOperation);
+    if (!whole || (record.storage && record.storage !== format))
+      return host.setError(Gles.InvalidOperation);
     if (size !== pvrtcBytes(format, width, height)) return host.setError(Gles.InvalidValue);
     return uploadPvrtc(host, { target, level, format, width, height, size, pointer }, true);
   }

@@ -1,4 +1,4 @@
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { Gles } from "./constants";
 import { PALETTE_FORMATS } from "./palette-textures";
 import { guestDriver } from "./test-driver";
@@ -95,4 +95,26 @@ test("a paletted texture brings its mip levels, high nibble first", () => {
   x.use(2);
   upload(0, 50);
   expect(x.error()).toBe(Gles.InvalidEnum);
+});
+
+test("a texture that changes while the decoder loads takes nothing from memory again", async () => {
+  vi.resetModules();
+  const { guestDriver: fresh } = await import("./test-driver"),
+    x = fresh({ answers: { getExtension: () => null } }),
+    data = x.put(new Uint8Array(32));
+  const upload = () => {
+    const texture = x.generate("Textures");
+    x.call("BindTexture", TEXTURE, texture);
+    return {
+      texture,
+      done: x.call("CompressedTexImage2D", TEXTURE, 0, RGBA_4, 8, 8, 0, 32, data),
+    };
+  };
+  const kept = upload(),
+    deleted = upload();
+  expect(kept.done).toBeInstanceOf(Promise);
+  x.memory.fill(255, data, data + 32);
+  x.call("DeleteTextures", 1, x.put(Uint32Array.of(deleted.texture)));
+  await Promise.all([kept.done, deleted.done]);
+  expect(x.driver("texImage2D").map((args) => args.at(-1))).toEqual([new Uint8Array(256)]);
 });

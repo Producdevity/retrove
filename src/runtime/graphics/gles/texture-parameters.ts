@@ -6,7 +6,13 @@ import { float, signed, words3 } from "./arguments";
 import { Gles } from "./constants";
 import type { GlesContext } from "./context";
 import { numeric, writeNumber } from "./data";
-import { Filter, TextureParameter, type Rectangle, type TextureRecord } from "./texture-state";
+import {
+  Filter,
+  lastLevel,
+  TextureParameter,
+  type Rectangle,
+  type TextureRecord,
+} from "./texture-state";
 
 const FIXED_ONE = 0x10000;
 const FILTERS: ReadonlySet<number> = new Set(Object.values(Filter));
@@ -51,6 +57,8 @@ function setParameter(host: GlesContext, target: number, name: number, value: nu
         if (value < 0) return host.setError(Gles.InvalidValue);
         record.maxLevel = value;
         record.complete = undefined;
+        gl.texParameteri(target, name, lastLevel(record));
+        return;
       }
       gl.texParameteri(target, name, value);
       if (name === TextureParameter.CompareMode) {

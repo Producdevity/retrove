@@ -10,8 +10,13 @@ const FRAMEBUFFER_COMPLETE = "FRAMEBUFFER_COMPLETE";
 beforeEach(() => vi.stubGlobal("WebGLFramebuffer", class {}));
 afterEach(() => vi.unstubAllGlobals());
 
-function storage() {
-  const x = guestDriver({ answers: { checkFramebufferStatus: () => FRAMEBUFFER_COMPLETE } });
+function storage({ pvrtc = false } = {}) {
+  const x = guestDriver({
+    answers: {
+      checkFramebufferStatus: () => FRAMEBUFFER_COMPLETE,
+      getExtension: () => (pvrtc ? {} : null),
+    },
+  });
   const create = (levels: number, format: number, width: number, height = width) => {
     const name = x.generate("Textures");
     x.call("BindTexture", TEXTURE, name);
@@ -97,4 +102,72 @@ test("glCopyTextureLevelsAPPLE checks its names, levels and formats", () => {
   expect(copy(small, source, 0, 1)).toBe(Gles.InvalidOperation);
   expect(copy(mutable, source, 0, 1)).toBe(Gles.InvalidOperation);
   expect(x.driver("blitFramebuffer")).toEqual([]);
+});
+
+const PVRTC_RGB_4 = 0x8c00;
+const PVRTC_RGBA_2 = 0x8c03;
+test("square PVRTC storage keeps the driver's format and ends at its last level", () => {
+  const x = storage({ pvrtc: true });
+  x.create(2, PVRTC_RGB_4, 16);
+  expect(x.driver("texStorage2D")).toEqual([]);
+  expect(x.driver("compressedTexImage2D").map((args) => args.slice(1))).toEqual([
+    [0, PVRTC_RGB_4, 16, 16, 0, new Uint8Array(128)],
+    [1, PVRTC_RGB_4, 8, 8, 0, new Uint8Array(32)],
+  ]);
+  const level = (value: number) =>
+    x.call("TexParameteri", TEXTURE, TextureParameter.MaxLevel, value);
+  level(1000);
+  level(0);
+  expect(x.driver("texParameteri").map((args) => args.at(-1))).toEqual([1, 1, 0]);
+  const upload = (format: number, size: number) =>
+    x.call(
+      ...(["CompressedTexSubImage2D", TEXTURE, 1, 0, 0, 8, 8, format, size] as const),
+      x.put(new Uint8Array(size).fill(1)),
+    );
+  upload(PVRTC_RGB_4, 32);
+  expect(x.driver("compressedTexSubImage2D")).toHaveLength(1);
+  expect(x.error()).toBe(0);
+  upload(PVRTC_RGBA_2, 32);
+  expect(x.error()).toBe(Gles.InvalidOperation);
+  x.call(
+    "CompressedTexImage2D",
+    TEXTURE,
+    0,
+    PVRTC_RGB_4,
+    16,
+    16,
+    0,
+    128,
+    x.put(new Uint8Array(128)),
+  );
+  expect(x.error()).toBe(Gles.InvalidOperation);
+});
+
+test("PVRTC storage is decoded where the driver has no PVRTC or the texture is not square", () => {
+  const plain = storage(),
+    native = storage({ pvrtc: true });
+  plain.create(1, PVRTC_RGB_4, 16);
+  native.create(1, PVRTC_RGB_4, 16, 8);
+  for (const x of [plain, native]) {
+    expect(x.driver("texStorage2D")).toHaveLength(1);
+    expect(x.driver("compressedTexImage2D")).toEqual([]);
+  }
+});
+
+test("levels of native PVRTC storage are copied as blocks", () => {
+  const x = storage({ pvrtc: true }),
+    source = x.create(3, PVRTC_RGB_4, 32),
+    blocks = new Uint8Array(128).fill(7);
+  x.call(
+    ...(["CompressedTexSubImage2D", TEXTURE, 1, 0, 0, 16, 16, PVRTC_RGB_4, 128] as const),
+    x.put(blocks),
+  );
+  const copy = x.create(2, PVRTC_RGB_4, 16),
+    next = x.create(1, PVRTC_RGB_4, 16);
+  x.call("CopyTextureLevelsAPPLE", copy, source, 1, 2);
+  x.call("CopyTextureLevelsAPPLE", next, copy, 0, 1);
+  const upload = [TEXTURE, 0, 0, 0, 16, 16, PVRTC_RGB_4, blocks];
+  expect(x.driver("compressedTexSubImage2D").slice(1)).toEqual([upload, upload]);
+  expect(x.driver("blitFramebuffer")).toEqual([]);
+  expect(x.error()).toBe(0);
 });
