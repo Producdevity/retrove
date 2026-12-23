@@ -2,7 +2,7 @@ import { areaOf, EVERYWHERE } from "../image/area";
 import { painted, premultiplied, type Color, type Picture } from "../image/raster";
 import { solid } from "../image/sources";
 import { qrModules } from "../qr/code";
-import { mix } from "./color";
+import { mix } from "./pointwise";
 import { Key, type FilterInputs, type FilterOutputs } from "./inputs";
 
 const HALF = 0.5;

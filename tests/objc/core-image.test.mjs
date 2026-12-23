@@ -104,8 +104,8 @@ test('filters are set by key and answer their output image', async t => {
   const key = name => x.str(name), color = await x.make('CIColor', 'colorWithRed:green:blue:', ...x.bits(1, 0, 0));
   const mono = await x.make('CIFilter', 'filterWithName:keysAndValues:', await key('CIColorMonochrome'),
     await key('inputImage'), image, await key('inputColor'), color, await key('inputIntensity'), await x.number(1), 0);
-  // The luma 0.2125 * 0.2 + 0.7154 in red.
-  assert.deepEqual(await x.rendered(await x.send(mono, 'outputImage')), [193, 0, 0, 255]);
+  // The luminance is 0.2126 * 0.2 + 0.7152 = 0.7577; overlay leaves 1 - 2 * 0.2423 of what is not red.
+  assert.deepEqual(await x.rendered(await x.send(mono, 'outputImage')), [255, 131, 131, 255]);
   const copy = await x.send(mono, 'copy');
   await x.send(mono, 'setDefaults');
   assert.notEqual(await x.send(mono, 'valueForKey:', await key('inputColor')), color);

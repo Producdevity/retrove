@@ -1,7 +1,7 @@
 import { intersection, union, type Area } from "../image/area";
 import { Channel, CHANNELS, picture, type Picture } from "../image/raster";
 import { NOTHING } from "../image/sources";
-import { mix } from "./color";
+import { mix } from "./pointwise";
 import { Key, type FilterOutput, type FilterOutputs } from "./inputs";
 import { blendOutputs } from "./blend";
 

@@ -1,5 +1,7 @@
 import { Channel, CHANNELS, picture, type Picture } from "../image/raster";
 
+export const mix = (from: number, to: number, share: number): number => from + (to - from) * share;
+
 /** Changes the pixel at `at`, whose color is not premultiplied. */
 export type Kernel = (pixels: Float32Array, at: number) => void;
 

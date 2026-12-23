@@ -1,8 +1,7 @@
 import { isBounded, isEmpty, widthOf } from "../image/area";
 import { Channel, CHANNELS, type Picture } from "../image/raster";
-import { mix } from "./color";
 import { Key, ofImage, type FilterOutputs } from "./inputs";
-import { curved, recolored, type Kernel } from "./pointwise";
+import { curved, mix, recolored, type Kernel } from "./pointwise";
 
 const CURVE_POINTS = 5;
 /** The mean of two slopes is limited to this many times the flatter one. */

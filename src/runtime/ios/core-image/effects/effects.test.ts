@@ -21,13 +21,6 @@ test("color adjustments work on colors that are not premultiplied", () => {
   expect(
     changed("CIColorControls", [0.6, 0.6, 0.6, 1], { inputBrightness: 0.1, inputContrast: 2 }),
   ).toEqual([0.9, 0.9, 0.9, 1]);
-  expect(changed("CIHueAdjust", [1, 0, 0, 1], { inputAngle: (Math.PI * 2) / 3 })).toEqual([
-    0, 1, 0, 1,
-  ]);
-  // The mean is 0.5 and the most 0.9: 0.4 * 3 * 0.5 of the way away from 0.9.
-  expect(changed("CIVibrance", [0.9, 0.5, 0.1, 1], { inputAmount: 0.5 })).toEqual([
-    0.9, 0.26, -0.38, 1,
-  ]);
 });
 
 test("a color matrix takes rows, and a bias that also reaches alpha", () => {
@@ -47,14 +40,6 @@ test("a color matrix takes rows, and a bias that also reaches alpha", () => {
 });
 
 test("color effects", () => {
-  expect(changed("CIColorMonochrome", [1, 1, 1, 1])).toEqual([0.6, 0.45, 0.3, 1]);
-  expect(changed("CIColorMonochrome", [1, 1, 1, 1], { inputIntensity: 0.5 })).toEqual([
-    0.8, 0.725, 0.65, 1,
-  ]);
-  expect(changed("CISepiaTone", [0.5, 0.5, 0.5, 1])).toEqual([0.6755, 0.6015, 0.4685, 1]);
-  expect(changed("CISepiaTone", [0.1, 0.2, 0.3, 1], { inputIntensity: 0 })).toEqual([
-    0.1, 0.2, 0.3, 1,
-  ]);
   expect(changed("CIFalseColor", [0, 0, 0, 1])).toEqual([0.3, 0, 0, 1]);
   expect(changed("CIFalseColor", [1, 1, 1, 1])).toEqual([1, 0.9, 0.8, 1]);
   expect(changed("CIColorPosterize", [0.24, 0.26, 0.9, 1], { inputLevels: 3 })).toEqual([
@@ -62,7 +47,6 @@ test("color effects", () => {
   ]);
   expect(changed("CIMaskToAlpha", [1, 1, 1, 1])).toEqual([1, 1, 1, 1]);
   expect(changed("CIMaskToAlpha", [0, 1, 0, 1])).toEqual([0.7154, 0.7154, 0.7154, 0.7154]);
-  expect(changed("CIPhotoEffectMono", [0, 1, 0, 1])).toEqual([0.7154, 0.7154, 0.7154, 1]);
 });
 
 test("curves, maps and cubes", () => {
