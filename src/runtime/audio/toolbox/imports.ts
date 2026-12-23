@@ -1,6 +1,12 @@
 import { deferredFunctions } from "../../ios/objc/deferred";
 import type { ToolboxFunctions, ToolboxHost } from "./host";
-import { CodecFunctions, FileFunctions, QueueFunctions, UnitFunctions } from "./names";
+import {
+  CodecFunctions,
+  FileFunctions,
+  MusicFunctions,
+  QueueFunctions,
+  UnitFunctions,
+} from "./names";
 
 /** AudioToolbox functions that few games use: only their names are part of the start-up code. */
 export function audioToolbox(host: ToolboxHost): ToolboxFunctions {
@@ -20,6 +26,10 @@ export function audioToolbox(host: ToolboxHost): ToolboxFunctions {
     ...deferredFunctions(CodecFunctions, async () => {
       const { codecFunctions } = await import("../codecs/component/functions");
       return codecFunctions(host);
+    }),
+    ...deferredFunctions(MusicFunctions, async () => {
+      const { musicFunctions } = await import("../music/module");
+      return musicFunctions(host);
     }),
   };
 }
