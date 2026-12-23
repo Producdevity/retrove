@@ -1126,6 +1126,11 @@
       "instance": "attributesByName compoundIndexes copy copyWithZone: dealloc description init isAbstract isKindOfEntity: managedObjectClassName managedObjectModel name properties propertiesByName relationshipsByName relationshipsWithDestinationEntity: renamingIdentifier setAbstract: setCompoundIndexes: setManagedObjectClassName: setName: setProperties: setRenamingIdentifier: setSubentities: setUserInfo: setVersionHashModifier: subentities subentitiesByName superentity userInfo versionHash versionHashModifier",
       "class": "entityForName:inManagedObjectContext: insertNewObjectForEntityForName:inManagedObjectContext:"
     },
+    "NSEntityMapping": {
+      "parent": "NSObject",
+      "instance": "dealloc destinationEntityName destinationEntityVersionHash mappingType name sourceEntityName sourceEntityVersionHash",
+      "class": ""
+    },
     "NSEnumerator": {
       "parent": "NSObject",
       "instance": "allObjects countByEnumeratingWithState:objects:count: dealloc nextObject",
@@ -1326,6 +1331,11 @@
       "instance": "copy copyWithZone: count countByEnumeratingWithState:objects:count: dealloc dictionaryRepresentation init initWithKeyOptions:valueOptions:capacity: initWithKeyPointerFunctions:valuePointerFunctions:capacity: keyEnumerator keyPointerFunctions objectEnumerator objectForKey: removeAllObjects removeObjectForKey: setObject:forKey: valuePointerFunctions",
       "class": "mapTableWithKeyOptions:valueOptions: mapTableWithStrongToStrongObjects mapTableWithStrongToWeakObjects mapTableWithWeakToStrongObjects mapTableWithWeakToWeakObjects strongToStrongObjectsMapTable strongToWeakObjectsMapTable weakToStrongObjectsMapTable weakToWeakObjectsMapTable"
     },
+    "NSMappingModel": {
+      "parent": "NSObject",
+      "instance": "dealloc entityMappings entityMappingsByName",
+      "class": "inferredMappingModelForSourceModel:destinationModel:error: mappingModelFromBundles:forSourceModel:destinationModel:"
+    },
     "NSMergeConflict": {
       "parent": "NSObject",
       "instance": "cachedSnapshot dealloc initWithSource:newVersion:oldVersion:cachedSnapshot:persistedSnapshot: newVersionNumber objectSnapshot oldVersionNumber persistedSnapshot sourceObject",
@@ -1350,6 +1360,11 @@
       "parent": "NSObject",
       "instance": "dealloc frameLength getArgumentTypeAtIndex: isOneway methodReturnLength methodReturnType numberOfArguments",
       "class": "signatureWithObjCTypes:"
+    },
+    "NSMigrationManager": {
+      "parent": "NSObject",
+      "instance": "dealloc destinationModel initWithSourceModel:destinationModel: mappingModel migrateStoreFromURL:type:options:withMappingModel:toDestinationURL:destinationType:destinationOptions:error: migrationProgress setUserInfo: setUsesStoreSpecificMigrationManager: sourceModel userInfo usesStoreSpecificMigrationManager",
+      "class": ""
     },
     "NSMutableArray": {
       "parent": "NSArray",

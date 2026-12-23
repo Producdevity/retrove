@@ -23,13 +23,16 @@ export function storeOf(context: ContextState, id: ObjectId): StoreState | undef
   return top.coordinator?.stores.find((store) => store === id.store);
 }
 /** Values too large for the database lie in a folder beside it. */
-function externalFiles(objects: Objects, store: StoreState): ReadExternal | undefined {
+export function externalFiles(
+  readFile: Objects["readFile"],
+  store: StoreState,
+): ReadExternal | undefined {
   const { path } = store.settings;
   if (path === undefined) return undefined;
   const at = path.lastIndexOf("/") + 1,
     name = path.slice(at).replace(/\.[^.]*$/u, "");
   const folder = `${path.slice(0, at)}.${name}_SUPPORT/_EXTERNAL_DATA/`;
-  return (file) => objects.readFile(folder + file);
+  return (file) => readFile(folder + file);
 }
 function stores(objects: Objects, context: ContextState): RowSource {
   return {
@@ -37,7 +40,7 @@ function stores(objects: Objects, context: ContextState): RowSource {
     related: (id, relationship) => storeOf(context, id)?.records.related(id, relationship) ?? [],
     external: (id) => {
       const store = storeOf(context, id);
-      return store && externalFiles(objects, store);
+      return store && externalFiles(objects.readFile, store);
     },
   };
 }

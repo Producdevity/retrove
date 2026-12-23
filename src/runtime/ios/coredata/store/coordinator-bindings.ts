@@ -17,6 +17,7 @@ const LOCK_CLASS = "NSRecursiveLock";
 
 export interface MigrationRequest {
   readonly mismatch: ModelMismatch;
+  readonly type: string;
   readonly path: string;
   readonly coordinator: CoordinatorState;
   readonly configuration: string | undefined;
@@ -111,7 +112,7 @@ function installAdding(objects: StoreObjects, stores: Stores, migrate: Migrate):
         throw new CoreDataError(failure.code, failure.reason, [
           ["metadata", metadataDictionary(host, failure.metadata)],
         ]);
-      await migrate({ mismatch: failure, path, coordinator, configuration, options });
+      await migrate({ mismatch: failure, type, path, coordinator, configuration, options });
       return stores.open(request);
     }
   };

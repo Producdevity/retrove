@@ -108,6 +108,11 @@ export class OpenFiles {
     if (path !== undefined) this.#open.set(path, file);
     return file;
   }
+  /** Puts a database in the place of the one at a path. */
+  async replace(path: string, image: Uint8Array): Promise<void> {
+    for (const suffix of [LOG, LOG_INDEX]) await this.files.remove(path + suffix);
+    await this.files.writeFile(path, image);
+  }
   async copy(path: string, image: Uint8Array): Promise<void> {
     await this.files.writeFile(path, image);
   }

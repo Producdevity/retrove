@@ -21,18 +21,25 @@ export class Writer {
     this.#database = records.database;
     this.#schema = records.schema;
   }
-  /** Ids for `count` new records of an entity; keys are never used twice. */
-  newIds(entity: EntityState, count: number): ObjectId[] {
+  /** The last key a family of entities used, also for a record that is gone. */
+  lastKey(entity: EntityState): number {
     const root = this.#schema.of(rootOf(entity));
     const [row] = this.#database.all(
       `SELECT MAX(COALESCE((SELECT Z_MAX FROM ${Reserved.Keys} WHERE ${Reserved.Entity} = ?), 0), COALESCE((SELECT MAX(${Reserved.Key}) FROM ${root.table}), 0))`,
       [root.number],
     );
-    const last = Number(row?.[0]);
+    return Number(row?.[0]);
+  }
+  setLastKey(entity: EntityState, key: number): void {
     this.#database.all(`UPDATE ${Reserved.Keys} SET Z_MAX = ? WHERE ${Reserved.Entity} = ?`, [
-      last + count,
-      root.number,
+      key,
+      this.#schema.of(rootOf(entity)).number,
     ]);
+  }
+  /** Ids for `count` new records of an entity; keys are never used twice. */
+  newIds(entity: EntityState, count: number): ObjectId[] {
+    const last = this.lastKey(entity);
+    this.setLastKey(entity, last + count);
     return Array.from({ length: count }, (_, index) =>
       this.records.ids.of(entity, last + index + 1),
     );

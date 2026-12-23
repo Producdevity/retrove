@@ -46,6 +46,12 @@ export class StoreState implements StoreIdentity {
   newIds(entity: EntityState, count: number): ObjectId[] {
     return this.#writer.newIds(entity, count);
   }
+  lastKey(entity: EntityState): number {
+    return this.#writer.lastKey(entity);
+  }
+  setLastKey(entity: EntityState, key: number): void {
+    this.#writer.setLastKey(entity, key);
+  }
   /** Writes a save to the database; `flush` makes it last. */
   save(changes: SaveSet): void {
     this.#writer.save(changes);

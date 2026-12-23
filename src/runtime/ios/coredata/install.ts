@@ -2,11 +2,11 @@ import type { ObjcCore } from "../objc/core";
 import type { FoundationFrameworks } from "../objc/foundation-frameworks";
 import { systemServices } from "../objc/system-services";
 import type { ServiceHost } from "../services/host";
-import { ErrorCode } from "./constants";
-import { CoreDataError } from "./errors";
 import { installObjectGraph } from "./graph";
 import { installRequests } from "./fetch/request-bindings";
 import { coreDataHost } from "./host";
+import { installMigration } from "./migration/migration-bindings";
+import { Migrator } from "./migration/migrator";
 import { installEntities } from "./model/entity-bindings";
 import { ModelFiles } from "./model/loading";
 import { installModels } from "./model/model-bindings";
@@ -45,10 +45,10 @@ export function installCoreData(
     files = storeFiles(cpu, heap, systemServices(core.options)),
     stores = new Stores(host, new OpenFiles(files));
   installIds(objects);
-  installCoordinators(objects, stores, ({ mismatch }) =>
-    Promise.reject(new CoreDataError(ErrorCode.Migration, mismatch.reason)),
-  );
+  const migrator = new Migrator(objects, stores, files.readFile);
+  installCoordinators(objects, stores, (request) => migrator.automatic(request));
   installStores(objects, stores);
   const { conflicts } = installObjectGraph(models, objects, files.readFile);
+  installMigration(migrator);
   return { resolveData: dataSymbols(core, new Map(conflicts.symbols())) };
 }
