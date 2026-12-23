@@ -32,6 +32,7 @@ async function measure() {
     if (callback.name !== 'finish') return 1;
     if (++refreshes === WARM) start();
     if (refreshes === WARM + TURNS) { end('refresh'); stop.abort(); }
+    if (stop.signal.aborted) return 1;
     setImmediate(() => callback(performance.now()));
     return 1;
   });
