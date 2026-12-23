@@ -29,6 +29,7 @@ export function schedulingImports(
 ) {
   return {
     _pthread_yield_np: () => yielded(table, 0),
+    _sched_yield: () => yielded(table, 0),
     /** Whether another thread was ready to run. */
     _swtch: () => yielded(table, Number(table.running)),
     _swtch_pri: () => yielded(table, Number(table.running)),

@@ -167,6 +167,7 @@ export class ThreadTable {
       ownsStack,
       tls: new Map(),
       running: false,
+      overdue: undefined,
       done: false,
       detached: Boolean(options.detached),
       onExit,
@@ -194,6 +195,21 @@ export class ThreadTable {
       });
     }
     return id;
+  }
+  /** Asks what a thread waits for; undefined while it still does. */
+  poll(thread: SpawnedThread): unknown {
+    const { wait } = thread,
+      outer = this.current,
+      asked = performance.now();
+    this.current = thread;
+    try {
+      const value = wait?.();
+      if (value !== undefined) thread.wait = undefined;
+      else if (wait?.until !== undefined && wait.until <= asked) thread.overdue = wait;
+      return value;
+    } finally {
+      this.current = outer;
+    }
   }
   /** Frees the thread's registers, stack and thread block. */
   release(thread: SpawnedThread): void {

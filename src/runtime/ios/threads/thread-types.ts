@@ -119,7 +119,10 @@ export interface SpawnedThread extends GuestThread {
   readonly stackBytes: number;
   /** False when the guest passed its own stack through pthread_attr_setstack. */
   readonly ownsStack: boolean;
+  /** Whether it has its turn, in its own code or in a host call's. */
   running: boolean;
+  /** The wait that did not end by its `until`. */
+  overdue: WaitPoll | undefined;
   done: boolean;
   detached: boolean;
   joining?: boolean;

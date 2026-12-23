@@ -35,7 +35,7 @@ export interface GuestThreads {
   readonly remote?: unknown;
   readonly onExit?: (listener: (thread: number) => Promise<void>) => void;
   readonly idle: <T>(work: Promise<T>, served?: () => void) => Promise<T>;
-  readonly wakesAt: (served?: number) => number;
+  readonly wakesAt: () => number;
   readonly spawnDetached: (entry: number, args: number[], exited: () => Promise<void>) => number;
   readonly running?: () => boolean;
 }

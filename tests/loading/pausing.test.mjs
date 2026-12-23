@@ -16,9 +16,10 @@ const SELECTORS = {
   observe: 'addObserver:selector:name:object:', observeBlock: 'addObserverForName:object:queue:usingBlock:', remove: 'removeObserver:',
   watch: 'addObserver:forKeyPath:options:context:', unwatch: 'removeObserver:forKeyPath:', seen: 'observeValueForKeyPath:ofObject:change:context:',
   will: 'willChangeValueForKey:', did: 'didChangeValueForKey:', launched: 'application:didFinishLaunchingWithOptions:', show: 'makeKeyAndVisible',
+  link: 'displayLinkWithTarget:selector:', loop: 'mainRunLoop', schedule: 'addToRunLoop:forMode:',
 };
-const CLASSES = ['NSObject', 'NSString', 'NSNotificationCenter', 'NSOperationQueue', 'NSOperation', 'UIWindow'];
-const WORDS = ['trail', 'started', 'done', 'word', 'other', 'name', 'cls', 'sub', 'a', 'b', 'c', 'token', 'queue', 'second', 'operation', 'thread', 'count'];
+const CLASSES = ['NSObject', 'NSString', 'NSNotificationCenter', 'NSOperationQueue', 'NSOperation', 'UIWindow', 'CADisplayLink', 'NSRunLoop'];
+const WORDS = ['trail', 'started', 'done', 'word', 'other', 'name', 'cls', 'sub', 'a', 'b', 'c', 'token', 'queue', 'second', 'operation', 'thread', 'count', 'link'];
 const LIBRARIES = ['Foundation', 'UIKit'].map(name => `/System/Library/Frameworks/${name}.framework/${name}`);
 const LONG = 60_000, SHORT = 1000, GLOBAL_BLOCK = 1 << 28;
 
@@ -27,7 +28,7 @@ function program(main, {blocks = {}, functions = {}}) {
   const variables = {
     ...Object.fromEntries(WORDS.map(name => [name, {bytes: 4}])),
     ...Object.fromEntries(Object.keys(blocks).map(name => [`block ${name}`, {bytes: 20}])),
-    ...Object.fromEntries([...CLASSES, 'Made', 'Sub', 'text'].map(name => [name, {text: name}])),
+    ...Object.fromEntries([...CLASSES, 'Made', 'Sub', 'text', 'kCFRunLoopDefaultMode'].map(name => [name, {text: name}])),
     types: {text: 'i@:'},
   };
   return guestProgram({selectors: SELECTORS, variables}, out => {
@@ -75,6 +76,21 @@ function program(main, {blocks = {}, functions = {}}) {
 async function start(main, parts, bundle) {
   const app = ipa(macho({...program(main, parts), libraries: LIBRARIES}));
   return (await run(app, {timeoutMs: 15_000, ...(bundle && {bundle})})).result.exitStatus;
+}
+
+/** Runs an app whose delegate is `launched`, and counts the frames until it exits. */
+async function framesOf({blocks, functions}, bundle) {
+  let frames = 0, refresh;
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  // The renderer has its own requests for frames, so the event loop's are told by their function.
+  vi.stubGlobal('requestAnimationFrame', callback => { if (callback.name !== 'finish') return 1; frames++; refresh = setTimeout(() => callback(performance.now()), 16); return 1; });
+  const app = ipa(macho({...program(out => {
+    const {a, call, load} = out;
+    out.define('cls', 'Made', () => object(out), Object.fromEntries(Object.keys(functions).map(name => [name, name])));
+    load(0, 'cls'); call('_NSStringFromClass'); a.mov(3, 0).movImm(0, 0).movImm(1, 0).movImm(2, 0); call('_UIApplicationMain');
+  }, {blocks, functions}), libraries: LIBRARIES}));
+  const {result} = await run(app, {timeoutMs: 15_000, graphics: () => fakeGraphics(() => {}), ...(bundle && {bundle})}).finally(() => clearTimeout(refresh));
+  return {frames, status: result.exitStatus};
 }
 
 let worker;
@@ -228,27 +244,59 @@ describe.each([['on one CPU', () => undefined], ['with workers', () => worker]])
     }],
     ['thread_switch', 'operation', ({a, call}) => { a.movImm(0, 0).movImm(1, 2).movImm(2, 1); call('_thread_switch'); }],
     ['a yield', 'thread', out => out.call('_pthread_yield_np')], ['a yield', 'operation', out => out.call('_swtch_pri')],
+    ['sched_yield', 'thread', out => out.call('_sched_yield')],
   ])('%s in the %s ends between two frames of an idle app', async (_, how, wait) => {
     const SLEEPS = 60;
-    let frames = 0, refresh;
-    vi.stubGlobal('cancelAnimationFrame', () => {});
-    // The renderer has its own requests for frames, so the event loop's are told by their function.
-    vi.stubGlobal('requestAnimationFrame', callback => { if (callback.name !== 'finish') return 1; frames++; refresh = setTimeout(() => callback(performance.now()), 16); return 1; });
-    const app = ipa(macho({...program(out => {
-      const {a, call, load} = out;
-      out.define('cls', 'Made', () => object(out), {launched: 'launched'});
-      load(0, 'cls'); call('_NSStringFromClass'); a.mov(3, 0).movImm(0, 0).movImm(1, 0).movImm(2, 0); call('_UIApplicationMain');
-    }, {
+    const {frames, status} = await framesOf({
       blocks: {sleeping: out => {
         const {a, call} = out;
         a.movImm(8, SLEEPS).label('sleep'); wait(out); a.subsImm(8, 8, 1).b('sleep', Cond.NE).movImm(0, 5); call('__exit');
       }},
       functions: {launched: out => { out.make(() => out.cls('UIWindow'), 'a'); out.send('show'); out.spawn('sleeping', how); out.a.movImm(0, 1); }},
-    }), libraries: LIBRARIES}));
-    const {result} = await run(app, {timeoutMs: 15_000, graphics: () => fakeGraphics(() => {}), ...(bundle() && {bundle: bundle()})})
-      .finally(() => clearTimeout(refresh));
-    expect(result.exitStatus).toBe(5);
+    }, bundle());
+    expect(status).toBe(5);
     // One sleep per frame takes more frames than there are sleeps.
     expect(frames).toBeLessThan(SLEEPS * 0.75);
+  }, 20_000);
+  test.each(['thread', 'operation'])('the app draws while its %s computes', async how => {
+    const {frames, status} = await framesOf({
+      blocks: {computing: out => {
+        const {a, call, load, address} = out;
+        call('_mach_absolute_time'); address(2, 'token'); a.str(0, 2, 0);
+        a.label('chunk').li(7, 100_000).label('spin').subsImm(7, 7, 1).b('spin', Cond.NE);
+        call('_mach_absolute_time'); load(1, 'token'); a.sub(0, 0, 1).li(1, 1_000_000_000).cmp(0, 1).b('chunk', Cond.CC); a.movImm(0, 5); call('__exit');
+      }},
+      functions: {
+        launched: out => {
+          const {a, load, store, selector, address} = out;
+          out.make(() => out.cls('UIWindow'), 'a'); out.send('show'); out.make(made(out), 'b');
+          out.cls('CADisplayLink'); load(2, 'b'); selector(3, 'noted'); out.send('link'); store(0, 'link');
+          out.cls('NSString'); address(2, 'kCFRunLoopDefaultMode'); out.send('string'); store(0, 'word');
+          out.cls('NSRunLoop'); out.send('loop'); a.mov(2, 0); load(3, 'word'); load(0, 'link'); out.send('schedule');
+          out.spawn('computing', how); a.movImm(0, 1);
+        },
+        noted: out => { const {a} = out; a.movImm(8, 30).label('post'); notify(out); a.subsImm(8, 8, 1).b('post', Cond.NE); },
+      },
+    }, bundle());
+    expect(status).toBe(5);
+    // Beside a thread there are 30 frames or more. Turns of 8 ms left 4 of them beside an operation, or 8 with workers.
+    expect(frames).toBeGreaterThan(14);
+  }, 20_000);
+  test('two threads take turns in functions that host calls call back', async () => {
+    const TURNS = 200, words = ['a', 'b'];
+    // Each waits for the other's count, which takes a turn of 8 ms unless the yield ends it.
+    const taking = (own, other, ahead) => out => {
+      const {a, call, load, store} = out;
+      a.movImm(8, TURNS).label(`turn ${own}`).label(`wait ${own}`); call('_pthread_yield_np'); load(0, own); a.mov(7, 0); load(0, other);
+      a.addImm(7, 7, ahead).cmp(0, 7).b(`wait ${own}`, Cond.CC); load(0, own); a.addImm(0, 0, 1); store(0, own); a.subsImm(8, 8, 1).b(`turn ${own}`, Cond.NE);
+      load(0, 'done'); a.addImm(0, 0, 1); store(0, 'done');
+    };
+    const started = performance.now();
+    expect(await trail(out => {
+      const {a, load} = out;
+      for (const name of words) out.spawn(name, 'operation');
+      a.label('both'); out.pause(SHORT); load(0, 'done'); a.cmpImm(0, 2).b('both', Cond.NE); out.mark(1);
+    }, {blocks: {a: taking('a', 'b', 0), b: taking('b', 'a', 1)}})).toBe(1);
+    expect(performance.now() - started).toBeLessThan(TURNS * 8);
   }, 20_000);
 });

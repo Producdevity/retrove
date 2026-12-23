@@ -36,15 +36,5 @@ export function errorImports(
       );
     },
     _system: (a) => (a(0) ? COMMAND_INTERPRETER_MISSING : 0), // This browser process has no command interpreter.
-    _sched_yield: () => {
-      let yielded = false;
-      return {
-        wait() {
-          if (yielded) return 0;
-          yielded = true;
-          return undefined;
-        },
-      };
-    },
   };
 }

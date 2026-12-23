@@ -120,33 +120,21 @@ export class CooperativeScheduler {
   /** Polls what the thread waits for; false while that has no value yet. */
   #awake(t: SpawnedThread): boolean {
     if (!t.wait) return true;
-    const { table } = this,
-      outer = table.current;
-    table.current = t;
-    try {
-      const result = t.wait();
-      if (result === undefined) return false;
-      t.wait = undefined;
-      t.resume = registerValue(result);
-      return true;
-    } finally {
-      table.current = outer;
-    }
+    const result = this.table.poll(t);
+    if (result === undefined) return false;
+    t.resume = registerValue(result);
+    return true;
   }
   async #turn(t: SpawnedThread, step: Step, nested: NestedCall): Promise<void> {
     const { pausing } = this;
     this.table.current = t;
-    t.running = true;
     this.turns.turns++;
-    try {
-      if (pausing.paused(t)) await pausing.resume(t);
-      else {
-        this.registers.enter(t);
-        await pausing.start(t, () => this.#slices(t, step, nested));
-      }
-    } finally {
-      t.running = false;
+    if (pausing.paused(t)) {
+      await pausing.resume(t);
+      return;
     }
+    this.registers.enter(t);
+    await pausing.start(t, () => this.#slices(t, step, nested));
   }
   /** Runs the thread until its turn is over and keeps its registers. */
   async #slices(t: SpawnedThread, step: Step, nested: NestedCall): Promise<void> {

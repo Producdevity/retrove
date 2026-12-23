@@ -46,27 +46,26 @@ async function idleTurns(
   threads: Threads,
   service: Service,
 ): Promise<number> {
-  let refreshed = false,
-    served: number | undefined;
+  let refreshed = false;
   const done = refresh.finally(() => {
     refreshed = true;
   });
   done.catch(() => undefined);
   while (performance.now() < end) {
-    const wakes = threads.wakesAt(served),
+    const wakes = threads.wakesAt(),
       at = wakes < end ? wakes : Infinity;
     if (at === Infinity && !threads.remote) break;
     const { rung, ring, clear } = alarm(at);
     try {
       await threads.idle(Promise.race([done, rung]), () => {
-        if (threads.wakesAt(served) < Math.min(at, end)) ring();
+        if (threads.wakesAt() < Math.min(at, end)) ring();
       });
     } finally {
       clear();
     }
     if (refreshed) return done;
-    served = performance.now();
-    if (served < end) await service(Math.min(ROUNDS_MS, end - served));
+    const rest = end - performance.now();
+    if (rest > 0) await service(Math.min(ROUNDS_MS, rest));
   }
   return threads.idle(done);
 }

@@ -73,22 +73,11 @@ export class RemoteService {
     remote: RemoteThread,
     connected: Connection,
   ): Promise<boolean> {
-    const { table, pausing } = this;
+    const { pausing } = this;
     if (this.control.holds(t)) return false;
-    const outer = table.current;
-    let moved = false,
-      value: unknown;
-    if (t.wait) {
-      table.current = t;
-      try {
-        value = t.wait();
-        if (value === undefined) return false;
-        t.wait = undefined;
-      } finally {
-        table.current = outer;
-      }
-      moved = true;
-    }
+    const moved = t.wait !== undefined,
+      value = moved ? this.table.poll(t) : undefined;
+    if (moved && value === undefined) return false;
     if (pausing.paused(t)) {
       if (moved) t.resume = registerValue(value);
       await this.#asThread(t, () => pausing.resume(t));

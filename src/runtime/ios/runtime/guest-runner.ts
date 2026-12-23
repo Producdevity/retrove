@@ -47,7 +47,6 @@ export class GuestRunner {
   signals: SignalDelivery | undefined;
   #startup: Startup | undefined;
   #lastYield = 0;
-  #lastService = 0;
   /** When busy guest code next gives the other threads a turn. */
   #nextService = 0;
   readonly #pumps: readonly Pump[] = [
@@ -89,7 +88,6 @@ export class GuestRunner {
   begin(startup: Startup): void {
     this.#startup = startup;
     this.#lastYield = performance.now();
-    this.#lastService = this.#lastYield;
   }
   get #objc() {
     return initialized(this.report.state.parts.objc, "objc");
@@ -128,7 +126,8 @@ export class GuestRunner {
           pc = await this.#waits.outside(pc, threads.serviceRemote);
           this.#planService();
         }
-        if (result.budget || performance.now() > this.#nextService) pc = await this.#share(pc);
+        if (result.budget || performance.now() > this.#nextService)
+          pc = await this.#share(pc, result.budget);
         if (this.#turnDue()) pc = await this.#waits.outside(pc, this.#turn);
       } catch (error) {
         // A C++ throw can cross a guest callback invoked from a host import. Pass the transfer
@@ -145,9 +144,9 @@ export class GuestRunner {
     }
   }
   /** Lets the other threads run when it is time; returns where this one goes on. */
-  #share(pc: number): number | Promise<number> {
+  #share(pc: number, spent = false): number | Promise<number> {
     const { threads } = this,
-      ends = threads.turnEnds();
+      ends = threads.turnEnds(spent);
     if (ends !== undefined) {
       this.#nextService = ends;
       if (performance.now() < ends) return pc;
@@ -155,8 +154,9 @@ export class GuestRunner {
       return this.#waits.outside(pc, () => this.#waits.pause());
     }
     if (threads.ready() || this.signals?.due) return this.#waits.outside(pc, this.service);
-    const serving = this.service();
-    return serving ? serving.then(() => pc) : pc;
+    // Not `service`: a wait may end meanwhile, and nobody else runs while this thread is in a call.
+    const pumping = this.#pump(false);
+    return pumping ? pumping.then(() => pc) : pc;
   }
   /** The page's turn if it had none for a while. `call` takes it only between slices, so a run of short calls must. */
   dueTurn(intervalMs = YIELD_INTERVAL_MS): Promise<void> | undefined {
@@ -211,16 +211,16 @@ export class GuestRunner {
     }
   }
   readonly service = (workerBudgetMs = 0, mainRunLoopTurn = false): Promise<void> | undefined => {
-    this.#lastService = performance.now();
     const running = this.threads.advance(this.step, this.nested, workerBudgetMs);
     return running ? running.then(() => this.#pump(mainRunLoopTurn)) : this.#pump(mainRunLoopTurn);
   };
   #planService(): void {
-    const last = this.#lastService,
+    // From now on, however long the others took: this thread has work of its own.
+    const now = performance.now(),
       // Zero for a thread that can run now, which waits for its share of the time.
-      wakes = this.threads.wakesAt(last) || Infinity;
+      wakes = this.threads.wakesAt() || Infinity;
     this.#nextService =
-      last + Math.min(SERVICE_INTERVAL_MS, Math.max(WAKE_INTERVAL_MS, wakes - last));
+      now + Math.min(SERVICE_INTERVAL_MS, Math.max(WAKE_INTERVAL_MS, wakes - now));
   }
   #pump(mainRunLoopTurn: boolean): Promise<void> | undefined {
     this.#planService();
