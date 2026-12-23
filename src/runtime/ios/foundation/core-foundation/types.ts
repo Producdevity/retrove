@@ -1,5 +1,6 @@
 import type { GlInvoke } from "../../../graphics/host-calls";
 import type { GuestMemory } from "../../../memory/guest-memory";
+import type { MediaParts } from "../../media/media-functions";
 import type { FoundationHost, GuestArguments, HostResult } from "../../objc/host";
 
 export type Pair = [key: number, value: number];
@@ -73,6 +74,8 @@ export interface CoreFoundationHost {
   readonly hash?: (value: number) => unknown;
 }
 export interface CoreFoundation {
+  /** The CoreMedia and CoreVideo objects behind the functions. */
+  readonly media: MediaParts;
   readonly funcs: Record<string, CoreFoundationFunction>;
   resolveData(name: string): number | null;
   dictionaryEntries(pointer: number): Pair[] | undefined;

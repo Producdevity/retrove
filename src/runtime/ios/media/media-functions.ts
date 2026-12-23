@@ -14,20 +14,34 @@ import { creationFunctions } from "./pixels/creation-functions";
 import { bufferFunctions, imageBufferFunctions } from "./pixels/image-functions";
 import { PixelBuffers } from "./pixels/pixel-buffers";
 import { poolFunctions } from "./pixels/pool-functions";
+import type { SampleParts } from "./samples/creation-functions";
 import { textureFunctions } from "./textures/texture-functions";
 import { SampleBuffers } from "./samples/sample-buffers";
 import { sampleBufferFunctions } from "./samples/sample-functions";
 import { timeObjectFunctions } from "./time/dictionaries";
 
+/** The CoreMedia and CoreVideo objects, which the functions and AVFoundation share. */
+export interface MediaParts extends SampleParts {
+  readonly host: MediaHost;
+  readonly attachments: Attachments;
+}
+export function mediaParts(host: MediaHost): MediaParts {
+  const attachments = new Attachments(host);
+  return {
+    host,
+    attachments,
+    blocks: new BlockBuffers(host, attachments),
+    formats: new FormatDescriptions(host),
+    images: { attachments, pixels: new PixelBuffers(host, attachments) },
+    samples: new SampleBuffers(host, attachments),
+  };
+}
+
 /** The CoreMedia and CoreVideo functions that work with CoreFoundation objects. */
-export function mediaFunctions(host: MediaHost): Record<string, CoreFoundationFunction> {
-  const attachments = new Attachments(host),
-    blocks = new BlockBuffers(host, attachments),
-    formats = new FormatDescriptions(host),
+export function mediaFunctions(parts: MediaParts): Record<string, CoreFoundationFunction> {
+  const { host, attachments, blocks, formats, images } = parts,
+    { pixels } = images,
     video = new VideoFormats(host, formats),
-    pixels = new PixelBuffers(host, attachments),
-    images = { attachments, pixels },
-    samples = new SampleBuffers(host, attachments),
     shared = attachmentFunctions(host, attachments);
   return {
     ...timeObjectFunctions(host),
@@ -42,6 +56,6 @@ export function mediaFunctions(host: MediaHost): Record<string, CoreFoundationFu
     ...pixelBufferFunctions(host, pixels),
     ...poolFunctions(host, pixels),
     ...textureFunctions(host, images),
-    ...sampleBufferFunctions(host, { samples, blocks, formats, images }),
+    ...sampleBufferFunctions(host, parts),
   };
 }
