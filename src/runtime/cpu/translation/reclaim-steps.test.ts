@@ -1,0 +1,188 @@
+import { describe, expect, it } from "vite-plus/test";
+import { CodeBudget } from "./code-budget";
+import { LabelAreas } from "./label-areas";
+import { arenaRegion, PageBytes } from "./layout";
+import { CodeReclaimer } from "./reclaim";
+import { CodeEventLog } from "./code-events";
+import { describeReclaimTuning, parseReclaimTuning } from "./reclaim-tuning";
+import { emptyStatistics } from "./tier-statistics";
+
+const ModuleBytes = 10,
+  Limit = 1000,
+  LabelBytes = 64,
+  /** Milliseconds the fake clock moves on each reading, as if work took that long. */
+  Tick = 0.5,
+  FrameWindowMs = 16;
+/** A Wasm module exporting `f`, which does nothing. */
+const NOTHING = new Uint8Array([
+  0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 7, 5, 1, 1, 102, 0, 0, 10, 4, 1, 2, 0,
+  11,
+]);
+function nothing(): WebAssembly.ExportValue {
+  const exported = new WebAssembly.Instance(new WebAssembly.Module(NOTHING)).exports.f;
+  if (!exported) throw new Error("The module exports no function");
+  return exported;
+}
+const code = nothing(),
+  trap = nothing();
+
+/** A reclaimer over `count` modules, on a clock that moves `tick` ms each time it is read. */
+function reclaimer(tuningText: string, count: number, tick = Tick) {
+  const table = new WebAssembly.Table({ element: "anyfunc", initial: 0 }),
+    budget = new CodeBudget(Limit),
+    labels = new LabelAreas(0, arenaRegion(PageBytes, PageBytes)),
+    statistics = emptyStatistics(),
+    clock = { ms: 0 },
+    reclaim = new CodeReclaimer({
+      table,
+      budget,
+      labels,
+      statistics,
+      tuning: parseReclaimTuning(tuningText),
+      trap: () => trap,
+      events: new CodeEventLog(statistics.codeEvents),
+      release: () => {},
+      now: () => (clock.ms += tick),
+    });
+  const slots: number[] = [];
+  const install = (more: number): void => {
+    for (let k = 0; k < more; k++) {
+      const slot = table.grow(1);
+      table.set(slot, code);
+      budget.add(ModuleBytes);
+      reclaim.add({
+        slots: [slot],
+        places: [],
+        bytes: ModuleBytes,
+        labels: labels.allocate(LabelBytes) ?? 0,
+        labelBytes: LabelBytes,
+      });
+      slots.push(slot);
+    }
+  };
+  install(count);
+  const armed = (): number[] => slots.filter((slot) => table.get(slot) === trap);
+  const live = (): number[] => slots.filter((slot) => table.get(slot) !== null);
+  const nextFrame = (): void => {
+    clock.ms += FrameWindowMs;
+  };
+  return { reclaim, statistics, budget, clock, slots, install, armed, live, nextFrame };
+}
+const AT_ONCE = "frameMs=0,skipRounds=0";
+const quarter = Limit / ModuleBytes / 4;
+
+describe("reclaim steps", () => {
+  it("arms a few modules per frame, and all at once with frameMs=0", () => {
+    const spread = reclaimer("frameMs=2", quarter);
+    spread.reclaim.check();
+    const first = spread.armed().length;
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThan(quarter);
+    spread.reclaim.check();
+    expect(spread.armed()).toHaveLength(first);
+    for (let frame = 0; spread.armed().length < quarter && frame < quarter; frame++) {
+      spread.nextFrame();
+      spread.reclaim.check();
+    }
+    expect(spread.armed()).toHaveLength(quarter);
+    const once = reclaimer(AT_ONCE, quarter);
+    once.reclaim.check();
+    expect(once.armed()).toHaveLength(quarter);
+  });
+
+  it("starts dropping near the budget, a few modules per frame, and drops past the budget at once", () => {
+    const near = reclaimer("frameMs=2,dropAt=0.875,keep=0.75", 90);
+    near.reclaim.check();
+    const afterFirst = near.live().length;
+    expect(afterFirst).toBeLessThan(90);
+    expect(afterFirst).toBeGreaterThan(75);
+    for (let frame = 0; frame < 90; frame++) {
+      near.nextFrame();
+      near.reclaim.check();
+    }
+    expect(near.live()).toHaveLength(75);
+    expect(near.statistics.reclaims).toBe(1);
+    const past = reclaimer("frameMs=2,dropAt=0.875,keep=0.75", 120, FrameWindowMs);
+    past.reclaim.check();
+    expect(past.budget.exceeded).toBe(false);
+  });
+
+  it("drops the modules used least recently first, across steps", () => {
+    const steps = reclaimer("frameMs=2,skipRounds=0,dropAt=0.875,keep=0.75", quarter);
+    steps.reclaim.check();
+    for (let frame = 0; steps.armed().length < quarter && frame < quarter; frame++) {
+      steps.nextFrame();
+      steps.reclaim.check();
+    }
+    const [used] = steps.slots;
+    if (used === undefined) throw new Error("No module");
+    steps.reclaim.touch(used + 1);
+    steps.install(90 - quarter);
+    for (let frame = 0; frame < 90; frame++) {
+      steps.nextFrame();
+      steps.reclaim.check();
+    }
+    expect(steps.live()).toHaveLength(75);
+    expect(steps.live()).toContain(used);
+    expect(steps.live()).not.toContain(steps.slots[1]);
+  });
+
+  it("leaves out of the next rounds a module put back in the last two", () => {
+    const rounds = (text: string): number[] => {
+      const { reclaim, slots, install, armed } = reclaimer(text, quarter),
+        [used] = slots,
+        armedIn: number[] = [];
+      if (used === undefined) throw new Error("No module");
+      reclaim.check();
+      reclaim.touch(used + 1);
+      for (let round = 2; round <= 4; round++) {
+        install(quarter);
+        reclaim.check();
+        if (armed().includes(used)) armedIn.push(round);
+        reclaim.touch(used + 1);
+      }
+      return armedIn;
+    };
+    expect(rounds("frameMs=0,skipRounds=2")).toEqual([4]);
+    expect(rounds("frameMs=0,skipRounds=0")).toEqual([2, 3, 4]);
+  });
+
+  it("logs a round of arming spread over frames as one event of several steps", () => {
+    const { reclaim, statistics, armed, nextFrame } = reclaimer("frameMs=2", quarter);
+    for (let frame = 0; armed().length < quarter && frame < quarter; frame++) {
+      reclaim.check();
+      nextFrame();
+    }
+    expect(statistics.codeEvents).toHaveLength(1);
+    expect(statistics.codeEvents[0]).toMatchObject({ kind: "arm", slots: quarter });
+    expect(statistics.codeEvents[0]?.steps).toBeGreaterThan(1);
+    expect(statistics.reclaimTuning).toBe(describeReclaimTuning(parseReclaimTuning("frameMs=2")));
+  });
+});
+
+describe("reclaim tuning", () => {
+  it("does each step at once by default, spreads with `spread`, and reports what it ignored", () => {
+    expect(parseReclaimTuning(null)).toMatchObject({
+      frameMs: 0,
+      skipRounds: 0,
+      dropAt: 1,
+      ignored: [],
+    });
+    expect(parseReclaimTuning("spread")).toMatchObject({
+      frameMs: 2,
+      skipRounds: 2,
+      dropAt: 0.95,
+      keep: 0.75,
+    });
+    const tuning = parseReclaimTuning("spread, frameMs=4, skipRounds=1.5, speed=3, keep=");
+    expect(tuning).toMatchObject({ frameMs: 4, skipRounds: 2, dropAt: 0.95 });
+    expect(tuning.ignored).toEqual(["skipRounds=1.5", "speed=3", "keep="]);
+    expect(parseReclaimTuning("dropAt=0.5")).toMatchObject({
+      dropAt: 0.5,
+      ignored: ["keep=0.75"],
+    });
+    expect(describeReclaimTuning(parseReclaimTuning("watch=0.5"))).toBe(
+      "frameMs=0,skipRounds=0,watch=0.5,dropAt=1,keep=0.75",
+    );
+  });
+});

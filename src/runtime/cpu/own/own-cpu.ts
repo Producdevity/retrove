@@ -6,6 +6,7 @@ import { arenaReservation } from "../translation/guest-pages";
 import type { StateLayout } from "../translation/layout";
 import {
   codeReclaimEnabled,
+  codeReclaimTuning,
   sharedMemoryEnabled,
   workerThreadsEnabled,
 } from "../translation/settings";
@@ -96,7 +97,7 @@ export class OwnCpu implements WorkerCpu {
       ...options,
       ahead: false,
       modules,
-      reclaim: !modules && codeReclaimEnabled(),
+      reclaim: !modules && codeReclaimEnabled() ? codeReclaimTuning() : undefined,
       host: this.#host.call,
     });
     this.workers =

@@ -29,6 +29,8 @@ export interface TierStatistics {
   longestReclaimMs: number;
   /** The latest rounds of arming, spells of dropping and flushes, with what followed each. */
   codeEvents: CodeEvent[];
+  /** How reclaiming spreads its work, as `retrove.codeReclaimTuning` spells it. */
+  reclaimTuning: string;
   /** Modules compiled for execution workers without an instance on the main thread. */
   deferredModules: number;
   /** Deferred modules the main thread later instantiated because it entered their code. */
@@ -68,6 +70,7 @@ export function emptyStatistics(): TierStatistics {
     rearmedModules: 0,
     longestReclaimMs: 0,
     codeEvents: [],
+    reclaimTuning: "",
     deferredModules: 0,
     materializedModules: 0,
     workerModules: 0,

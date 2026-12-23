@@ -24,13 +24,13 @@ const SCENARIOS = {
    * the whole: what dropping code that is still in use costs.
    */
   flush: {program: {workers: 0, perThread: 2000, shared: 100, chain: 3, size: 40, rounds: 20, mainWork: 'load'},
-    codeBudget: 5 << 20, modes: ['one thread', 'one thread, full flush']},
+    codeBudget: 5 << 20, modes: ['one thread', 'one thread, spread', 'one thread, full flush']},
   /** The same with three times the code in use all along, about two thirds of the budget. */
   wide: {program: {workers: 0, perThread: 2000, shared: 300, chain: 3, size: 40, rounds: 20, mainWork: 'load'},
-    codeBudget: 5 << 20, modes: ['one thread', 'one thread, full flush']},
+    codeBudget: 5 << 20, modes: ['one thread', 'one thread, spread', 'one thread, full flush']},
   /** The same with more code in use all along than the budget holds. */
   tight: {program: {workers: 0, perThread: 2000, shared: 600, chain: 3, size: 40, rounds: 20, mainWork: 'load'},
-    codeBudget: 5 << 20, modes: ['one thread', 'one thread, full flush']},
+    codeBudget: 5 << 20, modes: ['one thread', 'one thread, spread', 'one thread, full flush']},
 };
 /** Runs per mode (RETROVE_BENCH_REPEAT); each column reports its median. */
 const REPEAT = Number(process.env.RETROVE_BENCH_REPEAT ?? 1);
@@ -60,9 +60,10 @@ for (const [name, {program: options, codeBudget = 0, modes: only}] of Object.ent
     const modes = Object.fromEntries(Object.entries({
       'one thread': {},
       'one thread, full flush': {settings: {'retrove.codeReclaim': 'off'}},
+      'one thread, spread': {settings: {'retrove.codeReclaimTuning': 'spread'}},
       'workers, main translates': {bundle, settings: {'retrove.workerTranslation': 'off'}},
       'workers translate': {bundle},
-    }).filter(([mode]) => (only ? only.includes(mode) : mode !== 'one thread, full flush')));
+    }).filter(([mode]) => (only ? only.includes(mode) : !mode.startsWith('one thread, '))));
     // Modes alternate run by run, so drift in the machine's speed reaches each alike.
     const runs = Object.fromEntries(Object.keys(modes).map(mode => [mode, []]));
     for (let k = 0; k < REPEAT; k++)

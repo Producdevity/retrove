@@ -73,7 +73,7 @@ export class TranslatedTier {
       labels: this.#labels,
       statistics: this.statistics,
       codeBudget: options.codeBudget,
-      trap: options.reclaim ? () => this.#modules.missing : undefined,
+      reclaim: options.reclaim && { trap: () => this.#modules.missing, tuning: options.reclaim },
     });
     this.#jobs = new TierJobs(
       () => this.layout,

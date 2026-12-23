@@ -1,3 +1,5 @@
+import { DEFAULT_RECLAIM_TUNING, parseReclaimTuning, type ReclaimTuning } from "./reclaim-tuning";
+
 const TRANSLATION_KEY = "retrove.translation";
 /** Translation is on unless a tester turns it off for this browser (`retrove.translation=off`). */
 export function translationEnabled(): boolean {
@@ -100,5 +102,17 @@ export function codeReclaimEnabled(): boolean {
     return globalThis.localStorage?.getItem(CODE_RECLAIM_KEY) !== "off";
   } catch {
     return true;
+  }
+}
+const CODE_RECLAIM_TUNING_KEY = "retrove.codeReclaimTuning";
+/**
+ * How reclaiming spreads its work, from `retrove.codeReclaimTuning` (for example
+ * `spread`, or `spread,frameMs=4`); see `ReclaimTuning`.
+ */
+export function codeReclaimTuning(): ReclaimTuning {
+  try {
+    return parseReclaimTuning(globalThis.localStorage?.getItem(CODE_RECLAIM_TUNING_KEY));
+  } catch {
+    return DEFAULT_RECLAIM_TUNING;
   }
 }

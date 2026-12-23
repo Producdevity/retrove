@@ -6,6 +6,7 @@ import { PageBytes, type StateLayout } from "./layout";
 import type { LabelAreas } from "./label-areas";
 import type { InstalledModule } from "./module-installer";
 import { CodeReclaimer, type CodePlace } from "./reclaim";
+import type { ReclaimTuning } from "./reclaim-tuning";
 import { Refetches } from "./refetches";
 import type { TierStatistics } from "./tier-statistics";
 import type { FunctionRange } from "./translation-types";
@@ -23,8 +24,10 @@ interface CodeSpaceParts {
   readonly labels: LabelAreas;
   readonly statistics: TierStatistics;
   readonly codeBudget: number | undefined;
-  /** With a trap for armed slots, code past the budget is reclaimed instead of flushed. */
-  readonly trap: (() => WebAssembly.ExportValue) | undefined;
+  /** With a trap for armed slots and a tuning, code past the budget is reclaimed instead of flushed. */
+  readonly reclaim:
+    | { readonly trap: () => WebAssembly.ExportValue; readonly tuning: ReclaimTuning }
+    | undefined;
   /** Milliseconds since the page started. */
   readonly now?: (() => number) | undefined;
 }
@@ -41,7 +44,7 @@ export class CodeSpace {
   readonly #refetches: Refetches;
   readonly #reclaimer: CodeReclaimer | undefined;
   constructor(private readonly parts: CodeSpaceParts) {
-    const { view, layout, statistics, trap } = parts;
+    const { view, layout, statistics, reclaim } = parts;
     this.index = new FunctionIndex(view, () => layout().index);
     this.foreign = new ForeignPages(parts.foreign, view);
     this.budget = new CodeBudget(parts.codeBudget);
@@ -49,11 +52,11 @@ export class CodeSpace {
     this.events = new CodeEventLog(statistics.codeEvents);
     this.#now = parts.now ?? (() => performance.now());
     this.#reclaimer =
-      trap &&
+      reclaim &&
       new CodeReclaimer({
         ...parts,
+        ...reclaim,
         budget: this.budget,
-        trap,
         events: this.events,
         now: this.#now,
         release: (place) => this.#release(place),

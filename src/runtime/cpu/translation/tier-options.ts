@@ -1,4 +1,5 @@
 import type { HostHeap } from "./guest-pages";
+import type { ReclaimTuning } from "./reclaim-tuning";
 import type { TranslationProfile } from "./translation-profile";
 import type { TranslationJob } from "./translation-job";
 import type { FunctionRange } from "./translation-types";
@@ -39,8 +40,8 @@ export interface TierOptions {
   readonly cache?: string | undefined;
   /** Live translated code before a flush; set from the device budget. */
   readonly codeBudget?: number | undefined;
-  /** Past the code budget, drops the code that ran longest ago instead of all of it. */
-  readonly reclaim?: boolean | undefined;
+  /** Past the code budget, drops the code that ran longest ago instead of all of it, spread so. */
+  readonly reclaim?: ReclaimTuning | undefined;
   /** Prepares ahead-of-time chunks in the background; off for callers that never load them. */
   readonly ahead?: boolean | undefined;
   /** Keeps installed modules for execution workers; only set when guest threads may run on them. */
