@@ -5,7 +5,9 @@ import { audioFileStreams } from "../../audio/files/stream/imports";
 import { audioFiles } from "../../audio/files/audio-file";
 import { extendedAudioFiles } from "../../audio/files/extended-file";
 import type { AudioFileIO } from "../../audio/files/source";
+import type { AudioFileRecord } from "../../audio/files/types";
 import { systemSounds } from "../../audio/system-sound";
+import { audioToolbox } from "../../audio/toolbox/imports";
 import { coreGraphics } from "../../graphics/core-graphics/coregraphics";
 import { remoteDrawable } from "../../graphics/drawable";
 import { glesImports } from "../../graphics/gles";
@@ -139,7 +141,8 @@ export function frameworkLayer(
   const sounds = systemSounds(cpu, ipa, audioContext, (url) => objc.fileURLPath(url), nested);
   resources.sounds = sounds;
   const io = audioFileIO(context, sys.funcs, objc);
-  const fileAudio = audioFiles(cpu, heap, nested, io),
+  const openFiles = new Map<number, AudioFileRecord>(),
+    fileAudio = audioFiles(cpu, heap, nested, io, openFiles),
     extendedAudio = extendedAudioFiles(cpu, io);
   void prepareDecoder(context.image.imports, ipa.entries.keys());
   const converters = audioConverters(cpu, heap, nested),
@@ -154,7 +157,22 @@ export function frameworkLayer(
   };
   const dispatch = dispatchImports(cpu, heap, threads, nested, objc, gates.hostGate);
   objc.setDispatch(dispatch);
-  return { objc, cg, sounds, fileAudio, extendedAudio, converters, audioStreams, dispatch };
+  const toolbox = {
+    runtime: audio.runtime,
+    queues: system.queues.registry,
+    files: openFiles,
+    extended: extendedAudio.registry,
+    io,
+    data: (name: string) => objc.resolveData(name) ?? 0,
+    gate: (name: string, run: HostFunction) =>
+      gates.hostGate({ name, library: "AudioToolbox" }, run),
+    text: objc.stringText,
+    warn: (message: string) => diagnostic("warn", "audio", message),
+  };
+  return {
+    ...{ objc, cg, sounds, fileAudio, extendedAudio, converters, audioStreams, dispatch },
+    toolbox,
+  };
 }
 export type FrameworkLayer = ReturnType<typeof frameworkLayer>;
 
@@ -186,6 +204,11 @@ export function collectFunctions(
     { objc, dispatch, cg, sounds, fileAudio, extendedAudio, converters, audioStreams } = frameworks;
   const words: GraphicsWords = { errorFlag: 0, bindingShadow: 0 };
   const state = (): readonly [number, number] => [objc.graphicsAPI(), objc.graphicsContext()];
+  const call = async (name: string, ...args: number[]): Promise<number> => {
+    const found = funcs.get(name);
+    if (!found) throw new TypeError(`${name} is not a function`);
+    return registerValue((await found((index) => args[index] ?? 0)) ?? 0);
+  };
   const funcs = hostFunctions([
     sys.funcs,
     cxx.funcs,
@@ -201,6 +224,7 @@ export function collectFunctions(
     extendedAudio.funcs,
     converters,
     audioStreams,
+    audioToolbox({ ...frameworks.toolbox, call }),
     commonCrypto(cpu, heap),
     compressionImports(cpu, heap, options.signal),
     vdspFunctions(cpu),

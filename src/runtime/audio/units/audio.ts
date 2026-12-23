@@ -112,6 +112,7 @@ export function audioImports(
     rendering: false,
     context: undefined,
     objects: undefined,
+    tasks: new Set(),
   };
   const metrics = new AudioMetrics(),
     session = audioSession(runtime);
@@ -122,9 +123,14 @@ export function audioImports(
   });
   return {
     funcs,
-    pump: () => pumpUnits(runtime),
+    runtime,
+    pump: async () => {
+      for (const task of runtime.tasks) await task();
+      await pumpUnits(runtime);
+    },
     pumpSession: (objc: Parameters<typeof session.pump>[0]) => session.pump(objc),
     close(): void {
+      runtime.tasks.clear();
       session.close();
       for (const unit of runtime.units.values()) release(runtime, unit);
       runtime.units.clear();

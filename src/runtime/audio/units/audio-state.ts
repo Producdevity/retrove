@@ -98,6 +98,8 @@ export interface AudioRuntime {
   context: AudioContext | undefined;
   /** The Core Foundation values the session returns, once the Objective-C runtime exists. */
   objects: SessionObjects | undefined;
+  /** Work of the features that loaded on demand, done before each time the units render. */
+  readonly tasks: Set<() => Promise<void>>;
 }
 
 export function stopSources(unit: OutputUnit): void {
