@@ -11,7 +11,7 @@ import {decoderFrames} from '../../../src/runtime/ios/avfoundation/frames/decode
 import {FakeChunk, fakeDecoder} from './fake-decoder.mjs';
 import {fakeEncoder, FakeFrame} from './fake-encoder.mjs';
 
-const LONG = 10_000, SIZE = {width: 32, height: 16}, HIGH = '6400', MAIN = '4d40', BASELINE = '42e0';
+const LONG = 10_000, TRIAL = 1500, SIZE = {width: 32, height: 16}, HIGH = '6400', MAIN = '4d40', BASELINE = '42e0';
 const profile = ({config}) => config.codec.slice(5, 9);
 beforeEach(() => { vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']}); vi.stubGlobal('VideoFrame', FakeFrame); });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
@@ -36,6 +36,23 @@ test('a codec counts only once it has put out a picture, and the answer is kept 
   assert.equal((await within(PictureEncoder.configuration(pictureSettings({width: 1920, height: 1080}, {profile: 'High'})), 0)).codec, `avc1.${BASELINE}28`);
   assert.deepEqual(tried.map(profile), [HIGH, MAIN, BASELINE]);
   assert.ok(tried.every(({state}) => state === 'closed'));
+});
+test('a profile that answers only a flush after one picture is not used, and two of them take no longer than one', async () => {
+  const {Encoder, made, tried} = fakeEncoder({needs: encoder => profile(encoder) === BASELINE ? 1 : Infinity}), kept = samples();
+  vi.stubGlobal('VideoEncoder', Encoder);
+  const opened = PictureEncoder.open(pictureSettings(SIZE, {profile: 'High'}), kept), encoder = await within(opened, TRIAL);
+  assert.equal(profile(made[0]), BASELINE);
+  assert.ok(tried.every(({state}) => state === 'closed'));
+  for (let picture = 0; picture < 20; picture++) await encoder.encode(frame(picture), at(picture));
+  await within(encoder.finish(), 0);
+  assert.equal(kept.bytes, 80);
+});
+test('an encoder may keep back only as many pictures as a writer lets wait', async () => {
+  for (const [needs, codec] of [[6, HIGH], [7, BASELINE]]) {
+    const {Encoder} = fakeEncoder({needs: encoder => profile(encoder) === BASELINE ? 1 : needs});
+    vi.stubGlobal('VideoEncoder', Encoder);
+    assert.equal((await within(PictureEncoder.configuration(pictureSettings(SIZE, {profile: 'High'})))).codec, `avc1.${codec}1e`);
+  }
 });
 test('a browser whose encoders are all silent has none', async () => {
   const {Encoder} = fakeEncoder({silent: () => true});

@@ -5,13 +5,12 @@ import { MediaFailure } from "../element";
 import { CODEC_SILENCE_MS, Patience } from "../patience";
 import type { PictureSettings } from "../settings/picture-settings";
 import type { Time } from "../../media/time/rational";
-import { encodesPictures } from "./encoder-trials";
+import { encodesPictures, MOST_WAITING } from "./encoder-trials";
 import { visualEntry } from "./visual-entry";
 import { secondsOfTime } from "../../media/core-media-time";
 
 const MICROSECONDS = 1_000_000;
 /** Pictures that wait in the encoder before an input stops asking for more. */
-const MOST_WAITING = 6;
 const FULL_RANGE = 0x80;
 /** The numbers of ISO/IEC 23001-8 for the names that WebCodecs gives colors. */
 const Colors: Readonly<Record<string, number>> = {
@@ -65,10 +64,13 @@ export class PictureEncoder {
     this.#encoder.configure(config);
   }
 
-  /** The first of the settings' codecs that the browser really encodes, or undefined. */
+  /**
+   * The first of the settings' codecs that the browser really encodes, or undefined. All are tried
+   * at the same time, as each silent one takes a while.
+   */
   static async configuration(settings: PictureSettings): Promise<VideoEncoderConfig | undefined> {
     if (typeof VideoEncoder === "undefined") return undefined;
-    for (const codec of settings.codecs) {
+    const configs = settings.codecs.map(async (codec) => {
       const config: VideoEncoderConfig = {
         codec,
         width: settings.width,
@@ -80,7 +82,11 @@ export class PictureEncoder {
       const { supported } = await VideoEncoder.isConfigSupported(config).catch(() => ({
         supported: false,
       }));
-      if (supported && (await encodesPictures(codec))) return config;
+      return supported && (await encodesPictures(codec)) ? config : undefined;
+    });
+    for (const config of configs) {
+      const works = await config;
+      if (works) return works;
     }
     return undefined;
   }
