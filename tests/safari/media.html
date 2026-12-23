@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Retrove media check</title>
+<style>
+  body { font: 15px/1.4 system-ui; margin: 16px; max-width: 900px; }
+  li { margin: 4px 0; overflow-wrap: anywhere; } li::marker { content: attr(data-mark) ' '; }
+  button { font: inherit; margin: 4px 4px 4px 0; padding: 6px 12px; } video { max-width: 320px; display: block; } canvas { max-width: 160px; }
+  .stage { min-height: 40px; }
+</style>
+<h1>Retrove media check</h1>
+<p>Run part 1 first and wait for its last line, then tap the other parts one at a time. ✅ and ❌ are the page's own verdicts; 👀 is for you to judge.</p>
+<div id="buttons"></div>
+<p><button id="copy">Copy the results</button></p>
+<ol id="results"></ol>
+<div class="stage" id="stage"></div>
+<script type="module" src="./media.mjs"></script>
+</html>
