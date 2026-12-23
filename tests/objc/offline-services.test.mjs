@@ -1,6 +1,7 @@
 import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {fixture} from './fixture.mjs';
+import {withFramework} from './framework.mjs';
 import {guestValues} from './guest-values.mjs';
 import {audioImports} from '../../src/runtime/audio/units/audio.ts';
 import {doubleBits} from '../../src/runtime/ios/abi/scalars.ts';
@@ -170,7 +171,7 @@ test('calendar events keep their values but are refused when saved', async t => 
 });
 
 test('the account store has no accounts and the address book no people', async t => {
-  const x = await services(t), store = await x.make('ACAccountStore');
+  const x = await withFramework(await services(t), 'AddressBook'), store = await x.make('ACAccountStore');
   const type = await x.send(store,'accountTypeWithAccountTypeIdentifier:',await x.str('com.apple.twitter'));
   assert.equal(await x.text(await x.send(type,'identifier')), 'com.apple.twitter');
   assert.equal(await x.send(await x.send(store,'accountsWithAccountType:',type),'count'), 0);
@@ -205,7 +206,7 @@ test('account requests and shown tweet composers call their block with a refusal
 });
 
 test('address book authorization is denied: creation fails and access requests are refused later', async t => {
-  const x = await services(t), block = x.heap.zero(20), copy = x.heap.zero(20), released = [], out = x.heap.zero(4);
+  const x = await withFramework(await services(t), 'AddressBook'), block = x.heap.zero(20), copy = x.heap.zero(20), released = [], out = x.heap.zero(4);
   x.write(copy + 12, Guest.Block);
   x.objc.setDispatch({copy: async value => value && copy, release: async value => { released.push(value); }, pollMain: async () => {}});
   assert.equal(await x.f('_ABAddressBookGetAuthorizationStatus'), 2);
