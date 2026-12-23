@@ -3,8 +3,7 @@ import { words3 } from "./arguments";
 import { Gles } from "./constants";
 import type { GlesContext } from "./context";
 import { HandleKind } from "./handles";
-import { numericList } from "./extensions";
-import { writeNumber } from "./data";
+import { numericList, writeNumber } from "./data";
 
 type Lookup = (number: number) => WebGLUniformLocation | undefined;
 

@@ -1,6 +1,6 @@
 import { installConveniences } from "./conveniences";
 import { installMutableProperties } from "./mutable-properties";
-import { after } from "../libc/files/eventually";
+import { after, type Eventually } from "../libc/files/eventually";
 import { installArrayEdits } from "./collections/array-edits";
 import { installArrayBlocksAndRanges } from "./collections/array-methods";
 import { installArrayQueries } from "./collections/array-queries";
@@ -152,6 +152,11 @@ export function foundation(params: FoundationParams) {
   loopSources.add(connections);
   /** Callbacks taken from the queue that a nested run of the main loop is to go on with. */
   const requests: (() => Promise<void>)[] = [];
+  const makeRequests = async (): Promise<boolean> => {
+    requests.push(...state.mainRequests.splice(0));
+    for (let left = requests.length; left > 0; left--) await requests.shift()?.();
+    return true;
+  };
   const dates = ctx.late.dates.get();
   return {
     threadIdentity,
@@ -186,12 +191,8 @@ export function foundation(params: FoundationParams) {
     /** Whether the main queue has an operation that was not looked at yet. */
     hasMainOperation: () => operations.hasMain(),
     /** Makes the callbacks queued so far, those a nested run of the loop interrupted first. */
-    async pumpRequests(): Promise<boolean> {
-      requests.push(...state.mainRequests.splice(0));
-      const count = requests.length;
-      for (let left = count; left > 0; left--) await requests.shift()?.();
-      return count > 0;
-    },
+    pumpRequests: (): Eventually<boolean> =>
+      state.mainRequests.length + requests.length > 0 && makeRequests(),
     hasRequest: () => state.mainRequests.length + requests.length > 0,
   };
 }

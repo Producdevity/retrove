@@ -16,6 +16,17 @@ export class ModuleRegistry implements ModuleSink {
     this.control.advance();
     this.#slots.clear();
   }
+  mayRetire(count: number): boolean {
+    return this.control.retired.hasRoom(count);
+  }
+  retire(slots: readonly number[]): number {
+    const ticket = this.control.retired.retire(slots);
+    for (const slot of slots) this.#slots.delete(slot);
+    return ticket;
+  }
+  released(ticket: number): boolean {
+    return this.control.retired.released(ticket);
+  }
   at(slot: number): CompiledModule | undefined {
     return this.#slots.get(slot);
   }

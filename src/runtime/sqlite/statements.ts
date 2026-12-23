@@ -66,7 +66,9 @@ export function statementImports(ready: () => SqliteObjects): SqliteImports {
     }),
     _sqlite3_reset: withStatement((statement, objects) => {
       objects.releaseRow(statement);
-      return objects.engine.number("sqlite3_reset", statement.stmt);
+      const code = objects.engine.number("sqlite3_reset", statement.stmt);
+      if (!objects.uncollected(statement.connection)) return code;
+      return objects.persist(statement.connection).then(() => code);
     }, SqliteCode.Ok),
     _sqlite3_finalize: (a) => {
       const objects = ready(),

@@ -192,7 +192,7 @@ export function objcImports(
   graphics: () => PageGraphics,
   callGuest: GuestCall,
   signal: AbortSignal | undefined,
-  service: ServiceSlice = async () => {},
+  service: ServiceSlice = () => undefined,
   options: ObjcOptions = {},
 ) {
   const resolved = resolveOptions(options);

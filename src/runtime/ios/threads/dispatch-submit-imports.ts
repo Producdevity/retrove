@@ -33,7 +33,10 @@ export class Submissions {
   ) {}
 
   /** Posts the delayed work that came due. */
-  async fireDelayed(): Promise<void> {
+  fireDelayed(): Promise<void> | undefined {
+    return this.delayed.isDue() ? this.#postDue() : undefined;
+  }
+  async #postDue(): Promise<void> {
     for (const { queue, work } of this.delayed.take()) {
       this.context.scheduler.post(queue, work);
       await this.context.lifetime.release(queue);

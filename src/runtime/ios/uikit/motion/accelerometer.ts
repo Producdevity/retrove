@@ -55,19 +55,23 @@ export function installAccelerometer(
     samples.delete(self);
     host.destroy(self);
   });
+  const deliver = async (value: Acceleration): Promise<void> => {
+    previous = value.timestamp;
+    const sample = host.alloc(accelerationClass);
+    samples.set(sample, value);
+    try {
+      await host.send(delegate, "accelerometer:didAccelerate:", [singleton, sample]);
+    } finally {
+      await host.release(sample);
+    }
+  };
   return {
-    async pump(active = true): Promise<void> {
+    pump(active = true): Promise<void> | undefined {
       const value = source.take();
       const requested = Number.isNaN(interval) ? DEFAULT_UPDATE_INTERVAL : Math.max(0, interval);
-      if (!active || !delegate || !value || value.timestamp - previous < requested) return;
-      previous = value.timestamp;
-      const sample = host.alloc(accelerationClass);
-      samples.set(sample, value);
-      try {
-        await host.send(delegate, "accelerometer:didAccelerate:", [singleton, sample]);
-      } finally {
-        await host.release(sample);
-      }
+      if (!active || !delegate || !value || value.timestamp - previous < requested)
+        return undefined;
+      return deliver(value);
     },
     close(): void {
       source.stop();

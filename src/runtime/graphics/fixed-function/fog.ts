@@ -101,8 +101,8 @@ export function fogShader(mode: number): {
 } {
   if (!mode) return { vertex: "", fragment: "", declarations: "" };
   return {
-    declarations: "varying float vFogDepth;",
-    vertex: "vFogDepth = abs((uModelView * aPosition).z);",
+    declarations: "varying COORDINATE float vFogDepth;",
+    vertex: "vFogDepth = abs(eye.z);",
     fragment: `uniform vec4 uFog; uniform vec4 uFogColor;
 float fogFactor() { return clamp(${fogFactor(mode)}, 0.0, 1.0); }`,
   };

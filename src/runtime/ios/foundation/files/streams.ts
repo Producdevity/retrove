@@ -1,9 +1,13 @@
+import type { Eventually } from "../../libc/files/eventually";
 import type { HostRepeat, HostResult } from "../../objc/host";
 import { StreamProperty } from "../foundation-symbols";
 import type { LoopSource } from "../loop-sources";
 import type { HostFiles } from "./host-files";
 import { NO_CLIENT, type StreamClient } from "./stream-client";
 import type { StreamEndpoint } from "./stream-endpoints";
+
+/** What an idle turn finds, without an array of its own. */
+const NONE: readonly never[] = [];
 
 const FAILED = -1;
 /** NSStreamStatus. */
@@ -203,7 +207,8 @@ export class Streams implements LoopSource {
     state.queued = false;
     await this.files.host.release(self);
   }
-  private scheduled(loop: number, mode: string): [number, StreamState][] {
+  private scheduled(loop: number, mode: string): readonly [number, StreamState][] {
+    if (!this.#states.size) return NONE;
     return [...this.#states].filter(([, state]) => {
       const modes = state.schedules.get(loop);
       return modes !== undefined && this.files.host.inMode(loop, modes, mode);
@@ -217,7 +222,10 @@ export class Streams implements LoopSource {
       await this.files.host.release(self);
     }
   }
-  async pump(loop: number, mode: string): Promise<boolean> {
+  pump(loop: number, mode: string): Eventually<boolean> {
+    return this.ready(loop, mode) && this.deliverAll(loop, mode);
+  }
+  private async deliverAll(loop: number, mode: string): Promise<boolean> {
     let handled = false;
     for (const [self, state] of this.scheduled(loop, mode)) {
       if (!state.queued) continue;

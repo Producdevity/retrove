@@ -80,9 +80,8 @@ export function clipShader(count: number): {
   if (!count) return { declarations: "", varying: "", vertex: "", fragment: "" };
   return {
     declarations: `uniform vec4 uClipPlanes[${count}];`,
-    varying: planes.map((index) => `varying float vClip${index};`).join("\n"),
-    vertex: `vec4 clipEye = uModelView * aPosition;
- ${planes.map((index) => `vClip${index} = dot(clipEye, uClipPlanes[${index}]);`).join("\n ")}`,
+    varying: planes.map((index) => `varying COORDINATE float vClip${index};`).join("\n"),
+    vertex: planes.map((index) => `vClip${index} = dot(eye, uClipPlanes[${index}]);`).join("\n "),
     fragment: planes.map((index) => `if (vClip${index} < 0.0) discard;`).join("\n "),
   };
 }

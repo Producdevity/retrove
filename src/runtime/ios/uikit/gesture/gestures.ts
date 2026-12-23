@@ -142,6 +142,13 @@ export class Gestures {
     }
     return claimed;
   }
+  /** Whether the clock matters to a recognizer. */
+  ticks(): boolean {
+    if (this.waiting.size) return true;
+    for (const { continuous, view, enabled } of this.recognizers.values())
+      if (continuous && view && enabled) return true;
+    return false;
+  }
   /** Advances the clock: long presses begin and waiting taps fire. Returns the recognizers that began. */
   async tick(now: number): Promise<number[]> {
     const began: number[] = [];

@@ -15,9 +15,12 @@ export class ForeignPages {
   static readonly bytes = FOREIGN_SLOTS * SLOT_BYTES;
   readonly #base: number;
   readonly #view: () => DataView;
-  constructor(base: number, view: () => DataView) {
+  /** Hears of each entry that a page no longer leads to, so its module may have no way in left. */
+  readonly #replaced: (entry: number) => void;
+  constructor(base: number, view: () => DataView, replaced: (entry: number) => void = () => {}) {
     this.#base = base;
     this.#view = view;
+    this.#replaced = replaced;
   }
   /** The page's position, or with `insert` the first free one (empty or removed) when it has none. */
   #slot(page: number, insert: boolean): number {
@@ -42,9 +45,11 @@ export class ForeignPages {
   set(page: number, tableSlot: number): boolean {
     const slot = this.#slot(page, true);
     if (slot < 0) return false;
-    const view = this.#view();
+    const view = this.#view(),
+      old = this.entry(page);
     view.setUint32(this.#base + slot * SLOT_BYTES + VALUE_OFFSET, tableSlot + 1, true);
     view.setUint32(this.#base + slot * SLOT_BYTES, page + 1, true);
+    if (old && old !== tableSlot + 1) this.#replaced(old);
     return true;
   }
   /** Drops every page's translation. */
@@ -56,9 +61,11 @@ export class ForeignPages {
   remove(page: number): boolean {
     const slot = this.#slot(page, false);
     if (slot < 0) return false;
-    const view = this.#view();
+    const view = this.#view(),
+      old = this.entry(page);
     view.setUint32(this.#base + slot * SLOT_BYTES + VALUE_OFFSET, 0, true);
     view.setUint32(this.#base + slot * SLOT_BYTES, TOMBSTONE, true);
+    if (old) this.#replaced(old);
     return true;
   }
 }

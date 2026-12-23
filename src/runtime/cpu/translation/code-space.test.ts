@@ -2,6 +2,7 @@ import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vite-plus/test";
 import { CodeSpace } from "./code-space";
+import type { CodeStoreParts } from "./code-store";
 import { CodeWindows } from "./code-windows";
 import { demandAt, DEMAND_WINDOW_BYTES } from "./code-range";
 import { PageEntries } from "./foreign-pages";
@@ -40,7 +41,7 @@ function clock(tick = 0) {
   const time = { ms: 0 };
   return { time, now: () => (time.ms += tick) };
 }
-function space(now = clock().now) {
+function space(now = clock().now, modules?: CodeStoreParts["modules"]) {
   const table = new WebAssembly.Table({ element: "anyfunc", initial: 0 }),
     view = new DataView(new ArrayBuffer(IndexBytes + PageBytes * 2)),
     labels = new LabelAreas(0, arenaRegion(PageBytes, PageBytes)),
@@ -56,6 +57,7 @@ function space(now = clock().now) {
       codeBudget: Budget,
       reclaim: { trap: () => callable, tuning: ONCE_RECLAIM_TUNING },
       now,
+      modules,
     });
   /** Installs one function, as a module of `bytes`, at `range`. */
   const install = (range: FunctionRange, bytes = Unit): void => {
@@ -138,6 +140,35 @@ describe("dropping overlapping code", () => {
     install(long);
     install({ start: long.start, end: long.start + FillerBytes / 2 });
     code.clear();
+    expect(dangling()).toEqual([]);
+  });
+});
+
+describe("a worker too far behind to be told of dropped code", () => {
+  it("keeps every module as it was until the worker caught up", () => {
+    const worker = { room: false, retired: 0 },
+      { code, table, statistics, install, dangling } = space(undefined, {
+        mayRetire: () => worker.room,
+        retire: ({ length }) => (worker.retired += length),
+        released: () => false,
+      }),
+      ranges = [0, 1, 2, 3, 4, 5].map(filler),
+      held = () => ranges.filter(({ start }) => code.entry(start));
+    for (const range of ranges) install(range);
+    expect(held()).toEqual(ranges);
+    expect(code.budget.live).toBe(ranges.length * Unit);
+    expect(statistics).toMatchObject({ reclaimedModules: 0, supersededModules: 0 });
+    const drops = statistics.codeEvents.filter(({ kind }) => kind === "drop");
+    expect(drops.filter(({ slots }) => slots)).toEqual([]);
+    // Replaced code no entry leads to stays as well: the worker may still run it.
+    install(filler(0));
+    for (let slot = 0; slot < table.length; slot++) expect(table.get(slot)).not.toBeNull();
+    worker.room = true;
+    code.reclaim();
+    expect(worker.retired).toBeGreaterThan(1);
+    expect(statistics.reclaimedModules + statistics.supersededModules).toBe(worker.retired);
+    expect(code.budget.live).toBeLessThanOrEqual(Budget);
+    expect(held().length).toBe(code.budget.live / Unit);
     expect(dangling()).toEqual([]);
   });
 });

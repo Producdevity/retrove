@@ -108,25 +108,19 @@ test("a loop on a worker goes on when its function translates again in the backg
 }, 30_000);
 
 test("a flush drops all of a window that translated again on a worker", async () => {
-  const { halves, calls } = shortenedWindow();
-  /** Runs `calls` and returns the bytes translated by the time the window is shortened. */
-  const run = async (codeBudget?: number) => {
-    const { cpu, place } = start(halves, 0, { codeBudget }),
-      translated: number[] = [];
-    try {
-      for (const { pc, r0, r1 } of calls) {
-        const thread = place(pc, r0);
-        await finish(thread);
-        expect(cpu.getReg(1)).toBe(r1);
-        thread.finish();
-        translated.push(cpu.translation.wasmBytes);
-      }
-      return { bytes: translated[2] ?? 0, flushes: cpu.translation.flushes };
-    } finally {
-      cpu.close();
+  const { halves, calls, shortened } = shortenedWindow(),
+    { cpu, place } = start(halves, 0, { codeBudget: 1 });
+  try {
+    for (const [call, { pc, r0, r1 }] of calls.entries()) {
+      // Nothing is dropped until the window is shortened, then everything at each translation.
+      cpu.tier.codeOnStack = () => call < shortened;
+      const thread = place(pc, r0);
+      await finish(thread);
+      expect(cpu.getReg(1)).toBe(r1);
+      thread.finish();
+      expect(cpu.translation.flushes > 0).toBe(call >= shortened);
     }
-  };
-  const { bytes, flushes } = await run();
-  expect(flushes).toBe(0);
-  expect((await run(bytes - 1)).flushes).toBe(1);
+  } finally {
+    cpu.close();
+  }
 }, 30_000);

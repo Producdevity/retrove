@@ -25,6 +25,9 @@ interface Watched {
   valid: boolean;
 }
 
+/** What an idle turn finds, without an array of its own. */
+const NONE: readonly never[] = [];
+
 /** CFMachPort, bridged to NSMachPort: run loop callbacks for the messages of a Mach port. */
 class MachPorts implements LoopSource {
   readonly #watched = new Map<number, Watched>();
@@ -138,7 +141,8 @@ class MachPorts implements LoopSource {
       await cf.release(self);
     }
   }
-  #scheduled(loop: number, mode: string): Watched[] {
+  #scheduled(loop: number, mode: string): readonly Watched[] {
+    if (!this.#watched.size) return NONE;
     return [...this.#watched.values()].filter(
       ({ source }) => source && this.host.sources.contains(loop, source, mode),
     );
@@ -146,7 +150,7 @@ class MachPorts implements LoopSource {
   #due({ port }: Watched): boolean {
     return this.#receive(port, 0, 0) === MessageStatus.ReceiveTooLarge;
   }
-  async pump(loop: number, mode: string): Promise<boolean> {
+  pump(loop: number, mode: string): boolean {
     for (const watched of this.#scheduled(loop, mode))
       if (this.#due(watched)) this.host.sources.signal(watched.source);
     return false;
