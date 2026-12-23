@@ -113,6 +113,7 @@ export function frameworkLayer(
     ? () => ({ canvas: remoteGraphics.canvas, worker: true })
     : options.graphics;
   const databases = appDatabases(context, system);
+  resources.closeDatabases = () => databases.saves.close();
   const objc = objcImports(cpu, heap, ipa, graphics, nested, options.signal, runner.service, {
     ...{ threads, sys, databases, audio },
     audioOutput: audioContext,

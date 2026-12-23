@@ -6,14 +6,13 @@ import type { SharedDatabase } from "./shared-database";
 export class Saves {
   /** Committed since they were last copied. */
   readonly #changed = new Set<SharedDatabase>();
-  /** Those whose last write failed, which go along with the next one. */
-  readonly #failed = new Set<SharedDatabase>();
-  /** The copies the next write takes along. */
+  /** The copies the next write takes along, among them those whose last write failed. */
   readonly #copies = new Map<SharedDatabase, Uint8Array>();
   #writing: readonly SharedDatabase[] = [];
   #next: Promise<void> | undefined;
   /** The write under way, which a failure ends as well. */
   #current: Promise<void> | undefined;
+  #closed = false;
   #image: ((database: SharedDatabase) => Uint8Array) | undefined;
   constructor(
     private readonly storage: Pick<DatabaseStorage, "replace">,
@@ -25,18 +24,15 @@ export class Saves {
   /** Whether the stored file is behind. */
   has(database: SharedDatabase): boolean {
     return (
-      this.#changed.has(database) ||
-      this.#failed.has(database) ||
-      this.#copies.has(database) ||
-      this.#writing.includes(database)
+      this.#changed.has(database) || this.#copies.has(database) || this.#writing.includes(database)
     );
   }
   changed(database: SharedDatabase): void {
-    if (database.saves) this.#changed.add(database);
+    if (database.saves && !this.#closed) this.#changed.add(database);
   }
   /** Drops what a failed write left behind when the stored file is right after all. */
   forget(database: SharedDatabase): void {
-    for (const set of [this.#changed, this.#failed, this.#copies]) set.delete(database);
+    for (const set of [this.#changed, this.#copies]) set.delete(database);
   }
   /**
    * Copies what was committed and stores it; undefined when nothing was. This must come before
@@ -44,23 +40,32 @@ export class Saves {
    */
   store(): Promise<void> | undefined {
     if (!this.#changed.size) return undefined;
-    const behind = new Set([...this.#failed, ...this.#changed]);
-    for (const database of behind) {
+    for (const database of this.#changed) {
       const image = database.saves ? this.#image?.(database) : undefined;
       if (image) this.#copies.set(database, image);
     }
     this.#changed.clear();
-    this.#failed.clear();
+    return this.#queue();
+  }
+  #queue(): Promise<void> {
     return (this.#next ??= this.#write(this.#current));
   }
   /** Tries again what could not be written before; that it fails once more is no news. */
   retry(): Promise<void> | undefined {
-    for (const database of this.#failed) this.#changed.add(database);
-    return this.store()?.catch(() => undefined);
+    const written = this.store() ?? (this.#copies.size ? this.#queue() : undefined);
+    return written?.catch(() => undefined);
   }
   /** Ends with the writes under way. */
   async settled(): Promise<void> {
-    await (this.#next ?? this.#current)?.catch(() => undefined);
+    for (let write = this.#next ?? this.#current; write; write = this.#next ?? this.#current)
+      await write.catch(() => undefined);
+  }
+  /** Finishes the writes; what runs on afterwards changes nothing any more. */
+  async close(): Promise<void> {
+    await this.retry();
+    await this.settled();
+    this.#closed = true;
+    this.#copies.clear();
   }
   #write(before: Promise<void> | undefined): Promise<void> {
     const written = Promise.resolve(before).then(() => {
@@ -96,7 +101,9 @@ export class Saves {
         database.leftovers = [];
       }
     } catch (error) {
-      for (const [database] of copies) this.#failed.add(database);
+      // A database may be in the middle of a change by the next write, so the copy is kept.
+      for (const [database, bytes] of copies)
+        if (!this.#copies.has(database)) this.#copies.set(database, bytes);
       throw error;
     } finally {
       this.#writing = [];
