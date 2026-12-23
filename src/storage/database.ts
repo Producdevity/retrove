@@ -1,3 +1,5 @@
+import { abortOpen, pageWrites } from "./page-writes";
+
 export function requestResult<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
@@ -17,7 +19,10 @@ export async function transaction<T>(
   operation: (transaction: IDBTransaction) => Promise<T>,
   { durability = "strict", ended }: TransactionOptions = {},
 ): Promise<T> {
-  const tx = db.transaction(stores, mode, { durability });
+  const tx =
+    mode === "readwrite"
+      ? pageWrites.begin(db, stores, durability)
+      : db.transaction(stores, mode, { durability });
   const finished = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => {
       ended?.(true);
@@ -38,13 +43,8 @@ export async function transaction<T>(
     if (!outcome.ok) throw outcome.error;
     return result;
   } catch (error) {
-    try {
-      tx.abort();
-    } catch (abortError) {
-      if (!(abortError instanceof DOMException) || abortError.name !== "InvalidStateError")
-        throw abortError;
-    }
+    abortOpen(tx);
     await completion;
-    throw error;
+    throw pageWrites.interruption(tx) ?? error;
   }
 }

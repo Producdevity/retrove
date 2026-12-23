@@ -82,10 +82,18 @@ const fail = (error: unknown): void => {
   if (retry.hidden) detail.textContent = crashed ? `${errorMessage(error)}\n${HINT}` : HINT;
   else detail.textContent = "The app has not started, and its saved data is unchanged.";
 };
+const showClosed = (): void => {
+  boot.stop();
+  document.body.classList.add("finished");
+  status.textContent = "App closed";
+  detail.textContent = "";
+};
 /** The session is over and its report complete, so a crash can be offered as an issue. */
 const ended = (error: unknown): void => {
+  // The page went away, which also stops the writes of a game that closes.
+  if (session?.closed) return showClosed();
   fail(error);
-  if (session?.closed || !isCrash(error) || !crashPrompt.offer(report.issue())) return;
+  if (!isCrash(error) || !crashPrompt.offer(report.issue())) return;
   detail.textContent = errorMessage(error);
 };
 const showImage = (): void => {
@@ -154,10 +162,7 @@ async function prepare(): Promise<void> {
     },
   });
   await session.start();
-  boot.stop();
-  document.body.classList.add("finished");
-  status.textContent = "App closed";
-  detail.textContent = "";
+  showClosed();
 }
 element("back", HTMLAnchorElement).addEventListener("click", (event) => {
   event.preventDefault();
