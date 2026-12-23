@@ -1,8 +1,10 @@
 import { floatBits } from "../../abi/scalars";
 import { Argument, type GuestArguments } from "../../objc/host";
 import { callImplementation } from "../../objc/registrars";
+import type { Picture } from "../image/raster";
+import { pixelPicture } from "../image/sources";
 import { createCGImage } from "./contexts";
-import type { CoreImage } from "./host";
+import { CiClass, constructors, type CoreImage } from "./host";
 
 const IMAGE = "UIImage";
 const COLOR = "UIColor";
@@ -77,7 +79,27 @@ function installColorBridge(ci: CoreImage): void {
       ),
   );
 }
+/** CIImage and CIColor made from their UIKit counterparts. */
+function installFromUIKit(ci: CoreImage): void {
+  const { host } = ci;
+  const picture = async (image: number): Promise<Picture | undefined> => {
+    if (!image) return undefined;
+    const own = ci.images.get(await host.object(image, "CIImage"));
+    if (own) return own;
+    const bitmap = await host.object(image, "CGImage"),
+      pixels = bitmap ? ci.graphics().pixels(bitmap) : undefined;
+    return pixels ? pixelPicture(pixels) : undefined;
+  };
+  for (const initialize of ["initWithImage:", "initWithImage:options:"])
+    constructors(ci, CiClass.Image, ci.images, { initialize }, (args) =>
+      picture(args(Argument.First)),
+    );
+  constructors(ci, CiClass.Color, ci.colors, { initialize: "initWithColor:" }, (args) =>
+    args(Argument.First) ? host.rgba(args(Argument.First)) : undefined,
+  );
+}
 export function installBridges(ci: CoreImage): void {
+  installFromUIKit(ci);
   installImageBridge(ci);
   installColorBridge(ci);
 }

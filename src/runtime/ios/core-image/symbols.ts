@@ -40,6 +40,7 @@ export const CoreImageSymbols: ReadonlyMap<string, string> = new Map([
   ...words(FEATURES).map((name) => [`_CIFeatureType${name}`, name] as const),
   ["_kCIOutputImageKey", "outputImage"],
   ["_kCIContextOutputColorSpace", "output_color_space"],
+  ["_kCIContextOutputPremultiplied", "output_premultiplied"],
   ["_kCIContextUseSoftwareRenderer", "software_renderer"],
   ["_kCIContextWorkingColorSpace", "working_color_space"],
   ...selfNamed(

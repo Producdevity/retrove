@@ -212,3 +212,15 @@ test("an app's own filter subclass works by its own methods", async t => {
   assert.equal(await x.send(filter, 'name'), 0);
   await x.send(filter, 'release');
 });
+
+test('UIKit images and colours become Core Image ones', async t => {
+  const x = await coreImageApp(t);
+  const picture = await x.make('UIImage', 'imageWithCGImage:', x.cgImage(1, 1, [10, 20, 30, 255]));
+  const image = await x.send(await x.make('CIImage', 'alloc'), 'initWithImage:', picture);
+  assert.deepEqual(await x.rendered(image), [10, 20, 30, 255]);
+  assert.equal(await x.send(await x.make('CIImage', 'alloc'), 'initWithImage:', 0), 0);
+  const again = await x.make('UIImage', 'imageWithCIImage:', image);
+  assert.deepEqual(await x.rendered(await x.send(await x.make('CIImage', 'alloc'), 'initWithImage:options:', again, 0)), [10, 20, 30, 255]);
+  const color = await x.send(await x.make('CIColor', 'alloc'), 'initWithColor:', await x.make('UIColor', 'colorWithRed:green:blue:alpha:', ...x.bits(0.25, 0.5, 1, 1)));
+  assert.equal(floatFromBits(await x.send(color, 'green')), 0.5);
+});

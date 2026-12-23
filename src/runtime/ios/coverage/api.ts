@@ -1,5 +1,6 @@
 import { isLibrarySymbol, searchedLibraries, type LinkedSymbol } from "../../cxx/library/names";
 import { isRecord, requiredString } from "../../../domain/validation";
+import { NOT_IN_REFERENCE } from "./reference-corrections";
 
 /** A class's own selectors; `parent` is absent when a framework only adds a category to it. */
 export interface ApiClass {
@@ -51,6 +52,25 @@ function classes(value: unknown): Map<string, ApiClass> {
   );
 }
 
+const NOTHING: ReadonlySet<string> = new Set();
+/** Leaves out what the list has although iOS 7.1 does not. */
+function corrected(framework: ApiFramework): ApiFramework {
+  const wrong = NOT_IN_REFERENCE.get(framework.name) ?? NOTHING,
+    right = (name: string) => !wrong.has(name);
+  return {
+    ...framework,
+    classes: new Map(
+      [...framework.classes].flatMap(([name, entry]) => {
+        const instance = entry.instance.filter((selector) => right(`${name} -${selector}`)),
+          own = entry.class.filter((selector) => right(`${name} +${selector}`));
+        return right(name) ? [[name, { ...entry, instance, class: own }] as const] : [];
+      }),
+    ),
+    functions: framework.functions.filter(right),
+    constants: framework.constants.filter(right),
+  };
+}
+
 export function parseReference(value: unknown): ApiReference {
   if (!isRecord(value) || !Array.isArray(value["frameworks"]))
     throw new Error("Invalid iOS API list.");
@@ -58,13 +78,13 @@ export function parseReference(value: unknown): ApiReference {
     ios: requiredString(value["ios"], "iOS version"),
     frameworks: value["frameworks"].map((entry: unknown) => {
       if (!isRecord(entry)) throw new Error("Invalid iOS framework.");
-      return {
+      return corrected({
         name: requiredString(entry["name"], "framework name"),
         group: requiredString(entry["group"], "framework group"),
         classes: classes(entry["classes"]),
         functions: names(entry["functions"], "functions"),
         constants: names(entry["constants"], "constants"),
-      };
+      });
     }),
   };
 }
