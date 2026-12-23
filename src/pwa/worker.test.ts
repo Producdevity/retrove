@@ -22,7 +22,11 @@ afterEach(() => {
 });
 const OLD = "retrove.shell:old-build",
   CURRENT = "retrove.shell:test-build";
-const KEPT = { "libcxx-armv7.bin": "/assets/libcxx-armv7-new.bin" };
+const MODULE = "/assets/framework-maps-new.js";
+const KEPT = {
+  "libcxx-armv7.bin": "/assets/libcxx-armv7-new.bin",
+  "framework-maps.js": MODULE,
+};
 async function worker(failInstall = false) {
   const handlers = new Map<string, (event: Event) => void>();
   const network = vi.fn<typeof fetch>().mockRejectedValue(new Error("Offline"));
@@ -113,4 +117,19 @@ test("activation still completes offline when a kept file has no new version yet
   await kept.put("/assets/libcxx-armv7-old.bin", new Response("old"));
   await state.run("activate");
   expect(await state.storage.keys()).toEqual([CURRENT, "unrelated-app", KEPT_CACHE]);
+});
+test("a module few apps use is downloaded once and then served offline", async () => {
+  const state = await worker();
+  const ask = async (): Promise<Response | undefined> => {
+    const event = new FetchRequest(new Request(`https://retrove.test${MODULE}`));
+    state.handlers.get("fetch")?.(event);
+    return event.response;
+  };
+  await expect(ask()).rejects.toThrow("Offline");
+  state.network.mockResolvedValueOnce(new Response(null, { status: 404 }));
+  expect((await ask())?.status).toBe(404);
+  state.network.mockResolvedValueOnce(new Response("module"));
+  expect(await (await ask())?.text()).toBe("module");
+  expect(await (await ask())?.text()).toBe("module");
+  expect(state.storage.paths(KEPT_CACHE)).toEqual([MODULE]);
 });

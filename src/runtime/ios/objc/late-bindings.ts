@@ -29,6 +29,8 @@ export interface LateBindings {
   /** The canvas a view draws into by itself, set once an app uses such a view. */
   viewSurfaces?: (view: number) => HTMLElement | undefined;
   graphics?: GlInvoke;
+  /** A class by its name, loading the framework that has it, or 0. */
+  classNamed?: (name: string) => number | Promise<number>;
   /** Keeps the screen on for the app and for a player with a controller. */
   awake?: Pick<ScreenAwake, "controllerUsed">;
   /** The game controllers the main run loop reads. */

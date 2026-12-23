@@ -10,6 +10,8 @@ export const KEPT_FILES: readonly string[] = [
   "libbz2-armv7.bin",
   "implemented-api.json",
 ];
+/** Modules of the runtime that are kept in the same way: the frameworks few apps use. */
+export const KEPT_MODULE = /^framework-/u;
 export const KEPT_CACHE = "retrove.kept";
 const NOT_FOUND = 404;
 

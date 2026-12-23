@@ -11,10 +11,11 @@ test("the app shell leaves out the worker and the files kept on first use", () =
     ...kept,
     "sw.js": { type: "chunk" },
     "index.html": { type: "asset", names: [] },
-    "assets/player-1.js": { type: "chunk" },
+    "assets/player-1.js": { type: "chunk", name: "player" },
+    "assets/framework-maps-1.js": { type: "chunk", name: "framework-maps" },
   });
   expect(files.shell).toEqual(["/assets/player-1.js", "/index.html"]);
-  expect(Object.keys(files.kept)).toEqual([...KEPT_FILES]);
+  expect(Object.keys(files.kept)).toEqual([...KEPT_FILES, "framework-maps.js"]);
   expect(files.kept["libcxx-armv7.bin"]).toBe("/assets/hashed-libcxx-armv7.bin");
 });
 

@@ -4,6 +4,7 @@ import { loadLibrary, selectLibraries, type NamedLibrary } from "../../cxx/libra
 import { ownCpuEnabled } from "../../cpu/translation/settings";
 import { translationAppKey } from "../../cpu/translation/translation-data";
 import { Heap } from "../../memory/guest-memory";
+import { DEMANDED, demandedFrameworks } from "../frameworks/catalog";
 import type { LoadedImage, Startup } from "../macho/load";
 import { parseMachO, type MachOImage } from "../macho/macho";
 import type { IpaArchive } from "../package/ipa";
@@ -133,6 +134,9 @@ export async function assemble(
   const system = systemLayer(context);
   const remoteGraphics = await graphicsWorker(context);
   const frameworks = frameworkLayer(context, system, remoteGraphics);
+  await frameworks.objc.demanded.install(
+    options.everyFramework ? DEMANDED : demandedFrameworks(image.imports),
+  );
   const { funcs, words } = collectFunctions(context, system, frameworks, remoteGraphics);
   let load: LoadedImage | undefined;
   for (const name of ["_longjmp", "__longjmp", "_siglongjmp"])

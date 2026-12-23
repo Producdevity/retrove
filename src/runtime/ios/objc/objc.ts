@@ -1,5 +1,6 @@
 import { installBlockMethods } from "./block-methods";
 import { glkitIdentityData } from "../glkit/math/data";
+import { DemandedFrameworks } from "../frameworks/install";
 import { exceptionRaiser } from "../foundation/exceptions";
 import { installKeyValueObserving } from "./key-value-methods";
 import type { GuestCPU } from "../../cpu/cpu";
@@ -223,5 +224,14 @@ export function objcImports(
     exceptions: runtime.throwing,
     applicationMain: applicationMain({ core, application, frameworks, displays, runLoop }),
   });
-  return runtimeApi(runtime, { funcs, resolveData, install: loader.install, start: loader.start });
+  const demanded = new DemandedFrameworks(
+    core,
+    () => ({ core, service: runtime.services.host, foundation: frameworks }),
+    funcs,
+  );
+  core.late.bindings.classNamed = (name) => demanded.classNamed(name);
+  return runtimeApi(runtime, {
+    ...{ funcs, demanded, install: loader.install, start: loader.start },
+    resolveData: (name) => demanded.resolveData(name) ?? resolveData(name),
+  });
 }

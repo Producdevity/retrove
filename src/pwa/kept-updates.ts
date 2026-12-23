@@ -31,6 +31,17 @@ export async function refreshKept(files: KeptAddresses, signal?: AbortSignal): P
   );
 }
 
+/** A module this device kept, or downloaded and kept now. Other kept files keep themselves. */
+export async function keptModule(request: Request, path: string): Promise<Response> {
+  const cache = await caches.open(KEPT_CACHE);
+  const kept = await cache.match(path);
+  if (kept) return kept;
+  const response = await fetch(request);
+  // A full disk only costs the offline copy.
+  if (response.ok) await cache.put(path, response.clone()).catch(() => undefined);
+  return response;
+}
+
 /** Removes kept versions that this build does not use. */
 export async function discardKept(files: KeptAddresses): Promise<void> {
   if (!(await caches.has(KEPT_CACHE))) return;

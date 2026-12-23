@@ -2,9 +2,9 @@ import type { GuestArguments } from "../objc/host";
 import type { ServiceHost } from "./host";
 
 const Save = { Image: 0, Target: 1, Selector: 2, Context: 3 } as const;
-const ERROR_DOMAIN = "ALAssetsLibraryErrorDomain";
+export const ERROR_DOMAIN = "ALAssetsLibraryErrorDomain";
 /** ALAssetsLibraryAccessUserDeniedError. */
-const ACCESS_DENIED = -3311;
+export const ACCESS_DENIED = -3311;
 interface AlbumHost extends Pick<ServiceHost, "later" | "send" | "error"> {
   selectorName(pointer: number): string;
 }

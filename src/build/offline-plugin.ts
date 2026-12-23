@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import type { Plugin } from "vite-plus";
-import { KEPT_FILES } from "../pwa/kept-files";
+import { KEPT_FILES, KEPT_MODULE } from "../pwa/kept-files";
 import { headersFile } from "./headers-file";
 const STATIC_FILES = [
   "app.webmanifest",
@@ -38,6 +38,8 @@ interface BuiltFile {
   readonly type: string;
   /** The source names of an asset. */
   readonly names?: readonly string[];
+  /** The source name of a chunk. */
+  readonly name?: string | undefined;
 }
 /** Splits a build into the shell every visitor installs and the files kept on first use. */
 export function offlineFiles(bundle: Readonly<Record<string, BuiltFile>>): {
@@ -46,8 +48,11 @@ export function offlineFiles(bundle: Readonly<Record<string, BuiltFile>>): {
 } {
   const shell: string[] = [],
     kept: Record<string, string> = {};
-  for (const [path, { names = [] }] of Object.entries(bundle)) {
-    const name = KEPT_FILES.find((file) => names.includes(file));
+  for (const [path, { names = [], type, name: chunk = "" }] of Object.entries(bundle)) {
+    const name =
+      type === "chunk" && KEPT_MODULE.test(chunk)
+        ? `${chunk}.js`
+        : KEPT_FILES.find((file) => names.includes(file));
     if (name) kept[name] = `/${path}`;
     else if (path !== SERVICE_WORKER) shell.push(`/${path}`);
   }

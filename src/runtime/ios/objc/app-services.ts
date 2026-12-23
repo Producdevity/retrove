@@ -58,6 +58,8 @@ export interface AppServices {
   readonly movies: MoviePlayers;
   /** AVAudioSession's shared instance, created on first use. */
   readonly audioSession: () => number;
+  /** What services installed later are built on. */
+  readonly host: ServiceHost;
 }
 /** HTTP cookies, background tasks, Game Center and the StoreKit, MessageUI, location and iAd stubs. */
 function installNetworkServices(
@@ -238,5 +240,5 @@ export function installAppServices(
   installGLKit(core, service);
   installSpriteKit(core, service);
   installGameController(core, service);
-  return { exceptions, movies: core.late.movies(), audioSession };
+  return { exceptions, movies: core.late.movies(), audioSession, host: service };
 }

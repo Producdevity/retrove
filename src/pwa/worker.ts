@@ -8,7 +8,7 @@ declare const clients: {
   claim(): Promise<void>;
 };
 declare function skipWaiting(): Promise<void>;
-import { discardKept, refreshKept, type KeptAddresses } from "./kept-updates";
+import { discardKept, keptModule, refreshKept, type KeptAddresses } from "./kept-updates";
 import { withIsolation } from "./isolation";
 import { navigationResponse, shellDocument } from "./navigation";
 declare const __RETROVE_ASSETS__: readonly string[];
@@ -20,6 +20,7 @@ const keptFiles = __RETROVE_KEPT__;
 const CACHE_PREFIX = SHELL_CACHE_PREFIX;
 const cacheName = CACHE_PREFIX + __RETROVE_VERSION__;
 const assets = new Set(__RETROVE_ASSETS__);
+const keptModules = new Set(Object.values(keptFiles).filter((path) => path.endsWith(".js")));
 interface LifetimeEvent extends Event {
   waitUntil(promise: Promise<unknown>): void;
 }
@@ -81,6 +82,8 @@ globalThis.addEventListener("fetch", (event) => {
   if (url.origin !== location.origin) return;
   const pathname = shellDocument(url.pathname);
   if (assets.has(pathname)) event.respondWith(respond(event.request, pathname));
+  else if (keptModules.has(pathname))
+    event.respondWith(keptModule(event.request, pathname).then(withIsolation));
   else if (pathname.startsWith("/assets/") || pathname.startsWith("/runtime/"))
     event.respondWith(
       (async () => {

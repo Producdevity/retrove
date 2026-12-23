@@ -140,8 +140,10 @@ function messagingFunctions(
   core: ObjcCore,
   applicationMain: (args: GuestArguments) => Promise<never>,
 ): GuestFunctions {
-  const { memory, registry, messenger, root } = core;
+  const { memory, registry, messenger, root, late } = core;
   const { dispatch } = messenger;
+  const classNamed = (name: string) =>
+    registry.names.get(name) ?? late.bindings.classNamed?.(name) ?? 0;
   return {
     _UIApplicationMain: applicationMain,
     _objc_msgSend: (a: GuestArguments) => dispatch(a),
@@ -154,8 +156,8 @@ function messagingFunctions(
     _sel_getUid: (a: GuestArguments) => registry.selector(memory.cString(a(0))),
     _sel_getName: (a: GuestArguments) => a(0),
     _sel_isEqual: (a: GuestArguments) => Number(a(0) === a(1)),
-    _objc_getClass: (a: GuestArguments) => registry.names.get(memory.cString(a(0))) ?? 0,
-    _objc_lookUpClass: (a: GuestArguments) => registry.names.get(memory.cString(a(0))) ?? 0,
+    _objc_getClass: (a: GuestArguments) => classNamed(memory.cString(a(0))),
+    _objc_lookUpClass: (a: GuestArguments) => classNamed(memory.cString(a(0))),
     _objc_getMetaClass: (a: GuestArguments) => {
       const cls = registry.names.get(memory.cString(a(0)));
       return cls ? memory.read(cls) : 0;
@@ -175,8 +177,10 @@ function messagingFunctions(
   };
 }
 /** Reference counting, autorelease pools and the NSString class and selector bridges. */
-function ownershipFunctions({ memory, registry, ownership, strings }: ObjcCore): GuestFunctions {
+function ownershipFunctions(core: ObjcCore): GuestFunctions {
+  const { memory, registry, ownership, strings, late } = core;
   const { text, string } = strings;
+  const classNamed = (name: string) => late.bindings.classNamed?.(name) ?? 0;
   return {
     _class_getSuperclass: (a: GuestArguments) =>
       a(0) ? memory.read(a(0) + ClassField.Superclass) : 0,
@@ -187,10 +191,7 @@ function ownershipFunctions({ memory, registry, ownership, strings }: ObjcCore):
     _objc_autoreleaseReturnValue: (a: GuestArguments) => ownership.autorelease(a(0)),
     _objc_autoreleasePoolPush: () => ownership.poolPush(),
     _objc_autoreleasePoolPop: (a: GuestArguments) => ownership.poolDrain(a(0)),
-    _NSClassFromString: (a: GuestArguments) => {
-      const cls = a(0) && registry.names.get(text(a(0)));
-      return cls && registry.classes.get(cls)?.supported ? cls : 0;
-    },
+    _NSClassFromString: (a: GuestArguments) => (a(0) ? classNamed(text(a(0))) : 0),
     _NSStringFromClass: (a: GuestArguments) => (a(0) ? string(registry.record(a(0)).name) : 0),
     _NSSelectorFromString: (a: GuestArguments) => (a(0) ? registry.selector(text(a(0))) : 0),
     _NSStringFromSelector: (a: GuestArguments) => (a(0) ? string(memory.cString(a(0))) : 0),
