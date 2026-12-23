@@ -14,7 +14,7 @@ const [VOLUME, PAN] = [0, 2];
 const BUS_COUNT = 11;
 
 // Intervals count from the last delivery, so a slow machine must not move the clock.
-beforeEach(() => void vi.useFakeTimers({ toFake: ["performance"], now: 1000 }));
+beforeEach(() => void vi.useFakeTimers({ toFake: ["Date", "performance"], now: 1000 }));
 afterEach(() => void vi.useRealTimers());
 
 async function guest() {
@@ -33,7 +33,7 @@ async function guest() {
   const run = async () => {
     const due = later.scheduled.splice(0);
     for (const entry of due) await entry.run(async (proc, args) => x.procs.get(proc)?.(...args));
-    return due.map(({ delay }) => Math.round(delay * 100) / 100);
+    return due.map(({ delay }) => Math.round(delay * 100) / 100 + 0);
   };
   const set = (listener: number, object: number, at: number, value: number) =>
     x.call("AUParameterSet", listener, object, at, single(value), 0);
