@@ -34,6 +34,7 @@ import { stringEdits } from "./core-foundation/string-edits";
 import { stringTransforms } from "./core-foundation/string-transform-functions";
 import { stringQueries, stringSearches } from "./core-foundation/string-queries";
 import { stringFunctions } from "./core-foundation/strings";
+import { streamFunctions } from "./core-foundation/stream-functions";
 import { uuidFunctions } from "./core-foundation/uuid";
 import { mediaFunctions } from "../media/media-functions";
 import type { CoreFoundation, CoreFoundationHost } from "./core-foundation/types";
@@ -48,6 +49,7 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
   const symbols = dataSymbols(host);
   const allocators = installAllocators(host);
   const collections = new Collections(host);
+  const data = dataFunctions(host, allocators.release);
   return {
     funcs: {
       ...bitVectorFunctions({
@@ -88,7 +90,8 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
       ...stringEdits(host),
       ...stringTransforms(host),
       ...stringExtraFunctions(host, allocators.release),
-      ...dataFunctions(host, allocators.release),
+      ...data,
+      ...streamFunctions(host, (a) => data["_CFDataCreateWithBytesNoCopy"]?.(a)),
       ...percentFunctions(host),
       ...uuidFunctions(host),
       ...propertyListFunctions(host),

@@ -19,5 +19,7 @@ export interface CFNetworkHost extends FoundationHost {
   isKind(object: number, className: string): boolean;
   ownedURL(address: string): Promise<number>;
   urlString(url: number): Promise<string>;
+  /** A retained stream to a server that cannot be reached, which keeps the given objects. */
+  networkStream(direction: "read" | "write", kept?: readonly number[]): Promise<number>;
   error(domain: string, code: number): number;
 }

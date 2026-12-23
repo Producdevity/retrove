@@ -60,6 +60,8 @@ export interface CoreFoundationHost {
     copy(block: number): Promise<number>;
     release(block: number): Promise<void>;
   };
+  /** Keeps a dispatch queue alive for the caller of a Copy function. */
+  readonly retainQueue: (queue: number) => void;
   readonly heap: CoreFoundationHeap;
   readonly isKind: (pointer: number, className: string) => boolean;
   /** A retained NSArray or NSMutableArray holding retained copies of the items. */

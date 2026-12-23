@@ -1,4 +1,4 @@
-import type { HostResult, HostWait } from "../../objc/host";
+import type { HostResult, HostRepeat } from "../../objc/host";
 import { pointerResult } from "../../objc/runtime-types";
 import { ErrorDomain } from "../host/constants";
 import {
@@ -38,11 +38,6 @@ export interface Request {
   readonly run: (access: Access) => Promise<void>;
   readonly batched?: boolean;
 }
-/** Parks the thread and then calls the method again, with r0 restored to the receiver. */
-interface Repeat extends HostWait {
-  readonly again: true;
-}
-
 export class FileCoordination {
   readonly #accesses = new AccessQueue();
   readonly #parked = new Set<Access>();
@@ -55,7 +50,7 @@ export class FileCoordination {
     const access = this.#resumed(self, thread) ?? (await this.#begin(self, state, thread, request));
     this.#parked.delete(access);
     access.resumed = false;
-    const park = (ready: () => boolean): Repeat => {
+    const park = (ready: () => boolean): HostRepeat => {
       this.#parked.add(access);
       const wait = (): number | undefined => {
         access.resumed = state.cancelled || ready();

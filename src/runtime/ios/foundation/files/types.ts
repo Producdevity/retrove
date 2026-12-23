@@ -1,11 +1,11 @@
 import type { GuestMemory } from "../../../memory/guest-memory";
 import type { GuestHeap } from "../../libc/guest-imports";
 import type { DescriptorDevice } from "../../libc/files/types";
-import type { SystemImport } from "../../libc/system/types";
+import type { CallGuest, SystemImport } from "../../libc/system/types";
 import type { FoundationHost, HostResult } from "../../objc/host";
-import type { HostGate } from "../../objc/runtime-types";
+import type { DispatchService, HostGate } from "../../objc/runtime-types";
 import type { FileMetadata } from "../file-attributes";
-import type { DispatchService, ThreadService } from "../host/types";
+import type { ThreadService } from "../host/types";
 import type { LoopSource } from "../loop-sources";
 
 export interface FileSystemServices {
@@ -53,6 +53,7 @@ export interface FileManagerHost {
   readonly threadId: () => number;
   readonly onMainThread: () => boolean;
   readonly responds: (self: number, selector: string) => boolean;
+  readonly callGuest: CallGuest;
   readonly callBlock: (block: number, args: number[]) => Promise<number>;
 }
 export interface FileObjects {

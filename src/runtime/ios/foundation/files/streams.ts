@@ -1,14 +1,11 @@
-import { Open, Whence } from "../../libc/files/constants";
-import { DataField } from "../data";
+import type { HostRepeat, HostResult } from "../../objc/host";
 import { StreamProperty } from "../foundation-symbols";
 import type { LoopSource } from "../loop-sources";
 import type { HostFiles } from "./host-files";
-import type { Sink } from "./stream-sinks";
+import { NO_CLIENT, type StreamClient } from "./stream-client";
+import type { StreamEndpoint } from "./stream-endpoints";
 
 const FAILED = -1;
-const WORD_BITS = 32;
-const FILE_PERMISSIONS = 0o644;
-const OUT_OF_MEMORY = 12;
 /** NSStreamStatus. */
 export const Status = { NotOpen: 0, Open: 2, AtEnd: 5, Closed: 6, Error: 7 } as const;
 /** NSStreamEvent. */
@@ -17,24 +14,23 @@ const Event = { Opened: 1, HasBytes: 2, HasSpace: 4, Error: 8, End: 16 } as cons
 interface StreamState {
   status: number;
   readonly writes: boolean;
-  readonly path: number;
-  readonly flags: number;
-  readonly data: number;
-  readonly sink: Sink | undefined;
-  descriptor: number;
-  offset: number;
+  readonly endpoint: StreamEndpoint;
   errno: number;
   delegate: number;
+  client: StreamClient;
   announced: boolean;
   /** The modes the stream is scheduled in, by run loop. */
   readonly schedules: Map<number, Set<string>>;
+  /** The dispatch queue that gets the events instead of a run loop. */
+  dispatchQueue: number;
   /** Whether the delegate has an event to come; the stream is retained until then. */
   queued: boolean;
 }
 
-/** NSInputStream and NSOutputStream over files, and input streams over NSData. */
+/** NSInputStream and NSOutputStream, which are also CFReadStream and CFWriteStream. */
 export class Streams implements LoopSource {
   readonly #states = new Map<number, StreamState>();
+  #delivery = 0;
   constructor(private readonly files: HostFiles) {}
 
   get(self: number): StreamState {
@@ -42,25 +38,21 @@ export class Streams implements LoopSource {
     if (!state) throw new Error("NSStream is not initialized.");
     return state;
   }
-  initialize(
-    self: number,
-    source: { path?: number; data?: number; flags?: number; sink?: Sink },
-  ): number {
-    const { retain } = this.files.host;
+  initialize(self: number, writes: boolean, endpoint: StreamEndpoint): number {
     this.#states.set(self, {
       status: Status.NotOpen,
-      writes: source.flags !== undefined,
-      path: retain(source.path ?? 0),
-      data: retain(source.data ?? 0),
-      sink: source.sink,
-      flags: source.flags ?? Open.ReadOnly,
-      descriptor: FAILED,
-      offset: 0,
+      writes,
+      endpoint,
       errno: 0,
       delegate: 0,
+      client: NO_CLIENT,
       announced: false,
       schedules: new Map(),
+      dispatchQueue: 0,
       queued: false,
+    });
+    endpoint.watch?.(() => {
+      if (this.#states.has(self)) this.queue(self);
     });
     return self;
   }
@@ -68,105 +60,78 @@ export class Streams implements LoopSource {
     const state = this.get(self);
     if (state.status !== Status.NotOpen) return;
     state.status = Status.Open;
-    if (state.path) {
-      const path = this.files.host.utf8(state.path);
-      state.descriptor = await this.files.invoke("_open", path, state.flags, FILE_PERMISSIONS);
-      if (state.descriptor < 0) this.fail(state);
-    }
+    const errno = await state.endpoint.open();
+    if (errno) this.fail(state, errno);
     this.queue(self);
   }
-  private fail(state: StreamState): number {
-    state.errno = this.files.errno();
+  private fail(state: StreamState, errno: number): number {
+    state.errno = errno;
     state.status = Status.Error;
     return FAILED;
   }
   async close(self: number): Promise<void> {
     const state = this.get(self);
-    if (state.descriptor >= 0) await this.files.invoke("_close", state.descriptor);
-    state.descriptor = FAILED;
+    if (state.status !== Status.Closed) await state.endpoint.close();
     state.status = Status.Closed;
-    await this.drop(self, state);
+    await this.drop(state, self);
   }
-  async read(self: number, buffer: number, length: number): Promise<number> {
+  read(self: number, buffer: number, length: number): HostResult | Promise<HostResult> {
     const state = this.get(self);
     if (state.status === Status.AtEnd) return 0;
     if (state.status !== Status.Open || state.writes) return FAILED;
-    const count = state.path
-      ? await this.files.invoke("_read", state.descriptor, buffer, length)
-      : this.copy(state, buffer, length);
-    if (count < 0) return this.fail(state);
-    if (!count && length) state.status = Status.AtEnd;
-    this.queue(self);
-    return count;
+    return this.wait(self, state) ?? this.transfer(self, state, buffer, length);
   }
-  private copy(state: StreamState, buffer: number, length: number): number {
-    const { read, cpu } = this.files.host;
-    const count = Math.min(length, read(state.data + DataField.Length) - state.offset);
-    if (count > 0)
-      cpu.write(buffer, cpu.read(read(state.data + DataField.Bytes) + state.offset, count).slice());
-    state.offset += count;
-    return count;
-  }
-  async write(self: number, buffer: number, length: number): Promise<number> {
+  write(self: number, buffer: number, length: number): HostResult | Promise<HostResult> {
     const state = this.get(self);
     if (state.status !== Status.Open || !state.writes) return FAILED;
-    if (!length) {
-      state.status = Status.AtEnd;
-      this.queue(self);
-      return 0;
-    }
-    const count = state.sink
-      ? this.store(state, state.sink, buffer, length)
-      : await this.files.invoke("_write", state.descriptor, buffer, length);
-    if (count < 0) return state.sink ? FAILED : this.fail(state);
+    if (length) return this.wait(self, state) ?? this.transfer(self, state, buffer, length);
+    state.status = Status.AtEnd;
     this.queue(self);
-    return count;
+    return 0;
   }
-  private store(state: StreamState, sink: Sink, buffer: number, length: number): number {
-    if (sink.write(this.files.host.cpu.read(buffer, length).slice())) return length;
-    state.errno = OUT_OF_MEMORY;
-    state.status = Status.Error;
-    return FAILED;
+  /** Parks the call until the other end of the stream makes room or brings bytes. */
+  private wait(self: number, state: StreamState): HostRepeat | undefined {
+    const { endpoint } = state;
+    const blocked = () => state.status === Status.Open && !endpoint.ready() && !endpoint.ended();
+    if (!endpoint.watch || !blocked()) return undefined;
+    return { again: true, wait: () => (blocked() ? undefined : self) };
   }
-  hasSpace(self: number): boolean {
+  private async transfer(
+    self: number,
+    state: StreamState,
+    buffer: number,
+    length: number,
+  ): Promise<number> {
+    const count = await state.endpoint.transfer(buffer, length);
+    if (count < 0) this.fail(state, -count);
+    else if (!count && length) state.status = Status.AtEnd;
+    this.queue(self);
+    return Math.max(FAILED, count);
+  }
+  /** Unread bytes that already are in guest memory, for a stream over them. */
+  lend(self: number, limit: number): { readonly address: number; readonly length: number } {
     const state = this.get(self);
-    return state.status === Status.Open && !state.sink?.full;
+    const lent = state.status === Status.Open ? state.endpoint.lend?.(limit) : undefined;
+    if (!lent) return { address: 0, length: 0 };
+    if (!lent.length) state.status = Status.AtEnd;
+    this.queue(self);
+    return lent.length ? lent : { address: 0, length: 0 };
   }
-  /** An autoreleased snapshot of the bytes a memory stream holds, or 0 for any other property. */
+  /** Whether a read or write would move bytes without waiting. */
+  available(self: number): boolean {
+    const { status, endpoint } = this.get(self);
+    return status === Status.Open && endpoint.ready();
+  }
   async property(self: number, key: number): Promise<number> {
-    const { host } = this.files;
-    if (key && host.text(key) === StreamProperty.FileOffset) return this.fileOffset(self);
-    const bytes =
-      key && host.text(key) === StreamProperty.DataWritten
-        ? this.get(self).sink?.contents()
-        : undefined;
-    if (!bytes) return 0;
-    const pointer = host.heap.alloc(Math.max(1, bytes.length));
-    try {
-      host.cpu.write(pointer, bytes);
-      return host.autorelease(host.dataFrom(pointer, bytes.length));
-    } finally {
-      host.heap.free(pointer);
-    }
+    return key ? this.get(self).endpoint.property(this.files.host.text(key)) : 0;
   }
-  private async fileOffset(self: number): Promise<number> {
-    const { descriptor } = this.get(self);
-    if (descriptor < 0) return 0;
-    const offset = await this.files.invoke("_lseek", descriptor, 0, 0, Whence.Current);
-    return offset < 0 ? 0 : this.files.host.property(offset);
-  }
-  /** Moves an open file stream; every other property belongs to sockets, which are not available. */
   async setProperty(self: number, value: number, key: number): Promise<number> {
-    const { host } = this.files;
-    const state = this.get(self);
-    if (!key || !value || host.text(key) !== StreamProperty.FileOffset || state.descriptor < 0)
-      return 0;
-    const offset = await host.send(value, "longLongValue");
-    if (typeof offset !== "bigint" || offset < BigInt(0)) return 0;
-    const low = Number(BigInt.asUintN(WORD_BITS, offset)),
-      high = Number(offset >> BigInt(WORD_BITS));
-    if ((await this.files.invoke("_lseek", state.descriptor, low, high, Whence.Set)) < 0) return 0;
-    if (state.status === Status.AtEnd) state.status = Status.Open;
+    if (!key) return 0;
+    const state = this.get(self),
+      name = this.files.host.text(key);
+    if (!(await state.endpoint.setProperty(name, value))) return 0;
+    if (name === StreamProperty.FileOffset && state.status === Status.AtEnd)
+      state.status = Status.Open;
     return 1;
   }
   /** The path of a file URL as an NSString, or 0 for any other URL. */
@@ -177,6 +142,13 @@ export class Streams implements LoopSource {
   }
   setDelegate(self: number, delegate: number): void {
     this.get(self).delegate = delegate;
+    this.queue(self);
+  }
+  async setClient(self: number, client: StreamClient): Promise<void> {
+    const state = this.get(self),
+      old = state.client;
+    state.client = client;
+    await old.release();
     this.queue(self);
   }
   schedule(self: number, loop: number, mode: string): void {
@@ -191,23 +163,42 @@ export class Streams implements LoopSource {
     if (!modes?.size) await this.leave(self, state, loop);
   }
   private async leave(self: number, state: StreamState, loop: number): Promise<void> {
-    if (state.schedules.delete(loop) && !state.schedules.size) await this.drop(self, state);
+    if (state.schedules.delete(loop) && !state.schedules.size) await this.drop(state, self);
   }
-  /** Has a run loop of an open stream give the delegate its next event. */
+  /** Sends the events to a dispatch queue, which takes the stream off its run loops. */
+  async setDispatchQueue(self: number, queue: number): Promise<void> {
+    const state = this.get(self),
+      dispatch = this.files.host.blocks();
+    if (queue) dispatch.retainQueue(queue);
+    if (state.dispatchQueue) await dispatch.releaseQueue(state.dispatchQueue);
+    state.dispatchQueue = queue;
+    state.schedules.clear();
+    await this.drop(state, self);
+    this.queue(self);
+  }
+  /** Has a run loop or queue of an open stream give the delegate its next event. */
   private queue(self: number): void {
     const state = this.get(self);
-    if (
-      !state.schedules.size ||
-      !state.delegate ||
-      state.queued ||
-      state.status === Status.NotOpen ||
-      state.status === Status.Closed
-    )
-      return;
+    if (state.status === Status.Open && state.endpoint.ended()) state.status = Status.AtEnd;
+    if (state.queued || !(state.delegate || state.client.events)) return;
+    if (!(state.schedules.size || state.dispatchQueue) || !this.eventful(state)) return;
     state.queued = true;
     this.files.host.retain(self);
+    if (state.dispatchQueue) this.dispatch(self, state.dispatchQueue);
   }
-  private async drop(self: number, state: StreamState): Promise<void> {
+  private eventful({ status, announced, endpoint }: StreamState): boolean {
+    if (status === Status.NotOpen || status === Status.Closed) return false;
+    return status !== Status.Open || !announced || endpoint.ready();
+  }
+  private dispatch(self: number, queue: number): void {
+    const { host } = this.files;
+    this.#delivery ||= host.hostGate({ name: "stream event" }, async (args) => {
+      const state = this.#states.get(args(0));
+      if (state?.queued) await this.handOver(args(0), state);
+    });
+    host.blocks().enqueueFunction(queue, this.#delivery, [self]);
+  }
+  private async drop(state: StreamState, self: number): Promise<void> {
     if (!state.queued) return;
     state.queued = false;
     await this.files.host.release(self);
@@ -218,17 +209,20 @@ export class Streams implements LoopSource {
       return modes !== undefined && this.files.host.inMode(loop, modes, mode);
     });
   }
+  private async handOver(self: number, state: StreamState): Promise<void> {
+    state.queued = false;
+    try {
+      await this.deliver(self, state);
+    } finally {
+      await this.files.host.release(self);
+    }
+  }
   async pump(loop: number, mode: string): Promise<boolean> {
     let handled = false;
     for (const [self, state] of this.scheduled(loop, mode)) {
       if (!state.queued) continue;
       handled = true;
-      state.queued = false;
-      try {
-        await this.deliver(self, state);
-      } finally {
-        await this.files.host.release(self);
-      }
+      await this.handOver(self, state);
     }
     return handled;
   }
@@ -245,9 +239,10 @@ export class Streams implements LoopSource {
     for (const [self, state] of [...this.#states]) await this.leave(self, state, loop);
   }
   private async deliver(self: number, state: StreamState): Promise<void> {
-    if (!state.delegate) return;
+    const { delegate, client } = state;
     const event = this.nextEvent(state);
-    await this.files.host.send(state.delegate, "stream:handleEvent:", [self, event]);
+    if (delegate) await this.files.host.send(delegate, "stream:handleEvent:", [self, event]);
+    if (client.events & event) await client.call(self, event);
     if (event === Event.Opened) this.queue(self);
   }
   private nextEvent(state: StreamState): number {
@@ -264,8 +259,9 @@ export class Streams implements LoopSource {
     if (state) {
       await this.close(self);
       this.#states.delete(self);
-      await this.files.host.release(state.path);
-      await this.files.host.release(state.data);
+      if (state.dispatchQueue) await this.files.host.blocks().releaseQueue(state.dispatchQueue);
+      await state.client.release();
+      await state.endpoint.dispose();
     }
     this.files.host.destroy(self);
   }

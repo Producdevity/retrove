@@ -1,6 +1,5 @@
 import { Argument } from "../objc/host";
 import type { CFNetworkHost } from "./host";
-import type { OfflineStreams } from "./streams";
 
 type Arguments = (index: number) => number;
 /** kCFSocketError, and the native socket of a CFSocket that could not be created. */
@@ -10,13 +9,10 @@ const FAILED = -1;
  * CFSocket cannot be created, as when iOS has no socket to give, and socket streams fail to
  * open like every other stream: a web page has no TCP sockets.
  */
-export function socketFunctions(
-  host: CFNetworkHost,
-  streams: OfflineStreams,
-): Record<string, (args: Arguments) => unknown> {
-  const streamPair = (read: number, write: number) => {
-    for (const destination of [read, write])
-      if (destination) host.write(destination, streams.create([]));
+export function socketFunctions(host: CFNetworkHost): Record<string, (args: Arguments) => unknown> {
+  const streamPair = async (read: number, write: number): Promise<void> => {
+    if (read) host.write(read, await host.networkStream("read"));
+    if (write) host.write(write, await host.networkStream("write"));
   };
   return {
     _CFSocketCreate: () => 0,
