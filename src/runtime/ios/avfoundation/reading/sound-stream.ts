@@ -2,7 +2,7 @@ import type { StreamFormat } from "../../../audio/files/audio-file-format";
 import { readPacketList } from "../../../audio/files/packets/packet-bytes";
 import { bytesView, tag } from "../../../audio/files/audio-file-format";
 import type { PcmOutput } from "../settings/pcm";
-import type { SoundMedia } from "../sound/sound-media";
+import type { SoundMedia, SoundPackets } from "../sound/sound-media";
 import type { FrameRange } from "../sound/timeline-sound";
 import { clip, endOf, ticks, ticksAt, toTrack } from "../timeline/timeline";
 import type { Part, Span, Timeline } from "../timeline/timeline";
@@ -57,6 +57,22 @@ export function pcmStream(
   };
 }
 
+/** The packets that a part of a track needs, and the frames before its sound. */
+export function packetRange(
+  { from }: Part<SoundMedia>,
+  { format, record }: SoundPackets,
+): { readonly first: number; readonly end: number; readonly priming: number } {
+  const priming = primingOf(record.props),
+    first = ticksAt(from.start, format.rate) + priming,
+    last = ticksAt(endOf(from), format.rate) + priming;
+  return {
+    // The first packets hold what a decoder needs to get going.
+    first: first <= priming ? 0 : Math.floor(first / format.packetFrames),
+    end: Math.min(record.count, Math.ceil(last / format.packetFrames)),
+    priming,
+  };
+}
+
 /** The compressed packets of a track as they are in the file. */
 export function packetStream(
   maker: SampleMaker,
@@ -72,15 +88,12 @@ export function packetStream(
   const start = (part: Part<SoundMedia> | undefined): boolean => {
     const packets = part?.media?.packets;
     if (!part || !packets) return false;
-    const { format, record, cookie } = packets,
-      priming = primingOf(record.props),
-      first = ticksAt(part.from.start, format.rate) + priming,
-      last = ticksAt(endOf(part.from), format.rate) + priming;
-    // The first packets hold what a decoder needs to get going.
+    const { format, cookie } = packets,
+      { first, end } = packetRange(part, packets);
     open = {
       part,
-      next: first <= priming ? 0 : Math.floor(first / format.packetFrames),
-      end: Math.min(record.count, Math.ceil(last / format.packetFrames)),
+      next: first,
+      end,
       description: maker.soundDescription(format, cookie),
     };
     return true;

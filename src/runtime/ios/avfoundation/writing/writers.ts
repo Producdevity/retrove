@@ -86,20 +86,35 @@ export class Writers {
     await this.#dropRequest(input);
   }
 
-  /** Writes the file; the status and the error of the writer tell how that went. */
-  async finish(self: number): Promise<void> {
+  /** Ends all inputs, after which the file can be made. */
+  async endInputs(self: number): Promise<void> {
+    for (const input of this.writers.get(self).inputs) await this.finishInput(input);
+  }
+  /** Makes and stores the file without running code of the app; resolves to what went wrong. */
+  async store(self: number): Promise<unknown> {
     const state = this.writers.get(self),
       inputs = state.inputs.map((input) => this.inputs.get(input));
-    for (const input of state.inputs) await this.finishInput(input);
-    await this.#try(self, async () => {
+    try {
       for (const { order, sink } of inputs) {
         await order;
         await sink?.finish();
       }
-      if (state.status !== WriterStatus.Writing) return;
-      await this.#store(state, this.#file(state, inputs));
+      if (state.status !== WriterStatus.Writing) return undefined;
+      const file = this.#file(state, inputs);
+      await this.context.host.files.write(state.url, file).catch((error: unknown) => {
+        throw new MediaFailure(AvError.Unknown, `The file cannot be stored: ${String(error)}`);
+      });
+      return undefined;
+    } catch (error) {
+      return error;
+    }
+  }
+  /** Tells the app how writing ended. */
+  async conclude(self: number, error: unknown): Promise<void> {
+    const state = this.writers.get(self);
+    if (error) await this.#fail(self, error);
+    else if (state.status === WriterStatus.Writing)
       await this.#status(self, state, WriterStatus.Completed);
-    });
   }
   async cancel(self: number, state: WriterState): Promise<void> {
     if (state.status !== WriterStatus.Writing) return;
@@ -200,11 +215,6 @@ export class Writers {
     }
     return movie.finish(kind.mime, streamed);
   }
-  async #store({ url }: WriterState, file: Blob): Promise<void> {
-    await this.context.host.files.write(url, file).catch((error: unknown) => {
-      throw new MediaFailure(AvError.Unknown, `The file cannot be stored: ${String(error)}`);
-    });
-  }
   async #closeAll(state: WriterState): Promise<void> {
     for (const pointer of state.inputs) {
       this.inputs.get(pointer).sink?.close();
@@ -213,19 +223,22 @@ export class Writers {
   }
   #status = (self: number, state: WriterState, status: number): Promise<void> =>
     this.context.host.changeValue(self, "status", () => (state.status = status));
-  /** Turns a failure of the media into the status and the error of the writer. */
   async #try(self: number, action: () => Promise<void>): Promise<void> {
-    const state = this.writers.get(self);
     try {
       await action();
     } catch (error) {
-      const code = codeOf(error);
-      if (state.status !== WriterStatus.Writing) return;
-      const { host } = this.context;
-      host.note("AVAssetWriter stopped", String(error));
-      state.error = host.retain(host.error(code, AV_ERROR_DOMAIN));
-      await this.#status(self, state, WriterStatus.Failed);
-      await this.#closeAll(state);
+      await this.#fail(self, error);
     }
+  }
+  /** Turns a failure of the media into the status and the error of the writer. */
+  async #fail(self: number, error: unknown): Promise<void> {
+    const state = this.writers.get(self),
+      code = codeOf(error);
+    if (state.status !== WriterStatus.Writing) return;
+    const { host } = this.context;
+    host.note("AVAssetWriter stopped", String(error));
+    state.error = host.retain(host.error(code, AV_ERROR_DOMAIN));
+    await this.#status(self, state, WriterStatus.Failed);
+    await this.#closeAll(state);
   }
 }

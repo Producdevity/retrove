@@ -1,17 +1,9 @@
 import { MediaType } from "../constants";
 import type { ReadingContext } from "../reading/context";
-import { ZERO_TIME } from "../../media/time/rational";
-import { ticks } from "../timeline/timeline";
-import type { Span } from "../timeline/timeline";
-import { CMTimeFlags } from "../../media/core-media-time";
+import { WHOLE } from "../timeline/timeline";
 import { playableMovie } from "./play-movie";
 import type { SoundLayer } from "../mixing/mix-tracks";
 import type { VideoLayer } from "./play-movie";
-
-const WHOLE: Span = {
-  start: ZERO_TIME,
-  duration: { ...ticks(0, 1), flags: CMTimeFlags.Valid | CMTimeFlags.PositiveInfinity },
-};
 
 /** What a player item of these tracks shows with an audio mix, or undefined when one cannot be read. */
 export async function itemMovie(

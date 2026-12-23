@@ -1,3 +1,5 @@
+import { installExportSessions } from "../exporting/session";
+import { installSettingsAssistant } from "../exporting/settings-assistant";
 import type { InstallMethods } from "../../objc/deferred";
 import { installVideoCompositions } from "../compositing/compositions";
 import { installCompositions } from "../composition/composition";
@@ -27,4 +29,6 @@ export const installReading =
     installSelections(registering);
     installLogs(registering);
     installWriters(registering);
+    installExportSessions(registering);
+    installSettingsAssistant(registering);
   };

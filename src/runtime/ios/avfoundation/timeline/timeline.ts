@@ -36,6 +36,11 @@ export const ticks = (value: number, timescale: number): Time => ({
   flags: CMTimeFlags.Valid,
   epoch: ZERO,
 });
+/** All of the time from zero on. */
+export const WHOLE: Span = {
+  start: ticks(0, 1),
+  duration: { ...ticks(0, 1), flags: CMTimeFlags.Valid | CMTimeFlags.PositiveInfinity },
+};
 /** The whole ticks of a clock that have passed at `time`. */
 export function ticksAt({ value, timescale }: Time, scale: number): number {
   if (timescale === scale) return Number(value);

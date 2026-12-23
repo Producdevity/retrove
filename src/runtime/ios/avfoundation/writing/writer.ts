@@ -211,7 +211,8 @@ function installWriting({ host }: ReadingContext, running: Writers): void {
   });
   method("finishWriting", async (self) => {
     const state = running.writing(self, "finishWriting");
-    await running.finish(self);
+    await running.endInputs(self);
+    await running.conclude(self, await running.store(self));
     return Number(state.status === WriterStatus.Completed);
   });
   method("finishWritingWithCompletionHandler:", async (self, args) => {
@@ -219,14 +220,17 @@ function installWriting({ host }: ReadingContext, running: Writers): void {
     running.writing(self, "finishWritingWithCompletionHandler:");
     const block = handler ? await host.copyBlock(handler) : 0;
     host.retain(self);
-    host.later(async () => {
-      await running.finish(self);
-      if (block) {
-        await host.background(block, []);
-        await host.releaseBlock(block);
-      }
-      await host.release(self);
-    });
+    await running.endInputs(self);
+    void running.store(self).then((error) =>
+      host.later(async () => {
+        await running.conclude(self, error);
+        if (block) {
+          await host.background(block, []);
+          await host.releaseBlock(block);
+        }
+        await host.release(self);
+      }),
+    );
   });
   method("cancelWriting", (self) => {
     const state = writers.get(self);

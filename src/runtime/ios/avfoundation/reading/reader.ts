@@ -1,5 +1,4 @@
 import { AudioFileError } from "../../../audio/files/types";
-import { CMTimeFlags } from "../../media/core-media-time";
 import { Argument } from "../../objc/host";
 import type { GuestArguments, HostMethod } from "../../objc/host";
 import { GuestRaise } from "../../objc/guest-raise";
@@ -8,7 +7,7 @@ import { AvError, AV_ERROR_DOMAIN } from "../constants";
 import { MediaFailure } from "../element";
 import { installCompositionOutput } from "../compositing/composition-output";
 import { writeTimeRange } from "../time";
-import { ticks } from "../timeline/timeline";
+import { WHOLE } from "../timeline/timeline";
 import type { Span } from "../timeline/timeline";
 import type { ReadingContext } from "./context";
 import { spanArgument } from "./guest-values";
@@ -20,10 +19,6 @@ import type { SampleStream } from "./sample-stream";
 const READER = "AVAssetReader";
 /** AVAssetReaderStatus. */
 const Status = { Unknown: 0, Reading: 1, Completed: 2, Failed: 3, Cancelled: 4 } as const;
-const WHOLE: Span = {
-  start: ticks(0, 1),
-  duration: { ...ticks(0, 1), flags: CMTimeFlags.Valid | CMTimeFlags.PositiveInfinity },
-};
 
 interface ReaderState {
   readonly asset: number;
