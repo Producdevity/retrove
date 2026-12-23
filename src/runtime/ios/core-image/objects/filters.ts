@@ -2,7 +2,7 @@ import { Argument, type GuestArguments, type HostResult } from "../../objc/host"
 import { callImplementation } from "../../objc/registrars";
 import { FILTERS, type FilterDefinition } from "../filters/table";
 import { CATEGORY_PREFIX, filterAttributes } from "./attributes";
-import { boxed, filterInputs } from "./filter-values";
+import { boxed, filterInputs, inputValues, type InputValues } from "./filter-values";
 import { CiClass, type CoreImage } from "./host";
 
 const OUTPUT = "outputImage";
@@ -15,8 +15,14 @@ interface FilterState {
   readonly values: Map<string, number>;
 }
 
+/** What decides the output of a filter. */
+export interface FilterSetting {
+  readonly definition: FilterDefinition;
+  readonly values: InputValues;
+}
+
 /** CIFilter instances. An app's own subclass has no state here and works by its own properties. */
-class Filters {
+export class Filters {
   readonly states = new Map<number, FilterState>();
   readonly names = new Map<number, string>();
   constructor(readonly ci: CoreImage) {}
@@ -48,9 +54,16 @@ class Filters {
   async output(self: number): Promise<number> {
     const state = this.states.get(self);
     if (!state) return 0;
-    const inputs = await filterInputs(this.ci, state.definition, state.values),
-      picture = state.definition.output(inputs);
+    const values = await inputValues(this.ci, state.definition, state.values),
+      picture = state.definition.output(filterInputs(values));
     return picture ? this.ci.image(picture) : 0;
+  }
+  /** What a filter is set to now; undefined when an app's own code computes the output. */
+  async setting(self: number): Promise<FilterSetting | undefined> {
+    const state = this.states.get(self);
+    if (!state || this.ci.host.overrides(self, OUTPUT)) return undefined;
+    const { definition, values } = state;
+    return { definition, values: await inputValues(this.ci, definition, values) };
   }
   async copy(self: number): Promise<number> {
     const { host } = this.ci,
@@ -127,7 +140,7 @@ function installInputs(filters: Filters): void {
   });
 }
 
-export function installFilters(ci: CoreImage): void {
+export function installFilters(ci: CoreImage): Filters {
   const { host } = ci,
     name = CiClass.Filter,
     filters = new Filters(ci);
@@ -162,4 +175,5 @@ export function installFilters(ci: CoreImage): void {
     await filters.forget(self);
     await host.deallocAs(OBJECT, self);
   });
+  return filters;
 }

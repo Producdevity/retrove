@@ -8,7 +8,7 @@ import type { CoreImage } from "./host";
 const TRANSFORM_ENCODING = "{CGAffineTransform=ffffff}";
 const TRANSFORM_FLOATS = 6;
 
-type Value = Picture | Uint8Array | InputValue;
+export type Value = Picture | Uint8Array | InputValue;
 const isNumbers = (value: Value | undefined): value is readonly number[] => Array.isArray(value);
 const colorOf = ([red = 0, green = 0, blue = 0, alpha = 1]: readonly number[]): Color => [
   red,
@@ -68,17 +68,22 @@ async function readValue(ci: CoreImage, kind: string, value: number): Promise<Va
       return undefined;
   }
 }
-/** The set inputs of a filter, read once so that computing pixels needs no messages. */
-export async function filterInputs(
+/** What the inputs of a filter hold, by their keys. */
+export type InputValues = ReadonlyMap<string, Value | undefined>;
+export async function inputValues(
   ci: CoreImage,
   { inputs }: FilterDefinition,
   set: ReadonlyMap<string, number>,
-): Promise<FilterInputs> {
+): Promise<InputValues> {
   const values = new Map<string, Value | undefined>();
   for (const [key, entry] of Object.entries(inputs)) {
     const pointer = set.get(key) ?? 0;
     values.set(key, (pointer && (await readValue(ci, entry.kind, pointer))) || entry.default);
   }
+  return values;
+}
+/** The inputs as filters read them, so that computing pixels needs no messages. */
+export function filterInputs(values: InputValues): FilterInputs {
   const numbers = (key: string) => {
     const value = values.get(key);
     return isNumbers(value) ? value : [];

@@ -18,11 +18,11 @@ export function install(framework: FrameworkHost): FrameworkExports {
   installVectors(ci);
   installColors(ci);
   installImages(ci);
-  installFilters(ci);
+  const filters = installFilters(ci);
   installContexts(ci);
   installDetectors(ci);
   installBridges(ci);
-  installSpriteFilters(ci);
+  installSpriteFilters(ci, filters);
   const formats = new Map(
     Object.entries(FormatNumber).map(([name, format]) => {
       const slot = memory.zero(WORD_BYTES);

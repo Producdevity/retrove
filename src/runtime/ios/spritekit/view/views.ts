@@ -42,13 +42,11 @@ export class Views {
   async render(view: ViewState, extent: Extent): Promise<void> {
     if (extent.width <= 0 || extent.height <= 0) return;
     const surface = this.surface(view),
-      { scene, running, stale } = view;
-    if (surface && scene && stale)
-      await this.host.core.late.bindings.filterNodes?.(
-        running ? [scene, running.outgoing] : [scene],
-        surface,
-        extent,
-      );
-    await surface?.render(view, extent);
+      { filterNodes } = this.host.core.late.bindings;
+    await surface?.render(
+      view,
+      extent,
+      filterNodes && ((scenes) => filterNodes(scenes, surface, extent)),
+    );
   }
 }
