@@ -23,7 +23,6 @@ const BITS_PER_BYTE = 8;
 /** Fine enough that common frame rates, such as 29.97, keep their exact frame duration. */
 const FRAME_TIMESCALE = 30000;
 const EMPTY_LISTS = [
-  "formatDescriptions",
   "commonMetadata",
   "availableMetadataFormats",
   "availableTrackAssociationTypes",
@@ -83,6 +82,10 @@ export function installTrackExtras(host: AvHost, registry: AvRegistry): void {
   const method = (selector: string, implementation: HostMethod) =>
     host.method(AvClass.Track, false, selector, implementation);
   for (const name of EMPTY_LISTS) method(name, () => host.array([]));
+  method("formatDescriptions", async (self) => {
+    const { formatDescriptions } = await import("./reading/track-formats");
+    return formatDescriptions(host, registry, self);
+  });
   method("associatedTracksOfType:", () => host.array([]));
   method("metadataForFormat:", () => host.array([]));
   method("estimatedDataRate", (self) => {

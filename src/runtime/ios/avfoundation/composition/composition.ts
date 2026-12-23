@@ -1,3 +1,4 @@
+import { replyLater } from "../../services/host";
 import { GuestRaise } from "../../objc/guest-raise";
 import { Argument } from "../../objc/host";
 import type { GuestArguments, HostMethod } from "../../objc/host";
@@ -140,6 +141,14 @@ function installEditing(context: ReadingContext, compositions: Compositions): vo
       code = await insertAsset(context, compositions, self, args);
     if (code !== undefined && slot) host.write(slot, host.error(code, AV_ERROR_DOMAIN));
     return Number(code === undefined);
+  });
+  method("insertTimeRange:ofAsset:atTime:completionHandler:", async (self, args) => {
+    const block = args(SPAN_WORDS + 1 + TIME_WORDS),
+      code = await insertAsset(context, compositions, self, args);
+    await replyLater(host, block, () => [
+      Number(code === undefined),
+      code === undefined ? 0 : host.error(code, AV_ERROR_DOMAIN),
+    ]);
   });
   const changeAll = async (
     self: number,

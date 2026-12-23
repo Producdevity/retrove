@@ -2,7 +2,7 @@ import type { FoundationHost, GuestArguments, HostMethod, StructureMethod } from
 import type { MethodImplementation, StructureRegistrar } from "./registrars";
 
 /** More argument words than any deferred function or method takes. */
-const CALL_WORDS = 24;
+const CALL_WORDS = 26;
 
 /** The arguments of a call that has to wait, during which other threads use the registers. */
 export function savedArguments(args: GuestArguments, count = CALL_WORDS): GuestArguments {

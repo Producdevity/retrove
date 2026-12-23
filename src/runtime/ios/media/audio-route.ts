@@ -6,7 +6,10 @@ const Class = {
   Route: "AVAudioSessionRouteDescription",
   Port: "AVAudioSessionPortDescription",
   Channel: "AVAudioSessionChannelDescription",
+  Source: "AVAudioSessionDataSourceDescription",
 } as const;
+const PARAMETER_ERROR = -50;
+const ERROR_DOMAIN = "NSOSStatusErrorDomain";
 const PORT_UID = "Speaker";
 const Label = { Left: 1, Right: 2 } as const;
 const CHANNEL_LABELS = [Label.Left, Label.Right] as const;
@@ -22,6 +25,8 @@ type RouteHost = Pick<
   | "autorelease"
   | "string"
   | "array"
+  | "write"
+  | "error"
 >;
 
 /** The route of a tab: audio goes to the built-in speaker, and nothing comes in. */
@@ -46,6 +51,13 @@ export function installAudioRoute(host: RouteHost, constant: (text: string) => n
   const channels = installInstanceValues(host, Class.Channel, {
     objects: ["channelName", "owningPortUID"],
     words: { channelNumber: 0, channelLabel: 0 },
+  });
+  // No port here has data sources, so there is only the choice of none.
+  host.hostClass(Class.Source, "NSObject");
+  host.method(Class.Port, false, "setPreferredDataSource:error:", (_self, args) => {
+    const [source, error] = [args(0), args(1)];
+    if (source && error) host.write(error, host.error(PARAMETER_ERROR, ERROR_DOMAIN));
+    return Number(!source);
   });
   const make = async (pointer: number, fill: (self: number) => Promise<void>): Promise<number> => {
     const self = host.autorelease(host.alloc(pointer));

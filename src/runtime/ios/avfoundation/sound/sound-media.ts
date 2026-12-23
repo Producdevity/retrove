@@ -1,3 +1,4 @@
+import type { QueueFormat } from "../../../audio/queue/audio-queue-format";
 import {
   bytesView,
   LINEAR_PCM,
@@ -44,6 +45,8 @@ export interface SoundMedia {
   readonly frames: number;
   /** Absent for uncompressed sound. */
   readonly packets: SoundPackets | undefined;
+  /** The format in the file. */
+  readonly format: StreamFormat;
   open(): Promise<SampleReader | undefined>;
 }
 
@@ -53,16 +56,19 @@ function packetsOf(record: AudioFileRecord): SoundPackets | undefined {
   if (!format || format.format === LINEAR_PCM) return undefined;
   return { record, format, cookie: record.props.get(tag("mgic")) };
 }
+const streamFormat = ({ id, ...format }: QueueFormat): StreamFormat => ({ format: id, ...format });
 async function recordMedia(record: AudioFileRecord): Promise<SoundMedia | undefined> {
   const reader = await sampleReader(record);
   if (!reader) return undefined;
-  const { format, frames } = reader;
+  const { format, frames } = reader,
+    described = record.props.get(tag("dfmt"));
   reader.close();
   return {
     rate: format.rate,
     channels: format.channels,
     frames,
     packets: packetsOf(record),
+    format: described ? readDescription(described) : streamFormat(format),
     open: () => sampleReader(record),
   };
 }
@@ -105,7 +111,14 @@ export async function movieSound(
       reader = await open();
     if (!reader) return [];
     const { rate, channels } = uncompressed,
-      media = { rate, channels, frames: reader.frames, packets: undefined, open };
+      media = {
+        rate,
+        channels,
+        frames: reader.frames,
+        packets: undefined,
+        format: streamFormat(uncompressed),
+        open,
+      };
     return editedParts(movie, track, Math.round((reader.frames * track.timescale) / rate), media);
   }
   const packets = aacTrack(movie.box, track.box, size) ?? mp3Packets(track, size);

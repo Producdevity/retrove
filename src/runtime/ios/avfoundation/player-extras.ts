@@ -8,6 +8,8 @@ import { readTime, timeSeconds } from "./time";
 import type { AvRegistry } from "./state";
 
 const GRAVITY_KEY = "externalPlaybackVideoGravity";
+/** The clock to play by, which an app may name; the browser plays by its own. */
+const CLOCK_KEY = "masterClock";
 const CRITERIA_PREFIX = "criteria:";
 const NOT_ACTIVE = [
   "isExternalPlaybackActive",
@@ -49,6 +51,15 @@ function installFlags(host: AvHost, registry: AvRegistry): void {
   );
   host.method(AvClass.Player, false, "setExternalPlaybackVideoGravity:", (self, args) =>
     storeObject(host, registry.player(self), GRAVITY_KEY, args(Argument.First)),
+  );
+  host.method(
+    AvClass.Player,
+    false,
+    CLOCK_KEY,
+    (self) => registry.player(self).objects.get(CLOCK_KEY) ?? 0,
+  );
+  host.method(AvClass.Player, false, "setMasterClock:", (self, args) =>
+    storeObject(host, registry.player(self), CLOCK_KEY, args(Argument.First)),
   );
   host.method(
     AvClass.Player,

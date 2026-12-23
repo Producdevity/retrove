@@ -1,3 +1,4 @@
+import { CodingClasses } from "../coding/time-coding";
 import { MetadataClasses } from "../metadata/classes";
 import { ExportingClasses } from "../exporting/classes";
 import { PlayingClasses } from "../outputs/classes";
@@ -46,6 +47,8 @@ export const ReadingClasses: DeferredClasses = {
   ...WritingClasses,
   ...ExportingClasses,
   ...MetadataClasses,
+  ...CodingClasses,
+  AVAssetTrackGroup: { parent: "NSObject" },
   AVAssetImageGenerator: {
     parent: "NSObject",
     class: "assetImageGeneratorWithAsset:",
@@ -87,6 +90,7 @@ export const ReadingClasses: DeferredClasses = {
     instance:
       "setNaturalSize: addMutableTrackWithMediaType:preferredTrackID: removeTrack: " +
       "mutableTrackCompatibleWithTrack: insertTimeRange:ofAsset:atTime:error: " +
+      "insertTimeRange:ofAsset:atTime:completionHandler: " +
       "insertEmptyTimeRange: removeTimeRange: scaleTimeRange:toDuration:",
   },
   AVCompositionTrack: {

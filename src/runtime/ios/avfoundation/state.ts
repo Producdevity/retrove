@@ -20,6 +20,8 @@ export interface TrackState {
   readonly timeline?: () => Promise<TrackTimeline | undefined>;
   /** AVAssetTrackSegment objects, created when first asked for. */
   readonly segments: number[];
+  /** Retained CMFormatDescription objects, made when first asked for. */
+  descriptions?: readonly number[];
 }
 export interface SegmentState {
   readonly start: number;

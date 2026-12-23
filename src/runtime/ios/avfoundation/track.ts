@@ -55,7 +55,8 @@ export function installTracks(host: AvHost, registry: AvRegistry): void {
   host.method(AvClass.Track, false, "dealloc", async (self) => {
     const state = registry.tracks.get(self);
     registry.tracks.delete(self);
-    for (const segment of state?.segments ?? []) await host.release(segment);
+    for (const object of [...(state?.segments ?? []), ...(state?.descriptions ?? [])])
+      await host.release(object);
     host.destroy(self);
   });
 }

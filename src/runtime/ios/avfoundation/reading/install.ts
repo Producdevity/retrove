@@ -1,3 +1,4 @@
+import { installTimeCoding } from "../coding/time-coding";
 import { installTimedMetadata } from "../metadata/timed-metadata";
 import { installMetadataFilters } from "../metadata/filters";
 import { installMetadataGroups } from "../metadata/groups";
@@ -36,6 +37,7 @@ export const installReading =
     installMetadataFilters(registering);
     installMetadataGroups(registering);
     installTimedMetadata(registering);
+    installTimeCoding(registering);
     installWriters(registering);
     installExportSessions(registering);
     installSettingsAssistant(registering);

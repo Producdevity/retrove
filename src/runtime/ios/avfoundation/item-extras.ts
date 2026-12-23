@@ -102,6 +102,10 @@ function installUnavailable(host: AvHost, registry: AvRegistry): void {
     host.method(AvClass.Item, false, selector, implementation);
   for (const name of ABSENT) method(name, () => 0);
   method(TIMED_METADATA, (self) => registry.item(self).props.get(TIMED_METADATA) ?? 0);
+  method("timebase", async (self) => {
+    const { itemTimebase } = await import("./outputs/item-timebase");
+    return itemTimebase(host, registry.item(self));
+  });
   method("seekToDate:", () => 0);
   method("seekToDate:completionHandler:", () => 0);
   method("stepByCount:", () => undefined);
