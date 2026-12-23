@@ -140,22 +140,28 @@ export async function assemble(
   };
 }
 
+/** Closes everything the run holds, whatever fails on the way, and then reports the first failure. */
 export async function release(state: RunState, resources: Resources): Promise<void> {
   const { al, objc, audio, threads, cpu } = state.parts;
-  try {
-    resources.closeGraphics?.();
-    al?.close();
-    objc?.close();
-    resources.sounds?.close();
-    resources.queues?.close();
-    audio?.close();
-    await resources.closeAudioFiles?.();
-    await resources.closeFiles?.();
-  } finally {
+  const steps: readonly (() => unknown)[] = [
+    () => resources.closeGraphics?.(),
+    () => al?.close(),
+    () => objc?.close(),
+    () => resources.sounds?.close(),
+    () => resources.queues?.close(),
+    () => audio?.close(),
+    () => resources.closeAudioFiles?.(),
+    () => resources.closeFiles?.(),
+    () => threads?.close(),
+    () => cpu?.close(),
+  ];
+  const failures: unknown[] = [];
+  for (const step of steps)
     try {
-      threads?.close();
-    } finally {
-      cpu?.close();
+      const closing = step();
+      if (closing instanceof Promise) await closing;
+    } catch (error) {
+      failures.push(error);
     }
-  }
+  if (failures.length) throw failures[0];
 }
