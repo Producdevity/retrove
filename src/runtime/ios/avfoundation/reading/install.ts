@@ -1,3 +1,4 @@
+import { installTimedMetadata } from "../metadata/timed-metadata";
 import { installMetadataFilters } from "../metadata/filters";
 import { installMetadataGroups } from "../metadata/groups";
 import { installMetadataItems } from "../metadata/items";
@@ -34,6 +35,7 @@ export const installReading =
     installMetadataItems(registering);
     installMetadataFilters(registering);
     installMetadataGroups(registering);
+    installTimedMetadata(registering);
     installWriters(registering);
     installExportSessions(registering);
     installSettingsAssistant(registering);

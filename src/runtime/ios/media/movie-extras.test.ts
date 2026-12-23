@@ -38,6 +38,7 @@ function fixture() {
     host,
     players: new Map([[1, player]]),
     state: () => player,
+    later: () => undefined,
     setResume: () => undefined,
   };
   const methods = new Map<string, MovieMethod>(),

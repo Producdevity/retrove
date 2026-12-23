@@ -62,5 +62,5 @@ export function installAvFoundationServices(
     note: (message, details) => options.diagnostic("info", "avfoundation", message, details),
   });
   late.bindings.layerVideos = avfoundation.videoForLayer;
-  late.bindings.movieLog = avfoundation.movieLog;
+  late.bindings.movieMedia = avfoundation.movies;
 }

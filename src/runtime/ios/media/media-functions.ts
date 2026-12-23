@@ -55,6 +55,13 @@ export function mediaParts(host: MediaHost): MediaParts {
   };
 }
 
+/** The alert of MediaPlayer for the volume, which a browser does not let a page change. */
+const volumeAlertFunctions: Record<string, CoreFoundationFunction> = {
+  _MPVolumeSettingsAlertShow: () => undefined,
+  _MPVolumeSettingsAlertHide: () => undefined,
+  _MPVolumeSettingsAlertIsVisible: () => 0,
+};
+
 /** The CoreMedia and CoreVideo functions that work with CoreFoundation objects. */
 export function mediaFunctions(parts: MediaParts): Record<string, CoreFoundationFunction> {
   const { host, attachments, blocks, formats, images } = parts,
@@ -76,6 +83,7 @@ export function mediaFunctions(parts: MediaParts): Record<string, CoreFoundation
     ...textureFunctions(host, images),
     ...sampleBufferFunctions(host, parts),
     ...hostTimeFunctions,
+    ...volumeAlertFunctions,
     ...deferredMediaFunctions(parts),
   };
 }

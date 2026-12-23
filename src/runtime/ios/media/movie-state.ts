@@ -5,6 +5,7 @@ export type MovieMethod = (self: number, args: GuestArguments) => HostResult | P
 export type MovieStructure = ((self: number, args: GuestArguments, destination: number) => void) & {
   stret: true;
 };
+import type { MoviePicture } from "./movie-picture";
 import { MovieLoading } from "./movie-loading";
 import type { MoviePlayback } from "./movie-playback";
 import type { ShownPicture } from "./shown-picture";
@@ -28,6 +29,21 @@ export type MovieDiagnostic = (
   details?: unknown,
 ) => void;
 export type MovieArchive = VideoArchive;
+/** What AVFoundation does for movies; zero stands for nothing. */
+export interface MovieMedia {
+  /** The access or error log of a movie from the network. */
+  log(kind: "access" | "error", video: HTMLVideoElement): Promise<number>;
+  /** The MPTimedMetadata objects for what a stream says right now. */
+  metadata(video: HTMLVideoElement): Promise<number>;
+  /** Finds a movie that is not part of the app; rejects where there is none. */
+  open(url: number): Promise<{
+    readonly src: string;
+    readonly picture: MoviePicture | undefined;
+    readonly local: boolean;
+  }>;
+  /** A UIImage of the movie at a time, or of the key frame before it. */
+  thumbnail(url: number, seconds: number, exact: boolean): Promise<number>;
+}
 export interface MovieHost {
   hostClass(name: string, parent: string): unknown;
   method(
@@ -48,8 +64,7 @@ export interface MovieHost {
   ipa: MovieArchive;
   mediaHost: HTMLElement | null | undefined;
   diagnostic: MovieDiagnostic;
-  /** The access or error log of a movie from the network, or zero. */
-  movieLog?: ((kind: "access" | "error", video: HTMLVideoElement) => Promise<number>) | undefined;
+  media?: MovieMedia | undefined;
   needsMovieResume?: ((needed: boolean) => void) | undefined;
 }
 export interface PlayerState {
@@ -91,6 +106,8 @@ export interface MovieContext {
   players: Map<number, PlayerState>;
   state(self: number): PlayerState;
   setResume(player: PlayerState, needed: boolean): void;
+  /** Runs a task on the main thread of the app. */
+  later(task: () => Promise<void>): void;
 }
 
 export function newPlayer(host: MovieHost): PlayerState {

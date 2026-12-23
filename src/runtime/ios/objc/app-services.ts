@@ -7,6 +7,8 @@ import { installOfflineGameKit } from "../gamekit/offline";
 import { installAudioSession } from "../media/audio-session";
 import { ResumeRequests } from "../media/resume-requests";
 import { installAvFoundationServices } from "./av-foundation";
+import { installPlayerGeometry } from "../media/player-geometry";
+import { structureSender } from "./structure-send";
 import { installMediaPlayerServices } from "../media/player-services";
 import { moviePlayers } from "../media/movie";
 import { installMovieViewControllers } from "../media/movie-view-controller";
@@ -121,6 +123,7 @@ function installNetworkServices(
   installLocationValues(structures);
   installLocationRegions(structures);
   installMotionManager(structures);
+  installPlayerGeometry({ ...structures, sendStructure: structureSender(core) });
 }
 /** NSException and NSNumberFormatter. */
 function installFoundationServices(
@@ -162,7 +165,9 @@ function installMovies(
     write: core.memory.write,
     ipa,
     mediaHost: options.mediaHost,
-    movieLog: async (kind, video) => (await late.bindings.movieLog?.(kind, video)) ?? 0,
+    get media() {
+      return late.bindings.movieMedia;
+    },
     needsMovieResume: (needed) => resume.set(MOVIE_PLAYERS, needed),
     diagnostic: (level, area, message, details) => {
       if (isDiagnosticLevel(level)) options.diagnostic(level, area, message, details);

@@ -25,6 +25,10 @@ export const MetadataClasses: DeferredClasses = {
     instance: "initWithItems:timeRange: copyWithZone: mutableCopyWithZone: items dealloc",
     structures: "timeRange",
   },
+  MPTimedMetadata: {
+    parent: "NSObject",
+    instance: "key keyspace value timestamp allMetadata dealloc",
+  },
   AVMutableTimedMetadataGroup: {
     parent: "AVTimedMetadataGroup",
     instance: "setItems: setTimeRange:",

@@ -1,3 +1,4 @@
+import type { MovieMedia } from "../media/movie-state";
 import type { Controllers } from "../gamecontroller/controllers";
 import type { ScreenAwake } from "../uikit/application/screen-awake";
 import type { TouchUIKit } from "../uikit/touch/touch";
@@ -26,8 +27,7 @@ export interface LateBindings {
   movies?: MoviePlayers;
   /** The video element an AVPlayerLayer shows, for the compositor to place. */
   layerVideos?: (layer: number) => HTMLElement | undefined;
-  /** The access or error log of the movie in an element, or zero. */
-  movieLog?: (kind: "access" | "error", video: HTMLVideoElement) => Promise<number>;
+  movieMedia?: MovieMedia;
   /** The canvas a view draws into by itself, set once an app uses such a view. */
   viewSurfaces?: (view: number) => HTMLElement | undefined;
   graphics?: GlInvoke;

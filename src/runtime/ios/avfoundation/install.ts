@@ -6,6 +6,8 @@ import { avHost } from "./host";
 import type { AvPlatform } from "./host";
 import { installItems } from "./item";
 import { installLayers } from "./layer";
+import type { MovieMedia } from "../media/movie-state";
+import { movieMedia } from "./movie-media";
 import { installPlayers } from "./player";
 import { installQueuePlayers } from "./queue-player";
 import { ReadingClasses } from "./reading/classes";
@@ -15,8 +17,7 @@ import { AvRegistry } from "./state";
 export interface AvFoundation {
   /** The video element that shows `layer`, when it is an AVPlayerLayer with an item. */
   readonly videoForLayer: (layer: number) => HTMLElement | undefined;
-  /** The access or error log of the MediaPlayer movie in an element, or zero. */
-  readonly movieLog: (kind: "access" | "error", video: HTMLVideoElement) => Promise<number>;
+  readonly movies: MovieMedia;
 }
 
 /** AVAsset, AVPlayerItem, AVPlayer, AVPlayerLayer, and capture and recording as unavailable. */
@@ -37,10 +38,6 @@ export function installAvFoundation(platform: AvPlatform): AvFoundation {
   });
   return {
     videoForLayer,
-    movieLog: async (kind, video) => {
-      const { movieLog } = await import("./logs/item-log"),
-        { readingContext } = await import("./reading/context");
-      return movieLog(readingContext(host, registry), kind, video);
-    },
+    movies: movieMedia(host, registry),
   };
 }

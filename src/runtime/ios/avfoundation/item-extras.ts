@@ -15,8 +15,9 @@ const STORED = [
   ["textStyleRules", "setTextStyleRules:"],
   ["audioTimePitchAlgorithm", "setAudioTimePitchAlgorithm:"],
 ] as const;
-/** Properties that are nil because items here have no dates, metadata or compositors. */
-const ABSENT = ["currentDate", "timedMetadata", "customVideoCompositor"] as const;
+export const TIMED_METADATA = "timedMetadata";
+/** Properties that are nil because items here have no dates or compositors. */
+const ABSENT = ["currentDate", "customVideoCompositor"] as const;
 
 /** The code for what few apps do with an item, which loads when it is first needed. */
 const render = async (host: AvHost, registry: AvRegistry, state: ItemState): Promise<void> => {
@@ -100,6 +101,7 @@ function installUnavailable(host: AvHost, registry: AvRegistry): void {
   const method = (selector: string, implementation: HostMethod) =>
     host.method(AvClass.Item, false, selector, implementation);
   for (const name of ABSENT) method(name, () => 0);
+  method(TIMED_METADATA, (self) => registry.item(self).props.get(TIMED_METADATA) ?? 0);
   method("seekToDate:", () => 0);
   method("seekToDate:completionHandler:", () => 0);
   method("stepByCount:", () => undefined);

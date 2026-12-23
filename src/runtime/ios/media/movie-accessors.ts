@@ -115,8 +115,6 @@ function installTimes(context: MovieContext, method: Installer): void {
     if (player.video?.src && player.video.paused && !player.video.currentTime)
       player.video.currentTime = player.initialTime;
   });
-  // UIKit returns nil when a frame cannot be captured.
-  method("thumbnailImageAtTime:timeOption:", () => 0);
 }
 
 type Installer = (selector: string, implementation: MovieMethod) => void;

@@ -17,6 +17,7 @@ export interface VideoSurface extends MovieElement {
   readonly videoWidth: number;
   readonly videoHeight: number;
   readonly buffered: Ranges;
+  readonly textTracks?: TextTrackList;
   readonly error: { readonly code: number } | null;
   volume: number;
   muted: boolean;

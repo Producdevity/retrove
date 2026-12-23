@@ -86,10 +86,12 @@ function installReadings(
   for (const kind of ["access", "error"] as const)
     method(`${kind}Log`, (self) => {
       const { video, blobURL } = context.state(self);
-      return video?.currentSrc && !blobURL ? (host.movieLog?.(kind, video) ?? 0) : 0;
+      return video?.currentSrc && !blobURL ? (host.media?.log(kind, video) ?? 0) : 0;
     });
-  method("timedMetadata", () => 0);
-  method("cancelAllThumbnailImageRequests", () => undefined);
+  method("timedMetadata", (self) => {
+    const { video, blobURL } = context.state(self);
+    return video?.currentSrc && !blobURL ? (host.media?.metadata(video) ?? 0) : 0;
+  });
 }
 
 function stopSeeking(player: PlayerState): void {
