@@ -1,4 +1,5 @@
 import type { GuestMemory } from "../../memory/guest-memory";
+import { doubleFromBits } from "../abi/scalars";
 import { formatFloat, formatInteger, type Piece } from "./format-numbers";
 import { narrow, utf8Bytes, wide, wideCharacters } from "./format-text";
 
@@ -12,12 +13,62 @@ const Size = { Byte: 1, Half: 2, Word: 4, Long: 8 } as const;
 const SPEC =
   /%([-+# 0']*)(\*|[0-9]*)(?:\.(\*|[0-9]*))?(hh|ll|[hlqjztL])?([diuoxXpcCsSneEfgGFaA%@])/y;
 
-interface Spec {
+/** Templates whose conversions are kept; a game has few, and formats most of them again and again. */
+const PARSED_LIMIT = 512;
+const FROM_ARGUMENT = "*";
+const parsed = new Map<string, Template>();
+
+interface Conversion {
+  /** The text before the conversion. */
+  before: string;
   flags: string;
-  precision: number | undefined;
+  width: number | typeof FROM_ARGUMENT;
+  /** Negative when the template gives none. */
+  precision: number | typeof FROM_ARGUMENT;
   length: string | undefined;
   long: boolean;
   kind: string;
+}
+interface Template {
+  conversions: readonly Conversion[];
+  rest: string;
+}
+const numberOrArgument = (text: string): number | typeof FROM_ARGUMENT =>
+  text === FROM_ARGUMENT ? text : Number(text);
+
+function parse(text: string): Template {
+  const conversions: Conversion[] = [];
+  let pos = 0;
+  for (;;) {
+    const percent = text.indexOf("%", pos);
+    if (percent < 0) return { conversions, rest: text.slice(pos) };
+    SPEC.lastIndex = percent;
+    const match = SPEC.exec(text);
+    if (!match)
+      throw new Error(
+        "Unsupported Darwin printf conversion " + text.slice(percent, percent + ERROR_CONTEXT),
+      );
+    const [, flags = "", width = "", precision, length, kind = ""] = match;
+    conversions.push({
+      before: text.slice(pos, percent),
+      flags,
+      width: numberOrArgument(width),
+      precision: precision === undefined ? -1 : numberOrArgument(precision),
+      length,
+      long: LONG_LENGTHS.includes(length ?? ""),
+      kind,
+    });
+    pos = SPEC.lastIndex;
+  }
+}
+function parsedTemplate(text: string): Template {
+  let template = parsed.get(text);
+  if (!template) {
+    template = parse(text);
+    if (parsed.size >= PARSED_LIMIT) parsed.clear();
+    parsed.set(text, template);
+  }
+  return template;
 }
 
 function storeSize(length: string | undefined, long: boolean): number {
@@ -30,7 +81,6 @@ const plain = (s: string): Piece => ({ s, prefix: "", pad: " " });
 
 class Printf {
   private index = 0;
-  private readonly bits = new DataView(new ArrayBuffer(Size.Long));
 
   constructor(
     private readonly cpu: GuestMemory,
@@ -40,40 +90,27 @@ class Printf {
     private readonly wideOutput = false,
   ) {}
 
-  run(fmt: string): string {
-    const spec = new RegExp(SPEC);
-    let out = "",
-      pos = 0;
-    while (pos < fmt.length) {
-      const percent = fmt.indexOf("%", pos);
-      if (percent < 0) {
-        out += fmt.slice(pos);
-        break;
-      }
-      out += fmt.slice(pos, percent);
-      spec.lastIndex = percent;
-      const match = spec.exec(fmt);
-      if (!match)
-        throw new Error(
-          "Unsupported Darwin printf conversion " + fmt.slice(percent, percent + ERROR_CONTEXT),
-        );
-      pos = spec.lastIndex;
-      const [, flagText = "", w = "", p, length, kind = ""] = match;
-      let flags = flagText;
-      let width = w === "*" ? this.next() | 0 : Number(w);
+  run(text: string): string {
+    const { conversions, rest } = parsedTemplate(text);
+    let out = "";
+    for (const conversion of conversions) {
+      out += conversion.before;
+      let { flags } = conversion;
+      let width = this.number(conversion.width);
       if (width < 0) {
         flags += "-";
         width = -width;
       }
-      const digits = p === "*" ? this.next() | 0 : p === undefined ? -1 : Number(p);
+      const digits = this.number(conversion.precision);
       const precision = digits < 0 ? undefined : digits;
-      const piece = this.convert(
-        { flags, precision, length, long: LONG_LENGTHS.includes(length ?? ""), kind },
-        out.length,
-      );
+      const piece = this.convert(conversion, flags, precision, out.length);
       if (piece) out += place(piece, width, flags.includes("-"));
     }
-    return out;
+    return out + rest;
+  }
+
+  private number(value: number | typeof FROM_ARGUMENT): number {
+    return value === FROM_ARGUMENT ? this.next() | 0 : value;
   }
 
   private next(): number {
@@ -84,8 +121,12 @@ class Printf {
     return BigInt(this.next()) | (BigInt(this.next()) << WORD_SHIFT);
   }
 
-  private convert(spec: Spec, written: number): Piece | undefined {
-    const { kind, flags, precision, length, long } = spec;
+  private convert(
+    { kind, length, long }: Conversion,
+    flags: string,
+    precision: number | undefined,
+    written: number,
+  ): Piece | undefined {
     if (kind === "%") return plain("%");
     if (kind === "@" && this.describeObject) {
       const pointer = this.next();
@@ -93,8 +134,8 @@ class Printf {
     }
     if (kind === "n") {
       const at = this.next();
-      this.bits.setBigUint64(0, BigInt(written), true);
-      this.cpu.write(at, new Uint8Array(this.bits.buffer, 0, storeSize(length, long)));
+      const bytes = new Uint8Array(BigUint64Array.of(BigInt(written)).buffer);
+      this.cpu.write(at, bytes.subarray(0, storeSize(length, long)));
       return undefined;
     }
     if ("sS".includes(kind)) return plain(this.string(kind, length, precision));
@@ -107,11 +148,11 @@ class Printf {
       );
     }
     if ("diuoxXp".includes(kind)) {
-      const value = long ? this.next64() : BigInt(this.next());
-      return formatInteger(value, kind, flags, precision, length, long);
+      const value = long ? this.next64() : this.next();
+      return formatInteger(value, kind, flags, precision, length);
     }
     if (kind === "@") throw new Error("Objective-C format used without an object description");
-    return formatFloat(this.next64(), kind, flags, precision);
+    return formatFloat(doubleFromBits(this.next(), this.next()), kind, flags, precision);
   }
 
   private encoded(text: string): string {
