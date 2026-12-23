@@ -74,6 +74,8 @@ export interface FoundationParams {
     args?: number[],
     optional?: boolean,
   ) => Promise<HostResult>;
+  /** The class of this name after loading what has it, or 0. */
+  loadClass: (name: string) => Eventually<number>;
   lookup: (classPointer: number, selector: string) => Implementation;
   selector: (name: string) => number;
   array: (values: number[], mutable?: boolean) => number;

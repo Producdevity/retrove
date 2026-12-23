@@ -2,6 +2,7 @@ import { Argument } from "../../objc/host";
 import { BundleKey } from "../bundle";
 import { BUNDLE_CLASS, BundleState } from "./bundle-state";
 import { installBundleLoading } from "./install-bundle-loading";
+import { isSystemBundle } from "./system-bundles";
 import { installBundleResources } from "./install-bundle-resources";
 import type { FoundationContext } from "./types";
 
@@ -45,7 +46,9 @@ function installBundleLookup(ctx: FoundationContext, state: BundleState): void {
     return typeof path === "number" && path ? state.trimmed(ctx.text(path)) : undefined;
   };
   const directory = async (path: string | undefined): Promise<string | undefined> =>
-    path?.startsWith("/") && (await state.isDirectory(path)) ? path : undefined;
+    path?.startsWith("/") && (isSystemBundle(path) || (await state.isDirectory(path)))
+      ? path
+      : undefined;
   const create = async (path: string | undefined, self?: number): Promise<number> => {
     const found = path ? await existing(path) : 0;
     if (found) {
@@ -84,9 +87,11 @@ function installBundleLookup(ctx: FoundationContext, state: BundleState): void {
   });
   method(BUNDLE_CLASS, true, "allBundles", async () => {
     await main();
-    return ctx.autorelease(ctx.array(state.all()));
+    return ctx.autorelease(ctx.array(state.all((path) => !isSystemBundle(path))));
   });
-  method(BUNDLE_CLASS, true, "allFrameworks", () => ctx.autorelease(ctx.array([])));
+  method(BUNDLE_CLASS, true, "allFrameworks", () =>
+    ctx.autorelease(ctx.array(state.all(isSystemBundle))),
+  );
 }
 
 function installBundlePaths(ctx: FoundationContext, state: BundleState): void {
@@ -166,7 +171,10 @@ function installBundleInfo(ctx: FoundationContext, state: BundleState): void {
     const name = await state.infoString(state.pathOf(self), PRINCIPAL_CLASS_KEY);
     return name ? (ctx.names.get(name) ?? 0) : 0;
   });
-  method(BUNDLE_CLASS, false, "classNamed:", (self, args) =>
-    state.isMain(state.pathOf(self)) ? (ctx.names.get(ctx.text(args(Argument.First))) ?? 0) : 0,
-  );
+  method(BUNDLE_CLASS, false, "classNamed:", (self, args) => {
+    const path = state.pathOf(self),
+      name = ctx.text(args(Argument.First));
+    if (state.isMain(path)) return ctx.names.get(name) ?? 0;
+    return isSystemBundle(path) ? ctx.loadClass(name) : 0;
+  });
 }

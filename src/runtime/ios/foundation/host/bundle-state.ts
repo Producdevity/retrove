@@ -47,8 +47,9 @@ export class BundleState {
   entries(): [string, number][] {
     return [...this.byPath];
   }
-  all(): number[] {
-    return [...this.byPath.values()];
+  /** The bundles whose path passes. */
+  all(accepts: (path: string) => boolean): number[] {
+    return this.entries().flatMap(([path, instance]) => (accepts(path) ? [instance] : []));
   }
   relative(path: string): string {
     return path.replace(LEADING_SLASHES, "");

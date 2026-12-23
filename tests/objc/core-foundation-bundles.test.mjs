@@ -16,7 +16,7 @@ const files = new Map(Object.entries({
   'Extra.bundle/Info.plist': bytes(infoPlist), 'Extra.bundle/data.txt': bytes('x'), 'Extra.bundle/Extra': bytes('bin'),
   'Frameworks/x.txt': bytes('x'),
 }).map(([name, value]) => [`${ROOT}/${name}`, value]));
-const symbols = {resolve: name => ({_answer: 0x4001, _table: 0x5000})[name]};
+const symbols = {resolve: (name, scope) => scope === 'app' ? ({_answer: 0x4001, _table: 0x5000})[name] : ({_answer: 0x6001})[name]};
 const withFiles = (cpu, heap) => {
   const errno = heap.zero(4), ipa = {bundlePath: ROOT, info: {CFBundleIdentifier: 'com.test.fixture'}, has: p => files.has(p), entries: files};
   return {sys: {funcs: {...fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage()), ...dlImports(cpu, heap, symbols), ___error: () => errno}}};
@@ -111,4 +111,23 @@ test('CFBundle finds the symbols of the app and loads no other code', async t =>
   assert.equal(x.read(out), 0x4150504c, 'APPL');
   assert.equal(await x.f('_CFBundleGetPackageInfoInDirectory', await url('none.bundle'), out, 0), 0);
   assert.deepEqual(await x.list(await x.f('_CFBundleCreateBundlesFromDirectory', 0, await url(''), await x.str('bundle'))), [extra]);
+});
+
+test('the bundle of a system framework is loaded and has the symbols of the system', async t => {
+  const x = await setup(t), error = x.heap.zero(4);
+  const at = async path => x.send(x.cls('NSBundle'), 'bundleWithPath:', await x.str(path));
+  const kit = await at('/System/Library/Frameworks/GameKit.framework');
+  assert.notEqual(kit, 0);
+  for (const selector of ['load', 'isLoaded']) assert.equal(await x.send(kit, selector), 1, selector);
+  for (const selector of ['loadAndReturnError:', 'preflightAndReturnError:']) assert.equal(await x.send(kit, selector, error), 1, selector);
+  assert.equal(await x.f('_CFBundleGetFunctionPointerForName', kit, await x.str('answer')), 0x6001);
+  assert.equal(await x.f('_CFBundleGetFunctionPointerForName', x.bundle, await x.str('answer')), 0x4001);
+  assert.equal(await at('/System/Library/Frameworks/NoSuchKit.framework'), 0);
+  assert.deepEqual(await x.list(await x.send(x.cls('NSBundle'), 'allFrameworks')), [kit]);
+  assert.equal((await x.list(await x.send(x.cls('NSBundle'), 'allBundles'))).includes(kit), false);
+  const maps = await at('/System/Library/Frameworks/MapKit.framework');
+  assert.equal(await x.send(maps, 'classNamed:', await x.str('MKMapView')), await x.f('_NSClassFromString', await x.str('MKMapView')));
+  assert.notEqual(x.cls('MKMapView'), 0);
+  const extra = await at(`/${ROOT}/Extra.bundle`);
+  assert.equal(await x.send(extra, 'load'), 0);
 });

@@ -146,7 +146,7 @@ function importLookup(context: ImportContext, layers: Layers): ImportLookup {
         objc.resolveData(name) ??
         first(frameworks, name) ??
         ((name === "_glGetError" && native.errorCheck) || undefined),
-      host: layers.funcs.get(name),
+      host: layers.funcs.get(name) ?? objc.demanded.findFunction(name),
     }),
     names: () => [
       ...layers.funcs.keys(),
@@ -205,9 +205,7 @@ export function linkGuest(context: ImportContext, layers: Layers) {
       return address === undefined ? hostLookup.find(name) : { address, host: undefined };
     },
   };
-  layers.system.sys.symbols.resolve = (name) => {
-    const own = context.image.findExport(name);
-    if (own) return own;
+  const systemAddress = (name: string): number | undefined => {
     const { address, host } = lookup.find(name);
     if (address !== null && address !== undefined) return address;
     if (!host) return undefined;
@@ -215,6 +213,14 @@ export function linkGuest(context: ImportContext, layers: Layers) {
     // Without this the GL owner still answers, but through a main-thread round trip.
     if (name.startsWith("_gl")) state.parts.remoteGraphics?.publishGates(gates.stubs);
     return gate;
+  };
+  layers.system.sys.symbols.resolve = (name, scope) => {
+    const own = scope === "app" && context.image.findExport(name);
+    if (own) return own;
+    const address = systemAddress(name);
+    if (address !== undefined) return address;
+    const loading = layers.frameworks.objc.demanded.loadSymbol(name);
+    return loading?.then(() => systemAddress(name));
   };
   const load = loadImage(context, lookup, memory);
   state.parts.remoteGraphics?.publishGates(gates.stubs);

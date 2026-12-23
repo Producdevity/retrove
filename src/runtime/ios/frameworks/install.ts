@@ -3,28 +3,14 @@ import type { ObjcCore } from "../objc/core";
 import type { GuestFunctions } from "../objc/runtime-functions";
 import { constantString } from "../objc/exported-data";
 import { WORD_BYTES } from "../abi/scalars";
-import { frameworksWithClass } from "./catalog";
-import type {
-  DemandedFramework,
-  FrameworkExports,
-  FrameworkHost,
-  FrameworkModule,
-} from "./framework";
-
-async function download({ name, load }: DemandedFramework): Promise<FrameworkModule> {
-  try {
-    return await load();
-  } catch (cause) {
-    throw new DownloadError(
-      `Could not download ${name}, which this app needs. Check your connection, then try again.`,
-      { cause },
-    );
-  }
-}
+import { demandedFrameworks, frameworksWithClass } from "./catalog";
+import { download } from "./download";
+import type { DemandedFramework, FrameworkExports, FrameworkHost } from "./framework";
 
 /** Loads frameworks outside the main bundle and adds them to the runtime, each one once. */
 export class DemandedFrameworks {
   readonly #installed = new Map<string, Promise<void>>();
+  readonly #ready = new Set<string>();
   readonly #exports: FrameworkExports[] = [];
   readonly #slots = new Map<string, number>();
 
@@ -45,11 +31,26 @@ export class DemandedFrameworks {
         const exported = install(this.host());
         this.#exports.push(exported);
         Object.assign(this.functions, exported.functions);
+        this.#ready.add(framework.name);
       });
       this.#installed.set(framework.name, installed);
       installed.catch(() => this.#installed.delete(framework.name));
     }
     return installed;
+  }
+
+  /**
+   * Installs frameworks for a lookup by name at run time. Without its download a framework is not
+   * on this system, which the lookup answers with nothing.
+   */
+  async #installFor(name: string, frameworks: readonly DemandedFramework[]): Promise<void> {
+    try {
+      await this.install(frameworks);
+    } catch (error) {
+      if (!(error instanceof DownloadError)) throw error;
+      const { diagnostic } = this.core.options;
+      diagnostic("warn", "guest", `${name} is not found`, error.message);
+    }
   }
 
   /** The class of this name after loading what has it, or 0. */
@@ -63,7 +64,20 @@ export class DemandedFrameworks {
     if (found) return found;
     const frameworks = frameworksWithClass(name);
     if (!frameworks.length) return 0;
-    return this.install(frameworks).then(known);
+    return this.#installFor(name, frameworks).then(known);
+  }
+  /** Loads what exports a symbol that is not there yet; undefined when nothing more does. */
+  loadSymbol(symbol: string): Promise<void> | undefined {
+    const frameworks = demandedFrameworks([{ name: symbol, library: null }]).filter(
+      ({ name }) => !this.#ready.has(name),
+    );
+    return frameworks.length ? this.#installFor(symbol, frameworks) : undefined;
+  }
+  /** A function that a loaded framework exports. */
+  findFunction(symbol: string): GuestFunctions[string] | undefined {
+    for (const { functions } of this.#exports)
+      if (functions && Object.hasOwn(functions, symbol)) return functions[symbol];
+    return undefined;
   }
 
   /** The guest address of a constant that a loaded framework exports. */

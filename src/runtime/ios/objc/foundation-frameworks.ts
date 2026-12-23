@@ -159,6 +159,7 @@ function installFoundation(
     read: memory.read,
     utf8: strings.utf8,
     lookup: registry.lookup,
+    loadClass: (name) => late.bindings.classNamed?.(name) ?? 0,
     selector: registry.selector,
     array: input.array,
     items: input.items,

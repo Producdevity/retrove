@@ -28,7 +28,9 @@ export function installDocuments(
     for (const selector of selectors)
       method(className, selector, async (self, args) => {
         if (!parts.documents) await host.loadClass(DOCUMENTS_CLASS);
-        const body = parts.documents?.get(selector);
+        // Without its download the part reads and writes no document.
+        if (!parts.documents) return 0;
+        const body = parts.documents.get(selector);
         if (!body) throw new Error(`No ${selector} in the text documents part.`);
         return body(self, args);
       });

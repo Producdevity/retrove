@@ -1,3 +1,4 @@
+import { RTLD, type SymbolScope } from "../libc/dl-imports";
 import { coreFoundation, type CoreFoundation } from "../foundation/corefoundation";
 import type { TouchUIKit } from "../uikit/touch/touch";
 import { isKind, standardHost, type ObjcCore } from "./core";
@@ -6,15 +7,19 @@ import type { FoundationObjects } from "./late-bindings";
 import type { ObjectIdentity } from "./object-identity";
 import { requiredGate } from "./runtime-types";
 
-const RTLD_DEFAULT = 0xfffffffe;
-
-/** Looks a symbol up among those of the app and of the system, as dlsym with RTLD_DEFAULT does. */
-async function symbolAddress({ options, guest }: ObjcCore, name: string): Promise<number> {
+/** Looks a symbol up as dlsym does. */
+async function symbolAddress(
+  { options, guest }: ObjcCore,
+  name: string,
+  scope: SymbolScope,
+): Promise<number> {
   const dlsym = options.sys?.funcs["_dlsym"];
   if (!dlsym) return 0;
   const text = guest.heap.string(name.slice(1));
   try {
-    return Number(await dlsym((index) => [RTLD_DEFAULT, text][index] ?? 0));
+    return Number(
+      await dlsym((index) => [scope === "app" ? RTLD.Default : RTLD.Next, text][index] ?? 0),
+    );
   } finally {
     guest.heap.free(text);
   }
@@ -68,7 +73,7 @@ export function installCoreFoundation(
     getRunLoop: displays.getRunLoop,
     blocks: () => core.late.dispatch(),
     retainQueue: (queue) => core.late.dispatch().retainQueue(queue),
-    symbol: (name) => symbolAddress(core, name),
+    symbol: (name, scope) => symbolAddress(core, name, scope),
     graphics: (name, words) => core.late.graphics()(name, words),
     equal: identity.equalObjects,
     hash: identity.hashObject,

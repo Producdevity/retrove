@@ -1,4 +1,5 @@
 import type { Eventually } from "../../libc/files/eventually";
+import type { SymbolScope } from "../../libc/dl-imports";
 import type { GlInvoke } from "../../../graphics/host-calls";
 import type { GuestMemory } from "../../../memory/guest-memory";
 import type { LinkedText } from "../../objc/string-objects";
@@ -64,7 +65,7 @@ export interface CoreFoundationHost {
     release(block: number): Promise<void>;
   };
   /** The address dlsym finds for a symbol, or 0; `name` has its leading underscore. */
-  readonly symbol: (name: string) => Promise<number>;
+  readonly symbol: (name: string, scope: SymbolScope) => Promise<number>;
   /** Keeps a dispatch queue alive for the caller of a Copy function. */
   readonly retainQueue: (queue: number) => void;
   readonly heap: CoreFoundationHeap;

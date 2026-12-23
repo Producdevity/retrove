@@ -27,15 +27,26 @@ const dylib = path => padded(0xc, words(24, 2, 0x10000, 0x10000), path);
 
 const uleb = value => (value < 0x80 ? [value] : [value & 0x7f | 0x80, ...uleb(value >> 7)]);
 
+/** The export trie of `symbols`, [name, address] pairs: a root with one leaf for each. */
+function exportTrie(symbols) {
+  if (!symbols.length) return new Uint8Array(0);
+  const leaves = symbols.map(([, address]) => Uint8Array.of(uleb(address - TEXT).length + 1, 0, ...uleb(address - TEXT), 0));
+  // Two bytes hold every offset, so the root has a size before the offsets are known.
+  const wide = value => [value & 0x7f | 0x80, value >> 7];
+  let at = 2 + symbols.reduce((sum, [name]) => sum + name.length + 3, 0);
+  const edges = symbols.map(([name], k) => { const edge = [...encoder.encode(name + '\0'), ...wide(at)]; at += leaves[k].length; return edge; });
+  return concat(Uint8Array.of(0, symbols.length, ...edges.flat()), ...leaves);
+}
+
 /** An MH_EXECUTE image for `program()`: __TEXT, __DATA (import slots, an initializer, variables) and __LINKEDIT.
- * `built` may bring its own `imports` and room for their slots, `constBytes`. */
+ * `built` may bring its own `imports` and room for their slots, `constBytes`, and `exports`. */
 export function macho(built) {
-  const {code, textPages, dataPages, variables, init, imports = IMPORTS, constBytes = CONST_BYTES} = built;
+  const {code, textPages, dataPages, variables, init, imports = IMPORTS, constBytes = CONST_BYTES, exports = []} = built;
   const varsOffset = constBytes + 8;
   const data = TEXT + textPages * PAGE, link = data + dataPages * PAGE;
   const rebase = Uint8Array.of(0x11, 0x22, ...uleb(constBytes), 0x51, 0);
   const bind = concat(Uint8Array.of(0x51, 0x72, 0), ...imports.map(symbol => concat(Uint8Array.of(0x11, 0x40), encoder.encode(symbol + '\0'), Uint8Array.of(0x90))), Uint8Array.of(0));
-  const linkedit = concat(rebase, bind);
+  const trie = exportTrie(exports), linkedit = concat(rebase, bind, trie);
   const textOffset = 0, dataOffset = textPages * PAGE, linkOffset = dataOffset + dataPages * PAGE;
   const commands = [
     segment('__PAGEZERO', 0, TEXT, 0, 0, 0),
@@ -50,7 +61,7 @@ export function macho(built) {
     dylib('/usr/lib/libSystem.B.dylib'),
     words(0x25, 16, 0x70100, 0x70100),
     concat(words(0x80000028, 24), words(CODE_OFFSET, 0, 0, 0)),
-    words(0x80000022, 48, linkOffset, rebase.length, linkOffset + rebase.length, bind.length, 0, 0, 0, 0, 0, 0),
+    words(0x80000022, 48, linkOffset, rebase.length, linkOffset + rebase.length, bind.length, 0, 0, 0, 0, trie.length && linkOffset + rebase.length + bind.length, trie.length),
   ];
   const header = words(0xfeedface, 12, 9, 2, commands.length, commands.reduce((sum, c) => sum + c.length, 0), 0x85);
   const image = new Uint8Array(linkOffset + linkedit.length);

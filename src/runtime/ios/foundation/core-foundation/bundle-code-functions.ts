@@ -2,19 +2,27 @@ import { WORD_BYTES } from "../../abi/scalars";
 import { allocatorDenied } from "./allocator";
 import { bridge } from "./bridge";
 import { ownedErrors } from "./owned-error";
-import { Argument, type CoreFoundationFunction, type CoreFoundationHost } from "./types";
+import {
+  Argument,
+  classPointer,
+  type CoreFoundationFunction,
+  type CoreFoundationHost,
+} from "./types";
 
 type Functions = Record<string, CoreFoundationFunction>;
 const BUNDLE_CLASS = "NSBundle";
 const { First, Second, Third } = Argument;
 
-/** The code of bundles: the app's own is loaded and has its symbols, that of others is not. */
+/** The code of bundles: that of the app and of the system is loaded, that of others is not. */
 export function bundleCodeFunctions(host: CoreFoundationHost): Functions {
   const withError = ownedErrors(host);
   const load = (bundle: number, selector: string, output: number): Promise<number> =>
     withError(output, async (error) => Number(Boolean(await host.send(bundle, selector, [error]))));
-  const symbol = async (bundle: number, name: number): Promise<number> =>
-    name && (await host.send(bundle, "isLoaded")) ? host.symbol(`_${host.text(name)}`) : 0;
+  const symbol = async (bundle: number, name: number): Promise<number> => {
+    if (!name || !(await host.send(bundle, "isLoaded"))) return 0;
+    const main = await host.send(classPointer(host, BUNDLE_CLASS), "mainBundle");
+    return host.symbol(`_${host.text(name)}`, bundle === main ? "app" : "system");
+  };
   const one: CoreFoundationFunction = (a) => symbol(a(First), a(Second));
   const several: CoreFoundationFunction = async (a) => {
     for (const [index, name] of host.items(a(Second)).entries())

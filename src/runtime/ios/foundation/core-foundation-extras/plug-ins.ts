@@ -65,7 +65,7 @@ class PlugIns {
   /** Finds a factory's function by its name in the code of its plug-in, when that is loaded. */
   entry(bundle: number, name: string): () => Promise<number> {
     const { cf } = this.host;
-    return async () => ((await cf.send(bundle, "isLoaded")) ? cf.symbol(`_${name}`) : 0);
+    return async () => ((await cf.send(bundle, "isLoaded")) ? cf.symbol(`_${name}`, "app") : 0);
   }
   onDemand(plugIn: number): boolean {
     return this.#onDemand.get(plugIn) ?? false;

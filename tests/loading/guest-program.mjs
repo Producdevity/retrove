@@ -38,8 +38,8 @@ function emitter(a, data, selectors, slots, base) {
   };
 }
 
-/** Builds the app `emit` writes: it emits the body of `main` through the helpers and returns what emits the functions after it. */
-export function guestProgram({selectors, variables}, emit) {
+/** Builds the app `emit` writes, which exports the functions of `exports`, labels by symbol: it emits the body of `main` through the helpers and returns what emits the functions after it. */
+export function guestProgram({selectors, variables, exports = {}}, emit) {
   const slots = TEXT + TEXT_PAGES * PAGE, base = slots + CONST_BYTES + INITIALIZER_BYTES, layout = layoutData(selectors, variables);
   const a = new Assembler(TEXT + CODE_OFFSET), out = emitter(a, layout, selectors, slots, base);
   out.enter('main');
@@ -54,5 +54,6 @@ export function guestProgram({selectors, variables}, emit) {
   const dataPages = Math.ceil((CONST_BYTES + INITIALIZER_BYTES + layout.bytes) / PAGE);
   const data = new Uint8Array(dataPages * PAGE - CONST_BYTES - INITIALIZER_BYTES);
   for (const [name, text] of layout.texts) data.set(new TextEncoder().encode(text + '\0'), layout.offsets[name]);
-  return {code, textPages: TEXT_PAGES, dataPages, variables: data, init: a.address('init'), imports, constBytes: CONST_BYTES};
+  return {code, textPages: TEXT_PAGES, dataPages, variables: data, init: a.address('init'), imports, constBytes: CONST_BYTES,
+    exports: Object.entries(exports).map(([name, label]) => [name, a.address(label)])};
 }
