@@ -13,6 +13,7 @@ import {
   SAVE_ROOTS,
 } from "./constants";
 import { Errno, FileError, raise } from "./errno";
+import { SavesInUse } from "../../../storage/saves-in-use";
 import { recover, type Eventually } from "./eventually";
 import { parentPath, resolvePath } from "./paths";
 import type {
@@ -105,7 +106,7 @@ export class FileSystem {
     );
   }
   readonly #storageFailed = (error: unknown): never => {
-    if (error instanceof FileError) throw error;
+    if (error instanceof FileError || error instanceof SavesInUse) throw error;
     if (isQuotaError(error)) raise(Errno.NoSpace);
     this.log(`Save storage error: ${errorMessage(error)}`);
     return raise(Errno.Io);

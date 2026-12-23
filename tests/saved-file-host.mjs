@@ -13,6 +13,7 @@ export function saveStorage(options = {}) {
     range: IDBKeyRange,
     locks: options.locks === undefined ? navigator.locks : options.locks,
     cacheBytes: options.cacheBytes,
+    letGoLimitMs: options.letGoLimitMs,
   });
 }
 
@@ -62,6 +63,7 @@ export function savedFileHost(storage, archive) {
   };
   return {
     call, fault, buffer,
+    openFiles: () => files.openFiles(),
     close: () => files.closeFiles(),
     errno: () => new DataView(memory.buffer).getUint32(8, true),
     open: (path, flags) => call("_open", path, flags),

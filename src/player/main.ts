@@ -6,6 +6,7 @@ import "../runtime/ios/uikit/alerts/dialog.css";
 import { openIPA } from "../runtime/ios/package/ipa";
 import { Platform, type ApplicationId } from "../domain/application";
 import { errorMessage } from "../domain/validation";
+import { SavesInUse } from "../runtime/storage/saves-in-use";
 import { browserLibrary } from "../library/browser";
 import { DownloadError } from "../pwa/kept-files";
 import { action, element } from "../ui/dom";
@@ -77,7 +78,7 @@ const fail = (error: unknown): void => {
   document.body.classList.add("failed");
   const crashed = isCrash(error);
   status.textContent = crashed ? `${appName} crashed` : errorMessage(error);
-  retry.hidden = !(error instanceof DownloadError);
+  retry.hidden = !(error instanceof DownloadError || error instanceof SavesInUse);
   if (retry.hidden) detail.textContent = crashed ? `${errorMessage(error)}\n${HINT}` : HINT;
   else detail.textContent = "The app has not started, and its saved data is unchanged.";
 };

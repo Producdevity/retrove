@@ -49,6 +49,22 @@ function installObjc(report: GuestReport, linked: Linked): void {
     );
 }
 
+/** Opens the saves, which may have to wait for another tab; stopping the game ends that wait. */
+async function openFiles(linked: Linked, signal: AbortSignal | undefined): Promise<void> {
+  let stop = (): void => undefined;
+  const stopped = new Promise<void>((resolve) => {
+    stop = resolve;
+  });
+  signal?.addEventListener("abort", stop);
+  try {
+    signal?.throwIfAborted();
+    await Promise.race([linked.system.sys.openFiles(), stopped]);
+    signal?.throwIfAborted();
+  } finally {
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
 /** Runs the initializers and the entry point, then the guest's exit handlers. */
 async function execute(report: GuestReport, linked: Linked): Promise<GuestResult> {
   const { runner, cpu, options } = linked.context,
@@ -121,6 +137,7 @@ export async function runGuest(
   try {
     const executable = await openExecutable(ipa, options, report);
     const linked = await assemble(ipa, options, report, executable, resources);
+    await openFiles(linked, options.signal);
     installObjc(report, linked);
     linked.context.runner.begin(linked.startup);
     const { cpu } = executable;

@@ -1,6 +1,8 @@
 import { IDBDatabase, IDBFactory } from "fake-indexeddb";
 import { afterEach, expect, test } from "vite-plus/test";
 import { Gauge, gauges } from "../src/runtime/diagnostics/gauges.ts";
+import { SaveDatabase } from "../src/runtime/storage/names.ts";
+import { SavesInUse } from "../src/runtime/storage/saves-in-use.ts";
 import { SAVE_CHUNK_BYTES as CHUNK } from "../src/runtime/storage/records.ts";
 import { Flag, countTransactions, pattern, saveStorage, savedFileHost } from "./saved-file-host.mjs";
 
@@ -276,4 +278,53 @@ test("only what a restart repairs may be lost to a power cut", async () => {
   } finally {
     count.stop();
   }
+});
+
+/** Another tab that keeps the cache lock and reacts to nothing, until `end`. */
+async function frozenTab(namespace) {
+  let end, held;
+  await new Promise((ready) => {
+    held = navigator.locks.request(SaveDatabase.CachePrefix + namespace, () => {
+      ready();
+      return new Promise((resolve) => (end = resolve));
+    });
+  });
+  return async () => { end(); await held; };
+}
+/** Whether nothing of a storage is left: only then is this lock free. */
+const leaseFree = (namespace) =>
+  navigator.locks.request(SaveDatabase.LeasePrefix + namespace, { ifAvailable: true }, (lock) => lock !== null);
+
+test("while a frozen tab keeps the saves, calls fail clearly and write nothing, and later they work", async () => {
+  const factory = new IDBFactory(), namespace = crypto.randomUUID();
+  const { guest: before } = await warm(pattern(50), { factory, namespace });
+  await before.close();
+  const end = await frozenTab(namespace);
+  const guest = host({ factory, namespace, letGoLimitMs: 30 });
+  await expect(guest.openFiles()).rejects.toBeInstanceOf(SavesInUse);
+  expect(await leaseFree(namespace)).toBe(true);
+  const count = countTransactions();
+  await expect(guest.open(FILE, New)).rejects.toBeInstanceOf(SavesInUse);
+  await expect(guest.storage.run("readwrite", ({ inodes }) => inodes.keys())).rejects.toBeInstanceOf(SavesInUse);
+  count.stop();
+  // Recovery, which needs every other tab gone from the saves, is all that ran.
+  expect(count.readwrite).toBe(2);
+  await end();
+  await guest.openFiles();
+  const fd = await guest.open(FILE, Flag.Read);
+  expect(await guest.pread(fd, 60, 0)).toEqual(pattern(50));
+  expect(guest.pread(fd, 60, 0)).toEqual(pattern(50));
+});
+
+test("closing ends a wait for a frozen tab at once, and the storage can be opened again", async () => {
+  const factory = new IDBFactory(), namespace = crypto.randomUUID(), end = await frozenTab(namespace);
+  const guest = host({ factory, namespace, letGoLimitMs: 60_000 });
+  const opening = expect(guest.storage.database()).rejects.toThrow("The saves were closed.");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await guest.close();
+  await opening;
+  expect(await leaseFree(namespace)).toBe(true);
+  await end();
+  const fd = await guest.open(FILE, New);
+  expect(await guest.write(fd, [1])).toBe(1);
 });
