@@ -15,7 +15,7 @@ export function guestSqlite(
   nestedSync: SqliteHost["callGuestSync"],
   diagnostic: Diagnostic,
 ): SqliteImports {
-  const { readFile, writeFile } = guestFiles(cpu, heap, sys);
+  const { readFile, writeFile } = guestFiles(sys);
   return sqliteImports({
     read: (pointer) => read32(cpu, pointer),
     write: (pointer, value) => write32(cpu, pointer, value),

@@ -1,8 +1,11 @@
 import { OpenFlag, SqliteCode, type SqliteEngine } from "./engine";
+import { UnreadableFile } from "./guest-files";
 
 const MEMORY = ":memory:";
 const TEXT = new TextDecoder();
 const SQL_PREVIEW = 160;
+/** The part of SQLite's file header with the schema, user and application versions. */
+const Versions = { Start: 40, End: 72 } as const;
 
 /** Guest memory, files and calls the libsqlite3 bridge needs. */
 export interface SqliteHost {
@@ -22,12 +25,19 @@ export interface SqliteHost {
   engine(): Promise<SqliteEngine>;
   warn(message: string, details: Record<string, unknown>): void;
 }
+interface SavedState {
+  readonly commits: number;
+  /** Differs once rows, the schema or a version changed. */
+  readonly content: string;
+}
 export interface Connection {
   readonly handle: number;
   readonly db: number;
   /** The guest file the database persists to; undefined for in-memory databases. */
   readonly path: string | undefined;
-  savedChanges: number;
+  /** What the latest save, under way or done, wrote; undefined when it failed. */
+  saved: SavedState | undefined;
+  saving: Promise<void> | undefined;
   message: number;
 }
 export interface Statement {
@@ -73,17 +83,27 @@ export class SqliteObjects {
   statement(handle: number): Statement | undefined {
     return this.statements.get(handle);
   }
+  /** The bytes of a database file, undefined when there is none and null when it cannot be read. */
+  private async stored(path: string): Promise<Uint8Array | null | undefined> {
+    try {
+      return await this.host.readFile(path);
+    } catch (error) {
+      if (!(error instanceof UnreadableFile)) throw error;
+      this.host.warn("SQLite database is unreadable", { path, message: error.message });
+      return null;
+    }
+  }
   async open(pathPointer: number, flags: number): Promise<{ code: number; handle: number }> {
     const name = pathPointer ? this.host.cString(pathPointer) : new Uint8Array();
     const path = TEXT.decode(name);
     const persistent = path !== "" && path !== MEMORY && !path.startsWith("file::memory:");
-    const stored = persistent ? await this.host.readFile(path) : undefined;
-    const canCreate = (flags & OpenFlag.Create) !== 0;
+    const stored = persistent ? await this.stored(path) : undefined;
+    // SQLite itself fails to open what is not there, with its own message.
+    const fails = stored === null || (persistent && !stored && !(flags & OpenFlag.Create));
     const readOnly = (flags & OpenFlag.ReadWrite) === 0;
-    // A missing file without SQLITE_OPEN_CREATE fails in SQLite itself, with its own message.
     const opened = this.engine.open(
-      persistent && !stored && !canCreate ? name : new TextEncoder().encode(MEMORY),
-      persistent && !stored && !canCreate ? flags : OpenFlag.ReadWrite | OpenFlag.Create,
+      fails ? name : new TextEncoder().encode(MEMORY),
+      fails ? flags & ~OpenFlag.Create : OpenFlag.ReadWrite | OpenFlag.Create,
     );
     let code = opened.code;
     if (code === SqliteCode.Ok && stored) code = this.engine.load(opened.db, stored, readOnly);
@@ -92,18 +112,34 @@ export class SqliteObjects {
       handle,
       db: opened.db,
       path: persistent && code === SqliteCode.Ok && !readOnly ? path : undefined,
-      savedChanges: opened.db ? this.engine.number("sqlite3_total_changes", opened.db) : 0,
+      saved: code === SqliteCode.Ok ? this.state(opened.db, stored ?? new Uint8Array()) : undefined,
+      saving: undefined,
       message: 0,
     });
     return { code, handle };
   }
+  private state(db: number, image: Uint8Array): SavedState {
+    const versions = image.subarray(Versions.Start, Versions.End),
+      rows = this.engine.number("sqlite3_total_changes", db);
+    return { commits: this.engine.version(db), content: `${rows}:${versions.join()}` };
+  }
   /** Writes the database back to its guest file after committed changes. */
   async persist(connection: Connection): Promise<void> {
     if (!connection.path || !this.engine.number("sqlite3_get_autocommit", connection.db)) return;
-    const changes = this.engine.number("sqlite3_total_changes", connection.db);
-    if (changes === connection.savedChanges) return;
-    await this.host.writeFile(connection.path, this.engine.save(connection.db));
-    connection.savedChanges = changes;
+    if (this.engine.version(connection.db) === connection.saved?.commits) return connection.saving;
+    const image = this.engine.save(connection.db),
+      state = this.state(connection.db, image),
+      unchanged = state.content === connection.saved?.content;
+    connection.saved = state;
+    if (unchanged) return connection.saving;
+    const saving = this.host.writeFile(connection.path, image);
+    connection.saving = saving;
+    try {
+      await saving;
+    } catch (error) {
+      if (connection.saving === saving) connection.saved = undefined;
+      throw error;
+    }
   }
   releaseRow(statement: Statement): void {
     for (const pointer of statement.row.splice(0)) this.host.free(pointer);

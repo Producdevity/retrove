@@ -1,68 +1,30 @@
-import type { GuestArguments } from "../ios/objc/host";
-import type { GuestMemory, Heap } from "../memory/guest-memory";
-
-const CHUNK = 65_536;
-const O_RDONLY = 0;
+import { Errno } from "../ios/libc/files/errno";
 
 export interface GuestLibc {
-  readonly funcs: Readonly<Record<string, (a: GuestArguments) => unknown>>;
+  /** A whole file as one commit left it, or an errno. */
+  readonly readFile: (path: string) => Promise<Uint8Array | number>;
   /** Replaces a whole file, or none of it; returns an errno, 0 on success. */
   readonly replaceFile: (path: string, bytes: Uint8Array) => Promise<number>;
 }
 export interface GuestFiles {
+  /** Undefined when there is no such file; throws `UnreadableFile` for anything else. */
   readonly readFile: (path: string) => Promise<Uint8Array | undefined>;
   readonly writeFile: (path: string, bytes: Uint8Array) => Promise<void>;
 }
+export class UnreadableFile extends Error {}
 
 /** Whole-file reads and writes whose paths resolve like the app's own. */
-export function guestFiles(
-  cpu: GuestMemory,
-  heap: Pick<Heap, "alloc" | "free" | "string">,
-  sys: GuestLibc,
-): GuestFiles {
-  const call = async (name: string, ...args: number[]): Promise<number> => {
-    const func = sys.funcs[name];
-    if (!func) throw new Error(`Missing guest libc function ${name}`);
-    const value: unknown = await func((index) => args[index] ?? 0);
-    return Number(value);
+export function guestFiles(sys: GuestLibc): GuestFiles {
+  return {
+    async readFile(path) {
+      const result = await sys.readFile(path);
+      if (typeof result !== "number") return result;
+      if (result === Errno.NoEntry) return undefined;
+      throw new UnreadableFile(`Could not read database ${path} (errno ${result})`);
+    },
+    async writeFile(path, bytes) {
+      const errno = await sys.replaceFile(path, bytes);
+      if (errno) throw new Error(`Could not write database ${path} (errno ${errno})`);
+    },
   };
-  async function withPath<T>(path: string, use: (pointer: number) => Promise<T>): Promise<T> {
-    const pointer = heap.string(path);
-    try {
-      return await use(pointer);
-    } finally {
-      heap.free(pointer);
-    }
-  }
-  async function readFile(path: string): Promise<Uint8Array | undefined> {
-    return withPath(path, async (pointer) => {
-      const fd = (await call("_open", pointer, O_RDONLY)) | 0;
-      if (fd < 0) return undefined;
-      const buffer = heap.alloc(CHUNK),
-        parts: Uint8Array[] = [];
-      try {
-        for (;;) {
-          const count = (await call("_read", fd, buffer, CHUNK)) | 0;
-          if (count < 0) throw new Error(`Could not read SQLite database ${path}`);
-          if (!count) break;
-          parts.push(cpu.read(buffer, count));
-        }
-      } finally {
-        heap.free(buffer);
-        await call("_close", fd);
-      }
-      const bytes = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
-      let offset = 0;
-      for (const part of parts) {
-        bytes.set(part, offset);
-        offset += part.length;
-      }
-      return bytes;
-    });
-  }
-  async function writeFile(path: string, bytes: Uint8Array): Promise<void> {
-    const errno = await sys.replaceFile(path, bytes);
-    if (errno) throw new Error(`Could not write SQLite database ${path} (errno ${errno})`);
-  }
-  return { readFile, writeFile };
 }

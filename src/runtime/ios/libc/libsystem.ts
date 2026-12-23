@@ -50,6 +50,7 @@ export interface SystemImports {
   readonly symbols: SymbolResolver;
   readonly setMetadata: FileImports["setMetadata"];
   readonly protection: FileImports["protection"];
+  readonly readFile: FileImports["readFile"];
   readonly replaceFile: FileImports["replaceFile"];
   readonly device: (descriptor: number) => DescriptorDevice | undefined;
   readonly openFiles: FileImports["openFiles"];
@@ -73,6 +74,7 @@ function fileServices(files: FileImports) {
   return {
     setMetadata: (...args: Parameters<FileImports["setMetadata"]>) => files.setMetadata(...args),
     protection: (path: string) => files.protection(path),
+    readFile: (path: string) => files.readFile(path),
     replaceFile: (path: string, bytes: Uint8Array) => files.replaceFile(path, bytes),
     device: (descriptor: number) => files.descriptors.get(descriptor)?.device,
     openFiles: () => files.openFiles(),

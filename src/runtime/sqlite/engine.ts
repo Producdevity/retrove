@@ -20,6 +20,9 @@ export const TRANSIENT = -1;
 const WORD = 4;
 const POINTER_MASK = 0xffffffff;
 const INT64_BYTES = 8;
+const DATA_VERSION_CONTROL = 35;
+/** Header bytes of a database file that name its journal mode, and their values. */
+const Journal = { Write: 18, Read: 19, Rollback: 1, Log: 2 } as const;
 
 type Value = number | bigint;
 /** The raw SQLite C API in the WebAssembly module, with explicit pointer handling. */
@@ -107,6 +110,9 @@ export class SqliteEngine {
     if (!bytes.length) return SqliteCode.Ok;
     const buffer = this.allocate(bytes.length);
     this.write(buffer, bytes);
+    // A database in memory cannot have a write-ahead log and does not open while it asks for one.
+    if (bytes[Journal.Read] === Journal.Log)
+      this.write(buffer + Journal.Write, Uint8Array.of(Journal.Rollback, Journal.Rollback));
     const main = this.copyString(new TextEncoder().encode("main"));
     try {
       const size = BigInt(bytes.length);
@@ -123,6 +129,14 @@ export class SqliteEngine {
       this.free(main);
     }
   }
+  /** A number that changes with every commit to the main database. */
+  version(db: number): number {
+    return this.withPointer((slot) => {
+      const code = this.number("sqlite3_file_control", db, 0, DATA_VERSION_CONTROL, slot);
+      if (code !== SqliteCode.Ok) throw new Error(`SQLite has no data version (code ${code})`);
+      return this.word(slot);
+    });
+  }
   /** The main database's file image. */
   save(db: number): Uint8Array {
     const main = this.copyString(new TextEncoder().encode("main"));
@@ -131,7 +145,7 @@ export class SqliteEngine {
       const image = this.number("sqlite3_serialize", db, main, size, 0) & POINTER_MASK;
       const heap = this.module.wasm.heap8u();
       const length = Number(new DataView(heap.buffer, heap.byteOffset).getBigInt64(size, true));
-      if (!image && length !== 0) throw new Error("Not enough memory to save the SQLite database");
+      if (!image && length !== 0) throw new Error("SQLite could not copy the database to save it");
       if (!image) return new Uint8Array();
       const bytes = this.read(image, length);
       this.run("sqlite3_free", image);

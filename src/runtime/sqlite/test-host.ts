@@ -1,5 +1,6 @@
 import initialize from "../../../web/vendor/sqlite3-node.mjs";
 import { SqliteEngine } from "./engine";
+import { UnreadableFile } from "./guest-files";
 import { sqliteImports, type SqliteHost } from "./imports";
 import type { SqliteImports } from "./statements";
 
@@ -54,7 +55,7 @@ export function guest(files: Map<string, Uint8Array>) {
   const functions = new Map<number, GuestFunction>();
   const warnings: { message: string; details: Record<string, unknown> }[] = [];
   const freed: number[] = [];
-  const disk = { full: false };
+  const disk = { full: false, unreadable: false, writes: 0 };
   const host: SqliteHost = {
     read: (pointer) => view.getUint32(pointer, true),
     write: (pointer, value) => view.setUint32(pointer, value >>> 0, true),
@@ -63,9 +64,13 @@ export function guest(files: Map<string, Uint8Array>) {
     cString: (pointer) => memory.slice(pointer, memory.indexOf(0, pointer)),
     allocate,
     free: (pointer) => void freed.push(pointer),
-    readFile: async (path) => files.get(path),
+    readFile: async (path) => {
+      if (disk.unreadable) throw new UnreadableFile("The disk does not answer");
+      return files.get(path);
+    },
     writeFile: async (path, bytes) => {
       if (disk.full) throw new Error("The disk is full");
+      disk.writes++;
       files.set(path, bytes);
     },
     callGuestSync: (implementation, args) => functions.get(implementation)?.(args) ?? 0,

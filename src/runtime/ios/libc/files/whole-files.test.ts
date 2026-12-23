@@ -80,6 +80,32 @@ test("a descriptor that was open sees the replacement, and can write a short las
   expect(await call("_write", fd, buffer, 1)).toBe(1);
   expect(await contents(storage)).toEqual(Uint8Array.of(1, 2, 3, 4));
 });
+test("a read gives one replacement or the other, never a mix", async () => {
+  const { files } = saves(),
+    length = SAVE_CHUNK_BYTES * 4;
+  await files.replaceFile(PATH, filled(length, 1));
+  const reads: Promise<Uint8Array | number>[] = [];
+  for (let value = 2; value < 6; value++) {
+    reads.push(files.readFile(PATH));
+    await Promise.all([files.replaceFile(PATH, filled(length, value)), Promise.resolve()]);
+  }
+  for (const read of await Promise.all(reads)) {
+    if (typeof read === "number") throw new Error(`errno ${read}`);
+    expect(read).toEqual(filled(length, read[0] ?? 0));
+  }
+  expect(await files.readFile(PATH)).toEqual(filled(length, 5));
+});
+test("a missing file differs from one that cannot be read", async () => {
+  const { files, storage, call, heap } = saves();
+  expect(await files.readFile(PATH)).toBe(Errno.NoEntry);
+  expect(await files.readFile("/Payload/Test.app/game.db")).toBe(Errno.NoEntry);
+  expect(await files.readFile("/Documents")).toBe(Errno.IsDirectory);
+  await files.replaceFile(PATH, Uint8Array.of(1));
+  await call("_chmod", heap.string(PATH), 0o200);
+  expect(await files.readFile(PATH)).toBe(Errno.Access);
+  storage.run = () => Promise.reject(new Error("The disk does not answer"));
+  expect(await files.readFile(PATH)).toBe(Errno.Io);
+});
 test("what cannot be replaced says why", async () => {
   const { files } = saves(),
     bytes = Uint8Array.of(1);

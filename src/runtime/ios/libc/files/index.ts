@@ -10,7 +10,6 @@ import { SavesInUse } from "../../../storage/saves-in-use";
 import { FileError } from "./errno";
 import { FileSystem } from "./file-system";
 import { setMetadata, storedProtection } from "./namespace";
-import { replaceFile } from "./replace";
 import { funopenImports } from "./funopen";
 import { copyfileImports } from "./copyfile-imports";
 import { directoryExtraImports } from "./directory-extras";
@@ -31,6 +30,7 @@ import { streamIoImports } from "./stream-io-imports";
 import { streamLifecycleImports } from "./stream-imports";
 import { installStandardStreams, writeBytes } from "./streams";
 import { closeDescriptor } from "./transfer";
+import { readFile, replaceFile } from "./whole-files";
 import type { BundleArchive, DescriptorDevice, DiagnosticSink, OpenFile } from "./types";
 
 export type { BundleArchive, DescriptorDevice, DiagnosticSink, OpenFile } from "./types";
@@ -46,6 +46,8 @@ export interface FileServices {
   /** The data protection class recorded for a saved file, if one was. */
   protection(path: string): Promise<string | undefined>;
   writeBytes(fd: number, bytes: Uint8Array): Promise<number>;
+  /** A whole file as one commit left it, or an errno. */
+  readFile(path: string): Promise<Uint8Array | number>;
   /** Replaces a whole file, or none of it; returns an errno, 0 on success. */
   replaceFile(path: string, bytes: Uint8Array): Promise<number>;
   descriptors: DescriptorTable;
@@ -66,6 +68,11 @@ function defaultStorage(ipa: BundleArchive): SaveStorage {
   );
 }
 
+function errnoOf(error: unknown): number {
+  if (error instanceof FileError) return error.errno;
+  throw error;
+}
+
 function services(fs: FileSystem): FileServices {
   return {
     async setMetadata(path, update) {
@@ -74,8 +81,7 @@ function services(fs: FileSystem): FileServices {
         await setMetadata(fs, pointer, update);
         return 0;
       } catch (error) {
-        if (error instanceof FileError) return error.errno;
-        throw error;
+        return errnoOf(error);
       } finally {
         fs.heap.free(pointer);
       }
@@ -90,15 +96,8 @@ function services(fs: FileSystem): FileServices {
       }
     },
     writeBytes: (fd, bytes) => writeBytes(fs, fd, bytes),
-    async replaceFile(path, bytes) {
-      try {
-        await replaceFile(fs, path, bytes);
-        return 0;
-      } catch (error) {
-        if (error instanceof FileError) return error.errno;
-        throw error;
-      }
-    },
+    readFile: (path) => readFile(fs, path).catch(errnoOf),
+    replaceFile: (path, bytes) => replaceFile(fs, path, bytes).then(() => 0, errnoOf),
     descriptors: {
       get: (fd) => fs.fds.get(fd),
       close: (fd) => closeDescriptor(fs, fd),
