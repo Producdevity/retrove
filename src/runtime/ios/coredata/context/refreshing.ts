@@ -55,6 +55,7 @@ export class Refreshing {
   /** Discards every change. */
   async rollback(context: ContextState): Promise<void> {
     const { objects } = this.contexts,
+      { changes } = this.contexts.properties,
       { host } = objects;
     const [inserted, changed] = [
       [...context.inserted],
@@ -64,7 +65,10 @@ export class Refreshing {
     await this.contexts.clearChanges(context);
     if (context.undoManager)
       await host.send(context.undoManager, "removeAllActionsWithTarget:", [context.pointer]);
-    for (const state of inserted) await objects.detach(state);
+    for (const state of inserted) {
+      changes.hold(context.event.deleted, state);
+      await objects.detach(state);
+    }
     for (const state of changed)
       if (state.row || state.fault) await this.refresh(context, state, false);
     for (const state of [...inserted, ...changed]) await host.release(state.pointer);

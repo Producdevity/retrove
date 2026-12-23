@@ -145,6 +145,7 @@ export const ErrorCode = {
   Save: 134030,
   IncompleteSave: 134040,
   SaveConflicts: 134050,
+  SectionOrder: 134060,
   Operation: 134070,
   Open: 134080,
   Timeout: 134090,

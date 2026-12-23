@@ -21,6 +21,7 @@ import { Objects } from "./object/objects";
 import { Properties } from "./object/properties";
 import { Relationships } from "./object/relationships";
 import { Validator } from "./object/validation";
+import { installResultsControllers } from "./results/result-bindings";
 import type { StoreObjects } from "./store/coordinator";
 
 /** Managed objects and the contexts they live in. */
@@ -48,6 +49,8 @@ export function installObjectGraph(
   installContexts(parts);
   installQueues(contexts);
   installInsertion(contexts);
-  installFetching(new Requests(contexts, parts.refreshing));
+  const requests = new Requests(contexts, parts.refreshing);
+  installFetching(requests);
+  installResultsControllers(requests);
   return parts;
 }

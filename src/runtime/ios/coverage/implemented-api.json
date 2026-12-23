@@ -1156,10 +1156,20 @@
       "instance": "affectedStores copy copyWithZone: dealloc entity entityName fetchBatchSize fetchLimit fetchOffset havingPredicate includesPendingChanges includesPropertyValues includesSubentities init initWithEntityName: predicate propertiesToFetch propertiesToGroupBy relationshipKeyPathsForPrefetching requestType resultType returnsDistinctResults returnsObjectsAsFaults setAffectedStores: setEntity: setFetchBatchSize: setFetchLimit: setFetchOffset: setHavingPredicate: setIncludesPendingChanges: setIncludesPropertyValues: setIncludesSubentities: setPredicate: setPropertiesToFetch: setPropertiesToGroupBy: setRelationshipKeyPathsForPrefetching: setResultType: setReturnsDistinctResults: setReturnsObjectsAsFaults: setShouldRefreshRefetchedObjects: setSortDescriptors: shouldRefreshRefetchedObjects sortDescriptors",
       "class": "fetchRequestWithEntityName:"
     },
+    "NSFetchRequestExpression": {
+      "parent": "NSExpression",
+      "instance": "contextExpression expressionType isCountOnlyRequest requestExpression",
+      "class": "_resultOfRequest:inContext:countOnly: expressionForFetch:context:countOnly:"
+    },
     "NSFetchedPropertyDescription": {
       "parent": "NSPropertyDescription",
       "instance": "fetchRequest init setFetchRequest:",
       "class": ""
+    },
+    "NSFetchedResultsController": {
+      "parent": "NSObject",
+      "instance": "cacheName dealloc delegate fetchRequest fetchedObjects indexPathForObject: initWithFetchRequest:managedObjectContext:sectionNameKeyPath:cacheName: managedObjectContext objectAtIndexPath: performFetch: sectionForSectionIndexTitle:atIndex: sectionIndexTitleForSectionName: sectionIndexTitles sectionNameKeyPath sections setDelegate:",
+      "class": "deleteCacheWithName:"
     },
     "NSFileCoordinator": {
       "parent": "NSObject",
@@ -1298,7 +1308,7 @@
     },
     "NSManagedObjectContext": {
       "parent": "NSObject",
-      "instance": "_undoChanges: assignObject:toPersistentStore: concurrencyType dealloc deleteObject: deletedObjects detectConflictsForObject: existingObjectWithID:error: hasChanges init initWithConcurrencyType: insertObject: insertedObjects lock mergeChangesFromContextDidSaveNotification: mergePolicy objectRegisteredForID: objectWithID: obtainPermanentIDsForObjects:error: parentContext performBlock: performBlockAndWait: persistentStoreCoordinator processPendingChanges propagatesDeletesAtEndOfEvent redo refreshObject:mergeChanges: registeredObjects reset retainsRegisteredObjects rollback save: setMergePolicy: setParentContext: setPersistentStoreCoordinator: setPropagatesDeletesAtEndOfEvent: setRetainsRegisteredObjects: setStalenessInterval: setUndoManager: stalenessInterval tryLock undo undoManager unlock updatedObjects userInfo",
+      "instance": "_undoChanges: assignObject:toPersistentStore: concurrencyType countForFetchRequest:error: dealloc deleteObject: deletedObjects detectConflictsForObject: executeFetchRequest:error: existingObjectWithID:error: hasChanges init initWithConcurrencyType: insertObject: insertedObjects lock mergeChangesFromContextDidSaveNotification: mergePolicy objectRegisteredForID: objectWithID: obtainPermanentIDsForObjects:error: parentContext performBlock: performBlockAndWait: persistentStoreCoordinator processPendingChanges propagatesDeletesAtEndOfEvent redo refreshObject:mergeChanges: registeredObjects reset retainsRegisteredObjects rollback save: setMergePolicy: setParentContext: setPersistentStoreCoordinator: setPropagatesDeletesAtEndOfEvent: setRetainsRegisteredObjects: setStalenessInterval: setUndoManager: stalenessInterval tryLock undo undoManager unlock updatedObjects userInfo",
       "class": "new"
     },
     "NSManagedObjectID": {
@@ -1468,7 +1478,7 @@
     },
     "NSPersistentStoreCoordinator": {
       "parent": "NSObject",
-      "instance": "URLForPersistentStore: addPersistentStoreWithType:configuration:URL:options:error: dealloc initWithManagedObjectModel: lock managedObjectIDForURIRepresentation: managedObjectIDFromUTF8String:length: managedObjectModel metadataForPersistentStore: migratePersistentStore:toURL:options:withType:error: persistentStoreForURL: persistentStores removePersistentStore:error: setMetadata:forPersistentStore: setURL:forPersistentStore: tryLock unlock",
+      "instance": "URLForPersistentStore: addPersistentStoreWithType:configuration:URL:options:error: dealloc executeRequest:withContext:error: initWithManagedObjectModel: lock managedObjectIDForURIRepresentation: managedObjectIDFromUTF8String:length: managedObjectModel metadataForPersistentStore: migratePersistentStore:toURL:options:withType:error: persistentStoreForURL: persistentStores removePersistentStore:error: setMetadata:forPersistentStore: setURL:forPersistentStore: tryLock unlock",
       "class": "metadataForPersistentStoreOfType:URL:error: metadataForPersistentStoreOfType:URL:options:error: registeredStoreTypes removeUbiquitousContentAndPersistentStoreAtURL:options:error: setMetadata:forPersistentStoreOfType:URL:error: setMetadata:forPersistentStoreOfType:URL:options:error:"
     },
     "NSPersistentStoreRequest": {
@@ -1550,6 +1560,11 @@
       "parent": "NSObject",
       "instance": "addPort:forMode: addTimer:forMode: cancelPerformSelector:target:argument: cancelPerformSelectorsWithTarget: currentMode getCFRunLoop limitDateForMode: performSelector:target:argument:order:modes: removePort:forMode: run runMode:beforeDate: runUntilDate:",
       "class": "currentRunLoop mainRunLoop"
+    },
+    "NSSaveChangesRequest": {
+      "parent": "NSPersistentStoreRequest",
+      "instance": "affectedStores dealloc deletedObjects initWithInsertedObjects:updatedObjects:deletedObjects:lockedObjects: insertedObjects lockedObjects requestType setAffectedStores: updatedObjects",
+      "class": ""
     },
     "NSScanner": {
       "parent": "NSObject",
@@ -2574,6 +2589,11 @@
     "_GLKFrameTarget": {
       "parent": "NSObject",
       "instance": "_glkFrame:",
+      "class": ""
+    },
+    "_NSDefaultSectionInfo": {
+      "parent": "NSObject",
+      "instance": "dealloc indexTitle name numberOfObjects objects",
       "class": ""
     },
     "_NSFaultingMutableOrderedSet": {
