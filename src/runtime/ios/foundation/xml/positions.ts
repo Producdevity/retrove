@@ -16,33 +16,60 @@ function kindOf(token: string): Kind | "doctype" {
   if (token.startsWith("</")) return "end";
   return token.startsWith("<") ? "start" : "text";
 }
-/** One-based line and column of an offset. */
-export function positionAt(source: string, offset: number): XMLPosition {
-  const before = source.slice(0, offset);
-  const lineStart = before.lastIndexOf("\n") + 1;
-  return { line: before.split("\n").length, column: offset - lineStart + 1 };
-}
-/** Where the parser stands after the events so far: behind the token the last one came from. */
-export function eventPosition(source: string, events: readonly Kind[]): XMLPosition {
-  let offset = 0,
-    closed = false;
-  const tokens = source.matchAll(TOKENS);
-  for (const event of events) {
-    if (event === "namespaceStart" || event === "namespaceEnd") continue;
-    if (event === "end" && closed) {
-      closed = false;
-      continue;
+/** Finds positions in a document, each from the last one, as apps ask at every element. */
+export class XMLPositions {
+  readonly #tokens: Iterator<RegExpMatchArray>;
+  /** The events followed so far, and the end of the token of the last one. */
+  #followed = 0;
+  #offset = 0;
+  #closed = false;
+  /** The line of the offset asked for last. */
+  #known = 0;
+  #line = 1;
+  #lineStart = 0;
+  constructor(private readonly source: string) {
+    this.#tokens = source.matchAll(TOKENS);
+  }
+  /** One-based line and column of an offset. */
+  at(offset: number): XMLPosition {
+    if (offset < this.#known) {
+      this.#line = 1;
+      this.#lineStart = this.#known = 0;
     }
-    for (let next = tokens.next(); !next.done; next = tokens.next()) {
+    const passed = this.source.slice(this.#known, offset);
+    for (let at = passed.indexOf("\n"); at >= 0; at = passed.indexOf("\n", at + 1)) {
+      this.#line++;
+      this.#lineStart = this.#known + at + 1;
+    }
+    this.#known = offset;
+    return { line: this.#line, column: offset - this.#lineStart + 1 };
+  }
+  /**
+   * Where the parser stands after its events so far, which only grow: behind the token the last
+   * one came from.
+   */
+  after(events: readonly Kind[]): XMLPosition {
+    for (; this.#followed < events.length; this.#followed++) {
+      const event = events[this.#followed];
+      if (event) this.#follow(event);
+    }
+    return this.at(this.#offset);
+  }
+  #follow(event: Kind): void {
+    if (event === "namespaceStart" || event === "namespaceEnd") return;
+    if (event === "end" && this.#closed) {
+      this.#closed = false;
+      return;
+    }
+    for (let next = this.#tokens.next(); !next.done; next = this.#tokens.next()) {
       const [token] = next.value;
       const kind = kindOf(token);
       if (kind !== event || token.startsWith("<?xml ")) continue;
-      offset = next.value.index + token.length;
-      closed = kind === "start" && token.endsWith("/>");
-      break;
+      this.#offset = (next.value.index ?? 0) + token.length;
+      this.#closed = kind === "start" && token.endsWith("/>");
+      return;
     }
   }
-  return positionAt(source, offset);
 }
 /** The position a browser names in the text of a parser error. */
 export function failurePosition(message: string): XMLPosition | undefined {

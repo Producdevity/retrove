@@ -1,5 +1,5 @@
 import { decodeXML } from "./decode";
-import { eventPosition, failurePosition, type XMLPosition } from "./positions";
+import { failurePosition, type XMLPosition, XMLPositions } from "./positions";
 import { dispatchXML } from "./dispatch";
 import type { XMLBackend, XMLHost } from "./host";
 import { XMLError, XML_ERROR_DOMAIN, XMLParseFailure, type XMLRecord } from "./types";
@@ -19,7 +19,8 @@ export function newXMLRecord(): XMLRecord {
 export function recordPosition(record: XMLRecord): XMLPosition {
   if (record.failure) return record.failure;
   try {
-    return eventPosition(decodeXML(record.bytes), record.events);
+    record.positions ??= new XMLPositions(decodeXML(record.bytes));
+    return record.positions.after(record.events);
   } catch (error) {
     // Text that cannot be read has no positions.
     if (error instanceof XMLParseFailure) return { line: 1, column: 1 };
