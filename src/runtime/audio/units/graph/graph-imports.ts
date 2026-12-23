@@ -1,6 +1,6 @@
 import { write32 } from "../../../memory/guest-memory";
 import { floatWord } from "../../../ios/libc/float-words";
-import { AudioStatus } from "../audio-state";
+import { afterCallbacks, AudioStatus } from "../audio-state";
 import type { AudioImport, AudioRuntime } from "../audio-state";
 import { interactionCalls } from "./graph-interactions";
 import {
@@ -49,13 +49,19 @@ const removeNotify: GraphCall = (host, graph, args) => {
   return 0;
 };
 
+/** A call that ends the callbacks of the graph, which it waits for on another thread. */
+const ending =
+  (call: GraphCall): GraphCall =>
+  (host, graph, args) =>
+    afterCallbacks(host.runtime, outputUnit(host, graph), args(0), () => call(host, graph, args));
+
 const stateCalls: Record<string, GraphCall> = {
   _AUGraphOpen: openGraph,
-  _AUGraphClose: closeGraph,
+  _AUGraphClose: ending(closeGraph),
   _AUGraphInitialize: initializeGraph,
-  _AUGraphUninitialize: uninitializeGraph,
+  _AUGraphUninitialize: ending(uninitializeGraph),
   _AUGraphStart: startGraph,
-  _AUGraphStop: stopGraph,
+  _AUGraphStop: ending(stopGraph),
   _AUGraphUpdate: update,
   _AUGraphIsOpen: flag((graph) => graph.open),
   _AUGraphIsInitialized: flag((graph) => graph.initialized),
@@ -93,11 +99,13 @@ export function graphImports(runtime: AudioRuntime): Record<string, AudioImport>
         host.graphs.set(id, newGraph());
         write32(runtime.cpu, args(0), id);
       }),
-    _DisposeAUGraph: async (args) => {
+    _DisposeAUGraph: (args) => {
       const graph = host.graphs.get(args(0));
       if (!graph) return AudioStatus.Parameter;
-      host.graphs.delete(args(0));
-      return closeGraph(host, graph);
+      return ending(() => {
+        host.graphs.delete(args(0));
+        return closeGraph(host, graph);
+      })(host, graph, args);
     },
   };
 }

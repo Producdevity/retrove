@@ -1,6 +1,8 @@
 /** The errors of MusicPlayer.h. */
 export const MusicStatus = {
   Parameter: -50,
+  /** memFullErr. */
+  Memory: -108,
   TrackIndex: -10859,
   TrackNotFound: -10858,
   EndOfTrack: -10857,

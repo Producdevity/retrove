@@ -30,6 +30,7 @@ const MAX_START_ARGUMENTS = 4;
 export interface SpawnOptions {
   readonly size?: number;
   readonly detached?: boolean;
+  readonly urgent?: boolean;
   /** Lowest address of a guest-supplied stack of `size` bytes. */
   readonly stackAddress?: number;
   /** Keeps a worker from running it until the thread is suspended. */
@@ -198,6 +199,7 @@ export class ThreadTable {
       sp: stack + size - STACK_TOP_RESERVE,
       stackBytes: size,
       ownsStack,
+      urgent: Boolean(options.urgent),
       tls: new Map(),
       running: false,
       overdue: undefined,
@@ -214,7 +216,8 @@ export class ThreadTable {
     this.#named.set(pointer, thread);
     this.started?.(id, this.current.id);
     const remote = this.cpu.workers;
-    if (remote) {
+    // An urgent thread runs host functions, which a worker would only send back.
+    if (remote && !thread.urgent) {
       const { sp } = thread,
         returnAddress = this.returnAddress;
       const suspended = Boolean(options.suspended);

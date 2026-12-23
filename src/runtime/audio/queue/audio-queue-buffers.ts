@@ -1,6 +1,6 @@
 import type { GuestMemory } from "../../memory/guest-memory";
 import { read32, write32 } from "../../memory/guest-memory";
-import type { GuestArguments } from "../../ios/objc/host";
+import type { GuestArguments, HostWait } from "../../ios/objc/host";
 import type { GuestCall, GuestHeap } from "../guest-host";
 import { DESCRIPTION_BYTES, describedPackets } from "../packet-descriptions";
 import {
@@ -15,7 +15,8 @@ import type { Kept } from "./audio-queue-packets";
 import { nextStartFrames } from "./audio-queue-timing";
 import type { AudioQueue, QueueBuffer, QueueItem } from "./audio-queue-state";
 
-export type QueueImport = (args: GuestArguments) => number | Promise<number>;
+export type QueueResult = number | HostWait;
+export type QueueImport = (args: GuestArguments) => QueueResult | Promise<QueueResult>;
 export interface QueueContext {
   cpu: GuestMemory;
   heap: GuestHeap;
@@ -112,6 +113,7 @@ export function enqueueBuffer(
 ): number {
   const buffer = queue?.buffers.get(pointer);
   if (!queue || !buffer) return QueueStatus.InvalidBuffer;
+  if (queue.halting) return QueueStatus.EnqueueDuringReset;
   if (queue.active.has(pointer)) return QueueStatus.AlreadyEnqueued;
   const length = read32(context.cpu, pointer + Header.Length);
   if (!length) return QueueStatus.EmptyBuffer;

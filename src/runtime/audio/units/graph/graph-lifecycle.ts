@@ -56,7 +56,7 @@ function startOutputNode(host: GraphHost, graph: Graph): number | Promise<number
   const node = outputNode(graph),
     unit = outputUnit(host, graph);
   return node && unit?.work && !unit.started
-    ? changeRunning(host.runtime, node.unit, unit, () => startOutput(unit))
+    ? changeRunning(host.runtime, node.unit, unit, () => startOutput(host.runtime, unit))
     : 0;
 }
 

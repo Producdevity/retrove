@@ -121,6 +121,8 @@ export interface SpawnedThread extends GuestThread {
   readonly stackBytes: number;
   /** False when the guest passed its own stack through pthread_attr_setstack. */
   readonly ownsStack: boolean;
+  /** Whether it goes before the others and keeps its turn for longer, as Core Audio's threads do. */
+  readonly urgent: boolean;
   /** Whether it has its turn, in its own code or in a host call's. */
   running: boolean;
   /** The wait that did not end by its `until`. */

@@ -2,6 +2,7 @@ import { OutputLead } from "../stream-output";
 import { preloadStreamWorklet } from "../worklet-stream";
 import { AudioStatus } from "./audio-state";
 import type { AudioRuntime, OutputUnit } from "./audio-state";
+import { renderWork } from "./audio-render";
 import { defaultStream, parseStream } from "./audio-stream";
 import { UnitProperty, UnitScope } from "./audio-unit-properties";
 import { announceProperty } from "./audio-unit-extras";
@@ -30,6 +31,8 @@ export function newOutputUnit(): OutputUnit {
     peak: 0,
     underruns: 0,
     started: false,
+    thread: undefined,
+    halting: false,
     time: 0,
     frame: 0,
     lead: new OutputLead(),
@@ -65,8 +68,10 @@ export function initializeOutput(runtime: AudioRuntime, unit: OutputUnit): numbe
   return 0;
 }
 
-export function startOutput(unit: OutputUnit): number {
+export function startOutput(runtime: AudioRuntime, unit: OutputUnit): number {
   if (!unit.work) return AudioStatus.Uninitialized;
+  unit.thread ??= runtime.threads.start(renderWork(runtime, unit));
+  if (!unit.thread) return AudioStatus.Allocation;
   if (!unit.started) {
     unit.time = 0;
     unit.frame = 0;

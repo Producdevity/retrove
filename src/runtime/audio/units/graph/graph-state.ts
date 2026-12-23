@@ -1,5 +1,5 @@
 import { AudioStatus } from "../audio-state";
-import type { AudioRuntime, OutputUnit } from "../audio-state";
+import type { AudioResult, AudioRuntime, OutputUnit } from "../audio-state";
 import { RIOC } from "../audio-stream";
 import type { AudioComponent } from "../components";
 import type { GuestArguments } from "../../../ios/objc/host";
@@ -42,7 +42,7 @@ export type GraphCall = (
   host: GraphHost,
   graph: Graph,
   args: GuestArguments,
-) => number | Promise<number>;
+) => AudioResult | Promise<AudioResult>;
 
 export const newGraph = (): Graph => ({
   nodes: new Map(),

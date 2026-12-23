@@ -54,7 +54,7 @@ test("a tap changes what the queue plays, once per buffer", async () => {
   await enqueue(x, id, 1, 16384, 2, -16384);
   await enqueue(x, id, 3, 8192);
   await x.call("AudioQueueStart", id, 0);
-  await x.queues.pump();
+  await x.threads.pump();
   expect(x.context.played.map(({ channels }) => channels.map((data) => [...data]))).toEqual([
     [
       [0.25, 0.25],
@@ -65,7 +65,7 @@ test("a tap changes what the queue plays, once per buffer", async () => {
   expect(times).toEqual([0, 2, 256, 2, 1, 0]);
   await x.call("AudioQueuePause", id);
   await x.call("AudioQueueStart", id, 0);
-  await x.queues.pump();
+  await x.threads.pump();
   expect(times).toHaveLength(6);
   expect(x.context.played).toHaveLength(4);
   expect(await x.call("AudioQueueProcessingTapDispose", handle)).toBe(0);
@@ -90,7 +90,7 @@ test("a siphon sees the audio and cannot change it", async () => {
   );
   await enqueue(x, id, 16384, 8192);
   await x.call("AudioQueueStart", id, 0);
-  await x.queues.pump();
+  await x.threads.pump();
   expect(seen).toEqual([[0.5, 0.25]]);
   expect([...(x.context.played[0]?.channels[0] ?? [])]).toEqual([0.5, 0.25]);
 });
@@ -121,7 +121,7 @@ test("a tap that is disposed of keeps its memory until its callback ends", async
   });
   await enqueue(x, id, 16384);
   await x.call("AudioQueueStart", id, 0);
-  await x.queues.pump();
+  await x.threads.pump();
   expect(x.live.has(memory)).toBe(false);
   expect([...(x.context.played[0]?.channels[0] ?? [])]).toEqual([0.5]);
 });

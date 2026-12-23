@@ -2,7 +2,8 @@ import type { GuestMemory } from "../../memory/guest-memory";
 import type { OutputLead, StreamResampler } from "../stream-output";
 import type { WorkletStream } from "../worklet-stream";
 import type { AudioContextSource, GuestCall, GuestHeap } from "../guest-host";
-import type { GuestArguments } from "../../ios/objc/host";
+import type { GuestArguments, HostRepeat } from "../../ios/objc/host";
+import { onceIdle, type AudioThread, type AudioThreads } from "../audio-threads";
 import { tag } from "../files/audio-file-format";
 import type { SessionObjects } from "./session-model";
 import type { OutputFormat } from "./audio-stream";
@@ -33,7 +34,9 @@ export const SessionStatus = {
   NotActive: tag("!act"),
 } as const;
 
-export type AudioImport = (args: GuestArguments) => number | Promise<number>;
+/** A status, or that the call has to wait before it can go on. */
+export type AudioResult = number | HostRepeat;
+export type AudioImport = (args: GuestArguments) => AudioResult | Promise<AudioResult>;
 
 export interface UnitResampler {
   engine: StreamResampler;
@@ -58,6 +61,10 @@ export interface OutputUnit {
   peak: number;
   underruns: number;
   started: boolean;
+  /** The thread that renders, from the first start until the unit is uninitialized. */
+  thread: AudioThread | undefined;
+  /** Whether a call waits for the callbacks to end, so that there are no new ones. */
+  halting: boolean;
   time: number;
   frame: number;
   lead: OutputLead;
@@ -104,12 +111,10 @@ export interface AudioRuntime {
   rendering: Map<OutputUnit, number>;
   /** The mixers that render. */
   mixing: Set<MixerUnit>;
-  threadId: () => number;
+  readonly threads: AudioThreads;
   context: AudioContext | undefined;
   /** The Core Foundation values the session returns, once the Objective-C runtime exists. */
   objects: SessionObjects | undefined;
-  /** Work of the features that loaded on demand, done before each time the units render. */
-  readonly tasks: Set<() => Promise<void>>;
 }
 
 export function stopSources(unit: OutputUnit): void {
@@ -125,10 +130,23 @@ export function stopSources(unit: OutputUnit): void {
 }
 
 /** Whether the current thread is in the render callback of an output unit. */
-export function inCallback({ rendering, threadId }: AudioRuntime): boolean {
-  if (!rendering.size) return false;
-  const thread = threadId();
-  return [...rendering.values()].includes(thread);
+export function inCallback({ rendering, threads }: AudioRuntime): boolean {
+  return rendering.size > 0 && [...rendering.values()].includes(threads.current());
+}
+/**
+ * Makes a call that ends the callbacks of `unit`, once none runs on another thread. Until then it
+ * waits, for which the import is called again with `first` as its first argument.
+ */
+export function afterCallbacks<T>(
+  { rendering, threads }: AudioRuntime,
+  unit: OutputUnit | undefined,
+  first: number,
+  call: () => T,
+): T | HostRepeat {
+  if (!unit) return call();
+  const busy = () => rendering.has(unit) && rendering.get(unit) !== threads.current();
+  unit.halting = busy();
+  return unit.halting ? onceIdle(() => rendering.has(unit), first) : call();
 }
 const busy = ({ rendering, mixing }: AudioRuntime): boolean => rendering.size + mixing.size > 0;
 
@@ -144,16 +162,18 @@ export function freeUnused(runtime: AudioRuntime): void {
 
 export function release(runtime: AudioRuntime, unit: OutputUnit): void {
   stopSources(unit);
+  unit.thread?.end();
+  unit.thread = undefined;
   if (unit.work !== 0) freeWhenIdle(runtime, unit.work);
   unit.work = 0;
   unit.block = null;
 }
 
-export function withUnit(
+export function withUnit<T>(
   runtime: AudioRuntime,
   args: GuestArguments,
-  action: (unit: OutputUnit) => number,
-): number {
+  action: (unit: OutputUnit) => T,
+): T | number {
   if (inCallback(runtime)) return AudioStatus.Rendering;
   const unit = runtime.units.get(args(0));
   return unit ? action(unit) : AudioStatus.Parameter;

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'vite-plus/test';
 import { audioImports } from '../src/runtime/audio/units/audio.ts';
 import { read32, write32 } from '../src/runtime/memory/guest-memory.ts';
+import { pumpedThreads } from '../src/runtime/audio/testing/pumped-threads.ts';
 
 const RENDER=0x1000, NOTIFY=0x2000, LISTENER=0x3000;
 const IS_RUNNING=2001, STREAM=8, CALLBACK=23;
@@ -25,13 +26,13 @@ function fixture() {
     } else calls.push({pc,flags:read32(cpu,args[1])});
     return 0;
   };
-  const audio=audioImports(cpu,{alloc:()=>4096,free:()=>{}},guest,()=>ac);
+  const threads=pumpedThreads(),audio=audioImports(cpu,{alloc:()=>4096,free:()=>{}},guest,()=>ac,threads);
   const call=(name,...args)=>audio.funcs['_'+name](n=>args[n]??0);
   assert.equal(call('AudioComponentInstanceNew',call('AudioComponentFindNext',0,64),32),0);
   const u=read32(cpu,32);
   write32(cpu,288,RENDER); write32(cpu,292,7);
   assert.equal(call('AudioUnitSetProperty',u,CALLBACK,1,0,288,8),0);
-  return {cpu,call,u,audio,calls};
+  return {cpu,call,u,audio,threads,calls};
 }
 
 test('AudioUnit property listeners see IsRunning change on start and stop',async()=>{
@@ -69,18 +70,18 @@ test('AudioUnitGetPropertyInfo reports sizes and that IsRunning is read-only',()
 });
 
 test('render notifies run before and after each RemoteIO render with the action flags',async()=>{
-  const {call,u,audio,calls}=fixture();
+  const {call,u,audio,threads,calls}=fixture();
   assert.equal(call('AudioUnitAddRenderNotify',u,NOTIFY,0x55),0);
   assert.equal(call('AudioUnitInitialize',u),0);
   assert.equal(call('AudioOutputUnitStart',u),0);
-  await audio.pump();
+  await threads.pump();
   assert.ok(calls.length>=3);
   assert.deepEqual(calls.slice(0,3).map(c=>[c.pc,c.flags]),[[NOTIFY,4],[RENDER,0],[NOTIFY,8]]);
   assert.equal(calls[0].ref,0x55);
   assert.equal(calls[0].frames,calls[2].frames);
   assert.equal(call('AudioUnitRemoveRenderNotify',u,NOTIFY,0x55),0);
   const before=calls.length;
-  await audio.pump();
+  await threads.pump();
   assert.ok(calls.slice(before).every(c=>c.pc===RENDER));
   audio.close();
 });

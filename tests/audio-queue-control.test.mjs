@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {tag} from '../src/runtime/audio/files/audio-file-format.ts';
 import {audioQueues} from '../src/runtime/audio/queue/audio-queue.ts';
 import {read32,write32} from '../src/runtime/memory/guest-memory.ts';
+import { pumpedThreads } from '../src/runtime/audio/testing/pumped-threads.ts';
 
 const SAMPLE_TIME_VALID=1,STOPPED=-66678,BAD_PROPERTY=-66684,BAD_SIZE=-66683,EMPTY=-66686;
 function memory(){
@@ -17,7 +18,7 @@ function fixture(callback){
     createBuffer:(channels,frames)=>({duration:frames/1000,getChannelData:()=>new Float32Array(frames)}),
     createGain:()=>({gain:{value:1},connect(){},disconnect(){}}),
     createBufferSource:()=>{const node={connect(){},disconnect(){},stop(){},start(t){starts.push([node.buffer.duration,t]);}};nodes.push(node);return node;}};
-  const audio=audioQueues(m.cpu,m.heap,async(pc,args)=>{calls.push([pc,...args]);return callback?.(pc,args)??0;},()=>context);
+  const threads=pumpedThreads(),audio=audioQueues(m.cpu,m.heap,async(pc,args)=>{calls.push([pc,...args]);return callback?.(pc,args)??0;},()=>context,threads);
   m.view.setFloat64(100,1000,true);[tag('lpcm'),12,2,1,2,1,16].forEach((v,i)=>m.write(108+4*i,v));
   const f=(name,...args)=>audio.funcs['_AudioQueue'+name](i=>args[i]??0);
   assert.equal(f('NewOutput',100,77,5,0,0,0,20),0);
@@ -26,7 +27,7 @@ function fixture(callback){
     m.write(at+8,2*frames);return at;
   };
   const stamp=at=>({time:m.view.getFloat64(at,true),flags:m.view.getUint32(at+56,true)});
-  return {...m,audio,calls,starts,nodes,context,f,queue,buffer,stamp};
+  return {...m,audio,threads,calls,starts,nodes,context,f,queue,buffer,stamp};
 }
 
 test('AudioQueue enqueue with parameters trims decoded frames and reports where the buffer plays',async()=>{
@@ -39,8 +40,8 @@ test('AudioQueue enqueue with parameters trims decoded frames and reports where 
   const third=x.buffer(10);
   assert.equal(x.f('EnqueueBufferWithParameters',x.queue,third,0,0,5,5,0,0,0,200),EMPTY);
   assert.equal(x.f('EnqueueBufferWithParameters',x.queue,third,0,0,0,0,0,0,0,200),0);
-  assert.equal(x.f('Start',x.queue,0),0);await x.audio.pump();
-  x.context.currentTime=0.1;await x.audio.pump();
+  assert.equal(x.f('Start',x.queue,0),0);await x.threads.pump();
+  x.context.currentTime=0.1;await x.threads.pump();
   assert.deepEqual(x.starts.map(([duration])=>duration),[0.07,0.1,0.01]);
 });
 
@@ -50,7 +51,7 @@ test('AudioQueue pads silence before a buffer whose start time is later than the
   assert.equal(x.f('EnqueueBufferWithParameters',x.queue,first,0,0,0,0,0,0,0,0),0);
   assert.equal(x.f('EnqueueBufferWithParameters',x.queue,second,0,0,0,0,0,0,300,200),0);
   assert.equal(x.stamp(200).time,200);
-  x.f('Start',x.queue,0);await x.audio.pump();
+  x.f('Start',x.queue,0);await x.threads.pump();
   assert.deepEqual(x.starts.map(([duration])=>duration),[0.05,0.2]);
 });
 
@@ -84,12 +85,12 @@ test('AudioQueue timelines are handles the app must create before using and can 
 test('AudioQueue reset flushes the queued buffers and calls back for each of them once',async()=>{
   const x=fixture(),first=x.buffer(100),second=x.buffer(100);
   x.f('EnqueueBuffer',x.queue,first,0,0);x.f('EnqueueBuffer',x.queue,second,0,0);
-  x.f('Start',x.queue,0);await x.audio.pump();
+  x.f('Start',x.queue,0);await x.threads.pump();
   assert.equal(await x.f('Reset',x.queue),0);
   assert.deepEqual(x.calls.map(([pc,user,queue,buffer])=>[pc,user,queue,buffer]),[[77,5,x.queue,first],[77,5,x.queue,second]]);
   write32(x.cpu,24,4);assert.equal(x.f('GetProperty',x.queue,tag('aqrn'),28,24),0);assert.equal(x.read(28),1);
   assert.equal(x.f('EnqueueBuffer',x.queue,first,0,0),0);
-  await x.audio.pump();assert.equal(x.calls.length,2);
+  await x.threads.pump();assert.equal(x.calls.length,2);
   assert.equal(await x.f('Reset',x.queue),0);assert.equal(x.calls.length,3);
   assert.equal(await x.f('Reset',999),-66682);
 });
@@ -131,19 +132,19 @@ test('AudioQueue goes on with the other queues while the callback of one waits',
   let answer;const waiting=new Promise(resolve=>{answer=resolve;}),x=fixture((pc,[user])=>user===5?waiting:0);
   assert.equal(x.f('NewOutput',100,77,6,0,0,0,20),0);const other=x.read(20),buffer=x.buffer(10);
   assert.equal(x.f('AllocateBuffer',other,20,24),0);const second=x.read(24);x.write(second+8,20);
-  x.f('EnqueueBuffer',x.queue,buffer,0,0);x.f('Start',x.queue,0);await x.audio.pump();
-  x.nodes[0].onended();const held=x.audio.pump();
-  x.f('EnqueueBuffer',other,second,0,0);x.f('Start',other,0);await x.audio.pump();
+  x.f('EnqueueBuffer',x.queue,buffer,0,0);x.f('Start',x.queue,0);await x.threads.pump();
+  x.nodes[0].onended();const held=x.threads.pump();
+  x.f('EnqueueBuffer',other,second,0,0);x.f('Start',other,0);await x.threads.pump();
   assert.equal(x.starts.length,2);
-  answer(0);await held;assert.equal(x.audio.pump()instanceof Promise,true);
+  answer(0);await held;assert.equal(x.threads.pump()instanceof Promise,true);
 });
 
 test('AudioQueue does not hand back a buffer that was enqueued again while another callback waited',async()=>{
   let answer;const waiting=new Promise(resolve=>{answer=resolve;}),x=fixture(()=>waiting),first=x.buffer(10),second=x.buffer(10);
   for(const buffer of [first,second])x.f('EnqueueBuffer',x.queue,buffer,0,0);
-  x.f('Start',x.queue,0);await x.audio.pump();
+  x.f('Start',x.queue,0);await x.threads.pump();
   for(const node of x.nodes)node.onended();
-  const held=x.audio.pump();
+  const held=x.threads.pump();
   x.f('Stop',x.queue,1);assert.equal(x.f('EnqueueBuffer',x.queue,second,0,0),0);
   answer(0);await held;
   assert.deepEqual(x.calls.map(call=>call[3]),[first]);

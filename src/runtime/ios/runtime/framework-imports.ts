@@ -98,23 +98,25 @@ function audioFileIO(
   };
 }
 
-/** Audio Services and the audio session, which call the app on its run loops. */
+/** Audio Services, audio queues and the audio session, which call the app on its run loops. */
 function installSounds(
   { cpu, ipa, options, runner, resources }: ImportContext,
-  audio: SystemLayer["audio"],
+  { audio, queues }: SystemLayer,
   objc: ObjcRuntime,
 ) {
+  const loops = { belongs: objc.loopPlace, text: objc.stringText };
   const sounds = systemSounds(
     cpu,
     ipa,
     options.audioContext,
     (url) => objc.fileURLPath(url),
     runner.nested,
-    { belongs: objc.loopPlace, text: objc.stringText },
+    loops,
   );
   resources.sounds = sounds;
   const session = { ready: audio.sessionReady, pump: () => audio.pumpSession(objc) };
   objc.addLoopSource(sounds.source);
+  objc.addLoopSource(queues.loopSource(loops));
   objc.addLoopSource(mainLoopSource(session, objc.loopPlace));
   return sounds;
 }
@@ -161,7 +163,7 @@ export function frameworkLayer(
   });
   objc.attachCoreGraphics(cg);
   system.audio.bindSessionObjects(objc.audioSessionObjects);
-  const sounds = installSounds(context, audio, objc);
+  const sounds = installSounds(context, system, objc);
   const io = audioFileIO(context, sys.funcs, objc);
   const openFiles = new Map<number, AudioFileRecord>(),
     fileAudio = audioFiles(cpu, heap, nested, io, openFiles),

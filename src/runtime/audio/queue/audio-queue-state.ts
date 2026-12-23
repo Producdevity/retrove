@@ -1,4 +1,5 @@
 import type { IMA4Decoder } from "../codecs/ima4";
+import type { AudioThread } from "../audio-threads";
 import type { GuestCall } from "../guest-host";
 import type { PacketStream } from "./audio-queue-packets";
 import type { PcmCodec, QueueFormat } from "./audio-queue-format";
@@ -18,6 +19,7 @@ export const QueueStatus = {
   BadPropertySize: -66683,
   BadPropertyValue: -66675,
   NotOffline: -66626,
+  EnqueueDuringReset: -66632,
 } as const;
 const SCHEDULE_DELAY = 0.003;
 
@@ -70,6 +72,14 @@ export interface AudioQueue {
   cookie: Uint8Array | undefined;
   /** Runs a processing tap on the samples of the item that is next to play. */
   process: ((item: QueueItem) => Promise<void>) | undefined;
+  /** The run loop and modes its callbacks come on, instead of its thread. */
+  loop: { readonly loop: number; readonly modes: ReadonlySet<string> } | undefined;
+  /** The thread that plays it, from its first start on. */
+  thread: AudioThread | undefined;
+  /** The thread that is in one of its callbacks. */
+  calling: number | undefined;
+  /** Whether a call that ends it waits for that callback. */
+  halting: boolean;
 }
 
 export async function recycled(callGuest: GuestCall, queue: AudioQueue, item: QueueItem) {

@@ -1,13 +1,15 @@
 import { expect } from "vite-plus/test";
 import { read32, readString, write32, type GuestMemory } from "../../../memory/guest-memory";
+import type { GuestArguments } from "../../../ios/objc/host";
 import { audioFiles } from "../../files/audio-file";
 import { readDescription, streamDescription, tag } from "../../files/audio-file-format";
 import type { StreamFormat } from "../../files/audio-file-format";
 import { extendedAudioFiles } from "../../files/extended-file";
 import type { AudioFileRecord } from "../../files/types";
+import { pumpedThreads } from "../../testing/pumped-threads";
 import { audioQueues } from "../../queue/audio-queue";
 import { audioImports } from "../../units/audio";
-import type { ToolboxFunction, ToolboxFunctions, ToolboxHost } from "../host";
+import type { ToolboxFunctions, ToolboxHost } from "../host";
 import { audioToolbox } from "../imports";
 import { fakeContext } from "./audio-context";
 import { fakeCoreFoundation } from "./core-foundation";
@@ -53,11 +55,12 @@ export function toolboxGuest(extra: ToolboxFunctions = {}) {
     cf = fakeCoreFoundation(cpu, heap);
   const callGuest = async (entry: number, args: readonly number[]) =>
     Number((await procs.get(entry)?.(...args)) ?? 0);
-  const audio = audioImports(cpu, heap, callGuest, () => context.audio),
-    queues = audioQueues(cpu, heap, callGuest, () => context.audio),
+  const threads = pumpedThreads(),
+    audio = audioImports(cpu, heap, callGuest, () => context.audio, threads),
+    queues = audioQueues(cpu, heap, callGuest, () => context.audio, threads),
     files = new Map<number, AudioFileRecord>(),
     extended = extendedAudioFiles(cpu, disk.io);
-  const functions = new Map<string, ToolboxFunction>();
+  const functions = new Map<string, (args: GuestArguments) => unknown>();
   const invoke = async (name: string, args: readonly number[]) => {
     const found = functions.get(name);
     if (!found) throw new Error(`no function ${name}`);
@@ -90,7 +93,7 @@ export function toolboxGuest(extra: ToolboxFunctions = {}) {
     },
     warn: (message) => void warnings.push(message),
   };
-  for (const table of [
+  const tables: readonly Record<string, (args: GuestArguments) => unknown>[] = [
     audio.funcs,
     queues.funcs,
     audioFiles(cpu, heap, callGuest, disk.io, files),
@@ -98,7 +101,8 @@ export function toolboxGuest(extra: ToolboxFunctions = {}) {
     cf.functions,
     audioToolbox(host),
     extra,
-  ])
+  ];
+  for (const table of tables)
     for (const [name, run] of Object.entries(table)) functions.set(name, run);
 
   const call = async (name: string, ...args: number[]): Promise<number> =>
@@ -113,7 +117,7 @@ export function toolboxGuest(extra: ToolboxFunctions = {}) {
   };
   return {
     unit,
-    ...{ cpu, view, live, procs, context, disk, cf, audio, queues, warnings, host },
+    ...{ cpu, view, live, procs, context, disk, cf, threads, audio, queues, warnings, host },
     ...{ alloc, bytes, words, proc, call },
     text: heap.text,
     raw: (name: string, ...args: number[]) => invoke(`_${name}`, args),

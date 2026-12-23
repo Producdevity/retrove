@@ -1,3 +1,4 @@
+import type { AudioThread, AudioWork } from "../audio-threads";
 import type { ToolboxFunctions } from "../toolbox/host";
 import type { GuestArguments } from "../../ios/objc/host";
 import { f64, u64 } from "../../ios/libc/float-words";
@@ -7,13 +8,26 @@ import { Player } from "./player";
 import { MusicStatus } from "./status";
 
 const CONVERTED = 3;
+/** How often the players look for events that are due. */
+const TICK_MS = 5;
 
+/** Plays the events of all players as their time comes, on a thread that their callbacks run on too. */
+function advancing(players: ReadonlyMap<number, Player>): AudioWork {
+  let next = 0;
+  return {
+    ready: () => performance.now() >= next && [...players.values()].some(({ playing }) => playing),
+    until: () => ([...players.values()].some(({ playing }) => playing) ? next : Infinity),
+    async run() {
+      next = performance.now() + TICK_MS;
+      for (const player of players.values()) await player.advance();
+    },
+  };
+}
 export function playerFunctions(objects: MusicObjects): ToolboxFunctions {
   const { host, players, sequences } = objects,
     onPlayer = on(players);
-  const advance = async () => {
-    for (const player of players.values()) await player.advance();
-  };
+  const work = advancing(players);
+  let thread: AudioThread | undefined;
   const playing = (run: (player: Player, args: GuestArguments) => number) =>
     onPlayer((player, args) =>
       player.playing ? run(player, args) : MusicStatus.InvalidPlayerState,
@@ -21,14 +35,18 @@ export function playerFunctions(objects: MusicObjects): ToolboxFunctions {
   return {
     _NewMusicPlayer: (args) => {
       if (!args(0)) return MusicStatus.Parameter;
+      thread ??= host.runtime.threads.start(work);
+      if (!thread) return MusicStatus.Memory;
       const id = objects.nextId();
-      host.runtime.tasks.add(advance);
       players.set(id, new Player(host));
       return give(host, args(0), u32(id));
     },
     _DisposeMusicPlayer: onPlayer(async (player, args) => {
       players.delete(args(0));
-      if (!players.size) host.runtime.tasks.delete(advance);
+      if (!players.size) {
+        thread?.end();
+        thread = undefined;
+      }
       await player.stop();
       return 0;
     }),

@@ -1,13 +1,15 @@
 import type { GuestMemory } from "../../memory/guest-memory";
 import { write32 } from "../../memory/guest-memory";
+import type { LoopSource } from "../../ios/foundation/loop-sources";
 import type { GuestArguments } from "../../ios/objc/host";
+import type { AudioThreads } from "../audio-threads";
 import { IMA4Decoder } from "../codecs/ima4";
 import { MPEG_FORMATS, openPacketDecoder } from "../codecs/mpeg-decoder";
 import type { PacketDecoder } from "../codecs/mpeg-decoder";
 import type { AudioContextSource, GuestCall, GuestHeap } from "../guest-host";
 import { controlImports } from "./audio-queue-control";
 import { bufferImports } from "./audio-queue-buffers";
-import type { QueueContext, QueueImport } from "./audio-queue-buffers";
+import type { QueueContext, QueueImport, QueueResult } from "./audio-queue-buffers";
 import {
   FORMAT_BYTES,
   IMA4,
@@ -19,20 +21,21 @@ import {
 import { PacketStream } from "./audio-queue-packets";
 import type { QueueFormat } from "./audio-queue-format";
 import { newClock, pauseClock, resetClock, startClock } from "./audio-queue-timing";
-import { notifyRunning, propertyImports } from "./audio-queue-properties";
-import { discard, drained, QueueStatus, recycled, startNode, suspend } from "./audio-queue-state";
+import { propertyImports } from "./audio-queue-properties";
+import { callbackLoop, QueueService, type QueueLoops } from "./audio-queue-service";
+import { discard, drained, QueueStatus, suspend } from "./audio-queue-state";
 import type { AudioQueue } from "./audio-queue-state";
 
 /** kAudioQueueParam_Volume, the only AudioQueue parameter output queues honor here. */
 const VOLUME = 1;
-const SCHEDULE_AHEAD = 0.12;
-const Argument = { Format: 0, Callback: 1, User: 2, Output: 6 } as const;
+const Argument = { Format: 0, Callback: 1, User: 2, Loop: 3, Mode: 4, Output: 6 } as const;
 const Parameter = { Value: 2 } as const;
 const floatBits = new DataView(new ArrayBuffer(Float32Array.BYTES_PER_ELEMENT));
 
 function newOutput(
   context: QueueContext,
   args: GuestArguments,
+  loop: AudioQueue["loop"],
   next: () => number,
 ): number | Promise<number> {
   const { cpu, queues } = context;
@@ -44,7 +47,7 @@ function newOutput(
   const add = (packets: PacketDecoder | null): number => {
     if (!packets && !pcmCodec(format) && !imaFormat(format)) return QueueStatus.Codec;
     const id = next();
-    queues.set(id, newQueue(id, format, packets, args));
+    queues.set(id, { ...newQueue(id, format, packets, args), loop });
     write32(cpu, output, id);
     return 0;
   };
@@ -82,6 +85,10 @@ function newQueue(
     offline: null,
     cookie: undefined,
     process: undefined,
+    loop: undefined,
+    thread: undefined,
+    calling: undefined,
+    halting: false,
   };
 }
 
@@ -110,10 +117,10 @@ function parameterImports(context: QueueContext): Record<string, QueueImport> {
   };
 }
 
-/** Whether a queue that is to be disposed of has no more to play, or only a tail nobody will hear. */
-function done(queue: AudioQueue, audio: AudioContextSource): boolean {
-  const plays = queue.started && !queue.offline && audio()?.state === "running";
-  return drained(queue) || (!queue.active.size && !plays);
+interface Transport {
+  readonly service: QueueService;
+  readonly threads: AudioThreads;
+  readonly dispose: (queue: AudioQueue) => void;
 }
 
 /** Queues what the decoder still holds; the next buffer starts a new stream. */
@@ -124,11 +131,11 @@ function endStream(queue: AudioQueue): void {
 function transportImports(
   context: QueueContext,
   audio: AudioContextSource,
-  dispose: (queue: AudioQueue) => void,
+  { service, threads, dispose }: Transport,
 ): Record<string, QueueImport> {
   const { queues } = context;
   const withQueue =
-    (action: (queue: AudioQueue, args: GuestArguments) => number): QueueImport =>
+    (action: (queue: AudioQueue, args: GuestArguments) => QueueResult): QueueImport =>
     (args) => {
       const queue = queues.get(args(0));
       return queue ? action(queue, args) : QueueStatus.Invalid;
@@ -137,6 +144,8 @@ function transportImports(
     _AudioQueueStart: withQueue((queue) => {
       const current = audio();
       if (!queue.offline && (!current || current.state === "closed")) return QueueStatus.NoDevice;
+      queue.thread ??= threads.start(service.work(queue));
+      if (!queue.thread) return QueueStatus.Memory;
       queue.started = true;
       queue.stopping = false;
       startClock(queue, current?.currentTime ?? 0);
@@ -147,11 +156,11 @@ function transportImports(
         discard(queue);
         queue.started = false;
         resetClock(queue, undefined);
-      } else {
-        endStream(queue);
-        queue.stopping = true;
-        if (drained(queue)) queue.started = false;
+        return service.afterCallbacks(queue, () => 0);
       }
+      endStream(queue);
+      queue.stopping = true;
+      if (drained(queue)) queue.started = false;
       return 0;
     }),
     _AudioQueuePause: withQueue((queue) => {
@@ -165,13 +174,16 @@ function transportImports(
     }),
     _AudioQueueDispose: withQueue((queue, args) => {
       if (!args(1)) endStream(queue);
-      if (!args(1) && !done(queue, audio)) {
+      if (!args(1) && !service.done(queue)) {
         queue.disposing = true;
         queue.stopping = true;
         return 0;
       }
-      dispose(queue);
-      return 0;
+      discard(queue);
+      return service.afterCallbacks(queue, () => {
+        dispose(queue);
+        return 0;
+      });
     }),
   };
 }
@@ -187,14 +199,16 @@ export function audioQueues(
   heap: GuestHeap,
   callGuest: GuestCall,
   audio: AudioContextSource,
+  threads: AudioThreads,
 ) {
   const queues = new Map<number, AudioQueue>(),
     context: QueueContext = { cpu, heap, callGuest, queues },
-    /** Each queue has a thread of its own on a device, so one that waits does not hold up the others. */
-    serviced = new Set<AudioQueue>();
-  let serial = 0;
+    service = new QueueService({ queues, callGuest, audio, threads, dispose });
+  let serial = 0,
+    modeText: ((pointer: number) => string) | undefined;
   function dispose(queue: AudioQueue): void {
     queues.delete(queue.id);
+    queue.thread?.end();
     discard(queue);
     queue.packets?.close();
     queue.output?.disconnect();
@@ -202,60 +216,25 @@ export function audioQueues(
     queue.buffers.clear();
   }
   const funcs: Record<string, QueueImport> = {
-    _AudioQueueNewOutput: (args) => newOutput(context, args, () => ++serial),
+    _AudioQueueNewOutput: (args) => {
+      const mode = args(Argument.Mode),
+        loop = callbackLoop(args(Argument.Loop), mode ? modeText?.(mode) : undefined);
+      return newOutput(context, args, loop, () => ++serial);
+    },
     ...bufferImports(context),
     ...controlImports(context, audio),
     ...parameterImports(context),
     ...propertyImports(context),
-    ...transportImports(context, audio, dispose),
+    ...transportImports(context, audio, { service, threads, dispose }),
   };
-  async function service(queue: AudioQueue): Promise<void> {
-    // Another thread may stop the queue during a callback and enqueue the other buffers again.
-    for (let item = queue.ended.shift(); item; item = queue.ended.shift())
-      await recycled(callGuest, queue, item);
-    if (!queues.has(queue.id)) return;
-    if (queue.disposing && done(queue, audio)) return dispose(queue);
-    if (queue.stopping && drained(queue) && queue.started) {
-      queue.started = false;
-      resetClock(queue, undefined);
-    }
-    await notifyRunning(callGuest, queue);
-    if (!queue.started || queue.offline) return;
-    const current = audio();
-    if (!current || current.state !== "running") return;
-    for (
-      let item = queue.items[0];
-      item && queue.time < current.currentTime + SCHEDULE_AHEAD;
-      item = queue.items[0]
-    ) {
-      if (queue.process) {
-        await queue.process(item);
-        if (!queue.started) return;
-        if (queue.items[0] !== item) continue;
-      }
-      queue.items.shift();
-      startNode(queue, item, current);
-    }
-  }
-  function pump(): Promise<void> | undefined {
-    for (const queue of queues.values()) if (!serviced.has(queue)) return serviceAll();
-    return undefined;
-  }
-  async function serviceAll(): Promise<void> {
-    for (const queue of queues.values()) {
-      if (serviced.has(queue)) continue;
-      serviced.add(queue);
-      try {
-        await service(queue);
-      } finally {
-        serviced.delete(queue);
-      }
-    }
-  }
   return {
     funcs,
     registry: { open: queues, audio } satisfies QueueRegistry,
-    pump,
+    /** The callbacks of the queues that come on a run loop; `text` reads the name of its mode. */
+    loopSource({ belongs, text }: QueueLoops): LoopSource {
+      modeText = text;
+      return service.loopSource(belongs);
+    },
     close(): void {
       for (const queue of queues.values()) dispose(queue);
     },

@@ -19,7 +19,7 @@ async function playing(extra: ToolboxFunctions = {}) {
   await x.call("MusicSequenceSetUserCallback", x.sequence, proc, 7);
   const pass = async (milliseconds: number) => {
     vi.advanceTimersByTime(milliseconds);
-    await x.audio.pump();
+    await x.threads.pump();
   };
   const times = () => heard.splice(0).map(([, , time]) => time);
   const run = (name: string, ...args: number[]) => x.call(`MusicPlayer${name}`, player, ...args);
@@ -159,5 +159,5 @@ test("a player needs a sequence and loses it when that is disposed of", async ()
   expect(await x.run("GetSequence", at)).toBe(-10854);
   expect(await x.run("Start")).toBe(-10854);
   expect(await x.call("DisposeMusicPlayer", x.player)).toBe(0);
-  expect(x.host.runtime.tasks.size).toBe(0);
+  expect(x.threads.size).toBe(0);
 });

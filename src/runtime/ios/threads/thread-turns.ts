@@ -4,6 +4,8 @@ import type { SpawnedThread } from "./thread-types";
 
 /** How long a turn lasts at most in guest code that a host call runs. */
 const TURN_MS = 8;
+/** The same for an urgent thread, which others cannot interrupt before. */
+const URGENT_TURN_MS = 50;
 interface Turn {
   readonly end: () => void;
   readonly fail: (error: unknown) => void;
@@ -44,9 +46,10 @@ export class ThreadTurns {
    * `spent` its instructions, as that ends the turns the scheduler gives.
    */
   ends(thread: SpawnedThread, spent: boolean): number | undefined {
-    if (spent && this.scheduling === Scheduling.Slices) return 0;
+    const { urgent } = thread;
+    if (spent && !urgent && this.scheduling === Scheduling.Slices) return 0;
     const turn = this.#turns.get(thread);
-    return turn && (turn.ends ??= performance.now() + TURN_MS);
+    return turn && (turn.ends ??= performance.now() + (urgent ? URGENT_TURN_MS : TURN_MS));
   }
   /** Gives the thread a turn, which lasts until `work` is done or has to wait. */
   start(thread: SpawnedThread, work: () => Promise<void>): Promise<void> {

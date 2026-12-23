@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'vite-plus/test';
 import { audioImports } from '../src/runtime/audio/units/audio.ts';
 import { read32, write32 } from '../src/runtime/memory/guest-memory.ts';
+import { pumpedThreads } from '../src/runtime/audio/testing/pumped-threads.ts';
 
 const RIO={type:'auou',subtype:'rioc'}, MULTI={type:'aumx',subtype:'mcmx'}, SPATIAL={type:'aumx',subtype:'3dem'};
 const Property={Connection:1,Rate:2,Stream:8,Buses:11,Frames:14,LastError:22,Callback:23,Levels:3006,Metering:3007,Flags:3003,Distance:3010,Curve:3013};
@@ -20,7 +21,7 @@ function guest() {
   const ac={state:'running',currentTime:1,sampleRate:44100,destination:{},
     createBuffer:(channels,frames)=>{const out=Array.from({length:channels},()=>new Float32Array(frames)); return {copyToChannel:(d,c)=>out[c].set(d),out};},
     createBufferSource:()=>({connect(){},disconnect(){},stop(){},start(){played.push(this.buffer.out);}})};
-  const audio=audioImports(cpu,heap,async(pc,args)=>procs.get(pc)?.(...args)??0,()=>ac);
+  const threads=pumpedThreads(),audio=audioImports(cpu,heap,async(pc,args)=>procs.get(pc)?.(...args)??0,()=>ac,threads);
   const call=(name,...args)=>audio.funcs['_'+name](n=>(args[n]??0)>>>0);
   const proc=fn=>{const at=0x4000+procs.size*4; procs.set(at,fn); return at;};
   const word=(...words)=>{const at=next; next+=(words.length*4+31)&~15; words.forEach((w,i)=>view.setUint32(at+i*4,w>>>0,true)); return at;};
@@ -45,7 +46,7 @@ function guest() {
       for(let i=0;i<frames;i++) for(let c=0;c<channels;c++) write(data+(i*channels+c)*width,b+c,i);
     }
   };
-  return {mem,view,cpu,live,ac,audio,played,call,proc,word,f32,out,describe,set,get,param,getParam,stream,fill};
+  return {mem,view,cpu,live,ac,audio,threads,played,call,proc,word,f32,out,describe,set,get,param,getParam,stream,fill};
 }
 
 /** Mixer -> RemoteIO, opened, with one constant float callback for each level. */
@@ -76,7 +77,7 @@ async function start(g,graph) {
 /** Runs the output until a new slice plays and returns its channels. */
 async function slice(g) {
   g.ac.currentTime+=0.1; g.played.length=0;
-  await g.audio.pump();
+  await g.threads.pump();
   assert.ok(g.played.length,'nothing was played');
   return g.played.at(-1);
 }
@@ -112,7 +113,7 @@ test('a volume change ramps across one slice instead of clicking',async()=>{
   const g=guest(), {graph,unit}=await mixerGraph(g,[1]);
   await start(g,graph); await slice(g);
   assert.equal(g.param(unit,0,Scope.Input,0,0),0);
-  g.ac.currentTime+=0.1; g.played.length=0; await g.audio.pump();
+  g.ac.currentTime+=0.1; g.played.length=0; await g.threads.pump();
   const [left]=g.played[0];
   near(left[0],1,0.01); near(left[left.length/2],0.5,0.01); near(left.at(-1),0,0.01);
   for(let i=1;i<left.length;i++) assert.ok(Math.abs(left[i]-left[i-1])<0.01);
@@ -164,7 +165,7 @@ test('a bus with another sample rate is resampled without gaps between slices',a
     phase+=frames; return 0;
   });
   assert.equal(await g.call('AUGraphSetNodeInputCallback',graph,mixer,0,g.word(render,0)),0);
-  await start(g,graph); await g.audio.pump(); g.ac.currentTime+=0.1; await g.audio.pump();
+  await start(g,graph); await g.threads.pump(); g.ac.currentTime+=0.1; await g.threads.pump();
   const signal=g.played.flatMap(([left])=>[...left]);
   signal.forEach((value,i)=>near(value,Math.sin(i*2*Math.PI*441/44100),0.003));
   near(phase,signal.length/2,3);
@@ -198,7 +199,7 @@ test('the 3D mixer pans by azimuth, attenuates by distance and applies gain in d
 test('the 3D mixer playback rate changes how fast a bus is read',async()=>{
   const g=guest(), {graph,unit,calls}=await mixerGraph(g,[0.5],{component:SPATIAL,format:g.stream(44100,1)});
   assert.equal(g.param(unit,4,Scope.Input,0,2),0);
-  await start(g,graph); await g.audio.pump();
+  await start(g,graph); await g.threads.pump();
   const pulled=calls[0].reduce((n,c)=>n+c.frames,0), played=g.played.reduce((n,c)=>n+c[0].length,0);
   near(pulled,played*2,2);
   assert.ok(calls[0].every(c=>c.frames<=1156),'slices stay within MaximumFramesPerSlice');
@@ -281,7 +282,7 @@ test('graph state follows open, initialize, start, stop and close, and frees its
   assert.ok(g.view.getFloat32((()=>{const at=g.word(0); g.call('AUGraphGetMaxCPULoad',graph,at); return at;})(),true)>0);
   assert.equal(await g.call('AUGraphStop',graph),0);
   assert.deepEqual(await state(),[1,1,0]);
-  const count=rendered.length; g.ac.currentTime+=1; await g.audio.pump(); assert.equal(rendered.length,count);
+  const count=rendered.length; g.ac.currentTime+=1; await g.threads.pump(); assert.equal(rendered.length,count);
   assert.equal(await g.call('AUGraphUninitialize',graph),0);
   assert.equal(await g.call('AUGraphClose',graph),0);
   assert.deepEqual(await state(),[0,0,0]);
@@ -323,7 +324,7 @@ test('a guest callback may stop and dispose its own graph',async()=>{
   const render=g.proc(async()=>{closed??=await g.call('DisposeAUGraph',made.graph); return 0;});
   assert.equal(await g.call('AUGraphSetNodeInputCallback',made.graph,made.mixer,0,g.word(render,0)),0);
   await start(g,made.graph);
-  g.ac.currentTime+=0.1; await g.audio.pump();
+  g.ac.currentTime+=0.1; await g.threads.pump();
   assert.equal(closed,0); assert.equal(g.played.length,0); assert.equal(g.live.size,0);
   g.audio.close();
 });
