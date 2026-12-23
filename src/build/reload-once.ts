@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import type { Plugin } from "vite-plus";
 
 const CHARSET = '<meta charset="utf-8" />';
@@ -47,11 +48,18 @@ export function reloadOnce(): void {
   document.addEventListener("load", (event) => isPageScript(event) && forget(), true);
 }
 
-/** Puts `reloadOnce` before the scripts of every page. */
+/** Puts `reloadOnce` before the scripts of every page of the build; a server has others too. */
 export function reloadsOnce(): Plugin {
+  let pages: ReadonlySet<string> = new Set();
   return {
     name: "retrove-reload-once",
-    transformIndexHtml(html) {
+    configResolved({ root, build }) {
+      const input = build.rolldownOptions.input ?? "index.html",
+        entries = typeof input === "string" ? [input] : Object.values(input);
+      pages = new Set(entries.map((entry) => resolve(root, entry)));
+    },
+    transformIndexHtml(html, { filename }) {
+      if (!pages.has(resolve(filename))) return html;
       if (!html.includes(CHARSET)) throw new Error("A page does not start with its charset.");
       return html.replace(
         CHARSET,

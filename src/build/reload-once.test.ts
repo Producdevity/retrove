@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
+import { createServer } from "vite-plus";
 import { afterEach, expect, test, vi } from "vite-plus/test";
-import { reloadOnce } from "./reload-once";
+import { reloadOnce, reloadsOnce } from "./reload-once";
 
 class FakeScript extends EventTarget {
   constructor(readonly type = "module") {
@@ -73,4 +74,28 @@ test("nothing loads again without a place to remember it, or for other files", (
 
 test("the library does not say that it is empty before it has read what is stored", async () => {
   expect(await readFile("index.html", "utf8")).toMatch(/<div id="empty" class="empty" hidden>/u);
+});
+
+test("a server puts the script in the pages of the build and leaves others alone", async () => {
+  const server = await createServer({
+    configFile: false,
+    logLevel: "silent",
+    plugins: [reloadsOnce()],
+    build: { rolldownOptions: { input: { player: "player.html" } } },
+    server: { middlewareMode: true, ws: false },
+  });
+  try {
+    const page = (charset: string) =>
+      `<!doctype html><head><meta charset="utf-8"${charset}></head>`;
+    expect(await server.transformIndexHtml("/player.html", page(" /"))).toContain(
+      "retrove.reloaded",
+    );
+    await expect(server.transformIndexHtml("/player.html", page(""))).rejects.toThrow("charset");
+    for (const charset of ["", " /"])
+      expect(
+        await server.transformIndexHtml("/tests/bench/physics.html", page(charset)),
+      ).not.toContain("retrove.reloaded");
+  } finally {
+    await server.close();
+  }
 });
