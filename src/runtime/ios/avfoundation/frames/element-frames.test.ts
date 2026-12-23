@@ -18,6 +18,7 @@ const open = (video: FakeVideo) =>
   elementFrames(() => video.node(), "blob:movie", {
     order: new FrameOrder(samples),
     seconds: (ticks) => ticks / 10,
+    timely: (work) => work(),
   });
 
 test("pictures come in the order they are shown, each from its middle", async () => {

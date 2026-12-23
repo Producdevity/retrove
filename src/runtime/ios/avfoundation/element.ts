@@ -24,6 +24,7 @@ export interface VideoSurface extends MovieElement {
   playbackRate: number;
   readonly style: PictureElement["style"] & { objectFit: string; display: string };
   canPlayType(type: string): string;
+  load(): void;
 }
 
 export interface VideoNode {

@@ -2,6 +2,7 @@ import { mutedUntilTap } from "../media/autoplay-gate";
 import type { MoviePicture } from "../media/movie-picture";
 import { ShownPicture } from "../media/shown-picture";
 import { MediaReadyState } from "../media/movie-loading";
+import { openMedia } from "../media/open-media";
 import { MoviePlayback } from "../media/movie-playback";
 import { AvError, ItemStatus } from "./constants";
 import { MediaFailure } from "./element";
@@ -277,7 +278,7 @@ export class ItemMedia {
     if (this.#closed) return;
     this.#opened = true;
     this.#picture = new ShownPicture(this.surface, picture);
-    this.surface.src = href;
+    openMedia(this.surface, href);
     if (this.#start > 0) this.surface.currentTime = this.#start;
     if (this.#wantsPlay) this.#playback.play();
   };

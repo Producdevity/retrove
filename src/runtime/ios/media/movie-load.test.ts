@@ -31,7 +31,6 @@ async function player(file: number, shown: number, { tapped = false, missing = f
   const video = Object.assign(new FakeVideo({ width: shown, height: 720, seconds: 5 }), {
     dataset: {},
     remove: () => undefined,
-    load: () => undefined,
   });
   const page = new EventTarget();
   let created = 0;

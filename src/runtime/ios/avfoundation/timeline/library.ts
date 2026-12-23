@@ -105,6 +105,7 @@ export class MediaLibrary {
           unturned(
             elementFrames(() => this.host.createSilentVideo(), await source.href(), {
               order: new FrameOrder(track.samples),
+              timely: (work) => source.timely(work),
               seconds: (at) => {
                 const time = ticks(at, track.timescale);
                 const part =

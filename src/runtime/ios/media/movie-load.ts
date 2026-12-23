@@ -2,6 +2,7 @@ import { MOVIE_OFFSCREEN_EVENT, MOVIE_ONSCREEN_EVENT, MoviePlayback } from "./mo
 import { mutedUntilTap } from "./autoplay-gate";
 import { autoplay, playElement, showFullscreen } from "./movie-presentation";
 import { readPicture } from "./movie-picture";
+import { openMedia } from "./open-media";
 import { preparedVideos } from "./prepared-videos";
 import { ShownPicture } from "./shown-picture";
 import { bundlePath, readVideoBlob } from "./video-source";
@@ -115,7 +116,7 @@ async function openAsset(
     player.picture = new ShownPicture(video, picture);
     player.blobURL = local ? src : null;
     if (!local) watchMetadata(video, () => tellMetadata(context, self, video));
-    video.src = src;
+    openMedia(video, src);
     if (player.initialTime > 0) video.currentTime = player.initialTime;
     mediaHost?.append(video);
     diagnostic("info", "movie", "Opened movie", { path, local });

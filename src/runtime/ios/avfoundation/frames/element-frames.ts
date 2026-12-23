@@ -1,4 +1,6 @@
+import { openMedia } from "../../media/open-media";
 import { AvError } from "../constants";
+import type { MediaSource } from "../asset-source";
 import type { VideoNode, VideoSurface } from "../element";
 import { MediaFailure } from "../element";
 import { MEDIA_EVENT_MS, mediaEvent } from "../media-event";
@@ -45,7 +47,7 @@ class SteppedVideo {
     this.#opened = this.#event("loadeddata");
     // The first use reports the failure.
     this.#opened.catch(() => undefined);
-    surface.src = href;
+    openMedia(surface, href);
   }
   async show(seconds: number) {
     await this.#opened;
@@ -84,6 +86,8 @@ export interface SteppedTrack {
   readonly order: FrameOrder;
   /** Where in the movie the element shows a time of the media, in seconds. */
   readonly seconds: (ticks: number) => number;
+  /** Gets a picture, unless the file is known to give none in time. */
+  readonly timely: MediaSource["timely"];
 }
 
 /**
@@ -93,18 +97,20 @@ export interface SteppedTrack {
 export function elementFrames(
   createVideo: () => VideoNode,
   href: string,
-  { order, seconds }: SteppedTrack,
+  { order, seconds, timely }: SteppedTrack,
 ): FrameSource {
   const open = (ticks: number): FrameCursor => {
     let position = order.at(ticks),
       video: SteppedVideo | undefined = new SteppedVideo(createVideo(), href);
     return {
       async next(): Promise<Frame | undefined> {
-        if (!video || position >= order.count) return undefined;
+        const shown = video;
+        if (!shown || position >= order.count) return undefined;
         const at = position++,
           start = order.ticks(at),
-          duration = order.duration(at);
-        const picture = await video.show(Math.max(0, seconds(start + duration * HALF)));
+          duration = order.duration(at),
+          middle = Math.max(0, seconds(start + duration * HALF));
+        const picture = await timely(() => shown.show(middle));
         return { ticks: start, duration, picture };
       },
       close() {

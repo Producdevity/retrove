@@ -7,6 +7,8 @@ import { MediaFailure } from "./element";
 import { MEDIA_EVENT_MS, mediaEvent, MediaLate } from "./media-event";
 import { withCode } from "../objc/optional-code";
 import type { VideoNode } from "./element";
+import { LateFiles } from "./late-files";
+import { openMedia } from "../media/open-media";
 import { IDENTITY_TRANSFORM, probeTracks, UNDETERMINED_LANGUAGE } from "./track-probe";
 import type { TrackInfo } from "./track-probe";
 
@@ -50,6 +52,8 @@ export interface MediaSource {
   file(): Promise<Blob | undefined>;
   /** Whether the media is on the device, where it can be read and not only played. */
   isLocal(): Promise<boolean>;
+  /** Waits for the browser's player to do something with the file; fails at once if it was late before. */
+  timely<Result>(work: () => Promise<Result>): Promise<Result>;
   close(): void;
 }
 
@@ -118,6 +122,14 @@ export class AssetSource implements MediaSource {
     return (await this.#where()).kind !== "remote";
   }
 
+  async timely<Result>(work: () => Promise<Result>): Promise<Result> {
+    const location = await this.#where();
+    if (location.kind === "remote") return work();
+    // A file that the app writes anew gets another chance.
+    const size = (await this.file())?.size ?? 0;
+    return new LateFiles(this.host).timely(`${location.kind} ${location.path} ${size}`, work);
+  }
+
   file(): Promise<Blob | undefined> {
     this.#blob ??= this.#where().then(async (location) => {
       if (location.kind === "remote") return undefined;
@@ -142,7 +154,7 @@ export class AssetSource implements MediaSource {
 
   async #probe(): Promise<AssetInfo> {
     try {
-      return await this.#played();
+      return await this.timely(() => this.#played());
     } catch (error) {
       const blob = await this.file().catch(() => undefined);
       if (!blob) throw error;
@@ -168,7 +180,7 @@ export class AssetSource implements MediaSource {
             end(new MediaFailure(AvError.FileFormatNotRecognized, "Media is not playable"));
           surface.addEventListener("error", refused, { once: true });
         });
-      surface.src = href;
+      openMedia(surface, href);
       await loaded;
       const blob = await this.file();
       const container = blob ? await probeTracks(blob).catch(() => []) : [];

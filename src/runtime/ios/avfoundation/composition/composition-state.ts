@@ -73,6 +73,7 @@ export class CompositionSource implements MediaSource {
   picture = async () => undefined;
   file = async () => undefined;
   isLocal = async () => true;
+  timely = <Result>(work: () => Promise<Result>): Promise<Result> => work();
   close(): void {
     for (const url of this.#urls.splice(0)) URL.revokeObjectURL(url);
   }
