@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vite-plus/test";
+import { afterEach, expect, test, vi } from "vite-plus/test";
 import { ExecutionBudget } from "../execution-budget";
 import { PROFILE_VERSION } from "../translation/translation-profile";
 import { OwnCpu, type OwnCpuOptions } from "./own-cpu";
@@ -16,6 +16,16 @@ import {
 } from "./test-host";
 
 const Return = 0x10_0000;
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+/** Past the code budget, flushes instead of reclaiming, as `retrove.codeReclaim=off` does. */
+function flushing(): void {
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => (key === "retrove.codeReclaim" ? "off" : null),
+  });
+}
 
 function machine(halves: readonly number[], options?: OwnCpuOptions): OwnCpu {
   const words = thumbWords(halves),
@@ -139,14 +149,20 @@ test("a window that keeps leaving where another one goes on translates again onc
   }
 });
 
-test("recovering a window over the code budget drops the older code first", () => {
+test.each([
+  ["flushing", true],
+  ["reclaiming", false],
+])("recovering a window over the code budget drops the older code first, %s", (_, flush) => {
+  if (flush) flushing();
   const cpu = machine(manyWindows(1, Lost), { codeBudget: 1 }),
     windows = countWindows(cpu);
   try {
     expect(enter(cpu, 0, 1)).toBe(7);
     expect(enter(cpu, 0, 0)).toBe(Lost - 1);
     expect(windows.total()).toBeGreaterThan(1);
-    expect(cpu.translation.flushes).toBe(windows.total() - 1);
+    const { flushes, reclaimedModules } = cpu.translation;
+    expect(flush ? flushes : reclaimedModules).toBe(windows.total() - 1);
+    expect(flush ? reclaimedModules : flushes).toBe(0);
   } finally {
     cpu.close();
   }
@@ -175,7 +191,11 @@ test("an instruction that overlaps others known to run does not stop the code", 
   }
 });
 
-test("a flush drops all of a window that translated again up to code of its own", () => {
+test.each([
+  ["a flush drops", true],
+  ["reclaiming drops", false],
+])("%s all of a window that translated again up to code of its own", (_, flush) => {
+  if (flush) flushing();
   const { halves, calls } = shortenedWindow();
   /** Runs `calls` and returns the bytes translated by the time the window is shortened. */
   const run = (codeBudget?: number) => {
@@ -189,14 +209,18 @@ test("a flush drops all of a window that translated again up to code of its own"
         expect(cpu.getReg(1)).toBe(r1);
         return cpu.translation.wasmBytes;
       });
-      return { bytes: translated[2] ?? 0, flushes: cpu.translation.flushes };
+      const { flushes, reclaimedModules } = cpu.translation;
+      return {
+        bytes: translated[2] ?? 0,
+        dropped: flush ? flushes : Math.min(1, reclaimedModules),
+      };
     } finally {
       cpu.close();
     }
   };
-  const { bytes, flushes } = run();
-  expect(flushes).toBe(0);
-  expect(run(bytes - 1).flushes).toBe(1);
+  const { bytes, dropped } = run();
+  expect(dropped).toBe(0);
+  expect(run(bytes - 1).dropped).toBe(1);
 });
 
 test("a loop that returns behind a shortened window does not leave on every turn", () => {

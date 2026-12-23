@@ -14,6 +14,7 @@ const MISSING_EXPORT = "missing";
 export function missingFunction(
   imports: TranslationImports,
   L: StateLayout,
+  shared = true,
 ): WebAssembly.ExportValue {
   const c = new Code(1);
   c.state().i32(StopState.Exit).memory(Op.I32Store, stateOffset(L, L.stopped));
@@ -22,7 +23,7 @@ export function missingFunction(
   const wasm = module({
     types: [{ params: [Type.I32], results: [Type.I32] }],
     functions: [{ type: 0, code: c, exportName: MISSING_EXPORT }],
-    shared: true,
+    shared,
   });
   const exported = new WebAssembly.Instance(new WebAssembly.Module(wasm), { env: imports }).exports[
     MISSING_EXPORT

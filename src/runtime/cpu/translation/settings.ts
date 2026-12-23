@@ -1,3 +1,5 @@
+import { DEFAULT_RECLAIM_TUNING, parseReclaimTuning, type ReclaimTuning } from "./reclaim-tuning";
+
 const TRANSLATION_KEY = "retrove.translation";
 /** Translation is on unless a tester turns it off for this browser (`retrove.translation=off`). */
 export function translationEnabled(): boolean {
@@ -90,3 +92,30 @@ export function workerTranslationEnabled(): boolean {
     return true;
   }
 }
+const CODE_RECLAIM_KEY = "retrove.codeReclaim";
+/**
+ * Past the code budget, the code that ran longest ago is dropped instead of all of it, unless a
+ * tester keeps the full flush (`retrove.codeReclaim=off`).
+ */
+export function codeReclaimEnabled(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(CODE_RECLAIM_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+const CODE_RECLAIM_TUNING_KEY = "retrove.codeReclaimTuning";
+/**
+ * How reclaiming spreads its work, from `retrove.codeReclaimTuning`: spread over frames unless it
+ * says `once`; pairs such as `frameMs=4` change either; see `ReclaimTuning`.
+ */
+export function codeReclaimTuning(): ReclaimTuning {
+  try {
+    return parseReclaimTuning(globalThis.localStorage?.getItem(CODE_RECLAIM_TUNING_KEY));
+  } catch {
+    return DEFAULT_RECLAIM_TUNING;
+  }
+}
+/** The tuning to reclaim with, or undefined to flush (`retrove.codeReclaim=off`). */
+export const codeReclaim = (): ReclaimTuning | undefined =>
+  codeReclaimEnabled() ? codeReclaimTuning() : undefined;

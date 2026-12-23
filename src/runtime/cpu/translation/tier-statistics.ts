@@ -1,3 +1,5 @@
+import type { CodeEvent } from "./code-events";
+
 const ERROR_TEXT = 400;
 export interface TierStatistics {
   translatedFunctions: number;
@@ -16,6 +18,19 @@ export interface TierStatistics {
   retranslations: number;
   /** Times every module was dropped because live code passed its budget. */
   flushes: number;
+  /** Functions dropped by flushes, those translated again later, and milliseconds doing so. */
+  flushedFunctions: number;
+  refetchedFunctions: number;
+  refetchMs: number;
+  /** Times the modules that ran longest ago were dropped instead of all; modules dropped so; armed modules that ran again. */
+  reclaims: number;
+  reclaimedModules: number;
+  rearmedModules: number;
+  longestReclaimMs: number;
+  /** The latest rounds of arming, spells of dropping and flushes, with what followed each. */
+  codeEvents: CodeEvent[];
+  /** How reclaiming spreads its work, as `retrove.codeReclaimTuning` spells it. */
+  reclaimTuning: string;
   /** Modules compiled for execution workers without an instance on the main thread. */
   deferredModules: number;
   /** Deferred modules the main thread later instantiated because it entered their code. */
@@ -47,6 +62,15 @@ export function emptyStatistics(): TierStatistics {
     invalidations: 0,
     retranslations: 0,
     flushes: 0,
+    flushedFunctions: 0,
+    refetchedFunctions: 0,
+    refetchMs: 0,
+    reclaims: 0,
+    reclaimedModules: 0,
+    rearmedModules: 0,
+    longestReclaimMs: 0,
+    codeEvents: [],
+    reclaimTuning: "",
     deferredModules: 0,
     materializedModules: 0,
     workerModules: 0,

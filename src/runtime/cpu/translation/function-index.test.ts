@@ -40,3 +40,29 @@ test("clearing reaches entries behind a shorter range whose start other code had
   functions.clear();
   expect(entries()).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
 });
+
+test("releasing a module whose range a shorter one replaced counts nothing it no longer holds", () => {
+  const { functions, entries } = index(),
+    long = range(0, 8),
+    short = range(0, 3),
+    cleared: number[] = [];
+  functions.set(long, 1);
+  functions.set(short, 2);
+  expect(entries()).toEqual([2, 2, 2, 0, 0, 0, 0, 0]);
+  functions.release(long, 1, (address) => cleared.push(address));
+  expect(cleared).toEqual([]);
+  functions.release(short, 2, (address) => cleared.push(address));
+  expect(cleared).toHaveLength(3);
+  expect(entries()).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+});
+
+test("a range set again for a new module stays listed when the old module is released", () => {
+  const { functions, entries } = index(),
+    same = range(0, 4);
+  functions.set(same, 1);
+  functions.set(same, 2);
+  functions.release(same, 1, () => {});
+  expect(entries()).toEqual([2, 2, 2, 2, 0, 0, 0, 0]);
+  functions.clear();
+  expect(entries()).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+});

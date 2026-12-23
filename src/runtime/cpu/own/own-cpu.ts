@@ -1,10 +1,10 @@
 import { ExecutionBudget } from "../execution-budget";
 import { HostCalls, type HostHandler } from "../translation/host-calls";
 import { Gauge, gauges } from "../../diagnostics/gauges";
-import { runTranslated } from "../translation/runner";
+import { runTranslated, type TranslatedRun } from "../translation/runner";
 import { arenaReservation } from "../translation/guest-pages";
 import type { StateLayout } from "../translation/layout";
-import { sharedMemoryEnabled, workerThreadsEnabled } from "../translation/settings";
+import { codeReclaim, sharedMemoryEnabled, workerThreadsEnabled } from "../translation/settings";
 import { TranslatedTier, type PlannedCode } from "../translation/tier";
 import type { ForeignModule } from "../translation/module-installer";
 import type { TranslationProfile } from "../translation/translation-profile";
@@ -77,6 +77,8 @@ export class OwnCpu implements WorkerCpu {
   readonly #memory: GuestMappings;
   readonly #traps: Trap[] = [];
   #executed = 0;
+  /** Translated runs on the stack: above zero, a host call runs guest code over live translated frames. */
+  #running = 0;
   #closed = false;
   constructor(
     readonly budget: ExecutionBudget = ExecutionBudget.Blocks,
@@ -85,15 +87,18 @@ export class OwnCpu implements WorkerCpu {
     // Code is translated on first entry, so background ahead-of-time chunks would only cost memory.
     const heap = new ArenaHeap(arenaReservation(), crossOriginIsolation() && sharedMemoryEnabled()),
       modules = heap.shared && workerThreadsEnabled() ? new ModuleRegistry() : undefined;
+    // With worker threads, other threads hold instances of every module: a flush stops them all.
     this.tier = new TranslatedTier(heap, {
       ...options,
       ahead: false,
       modules,
+      reclaim: modules ? undefined : codeReclaim(),
       host: this.#host.call,
     });
     this.workers =
       modules && new WorkerThreads(this, modules, heap.getTciMemory(), this.tier.pages);
     this.tier.excluded = (pc) => this.#trapAt(pc) !== undefined;
+    this.tier.codeOnStack = () => this.#running > 0;
     this.#state = new GuestState(
       () => this.tier.layout,
       () => this.tier.pages.view,
@@ -244,11 +249,19 @@ export class OwnCpu implements WorkerCpu {
         // A retry continues: the next run would start again with no tries counted.
         if (tries === 0 && performance.now() > translatingUntil) return { reason: "budget", pc };
       }
-      const result = runTranslated(tier, state, pc, until, budget, this.#host.baseDepth);
+      const result = this.#translated(pc, until, budget);
       if (result.reason !== "fallback") return result;
       budget = Math.max(1, tier.pages.view.getInt32(tier.layout.budget, true));
       tries = result.pc === pc && !this.runsCode(pc) ? tries + 1 : 0;
       ({ pc, lostIn } = result);
+    }
+  }
+  #translated(pc: number, until: number, budget: number): TranslatedRun {
+    this.#running++;
+    try {
+      return runTranslated(this.tier, this.#state, pc, until, budget, this.#host.baseDepth);
+    } finally {
+      this.#running--;
     }
   }
   /** Translates the code at `pc` on this thread, or throws the fault the run loop would. */
