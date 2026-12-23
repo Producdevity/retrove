@@ -55,6 +55,8 @@ type DiagnosticLevel = Parameters<Diagnostic>[0];
 export type Exceptions = ReturnType<typeof installExceptions>;
 export interface AppServices {
   readonly exceptions: Exceptions;
+  /** What a framework loaded on demand installs its classes with. */
+  readonly host: ServiceHost;
   readonly movies: MoviePlayers;
   /** AVAudioSession's shared instance, created on first use. */
   readonly audioSession: () => number;
@@ -238,5 +240,5 @@ export function installAppServices(
   installGLKit(core, service);
   installSpriteKit(core, service);
   installGameController(core, service);
-  return { exceptions, movies: core.late.movies(), audioSession };
+  return { exceptions, host: service, movies: core.late.movies(), audioSession };
 }

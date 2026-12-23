@@ -12,7 +12,7 @@ import type { FormatArguments } from "./tokens";
 
 const { Base } = PredicateClass;
 
-export function installPredicates(ctx: FoundationContext): void {
+export function installPredicates(ctx: FoundationContext): PredicateObjects {
   ctx.hostClass(Base, "NSObject");
   ctx.hostClass(PredicateClass.Comparison, Base);
   ctx.hostClass(PredicateClass.Compound, Base);
@@ -24,6 +24,7 @@ export function installPredicates(ctx: FoundationContext): void {
   installExpressions(objects);
   for (const className of [Base, PredicateClass.Expression]) installObject(objects, className);
   installFiltering(objects);
+  return objects;
 }
 function installConstruction(objects: PredicateObjects): void {
   const { ctx } = objects;

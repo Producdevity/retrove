@@ -13,6 +13,8 @@ const OUT_OF_BOUNDS = "NSArray index outside bounds";
 
 export interface Collections {
   items: (pointer: number) => number[];
+  /** Makes a collection hold the very list of another, so it follows every change to it. */
+  share: (pointer: number, list: number[]) => void;
   collection: (className: string, values: readonly number[]) => number;
   array: (values: readonly number[]) => number;
 }
@@ -33,7 +35,10 @@ export function createCollections(base: TouchBase): Collections {
     return list;
   };
   const array = (values: readonly number[]): number => autorelease(collection(ARRAY_CLASS, values));
-  return { items, collection, array };
+  const share = (pointer: number, list: number[]): void => {
+    state.collections.set(pointer, list);
+  };
+  return { items, share, collection, array };
 }
 
 function installFactories(base: TouchBase, collections: Collections): void {

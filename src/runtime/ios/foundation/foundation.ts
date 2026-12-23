@@ -107,7 +107,7 @@ function installAll(ctx: FoundationContext) {
   installContainers(ctx);
   installKeyValues(ctx);
   ctx.method("NSObject", false, "description", (self) => ctx.string(ctx.h.description(self)));
-  installPredicates(ctx);
+  const predicates = installPredicates(ctx);
   installRegularExpressions(ctx);
   installNullAndJson(ctx);
   const locales = installLocales(ctx);
@@ -133,14 +133,14 @@ function installAll(ctx: FoundationContext) {
   const { threadIdentity } = installThreads(ctx);
   installNotifications(ctx);
   installNotificationQueue(ctx);
-  return { operations, connections, threadIdentity };
+  return { operations, connections, threadIdentity, predicates };
 }
 
 /** Foundation objects shared by the guest's UIKit bootstrap and property lists. */
 export function foundation(params: FoundationParams) {
   const base = createBase(params);
   const ctx: FoundationContext = { ...base, h: createHelpers(base) };
-  const { operations, connections, threadIdentity } = installAll(ctx);
+  const { operations, connections, threadIdentity, predicates } = installAll(ctx);
   const { h, state } = ctx;
   const loopSources = new LoopSources();
   loopSources.add(connections);
@@ -148,6 +148,8 @@ export function foundation(params: FoundationParams) {
   const requests: (() => Promise<void>)[] = [];
   const dates = ctx.late.dates.get();
   return {
+    context: ctx,
+    predicates,
     threadIdentity,
     archiveNumber: (pointer: number) => state.numbers.get(pointer),
     archiveDate: dates.referenceTime,

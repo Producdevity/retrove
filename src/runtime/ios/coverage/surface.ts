@@ -25,6 +25,8 @@ export async function libraryExports(): Promise<ReadonlyMap<LibraryName, readonl
 }
 /** Calls between parts of the runtime, which no iOS framework exports. */
 const HOST_CALLS: ReadonlySet<string> = new Set(Object.values(IMAGE_TEXTURE_CALLS));
+/** The frameworks an app has to link before the runtime loads them. */
+const OPTIONAL_FRAMEWORKS = ["/System/Library/Frameworks/CoreData.framework/CoreData"];
 const CLASS_SYMBOL = /^_OBJC_(META)?CLASS_\$_/u;
 
 /**
@@ -42,6 +44,7 @@ export async function runtimeSurface(
   try {
     const executable = await openExecutable(ipa, options, report);
     const { lookup, frameworks } = await assemble(ipa, options, report, executable, resources);
+    await frameworks.objc.loadLinkedFrameworks(OPTIONAL_FRAMEWORKS);
     const classes = frameworks.objc.hostClasses();
     const symbols = new Set<string>();
     for (const name of new Set([...lookup.names(), ...dataSymbolNames(), ...candidates])) {

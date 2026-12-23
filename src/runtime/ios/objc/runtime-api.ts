@@ -14,6 +14,8 @@ const NO_THREAD = 0;
 export interface RuntimeExports {
   readonly funcs: GuestFunctions;
   readonly resolveData: (name: string) => number | null;
+  /** Fetches the frameworks an executable links that few others do. */
+  readonly loadLinkedFrameworks: (libraries: readonly string[]) => Promise<void>;
   readonly install: ImageLoader["install"];
   readonly start: ImageLoader["start"];
 }

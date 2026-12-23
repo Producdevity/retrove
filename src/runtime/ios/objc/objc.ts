@@ -24,6 +24,7 @@ import { guestAccess } from "./guest-access";
 import { imageLoader } from "./image-loader";
 import { installInvocationRuntime } from "./invocation-calls";
 import { lateServices } from "./late-bindings";
+import { LinkedFrameworks } from "./linked-frameworks";
 import { messenger } from "./messaging";
 import { objectOwnership } from "./object-ownership";
 import { installRootObject } from "./root-object";
@@ -223,5 +224,12 @@ export function objcImports(
     exceptions: runtime.throwing,
     applicationMain: applicationMain({ core, application, frameworks, displays, runLoop }),
   });
-  return runtimeApi(runtime, { funcs, resolveData, install: loader.install, start: loader.start });
+  const linked = new LinkedFrameworks(core, runtime.services.host, frameworks);
+  return runtimeApi(runtime, {
+    funcs,
+    resolveData: (name) => linked.resolveData(name) ?? resolveData(name),
+    loadLinkedFrameworks: (libraries) => linked.load(libraries),
+    install: loader.install,
+    start: loader.start,
+  });
 }

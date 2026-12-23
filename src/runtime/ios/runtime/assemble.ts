@@ -133,6 +133,7 @@ export async function assemble(
   const system = systemLayer(context);
   const remoteGraphics = await graphicsWorker(context);
   const frameworks = frameworkLayer(context, system, remoteGraphics);
+  await frameworks.objc.loadLinkedFrameworks(image.dylibs);
   const { funcs, words } = collectFunctions(context, system, frameworks, remoteGraphics);
   let load: LoadedImage | undefined;
   for (const name of ["_longjmp", "__longjmp", "_siglongjmp"])
