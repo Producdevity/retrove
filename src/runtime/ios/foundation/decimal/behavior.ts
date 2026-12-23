@@ -74,8 +74,10 @@ export class DecimalBehaviors {
     return this.chosen.get(currentThread(this.ctx)) ?? this.standardHandler();
   }
   async setDefault(behavior: number): Promise<void> {
-    const thread = currentThread(this.ctx),
-      old = this.chosen.get(thread);
+    await this.choose(currentThread(this.ctx), behavior);
+  }
+  private async choose(thread: number, behavior: number): Promise<void> {
+    const old = this.chosen.get(thread);
     if (behavior) this.chosen.set(thread, this.ctx.retain(behavior));
     else this.chosen.delete(thread);
     if (old) await this.ctx.release(old);
@@ -108,7 +110,8 @@ export class DecimalBehaviors {
     return typeof answer === "number" ? answer : 0;
   }
   install(): void {
-    const { method } = this.ctx;
+    const { method, threads } = this.ctx;
+    threads?.onExit?.((thread) => this.choose(thread, 0));
     this.ctx.hostClass(HANDLER, "NSObject");
     method(HANDLER, true, "defaultDecimalNumberHandler", () => this.standardHandler());
     method(HANDLER, true, HANDLER_FACTORY, (cls, args) =>

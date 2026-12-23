@@ -21,6 +21,7 @@ interface TransactionHost extends Pick<
   "hostClass" | "method" | "retain" | "release"
 > {
   thread(): number;
+  onThreadExit(listener: (thread: number) => Promise<void>): void;
   now(): number;
   copyBlock(block: number): Promise<number>;
   releaseBlock(block: number): Promise<void>;
@@ -149,6 +150,17 @@ export function installTransactions(host: TransactionHost) {
       stacks.set(thread, stack);
     }
     stack.push(state);
+  });
+  // As on a device, what a thread did not commit goes with it: no completion block runs.
+  host.onThreadExit(async (thread) => {
+    const left = implicit.get(thread),
+      open = [...(stacks.get(thread) ?? []), ...(left ? [left] : [])];
+    implicit.delete(thread);
+    stacks.delete(thread);
+    for (const { timingFunction, completion } of open) {
+      if (timingFunction) await host.release(timingFunction);
+      if (completion) await host.releaseBlock(completion);
+    }
   });
   const { track, flush } = installCompletion(host, stacks, implicit, current);
   // The lock guards the layer tree, which only this runtime's host thread touches.

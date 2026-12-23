@@ -232,6 +232,7 @@ class Progresses {
   }
   install(): void {
     this.ctx.hostClass(PROGRESS, "NSObject");
+    this.ctx.threads?.onExit?.((thread) => void this.stacks.delete(thread));
     this.installFactories();
     this.installCounts();
     this.installState();

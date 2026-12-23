@@ -32,10 +32,12 @@ export interface GuestCall {
   (entry: number, args: number[]): Promise<number>;
   (entry: number, args: number[], wide: boolean): Promise<number | bigint>;
 }
+/** Drops what the host keeps for a guest thread that ends. */
+export type ThreadExitListener = (thread: number) => Promise<void> | void;
 export interface GuestThreads {
   readonly funcs: { _pthread_self(): number };
   readonly remote?: unknown;
-  readonly onExit?: (listener: (thread: number) => Promise<void>) => void;
+  readonly onExit?: (listener: ThreadExitListener) => void;
   readonly idle: <T>(work: Promise<T>, served?: () => void) => Promise<T>;
   readonly wakesAt: () => number;
   readonly spawnDetached: (entry: number, args: number[], exited: () => Promise<void>) => number;

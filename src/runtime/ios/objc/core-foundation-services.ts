@@ -41,6 +41,7 @@ export function installCoreFoundation(
     warn: (message) => options.diagnostic("warn", "guest", message),
     zero: memory.zero,
     threadId: ownership.threadId,
+    onThreadExit: ownership.onThreadExit,
     names: registry.names,
     callGuest: guest.callGuest,
     hostGate: (binding, implementation) => requiredGate(options.hostGate)(binding, implementation),

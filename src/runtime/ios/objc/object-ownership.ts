@@ -4,7 +4,7 @@ import type { GuestAccess } from "./guest-access";
 import { MISSING_DESTINATION, withoutArguments } from "./guest-access";
 import type { HostResult } from "./host";
 import type { CoreGraphics } from "../../graphics/core-graphics/coregraphics";
-import type { ObjcGuest, ObjcMethod } from "./runtime-types";
+import type { ObjcGuest, ObjcMethod, ThreadExitListener } from "./runtime-types";
 import { returnsStructure } from "./runtime-types";
 import { STACK_LEVELS } from "../runtime/stack-levels";
 import { weakReferences, type WeakReferences } from "./weak-references";
@@ -32,6 +32,8 @@ export interface ObjectOwnership {
   readonly onDestroy: (listener: (self: number) => void) => void;
   /** The guest thread making the current call. */
   readonly threadId: () => number;
+  /** Runs when a guest thread ends, still on that thread. */
+  readonly onThreadExit: (listener: ThreadExitListener) => void;
   readonly alloc: (classPointer: number, extraBytes?: number) => number;
   readonly retain: (self: number) => number;
   readonly destroy: (self: number) => void;
@@ -43,6 +45,8 @@ export interface ObjectOwnership {
   readonly poolPop: (token: number, keep?: boolean) => Promise<void>;
   /** `poolPop` that makes a promise only when a release waits. */
   readonly poolDrain: (token: number, keep?: boolean) => Promise<void> | undefined;
+  /** Empties every pool of a thread between two calls to the app; a promise only when there was one. */
+  readonly poolsDrain: (thread: number) => Promise<void> | undefined;
 }
 /** Calls a host implementation the runtime invokes with the receiver only, such as dealloc. */
 export function callWithReceiver(
@@ -67,13 +71,15 @@ export function objectOwnership(
     ownership.release(self),
   );
   const pools = autoreleasePools(memory, heap, threadId, owned, releaseNow);
-  threads?.onExit?.(pools.forget);
+  const onThreadExit = (listener: ThreadExitListener) => threads?.onExit?.(listener);
+  onThreadExit(pools.forget);
   const ownership: ObjectOwnership = {
     owned,
     coreGraphics: undefined,
     weak,
     onDestroy: (listener) => void destroyListeners.push(listener),
     threadId,
+    onThreadExit,
     alloc(classPointer, extraBytes = 0) {
       const info = registry.classes.get(classPointer);
       if (!info || info.isMeta || !info.supported || info.size < MINIMUM_INSTANCE_SIZE)
@@ -226,7 +232,7 @@ function hostRelease(
 }
 interface AutoreleasePools extends Pick<
   ObjectOwnership,
-  "autorelease" | "poolPush" | "poolPop" | "poolDrain"
+  "autorelease" | "poolPush" | "poolPop" | "poolDrain" | "poolsDrain"
 > {
   /** Empties what a thread leaves behind when it ends. */
   readonly forget: (thread: number) => Promise<void>;
@@ -272,6 +278,10 @@ function autoreleasePools(
     }
     return undefined;
   }
+  /** What the last releases autorelease goes as well. */
+  async function drainAll(pools: AutoreleasePool[]): Promise<void> {
+    while (pools.length) await popTo(pools, 0, undefined);
+  }
   function poolDrain(token: number, keep = false): Promise<void> | undefined {
     const pools = poolStack();
     const index = pools.findIndex((pool) => pool.token === token);
@@ -292,10 +302,12 @@ function autoreleasePools(
       return token;
     },
     async forget(thread) {
-      // What the last releases autorelease goes as well.
-      for (const pools = poolStacks.get(thread) ?? []; pools.length;)
-        await popTo(pools, 0, undefined);
+      await drainAll(poolStacks.get(thread) ?? []);
       poolStacks.delete(thread);
+    },
+    poolsDrain(thread) {
+      const pools = poolStacks.get(thread);
+      return pools?.length ? drainAll(pools) : undefined;
     },
     poolDrain,
     poolPop: async (token, keep) => {

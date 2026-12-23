@@ -82,6 +82,7 @@ export interface TouchParams {
   nibs: () => Pick<NibLoader, "named" | "file" | "load" | "path" | "storyboard">;
   readFile: (path: string) => Promise<Uint8Array | undefined>;
   currentThread?: (() => number) | undefined;
+  onThreadExit?: ((listener: (thread: number) => Promise<void>) => void) | undefined;
   /** Sends a message whose result is a structure and returns that structure's words. */
   sendStructure: (
     self: number,

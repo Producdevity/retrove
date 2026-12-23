@@ -47,6 +47,7 @@ export function runtimeApi(runtime: Runtime, exports: RuntimeExports) {
     imageIo: imageIoHost(runtime),
     coreText: coreTextHost(runtime),
     installedFonts: input.fonts.installed,
+    drainPools: ownership.poolsDrain,
     graphicsAPI: graphics.contexts.graphicsAPI,
     graphicsContext: graphics.contexts.currentContext,
     isKindOf: (object: number, name: string) => isKind(core, object, name),

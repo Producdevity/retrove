@@ -25,6 +25,7 @@ export function installLayers(ctx: UiContext, uiHost: TouchUiHost): void {
   const transactions = installTransactions({
     ...uiHost,
     thread: helpers.thread,
+    onThreadExit: (listener) => ctx.onThreadExit?.(listener),
     now: helpers.now,
     callBlock: ctx.callBlock,
     copyBlock: ctx.copyBlock,

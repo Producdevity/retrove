@@ -122,6 +122,7 @@ export function installAllocators(host: CoreFoundationHost): {
   /** The default allocator of each thread that chose one. */
   const defaults = new Map<number, number>(),
     current = (): number => defaults.get(host.threadId()) ?? 0;
+  host.onThreadExit((thread) => void defaults.delete(thread));
   const symbols = allocatorSymbols(host);
   const create = (context: readonly number[]): number => {
     const allocator = host.alloc(classPointer(host, CUSTOM_ALLOCATOR));

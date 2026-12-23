@@ -57,6 +57,7 @@ function installInput(core: ObjcCore, application: Application): TouchUIKit {
     viewSurface: (view: number) => late.bindings.viewSurfaces?.(view),
     viewPainter: (view: number) => late.bindings.viewPainters?.(view),
     currentThread: ownership.threadId,
+    onThreadExit: ownership.onThreadExit,
     sendStructure: structureSender(core),
     callBlock: (block, args) =>
       core.guest.callGuest(memory.read(block + BLOCK_INVOKE_OFFSET), [block, ...args]),

@@ -34,6 +34,7 @@ export interface DispatchService {
 }
 export interface ThreadService {
   readonly funcs: { _pthread_self(): number };
+  readonly onExit?: ((listener: (thread: number) => Promise<void> | void) => void) | undefined;
   spawnDetached(entry: number, args: number[], exited: () => Promise<void>): number;
 }
 export interface WebViewLoader {

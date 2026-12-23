@@ -63,6 +63,7 @@ export interface CoreFoundationHost {
   readonly items: (pointer: number) => number[];
   readonly getRunLoop: () => number;
   readonly threadId: () => number;
+  readonly onThreadExit: (listener: (thread: number) => void) => void;
   /** Copies and releases the blocks a callback-taking CF function keeps. */
   readonly blocks: () => {
     copy(block: number): Promise<number>;
