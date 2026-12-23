@@ -135,6 +135,24 @@ test("a tap that is unprepared during its process callback keeps the memory unti
   expect(ends).toBe(1);
 });
 
+test("a process callback that fails after it unprepared its tap leaves no memory behind", async (t) => {
+  const x = await guestMedia(t);
+  let taps: ProcessingTaps | undefined,
+    memory = 0;
+  const process = x.callback(async (tap = 0, _frames, _flags, list = 0) => {
+    memory = list;
+    await taps?.unprepare(tap);
+    throw new Error("the thread ended");
+  });
+  const table = x.words(0, 0, 0, 0, 0, 0, process),
+    tap = await x.create("_MTAudioProcessingTapCreate", 0, table, 1);
+  taps = hostTaps();
+  await taps.prepare(tap, FLOAT_PLANAR, 4);
+  await expect(taps.process(tap, 2, () => 0)).rejects.toThrow("the thread ended");
+  expect(memory).toBeGreaterThan(0);
+  expect(x.heap.live.has(memory)).toBe(false);
+});
+
 test("a tap needs a process callback, one place in the chain, and version 0", async (t) => {
   const x = await guestMedia(t),
     process = x.callback(() => 0);

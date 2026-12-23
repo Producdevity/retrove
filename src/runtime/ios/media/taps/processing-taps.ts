@@ -171,20 +171,19 @@ export class ProcessingTaps {
         results + ResultWord.Frames * WORD_BYTES,
         results + ResultWord.Flags * WORD_BYTES,
       ]);
-    } finally {
-      tap.source = undefined;
-    }
-    const made = Math.min(host.read(results + ResultWord.Frames * WORD_BYTES), count),
-      entries = readBufferList(host.cpu, prepared.address, prepared.buffers) ?? [],
-      audio = {
+      const made = Math.min(host.read(results + ResultWord.Frames * WORD_BYTES), count),
+        entries = readBufferList(host.cpu, prepared.address, prepared.buffers) ?? [];
+      return {
         frames: entries.length ? made : 0,
         flags: host.read(results + ResultWord.Flags * WORD_BYTES),
         buffers: entries.map(({ data }) =>
           host.cpu.read(data, made * frameBytes(prepared.format)).slice(),
         ),
       };
-    if (tap.prepared !== prepared) host.heap.free(prepared.address);
-    return audio;
+    } finally {
+      tap.source = undefined;
+      if (tap.prepared !== prepared) host.heap.free(prepared.address);
+    }
   }
   /** MTAudioProcessingTapGetSourceAudio, which works only while the process callback runs. */
   async sourceAudio(pointer: number, frames: number, out: SourceResults): Promise<number> {
