@@ -30,6 +30,8 @@ interface ArchiveHost {
   allocate(className: string): number;
   /** Whether the runtime knows the class; swapped nib classes fall back to the original. */
   hasClass(className: string): boolean;
+  /** Loads the framework of a class the runtime does not have yet. */
+  loadClass?(className: string): Promise<void>;
   initialize(pointer: number, className: string, fields: ArchiveFields): Promise<number>;
   release(pointer: number): Promise<void>;
   /** The class to instantiate for an archived class name, after mappings and the delegate. */
@@ -109,7 +111,8 @@ export class ArchiveGraph {
     const archived = descriptor.$classname;
     if (typeof archived !== "string")
       throw new ArchiveFormatError("Invalid keyed archive class name");
-    const named = archived === CLASS_SWAPPER ? this.swapped(fields) : archived;
+    const named = archived === CLASS_SWAPPER ? await this.swapped(fields) : archived;
+    await this.host.loadClass?.(named);
     const className = (await this.host.resolve?.(named, classNames(descriptor.$classes))) ?? named;
     const pointer = this.host.allocate(className);
     this.ownership.add(pointer);
@@ -130,7 +133,7 @@ export class ArchiveGraph {
     return replacement;
   }
   /** Interface Builder's stand-in for a custom class: use it, or the original when missing. */
-  private swapped(fields: ArchiveFields): string {
+  private async swapped(fields: ArchiveFields): Promise<string> {
     const name = (key: string) => {
       const value =
         fields[key] === undefined ? undefined : this.objects[this.reference(fields[key])];
@@ -140,6 +143,7 @@ export class ArchiveGraph {
     const original = name("UIOriginalClassName"),
       custom = name("UIClassName");
     if (original === CUSTOM_OBJECT) fields[CUSTOM_OBJECT_KEY] = true;
+    await this.host.loadClass?.(custom);
     if (this.host.hasClass(custom)) return custom;
     if (original === CUSTOM_OBJECT) throw Error(`Unknown archived class ${custom}`);
     return original;

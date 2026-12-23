@@ -11,6 +11,7 @@ import type { GlInvoke } from "../../graphics/host-calls";
 import type { DispatchService } from "./runtime-types";
 import { initialized } from "./runtime-types";
 
+export type ViewPainter = (canvas: CanvasRenderingContext2D) => Promise<void>;
 export type FoundationObjects = ReturnType<typeof foundation>;
 export type FoundationRunLoop = RunLoop;
 export type MoviePlayers = ReturnType<typeof moviePlayers>;
@@ -28,6 +29,8 @@ export interface LateBindings {
   layerVideos?: (layer: number) => HTMLElement | undefined;
   /** The canvas a view draws into by itself, set once an app uses such a view. */
   viewSurfaces?: (view: number) => HTMLElement | undefined;
+  /** Draws a view that paints itself through a canvas, for the frameworks outside the main bundle. */
+  viewPainters?: (view: number) => ViewPainter | undefined;
   graphics?: GlInvoke;
   /** A class by its name, loading the framework that has it, or 0. */
   classNamed?: (name: string) => number | Promise<number>;

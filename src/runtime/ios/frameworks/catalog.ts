@@ -24,6 +24,7 @@ export const DEMANDED: readonly DemandedFramework[] = [
     /^EA(?:Accessory|Bluetooth|Session)/u,
     () => import("../accessories/framework-accessories"),
   ),
+  part("MapKit", /^MK[A-Z]/u, () => import("../mapkit/framework-mapkit")),
   part("MultipeerConnectivity", /^k?MC[A-Z]/u, () => import("../multipeer/framework-multipeer")),
   part("PassKit", /^PK(?:Pass|Object|AddPasses)/u, () => import("../passkit/framework-passkit")),
   part(

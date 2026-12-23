@@ -96,6 +96,9 @@ function installNibs(core: ObjcCore, frameworks: FoundationFrameworks) {
     classNamed,
     className: (classPointer) => registry.classes.get(classPointer)?.name ?? "",
     hasClass: (name) => classFor(name) !== undefined,
+    loadClass: async (name) => {
+      if (classFor(name) === undefined) await late.bindings.classNamed?.(name);
+    },
     send,
     responds: (pointer, name) => !!pointer && responds(core, pointer, name),
     error: (code, domain) => files.error(code, domain),

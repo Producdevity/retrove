@@ -111,6 +111,7 @@ function beginArchive(
     scalar: (value) => host.retain(host.scalar(value)),
     allocate: (name) => host.alloc(host.classNamed(name)),
     hasClass: (name) => host.hasClass(name),
+    loadClass: (name) => host.loadClass(name),
     release: (value) => host.release(value),
     resolve: classResolver(host, globalClasses, decoders, pointer),
     decoded: (object) => replacement(host, decoders.get(pointer), pointer, object),

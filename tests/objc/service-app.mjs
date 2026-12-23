@@ -3,8 +3,8 @@ import {guestValues} from './guest-values.mjs';
 
 export const Guest = {Launch:0x6ff0, Block:0x7011, Ended:0x7000};
 
-/** Runs an app whose delegate answers each selector in `selectors` and records every callback. */
-export async function serviceApp(t, selectors = [], options = {}) {
+/** Runs an app whose delegate answers each selector in `selectors` and records every callback; `gate` finds a host gate by its address. */
+export async function serviceApp(t, selectors = [], options = {}, gate = () => undefined) {
   const calls = [], hooks = new Map(), stop = new AbortController(), state = {observer:0, root:0};
   const x = await fixture(t, async (pc, args) => {
     if (pc === Guest.Launch) {
@@ -15,6 +15,8 @@ export async function serviceApp(t, selectors = [], options = {}) {
       await x.send(window,'makeKeyAndVisible');
       return 1;
     }
+    const gated = gate(pc);
+    if (gated) return gated(args);
     const answer = await hooks.get(pc)?.(args);
     calls.push([pc, args]);
     return typeof answer === 'number' ? answer : 0;
