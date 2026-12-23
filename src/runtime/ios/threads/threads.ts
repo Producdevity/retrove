@@ -71,7 +71,10 @@ export interface GuestThreads {
   running(): boolean;
   /** The current thread's top SjLj function context. */
   unwindTop: number;
+  /** The lowest address of the stack the current thread runs on. */
   readonly stackBottom: number;
+  /** Whether a jump to a frame at `target` leaves the function entered with stack pointer `entered`. */
+  leaves(entered: number, target: number): boolean;
   close(): void;
 }
 
@@ -119,8 +122,9 @@ export function threadImports(
       table.unwindTop = frame;
     },
     get stackBottom() {
-      return table.current.stackBottom;
+      return table.stackBottom;
     },
+    leaves: (entered, target) => table.leaves(entered, target),
     close() {
       remote?.close();
       table.close();

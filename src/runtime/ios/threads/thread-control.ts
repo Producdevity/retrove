@@ -1,7 +1,13 @@
 import type { WorkerThreads } from "../../cpu/worker/worker-host";
 import type { ThreadRegisters } from "./thread-registers";
 import type { ThreadTable } from "./thread-table";
-import { asWait, type GuestThread, type SpawnedThread, type ThreadWait } from "./thread-types";
+import {
+  asWait,
+  type GuestThread,
+  type SpawnedThread,
+  type ThreadWait,
+  type WaitPoll,
+} from "./thread-types";
 
 /** Adds to a thread's count, and drops it at zero; the new count. */
 function count(counts: Map<GuestThread, number>, thread: GuestThread, change: number): number {
@@ -11,6 +17,10 @@ function count(counts: Map<GuestThread, number>, thread: GuestThread, change: nu
   return next;
 }
 
+/** A host call that runs a guest function, and what it waits for once that returned. */
+interface OuterCall {
+  wait: WaitPoll | undefined;
+}
 /** Hears of threads that start and end. */
 interface ThreadWatcher {
   readonly started: (thread: number, creator: number) => void;
@@ -24,6 +34,8 @@ export class ThreadControl {
   readonly #holds = new Map<GuestThread, number>();
   /** Threads that stand between two instructions while others run. */
   readonly #between = new Set<GuestThread>();
+  /** Host calls that run a guest function on their thread, the innermost last. */
+  readonly #calls = new Map<GuestThread, OuterCall[]>();
   #watcher: ThreadWatcher | undefined;
   constructor(
     private readonly table: ThreadTable,
@@ -42,12 +54,42 @@ export class ThreadControl {
   }
   /** Runs `work` while the current thread stands between two instructions. */
   async aside(work: () => Promise<void>): Promise<void> {
-    const thread = this.current;
+    const thread = this.current,
+      already = this.#between.has(thread);
     this.#between.add(thread);
     try {
       await work();
     } finally {
-      this.#between.delete(thread);
+      if (!already) this.#between.delete(thread);
+    }
+  }
+  /**
+   * Says that a host call of the current thread runs a guest function: neither the wait the call is
+   * in nor where the thread stood is the function's. The result says that it returned.
+   */
+  callback(): () => void {
+    const thread = this.current,
+      call: OuterCall = { wait: thread.wait },
+      between = this.#between.delete(thread),
+      calls = this.#calls.get(thread) ?? [];
+    this.#calls.set(thread, calls);
+    calls.push(call);
+    thread.wait = undefined;
+    return () => {
+      calls.pop();
+      thread.wait = call.wait;
+      if (between) this.#between.add(thread);
+    };
+  }
+  /** Ends the waits of calls that run guest functions on the thread, if they can end early, once those returned. */
+  interruptCalls(thread: GuestThread, ended = (): void => {}): void {
+    for (const call of this.#calls.get(thread) ?? []) {
+      const interrupted = call.wait?.interrupted;
+      if (!interrupted) continue;
+      call.wait = () => {
+        ended();
+        return interrupted();
+      };
     }
   }
   /** Whether the thread's PC is its own to change: not in the middle of a host call. */
@@ -83,6 +125,7 @@ export class ThreadControl {
   interrupt(thread: GuestThread): void {
     const interrupted = thread.wait?.interrupted;
     if (interrupted) thread.wait = interrupted;
+    this.interruptCalls(thread);
   }
   /** Suspends the thread once more; the result is ready when it stands still. */
   suspend(thread: GuestThread): 0 | ThreadWait {
@@ -119,6 +162,7 @@ export class ThreadControl {
     if (!thread) return;
     this.#suspended.delete(thread);
     this.#holds.delete(thread);
+    this.#calls.delete(thread);
   }
   #spawned(id: number): SpawnedThread | undefined {
     return this.table.workers.get(id);

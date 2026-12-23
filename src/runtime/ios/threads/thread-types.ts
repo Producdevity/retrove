@@ -74,11 +74,23 @@ export type ThreadCpu = Pick<
 >;
 export type ThreadHeap = Pick<Heap, "zero" | "alloc" | "free">;
 
+/** Memory a stack grows down in, from its end to its lowest address. */
+export interface StackMemory {
+  readonly address: number;
+  readonly size: number;
+}
+/** Whether a stack pointer lies in `stack`; that of an empty stack is its end. */
+export function onStack({ address, size }: StackMemory, sp: number): boolean {
+  const offset = sp - address;
+  return offset > 0 && offset <= size;
+}
 /** The application's main thread: it runs on the CPU the runtime drives. */
 export interface GuestThread {
   readonly id: number;
   readonly tls: Map<number, number>;
   readonly stackBottom: number;
+  /** The stack sigaltstack gave its signal handlers. */
+  signalStack: StackMemory | undefined;
   /** pthread_self's word; zero once the thread's memory is freed. */
   pointer: number;
   /** What the thread waits for in a host call. */

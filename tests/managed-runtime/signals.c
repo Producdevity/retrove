@@ -140,6 +140,35 @@ static void masks(void) {
   if (++pass == 1) CHECK(blocked(SIGWINCH) == 0);
 }
 
+/* A handler that starts when another returns gets its own number, and the wait below both its result. */
+static pthread_mutex_t held = PTHREAD_MUTEX_INITIALIZER;
+static volatile int again, wrong, tookLock = -1;
+static void twice(int number) {
+  if (number != SIGXCPU) wrong++;
+  if (!again++) raise(SIGXCPU);
+}
+static void *locks(void *data) {
+  *(volatile int *)data = 1;
+  tookLock = pthread_mutex_lock(&held);
+  return NULL;
+}
+static void successive(void) {
+  volatile int ready = 0;
+  pthread_t thread;
+  catches(SIGXCPU, twice, 0);
+  CHECK(pthread_mutex_lock(&held) == 0);
+  CHECK(pthread_create(&thread, NULL, locks, (void *)&ready) == 0);
+  awaitFlag(&ready);
+  usleep(2000);
+  CHECK(pthread_kill(thread, SIGXCPU) == 0);
+  while (again < 2) usleep(200);
+  usleep(2000);
+  CHECK(tookLock == -1);
+  CHECK(pthread_mutex_unlock(&held) == 0);
+  CHECK(pthread_join(thread, NULL) == 0);
+  CHECK(tookLock == 0 && again == 2 && !wrong);
+}
+
 /* Calls that end with EINTR, and one that goes on after the handler. */
 static void *interrupts(void *target) {
   usleep(3000);
@@ -175,5 +204,6 @@ void checkSignals(void) {
   running();
   suspension();
   masks();
+  successive();
   interrupted();
 }

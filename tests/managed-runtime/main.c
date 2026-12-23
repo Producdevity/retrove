@@ -17,5 +17,8 @@ int main(void) {
   checkSystem();
   checkMessages();
   checkTiming();
+  checkStacks();
+  checkConditional();
+  checkCallbacks();
   return failures;
 }

@@ -22,11 +22,24 @@ afterEach(() => {
   configureWorkerThreads({ place: () => false });
 });
 
+/** An audio output that plays in real time and keeps nothing. */
+function silentOutput() {
+  const began = performance.now();
+  return {
+    state: "running", sampleRate: 44_100, destination: {},
+    get currentTime() { return (performance.now() - began) / 1000; },
+    createBuffer: () => ({ copyToChannel() {} }),
+    createBufferSource: () => ({ connect() {}, disconnect() {}, start() {}, stop() {} }),
+  };
+}
+
 async function run(settings) {
   vi.stubGlobal("localStorage", { getItem: (key) => settings[key] ?? null, setItem() {}, removeItem() {} });
   const file = await readFile(new URL("./fixtures/managed-runtime.ipa", import.meta.url));
   let output = "";
+  const audio = silentOutput();
   const result = await runGuest(await openIPA(new Blob([file])), {
+    audioContext: () => audio,
     log: (text) => { output += text; },
     signal: AbortSignal.timeout(RUN_LIMIT),
   });

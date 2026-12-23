@@ -2,7 +2,7 @@ import { CROSS_THREAD_EXCEPTION, type RemoteService } from "./remote-service";
 import { Scheduling } from "./scheduling";
 import type { ThreadControl } from "./thread-control";
 import type { ThreadExits } from "./thread-exit";
-import type { ThreadRegisters } from "./thread-registers";
+import { programCounter, setProgramCounter, type ThreadRegisters } from "./thread-registers";
 import type { ThreadTable } from "./thread-table";
 import {
   registerValue,
@@ -127,7 +127,11 @@ export class CooperativeScheduler {
       t.pc = result.unwind ? result.unwind.restore(cpu) : result.pc;
       t.wait = result.wait;
       // Worker threads wait on their host calls; answer them between this thread's slices.
-      if (this.remote.remote?.pending()) await this.remote.service();
+      if (this.remote.remote?.pending()) {
+        setProgramCounter(cpu, t.pc);
+        await this.control.aside(this.remote.service);
+        t.pc = programCounter(cpu);
+      }
       if (this.control.holds(t)) return;
       if (result.wait) {
         turns.blocked++;

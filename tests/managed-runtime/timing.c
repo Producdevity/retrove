@@ -71,6 +71,71 @@ static void timers(void) {
   signal(SIGALRM, SIG_DFL);
 }
 
+/* A timer's signal goes to a thread that waits when the main one blocks it, and to sigwait when all do. */
+typedef struct {
+  volatile int waits, done;
+  int (*wait)(void);
+} Taker;
+static semaphore_t never;
+static pthread_t rangOn;
+static void ringHere(int number) {
+  rangOn = pthread_self();
+  rang++;
+}
+static int inSemaphore(void) { return semaphore_wait(never) == KERN_ABORTED; }
+static int inSuspend(void) {
+  sigset_t none;
+  sigemptyset(&none);
+  return sigsuspend(&none) == -1 && errno == EINTR;
+}
+static int inLoop(void) {
+  for (int before = rang; rang == before;) {}
+  return 1;
+}
+static int inWait(void) {
+  sigset_t set;
+  int number = 0;
+  sigemptyset(&set);
+  sigaddset(&set, SIGALRM);
+  return pthread_sigmask(SIG_BLOCK, &set, NULL) == 0 && sigwait(&set, &number) == 0 && number == SIGALRM;
+}
+static void *take(void *data) {
+  Taker *own = data;
+  sigset_t set;
+  sigemptyset(&set);
+  sigaddset(&set, SIGALRM);
+  if (own->wait != inWait) CHECK(pthread_sigmask(SIG_UNBLOCK, &set, NULL) == 0);
+  own->waits = 1;
+  CHECK(own->wait());
+  own->done = 1;
+  return NULL;
+}
+static void otherThreads(void) {
+  int (*const waits[])(void) = {inSemaphore, inSuspend, inLoop, inWait};
+  sigset_t set;
+  sigemptyset(&set);
+  sigaddset(&set, SIGALRM);
+  CHECK(sigprocmask(SIG_BLOCK, &set, NULL) == 0);
+  CHECK(semaphore_create(mach_task_self(), &never, SYNC_POLICY_FIFO, 0) == 0);
+  for (int k = 0; k < 4; k++) {
+    Taker taker = {0, 0, waits[k]};
+    pthread_t thread;
+    int before = rang, handled = waits[k] != inWait;
+    signal(SIGALRM, handled ? ringHere : SIG_DFL);
+    CHECK(pthread_create(&thread, NULL, take, &taker) == 0);
+    awaitFlag(&taker.waits);
+    usleep(2000);
+    CHECK(ualarm(2000, 0) == 0);
+    for (double start = now(); !taker.done && now() - start < 5;) usleep(1000);
+    CHECK(taker.done);
+    if (!taker.done) return;
+    CHECK(pthread_join(thread, NULL) == 0);
+    CHECK(rang == before + handled && (!handled || pthread_equal(rangOn, thread)));
+  }
+  CHECK(semaphore_destroy(mach_task_self(), never) == 0);
+  CHECK(sigprocmask(SIG_UNBLOCK, &set, NULL) == 0);
+}
+
 static volatile int started;
 static void *start(void *data) {
   started = 1;
@@ -106,6 +171,7 @@ static void relativeWaits(void) {
 void checkTiming(void) {
   clocks();
   timers();
+  otherThreads();
   threads();
   relativeWaits();
 }

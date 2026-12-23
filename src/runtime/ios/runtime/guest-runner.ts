@@ -6,7 +6,7 @@ import type { SignalDelivery } from "../libc/signals/delivery";
 import type { Startup } from "../macho/load";
 import type { MachOImage } from "../macho/macho";
 import { initialized } from "../objc/runtime-types";
-import { programCounter, setProgramCounter } from "../threads/thread-registers";
+import { leaveBlock, programCounter, setProgramCounter } from "../threads/thread-registers";
 import {
   registerValue,
   type FaultStep,
@@ -19,12 +19,10 @@ import type { GuestReport } from "./guest-report";
 import { THREAD_TIMING_STRIDE, type HostCalls } from "./host-calls";
 import { RETURN, type HostStub } from "./host-gates";
 import { faultOf, GuestMemoryFault } from "./memory-fault";
-import { nestedCall, type RuntimeCall } from "./nested-call";
+import { nestedCall, nestedStack, type RuntimeCall } from "./nested-call";
 
 const Register = { Arguments: 4, Sp: 13, Lr: 14 } as const;
 const WORD_BYTES = 4;
-const STACK_ALIGNMENT = 16;
-const MIN_NESTED_FRAME = 32;
 /** Guest call boundary room below the raw startup stack. */
 const BASE_FRAME = 32;
 const SLICE_INSTRUCTIONS = 65536;
@@ -88,12 +86,8 @@ export class GuestRunner {
     sp = this.baseSP,
   ): Promise<number> {
     const { cpu, signal, threads } = this;
-    cpu.setReg(Register.Sp, raw ? this.startup.rawStack : sp);
-    cpu.setReg(Register.Lr, RETURN);
-    for (const [i, arg] of args.entries()) {
-      if (i < Register.Arguments) cpu.setReg(i, arg);
-      else write32(cpu, sp + (i - Register.Arguments) * WORD_BYTES, arg);
-    }
+    this.#enter(args, sp);
+    if (raw) cpu.setReg(Register.Sp, this.startup.rawStack);
     let pc = entry;
     for (;;) {
       signal?.throwIfAborted();
@@ -122,11 +116,22 @@ export class GuestRunner {
         if (
           !(error instanceof GuestLandingPad) ||
           error.thread !== threads.funcs._pthread_self() ||
-          error.sp > (raw ? this.startup.rawStack : sp)
+          threads.leaves(raw ? this.startup.rawStack : sp, error.sp)
         )
           throw error;
         pc = error.restore(cpu);
       }
+    }
+  }
+  /** Sets the registers and stack a function called at `sp` finds. */
+  #enter(args: readonly number[], sp: number): void {
+    const { cpu } = this;
+    leaveBlock(cpu);
+    cpu.setReg(Register.Sp, sp);
+    cpu.setReg(Register.Lr, RETURN);
+    for (const [i, arg] of args.entries()) {
+      if (i < Register.Arguments) cpu.setReg(i, arg);
+      else write32(cpu, sp + (i - Register.Arguments) * WORD_BYTES, arg);
     }
   }
   /** Runs other threads' work while this one stands at `pc`; returns where it goes on. */
@@ -150,37 +155,30 @@ export class GuestRunner {
     });
   }
   #callSync(entry: number, args: readonly number[]): number {
-    const { cpu, calls } = this,
-      { sliceStarted } = calls;
-    const state = cpu.saveState();
-    const sp =
-      Math.floor(
-        (cpu.getReg(Register.Sp) - Math.max(MIN_NESTED_FRAME, args.length * WORD_BYTES)) /
-          STACK_ALIGNMENT,
-      ) * STACK_ALIGNMENT;
-    if (sp < this.threads.stackBottom) {
-      cpu.freeState(state);
-      throw Error("Guest stack exhausted");
-    }
+    const { cpu, calls, threads } = this,
+      { sliceStarted } = calls,
+      sp = nestedStack(this, args),
+      state = cpu.saveState(),
+      returned = threads.control.callback();
     try {
-      cpu.setReg(Register.Sp, sp);
-      cpu.setReg(Register.Lr, RETURN);
-      for (const [i, arg] of args.entries()) {
-        if (i < Register.Arguments) cpu.setReg(i, arg);
-        else write32(cpu, sp + (i - Register.Arguments) * WORD_BYTES, arg);
-      }
+      this.#enter(args, sp);
       for (let pc = entry; ;) {
         const result = this.step(pc);
         if (result instanceof Promise) {
           result.catch(() => undefined);
           throw Error("Guest callback needed to wait inside a synchronous host call");
         }
-        if (!result.done && result.unwind) throw result.unwind;
         if (result.done) return result.value;
+        if (result.unwind) {
+          if (threads.leaves(sp, result.unwind.sp)) throw result.unwind;
+          pc = result.unwind.restore(cpu);
+          continue;
+        }
         if (result.wait) throw Error("Guest callback blocked inside a synchronous host call");
         pc = result.pc;
       }
     } finally {
+      returned();
       cpu.restoreState(state);
       cpu.freeState(state);
       calls.resumeSlice(sliceStarted);
@@ -207,9 +205,10 @@ export class GuestRunner {
     const { threads } = this,
       { parts } = this.report.state;
     this.#lastService = performance.now();
-    this.signals?.tick();
     await threads.advance(this.step, this.nested, workerBudgetMs);
     await parts.audio?.pump();
+    // Last, so that a handler does not wait below an audio callback.
+    this.signals?.tick();
     if (mainRunLoopTurn && threads.funcs._pthread_main_np()) {
       const { sounds, queues } = initialized(this.mainLoop, "sounds"),
         objc = initialized(parts.objc, "objc"),

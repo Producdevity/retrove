@@ -12,6 +12,9 @@ void checkFaults(void);
 void checkSystem(void);
 void checkMessages(void);
 void checkTiming(void);
+void checkStacks(void);
+void checkConditional(void);
+void checkCallbacks(void);
 
 /* thread_act calls whose header declarations iOS leaves out of some SDKs. */
 kern_return_t thread_suspend(thread_act_t thread);

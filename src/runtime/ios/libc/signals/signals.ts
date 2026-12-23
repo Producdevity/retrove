@@ -25,7 +25,7 @@ export function guestSignals(
   const table = new SignalTable((thread, mask) => {
     control.keepMask(thread, mask);
   });
-  const stacks = new SignalStacks(cpu);
+  const stacks = new SignalStacks(cpu, control);
   const gate = hostGate({ name: "signal return", library: "Retrove" }, () => delivery.finish());
   const timers = new IntervalTimers();
   const delivery: SignalDelivery = new SignalDelivery({
@@ -48,7 +48,6 @@ export function guestSignals(
     },
     ended: (thread) => {
       table.forget(thread);
-      stacks.forget(thread);
       delivery.forget(thread);
     },
   });
@@ -62,7 +61,7 @@ export function guestSignals(
       ...sendImports(services, fail),
       ...waitImports(services, fail),
       ...timers.imports(cpu, fail),
-      ...stacks.imports(errno, () => control.current.id),
+      ...stacks.imports(errno),
     },
   };
 }

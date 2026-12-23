@@ -42,6 +42,8 @@ export class SignalDelivery {
   readonly #interrupted = new Map<number, Interrupted[]>();
   /** Masks sigsuspend replaced, which come back once the handler returned. */
   readonly #replaced = new Map<number, number>();
+  /** Timer signals for worker threads that did not stand still yet. */
+  #sending: WaitPoll[] = [];
   private readonly cpu: ThreadCpu;
   private readonly control: ThreadControl;
   private readonly table: SignalTable;
@@ -53,13 +55,18 @@ export class SignalDelivery {
   }
   /** Starts the handlers of signals that wait for the current thread; where it goes on from `pc`. */
   arrive(pc: number): number {
+    return this.#arrive(pc).resume;
+  }
+  /** `wait` is what the code at `pc` still waits for: the first handler's frame keeps it. */
+  #arrive(pc: number, wait?: WaitPoll): GuestResume {
     const { table } = this,
       thread = this.control.current;
-    let at = pc;
+    let at: GuestResume = { resume: pc, wait };
     for (;;) {
       const number = table.take(thread.id, ~table.mask(thread.id) & ALL_SIGNALS);
       if (!number) return at;
-      if (this.#caught(number)) at = this.#start(thread, number, at, SENT);
+      if (this.#caught(number))
+        at = { resume: this.#start(thread, number, at.resume, SENT, at.wait) };
     }
   }
   /** Ends a host call of the current thread with `value`, after the signals that wait for it. */
@@ -81,33 +88,53 @@ export class SignalDelivery {
     if (blocked || !control.interruptible(thread)) return value;
     const start = (): number => {
       if (table.take(thread.id, signalBit(number)))
-        this.#start(thread, number, programCounter(this.cpu), SENT);
+        this.#start(
+          thread,
+          number,
+          programCounter(this.cpu),
+          SENT,
+          this.#interrupt(thread, number),
+        );
       return value;
     };
     return control.access(thread, start, Errno.NoSuchProcess);
   }
   /** Sends a signal to the process: the calling thread takes it, or another that does not block it. */
   sendProcess(number: number): SystemValue {
-    const { control, table } = this,
-      free = (thread: GuestThread): boolean => !table.blocks(thread.id, number),
-      target = free(control.current) ? control.current : control.live().find(free);
+    const target = this.#receiver(number);
     if (target) return this.send(target, number);
-    if (!table.ignores(number)) table.post(number);
+    if (!this.table.ignores(number)) this.table.post(number);
     return 0;
   }
+  /** The thread that takes a signal sent to the process, unless all block it. */
+  #receiver(number: number): GuestThread | undefined {
+    const { control, table } = this,
+      free = (thread: GuestThread): boolean => !table.blocks(thread.id, number);
+    return free(control.current) ? control.current : control.live().find(free);
+  }
   /**
-   * Sends the signals of timers that ran out, while the current thread stands between two
-   * instructions. One that blocks them leaves them to any other thread.
+   * Sends the signals of timers that ran out to the process, from no thread's code: the current
+   * one may stand between two instructions.
    */
   tick(): void {
     const { control, table } = this,
       thread = control.current;
+    this.#sending = this.#sending.filter((sent) => sent() === undefined);
     for (const number of this.parts.timers.expired()) {
-      if (!this.#caught(number)) continue;
-      table.post(number);
-      if (table.blocks(thread.id, number) || !control.interruptible(thread)) continue;
-      table.take(thread.id, signalBit(number));
-      this.#start(thread, number, programCounter(this.cpu), SENT, true);
+      if (this.#receiver(number) !== thread) {
+        const sent = this.sendProcess(number);
+        if (typeof sent === "object" && "wait" in sent && sent.wait) this.#sending.push(sent.wait);
+      } else if (this.#caught(number)) {
+        if (control.interruptible(thread))
+          this.#start(
+            thread,
+            number,
+            programCounter(this.cpu),
+            SENT,
+            this.#interrupt(thread, number),
+          );
+        else table.post(number, thread.id);
+      }
     }
   }
   /** Starts the handler for a fault at `pc`; undefined when the guest does not catch it. */
@@ -142,7 +169,7 @@ export class SignalDelivery {
     frames.length = at;
     const { pc, mask } = leaveHandler(cpu, interrupted.frame);
     this.table.setMask(id, mask);
-    return { resume: this.arrive(pc), wait: interrupted.wait };
+    return this.#arrive(pc, interrupted.wait);
   };
   forget(thread: number): void {
     this.#interrupted.delete(thread);
@@ -155,22 +182,23 @@ export class SignalDelivery {
     if (!table.handler(number)) throw new Error(`Guest received Darwin signal ${number}`);
     return true;
   }
-  /** `aside` when the thread's own code is not what asks, so that a wait it is in ends. */
+  /** `wait` is what the interrupted code goes on waiting for once the handler returned. */
   #start(
     thread: GuestThread,
     number: number,
     pc: number,
     cause: SignalCause,
-    aside = thread !== this.control.current,
+    wait?: WaitPoll,
   ): number {
-    const { table, cpu } = this,
+    const { table, cpu, control } = this,
+      { stacks } = this.parts,
       { id } = thread,
       { handler, flags, mask } = table.action(number),
-      wait = aside ? this.#interrupt(thread, number) : undefined,
       previous = this.#replaced.get(id) ?? table.mask(id);
     this.#replaced.delete(id);
-    const active = this.parts.stacks.active(id),
-      stack = flags & ActionFlag.OnStack ? this.parts.stacks.next(id) : undefined;
+    control.interruptCalls(thread, this.#interruptedCall);
+    const active = stacks.active(thread),
+      stack = flags & ActionFlag.OnStack ? stacks.next(thread) : undefined;
     const frame = enterHandler(cpu, {
       number,
       handler,
@@ -192,6 +220,9 @@ export class SignalDelivery {
     cpu.setReg(Register.Pc, handler);
     return handler;
   }
+  readonly #interruptedCall = (): void => {
+    write32(this.cpu, this.parts.errno, Errno.Interrupted);
+  };
   /** Ends the thread's wait, or takes it away until the handler returned; the latter is the result. */
   #interrupt(thread: GuestThread, number: number): WaitPoll | undefined {
     const { wait } = thread;
@@ -199,7 +230,7 @@ export class SignalDelivery {
     // The scheduler puts a wait's value in r0, where the handler expects the signal.
     thread.wait = () => number;
     if (!wait.interrupted) return wait;
-    write32(this.cpu, this.parts.errno, Errno.Interrupted);
+    this.#interruptedCall();
     this.cpu.setReg(0, Number(wait.interrupted()));
     return undefined;
   }
