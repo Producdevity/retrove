@@ -1,10 +1,13 @@
 import { Patience } from "../patience";
 
+/** So many pictures may wait in an encoder at once. One that puts nothing out before more is of no use. */
+export const MOST_WAITING = 6;
 const TRIAL_MS = 1500;
+const MICROSECONDS = 1_000_000;
 const PIXEL_BYTES = 4;
 /** The end of a codec string, which names the level. */
 const LEVEL_DIGITS = 2;
-/** A size that every encoder takes, for the one picture of a trial. */
+/** A size that every encoder takes, for the pictures of a trial. */
 const Trial = { Width: 320, Height: 240, BitRate: 500_000, FrameRate: 30, Frames: 8192 } as const;
 
 /** Starts an encoder that says whether it works, and gives back what closes it. */
@@ -39,7 +42,10 @@ const closing = (encoder: { readonly state: CodecState; close(): void }) => (): 
   if (encoder.state !== "closed") encoder.close();
 };
 
-/** Whether the browser really encodes pictures with the profile of an H.264 codec, at any level. */
+/**
+ * Whether the browser really encodes pictures with the profile of an H.264 codec, at any level. The
+ * trial never flushes: Safari has encoders that answer a flush after one picture and nothing else.
+ */
 export const encodesPictures = (codec: string): Promise<boolean> =>
   works(VideoEncoder, codec.slice(0, -LEVEL_DIGITS), (answer) => {
     const { Width: width, Height: height } = Trial,
@@ -52,15 +58,17 @@ export const encodesPictures = (codec: string): Promise<boolean> =>
       framerate: Trial.FrameRate,
       avc: { format: "avc" },
     });
-    const picture = new VideoFrame(new Uint8Array(width * height * PIXEL_BYTES), {
-      format: "BGRX",
-      codedWidth: width,
-      codedHeight: height,
-      timestamp: 0,
-    });
-    encoder.encode(picture, { keyFrame: true });
-    picture.close();
-    encoder.flush().catch(() => answer(false));
+    const pixels = new Uint8Array(width * height * PIXEL_BYTES);
+    for (let number = 0; number < MOST_WAITING; number++) {
+      const picture = new VideoFrame(pixels, {
+        format: "BGRX",
+        codedWidth: width,
+        codedHeight: height,
+        timestamp: Math.round((number * MICROSECONDS) / Trial.FrameRate),
+      });
+      encoder.encode(picture, { keyFrame: number === 0 });
+      picture.close();
+    }
     return closing(encoder);
   });
 
