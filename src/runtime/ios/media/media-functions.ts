@@ -1,6 +1,7 @@
 import type { CoreFoundationFunction } from "../foundation/core-foundation/types";
 import { BlockBuffers } from "./blocks/block-buffers";
 import { blockBufferFunctions } from "./blocks/block-functions";
+import { deferredMediaFunctions } from "./deferred-functions";
 import { audioFormatFunctions } from "./formats/audio-format-functions";
 import { FormatDescriptions } from "./formats/format-descriptions";
 import { formatFunctions } from "./formats/format-functions";
@@ -57,5 +58,6 @@ export function mediaFunctions(parts: MediaParts): Record<string, CoreFoundation
     ...poolFunctions(host, pixels),
     ...textureFunctions(host, images),
     ...sampleBufferFunctions(host, parts),
+    ...deferredMediaFunctions(parts),
   };
 }
