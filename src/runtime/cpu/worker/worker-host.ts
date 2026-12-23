@@ -149,7 +149,8 @@ export class WorkerThreads {
     worker.thread = thread;
     worker.reserve = this.heap && new HeapReserve(this.heap);
     worker.reserve?.service();
-    const { arena, mask, index: code, foreign } = this.cpu.layout;
+    const { arena, mask, index: code, foreign } = this.cpu.layout,
+      retired = this.registry.control.retired.start(index);
     worker.port.post({
       type: ExecutionMessage.Start,
       memory: this.memory,
@@ -165,6 +166,7 @@ export class WorkerThreads {
       imports: this.localGates(),
       timeOrigin: performance.timeOrigin,
       preempt: this.cpu.layout.budget,
+      retired,
       ...(worker.reserve ? { heap: worker.reserve.buffer } : {}),
     });
     return thread;
@@ -260,6 +262,7 @@ export class WorkerThreads {
     worker.reserve?.reclaim();
     worker.thread = undefined;
     worker.reserve = undefined;
+    this.registry.control.retired.stop(index);
   }
   /** Whether a worker is translating code whose module has not reached the main thread yet. */
   get translating(): boolean {

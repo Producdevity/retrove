@@ -26,12 +26,20 @@ static int returning(const void *a, const void *b) {
   compared++;
   siglongjmp(inside, 1);
 }
+/* The runtime may sort in guest code or call the comparison from its own; these two cover both. */
+static void withQsort(int *numbers, int (*compare)(const void *, const void *)) {
+  qsort(numbers, 3, sizeof *numbers, compare);
+}
+static void withHeapsort(int *numbers, int (*compare)(const void *, const void *)) {
+  CHECK(heapsort(numbers, 3, sizeof *numbers, compare) == 0);
+}
+static void (*sorts)(int *, int (*)(const void *, const void *));
 static void onlyOnce(void) { onced++; }
 
 static void sort(int (*compare)(const void *, const void *)) {
   int numbers[] = {3, 1, 2};
   compared = 0;
-  qsort(numbers, 3, sizeof *numbers, compare);
+  sorts(numbers, compare);
   CHECK(numbers[0] == 1 && numbers[1] == 2 && numbers[2] == 3 && compared >= 2);
 }
 static void callsBack(int number) {
@@ -86,7 +94,7 @@ static void on(char *memory, int flags) {
   /* The handler starts from a callback itself. */
   int numbers[] = {3, 1, 2};
   compared = 0;
-  qsort(numbers, 3, sizeof *numbers, raisesInside);
+  sorts(numbers, raisesInside);
   CHECK(numbers[0] == 1 && numbers[2] == 3);
   catches(staysInside, flags);
   CHECK(raise(SIGUSR1) == 0);
@@ -103,13 +111,19 @@ static void everyStack(void) {
   on(local, SA_ONSTACK);
   free(allocated);
 }
-static void *onThread(void *unused) { return everyStack(), unused; }
+static void everySort(void) {
+  sorts = withQsort;
+  everyStack();
+  sorts = withHeapsort;
+  everyStack();
+}
+static void *onThread(void *unused) { return everySort(), unused; }
 
 void checkStacks(void) {
   struct sigaction old;
   pthread_t thread;
   CHECK(sigaction(SIGUSR1, NULL, &old) == 0);
-  everyStack();
+  everySort();
   CHECK(pthread_create(&thread, NULL, onThread, NULL) == 0);
   CHECK(pthread_join(thread, NULL) == 0);
   CHECK(sigaction(SIGUSR1, &old, NULL) == 0);

@@ -1,3 +1,4 @@
+import { IDLE_HOST } from "./test-fixture";
 import { expect, test } from "vite-plus/test";
 import { floatBits } from "../../ios/abi/scalars";
 import { Fog, FogMode, fogShader, installFog } from "./fog";
@@ -9,16 +10,12 @@ function fixture() {
     fog = new Fog();
   const api: Record<string, GraphicsCall | undefined> = {};
   const bridge = new GraphicsBridge({
+    ...IDLE_HOST,
     api,
-    gl: () => {
-      throw new Error("Fog state must not need a graphics context.");
-    },
     currentAPI: () => RenderingAPI.OpenGLES1,
     currentContext: () => 1,
-    boundArray: () => 0,
     read: (pointer, length) => memory.slice(pointer, pointer + length),
     write: (pointer, bytes) => memory.set(bytes, pointer),
-    string: () => 0,
     error: (code) => errors.push(code),
   });
   installFog(bridge, () => fog);

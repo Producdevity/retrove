@@ -1,5 +1,5 @@
 import { graphicsService } from "../../graphics/remote/graphics-service";
-import { serveExecution } from "./execution-core";
+import { serveExecution } from "./serve-execution";
 import type { WorkerPort } from "./protocol";
 import { TranslationMessage } from "./worker-translation";
 

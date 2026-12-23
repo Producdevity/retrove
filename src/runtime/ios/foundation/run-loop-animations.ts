@@ -181,7 +181,11 @@ export class ViewAnimations {
     }
   }
 
-  async pumpDue(now: number): Promise<void> {
+  pumpDue(now: number): Promise<void> | undefined {
+    for (const { at } of this.completions) if (at <= now) return this.completeAll(now);
+    return undefined;
+  }
+  private async completeAll(now: number): Promise<void> {
     const { host } = this;
     for (const completion of this.completions.slice()) {
       const index = this.completions.indexOf(completion);

@@ -16,9 +16,19 @@ const SCREEN_CLASS = "UIScreen";
 const NEEDS_DISPLAY_SELECTORS = ["setNeedsDisplay", "setNeedsDisplayInRect:"];
 const ADJUSTMENT_CENTER = 2;
 
-export function createLayout(ctx: UiContext): (view: number) => Promise<void> {
+/** Lays out the views below one that need it; undefined when none does. */
+export type Layout = (view: number) => Promise<void> | undefined;
+
+export function createLayout(ctx: UiContext): Layout {
   const { kit, send, services } = ctx;
   let depth = 0;
+  const isStale = (view: number): boolean => {
+    const { needsLayout, children } = kit.data(view);
+    if (needsLayout) return true;
+    for (const child of children)
+      if (kit.data(child).parent === view && isStale(child)) return true;
+    return false;
+  };
   const layout = async (view: number): Promise<void> => {
     const data = kit.data(view);
     depth++;
@@ -36,7 +46,11 @@ export function createLayout(ctx: UiContext): (view: number) => Promise<void> {
       if (--depth === 0) services.autoLayout.get().endPass();
     }
   };
-  return layout;
+  return (view) => {
+    if (isStale(view)) return layout(view);
+    if (!depth) services.autoLayout.get().endPass();
+    return undefined;
+  };
 }
 
 function withLayoutAnimation(ctx: UiContext, view: ViewData): void {
@@ -67,7 +81,7 @@ export function installScreens(ctx: UiContext): void {
   method(WINDOW_CLASS, false, "screen", (self) => ctx.kit.data(self).screen ?? screenObject());
 }
 
-export function installFrameMethods(ctx: UiContext, layout: (view: number) => Promise<void>): void {
+export function installFrameMethods(ctx: UiContext, layout: Layout): void {
   const { method, kit, geo } = ctx;
   const { data, setFrame } = kit;
   method(VIEW_CLASS, false, "initWithFrame:", (self, args) => setFrame(self, readRectangle(args)));
@@ -188,7 +202,7 @@ export function installVisibilityMethods(ctx: UiContext): void {
   });
 }
 
-export function installViewMethods(ctx: UiContext, layout: (view: number) => Promise<void>): void {
+export function installViewMethods(ctx: UiContext, layout: Layout): void {
   installScreens(ctx);
   installFrameMethods(ctx, layout);
   installHierarchyMethods(ctx);

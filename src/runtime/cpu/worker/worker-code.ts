@@ -4,8 +4,16 @@ import { i32Global, type TranslationImports } from "../translation/install";
 import { PageBits, type StateLayout } from "../translation/layout";
 import type { CompiledModule } from "../translation/tier-options";
 import { missingFunction } from "../translation/missing-function";
+import type { CodeMessage } from "./protocol";
+import type { RetiredSlots } from "./retired-slots";
 
 const WORD_ALIGNMENT = 3;
+/** Where a worker reads the slots it must give up, and the count from before its thread started. */
+interface RetiredFor {
+  readonly slots: RetiredSlots;
+  readonly worker: number;
+  readonly seen: number;
+}
 /**
  * A worker's own function table. Its slots mirror the main thread's slot numbers, because
  * translated code reaches other functions through the shared address index, which holds main
@@ -20,10 +28,12 @@ export class WorkerCode {
   readonly #index: FunctionIndex;
   readonly #foreign: ForeignPages | undefined;
   #generation: number;
+  #seen: number;
   constructor(
     memory: WebAssembly.Memory,
     private readonly layout: () => StateLayout,
     generation: number,
+    private readonly retired: RetiredFor,
     /** In-place import handler (`HostCalls.call`); 0 sends the call to the main thread. */
     host: (pc: number) => number = () => 0,
   ) {
@@ -44,6 +54,7 @@ export class WorkerCode {
     );
     this.#foreign = L.foreign && new ForeignPages(L.foreign.base, () => view);
     this.#generation = generation;
+    this.#seen = retired.seen;
   }
   get generation(): number {
     return this.#generation;
@@ -55,7 +66,6 @@ export class WorkerCode {
     if (pc & WORD_ALIGNMENT) return 0;
     return this.#foreign?.entry(pc >>> PageBits) ?? 0;
   }
-  readonly #installed = new Set<WebAssembly.Module>();
   has(slot: number): boolean {
     return this.#filled.has(slot);
   }
@@ -63,11 +73,19 @@ export class WorkerCode {
   reserve(slots: number): void {
     if (slots > this.table.length) this.table.grow(slots - this.table.length, this.#missing);
   }
-  install(compiled: CompiledModule): void {
+  /**
+   * Installs the module of a code message. Its slots may have been retired since it was sent, but
+   * not handed out again while this worker had not given them up, so giving up comes after.
+   */
+  receive({ generation, compiled }: Pick<CodeMessage, "generation" | "compiled">): void {
+    this.renew(generation);
+    if (compiled) this.#install(compiled);
+    this.giveUp();
+  }
+  #install(compiled: CompiledModule): void {
     // Code messages for functions of one module arrive repeatedly; an instance per message holds
     // engine code that is not freed until the worker collects garbage.
-    if (this.#installed.has(compiled.module)) return;
-    this.#installed.add(compiled.module);
+    if (compiled.slots.every((slot) => this.#filled.has(slot))) return;
     const exports = new WebAssembly.Instance(compiled.module, {
       env: { ...this.#imports, labels: i32Global(compiled.labels) },
     }).exports;
@@ -79,11 +97,18 @@ export class WorkerCode {
       this.#filled.add(slot);
     });
   }
-  /** Drops every instance after the main thread reused label blocks for a new generation. */
+  /** Drops the instances in slots the main thread retired; only outside translated code. */
+  giveUp(): void {
+    const { slots, worker } = this.retired;
+    this.#seen = slots.giveUp(worker, this.#seen, (slot) => {
+      if (this.#filled.delete(slot)) this.table.set(slot, this.#missing);
+    });
+  }
+  /** Drops every instance when the main thread reused label blocks for a new generation. */
   renew(generation: number): void {
+    if (generation === this.#generation) return;
     for (const slot of this.#filled) this.table.set(slot, this.#missing);
     this.#filled.clear();
-    this.#installed.clear();
     this.#generation = generation;
   }
 }

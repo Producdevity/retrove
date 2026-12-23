@@ -53,7 +53,7 @@ export class ThreadControl {
     if (thread) this.table.setMask(thread, mask);
   }
   /** Runs `work` while the current thread stands between two instructions. */
-  async aside(work: () => Promise<void>): Promise<void> {
+  async aside(work: () => Promise<void> | undefined): Promise<void> {
     const thread = this.current,
       already = this.#between.has(thread);
     this.#between.add(thread);

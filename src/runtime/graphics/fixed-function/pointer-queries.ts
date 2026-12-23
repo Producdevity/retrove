@@ -9,6 +9,8 @@ const Pointer = {
   Color: 0x8090,
   TextureCoordinate: 0x8092,
   PointSizeOES: 0x898c,
+  MatrixIndexOES: 0x8849,
+  WeightOES: 0x86ac,
 } as const;
 
 function pointerAttribute(state: FixedState, name: number): number | undefined {
@@ -23,6 +25,10 @@ function pointerAttribute(state: FixedState, name: number): number | undefined {
       return Attribute.TextureStart + state.clientTexture;
     case Pointer.PointSizeOES:
       return Attribute.PointSize;
+    case Pointer.MatrixIndexOES:
+      return Attribute.MatrixIndex;
+    case Pointer.WeightOES:
+      return Attribute.Weight;
   }
   return undefined;
 }

@@ -109,7 +109,7 @@ export function manyWindows(count: number, lost: number): number[] {
 /**
  * A large function whose first window reaches 0x6000 and then translates again up to the ARM code at 0x3000. `calls`
  * are the entries (bit 0: Thumb) and r0 that lead there, one that translates code further on, and one into the part
- * the first window lost, each with r1 after it when it was 7.
+ * the first window lost, each with r1 after it when it was 7. The first `shortened` calls lead to the shorter window.
  */
 export function shortenedWindow() {
   const lost = 4,
@@ -126,5 +126,5 @@ export function shortenedWindow() {
     { pc: 0x6101, r0: 0, r1: 6 },
     { pc: 0x4a01, r0: 0, r1: 5 },
   ] as const;
-  return { halves, calls };
+  return { halves, calls, shortened: 3 };
 }

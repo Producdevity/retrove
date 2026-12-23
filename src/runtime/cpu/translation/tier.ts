@@ -54,11 +54,10 @@ export class TranslatedTier {
   #discovered = false;
   #working = false;
   #closed = false;
+  readonly #word = (address: number): number | undefined => this.pages.word(address);
   /** Bumped when executable code is written or flushed, so in-flight jobs built from older bytes are dropped. */
   #epoch = 0;
-  readonly #translator = new Translator((job) =>
-    runJob(job, (address) => this.pages.word(address)),
-  );
+  readonly #translator = new Translator((job) => runJob(job, this.#word));
   constructor(module: TierModule, options: TierOptions = {}) {
     this.#options = options;
     this.#profile = new ProfileRecorder(options.profile);
@@ -73,7 +72,12 @@ export class TranslatedTier {
       foreign: tierForeign(this.pages),
       labels: this.#labels,
       statistics: this.statistics,
-      codeBudget: options.codeBudget,
+      ...{ codeBudget: options.codeBudget, modules: options.modules },
+      codeOnStack: () => this.codeOnStack(),
+      dropped: (slots) => {
+        this.#modules.forget(slots);
+        this.windows.dropped(slots);
+      },
       reclaim: options.reclaim && { trap: () => this.#modules.missing, tuning: options.reclaim },
     });
     this.#jobs = new TierJobs(
@@ -85,6 +89,7 @@ export class TranslatedTier {
     this.#modules = new ModuleInstaller({
       memory,
       table: this.table,
+      slots: this.#code.slots,
       pages: this.pages,
       layout: () => this.layout,
       labels: this.#labels,
@@ -99,10 +104,9 @@ export class TranslatedTier {
     const executable = discoverExecutable(this.pages.regions, this.pages.reader);
     if (!executable || executable.codeEnd - executable.codeStart > MaxCodeBytes) return;
     this.#executable = executable;
-    const index = { ...this.layout.index, start: executable.codeStart, end: executable.codeEnd };
-    this.layout = { ...this.layout, index };
-    for (const snapshot of this.pages.snapshots(executable.codeStart, executable.codeEnd))
-      this.#translator.setCode(snapshot);
+    const { codeStart: start, codeEnd: end } = executable;
+    this.layout = { ...this.layout, index: { ...this.layout.index, start, end } };
+    for (const code of this.pages.snapshots(start, end)) this.#translator.setCode(code);
     const cache = this.#options.cache;
     if (cache && this.#options.ahead !== false && translationAheadEnabled())
       this.#startAot(executable, cache);
@@ -199,6 +203,7 @@ export class TranslatedTier {
   #flush(): void {
     this.#epoch++;
     this.#code.clear();
+    this.windows.dropped();
     this.#replay.length = 0;
     this.#planned.clear();
     this.#modules.reset();
@@ -317,19 +322,15 @@ export class TranslatedTier {
   }
   /** Drops translations covering written guest memory; later entries retranslate from new bytes. */
   invalidate(address: number, length: number): void {
-    const parts = {
-      foreign: this.#code.foreign,
-      foreignQueue: this.#foreignQueue,
-      executable: this.#executable,
-      pages: this.pages,
-      translator: this.#translator,
-      index: this.#code.index,
-      translated: this.#code.translated,
-      windows: this.windows,
-      statistics: this.statistics,
-    };
-    if (invalidateCode(parts, address, length)) this.#epoch++;
+    const { pages, windows, statistics } = this,
+      { foreign, index, translated } = this.#code,
+      queue = { foreignQueue: this.#foreignQueue, translator: this.#translator },
+      code = { foreign, index, translated, windows, executable: this.#executable };
+    if (invalidateCode({ ...queue, ...code, pages, statistics }, address, length)) this.#epoch++;
+    this.sweep();
   }
+  /** Drops code that newer code replaced, as soon as no translated frame is on the stack. */
+  readonly sweep = (): void => this.#code.sweep();
   close(): void {
     this.#closed = true;
     this.#profile.flush(this.#options.onProfile);

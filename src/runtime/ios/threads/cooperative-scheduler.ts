@@ -56,57 +56,88 @@ export class CooperativeScheduler {
     };
   }
   #runnable(t: SpawnedThread): boolean {
-    return !t.done && !t.running && !this.control.holds(t);
+    return !t.done && !t.running && !t.remote && !this.control.holds(t);
   }
-  #ready(): SpawnedThread[] {
-    return [...this.table.workers.values()].filter((t) => !t.remote && this.#runnable(t));
+  #idle(): SpawnedThread[] {
+    return [...this.table.workers.values()].filter((t) => this.#runnable(t));
   }
-  readonly advance = async (step: Step, nested: NestedCall, budgetMs = 0): Promise<void> => {
-    const { table } = this;
-    if (this.remote.remote) await this.remote.service();
-    let batch = this.#ready();
-    if (!batch.length) return;
+  /** Whether other threads have anything to do. */
+  readonly ready = (): boolean => this.remote.remote !== undefined || this.#first() !== undefined;
+  /** The first thread that can run. */
+  #first(): SpawnedThread | undefined {
+    for (const t of this.table.workers.values()) if (this.#runnable(t) && this.#awake(t)) return t;
+    return undefined;
+  }
+  /** Gives every thread that can run a turn; undefined when there is none. */
+  readonly advance = (step: Step, nested: NestedCall, budgetMs = 0): Promise<void> | undefined => {
+    const serving = this.remote.remote && this.remote.service();
+    if (serving) return serving.then(() => this.#advance(step, nested, budgetMs));
+    return this.#advance(step, nested, budgetMs);
+  };
+  #advance(step: Step, nested: NestedCall, budgetMs: number): Promise<void> | undefined {
+    const first = this.#first();
+    return first && this.#rounds(first, step, nested, budgetMs);
+  }
+  /**
+   * Each runnable thread gets a turn, from `first` on, which was found awake. The idle application
+   * loop can spend its remaining time on further rounds without polling blocked threads.
+   */
+  async #rounds(
+    first: SpawnedThread,
+    step: Step,
+    nested: NestedCall,
+    budgetMs: number,
+  ): Promise<void> {
+    const { table } = this,
+      { workers } = table;
     const deadline = performance.now() + budgetMs;
     const outer = table.current,
       unpark = this.registers.park();
+    let awake: SpawnedThread | undefined = first,
+      batch = this.#idle();
+    batch.splice(0, batch.indexOf(first));
     try {
-      // Each runnable thread gets a turn. The idle application loop can spend
-      // its remaining time on further rounds without polling blocked threads.
       do {
         let progressed = false;
         for (const t of batch) {
-          if (!this.#runnable(t) || !table.workers.has(t.id)) continue;
-          if (await this.#turn(t, step, nested)) progressed = true;
+          if (t !== awake && (!this.#runnable(t) || !workers.has(t.id) || !this.#awake(t)))
+            continue;
+          awake = undefined;
+          await this.#turn(t, step, nested);
+          progressed = true;
         }
         if (!progressed || performance.now() >= deadline) break;
-        batch = this.#ready();
+        batch = this.#idle();
       } while (batch.length);
     } finally {
       table.current = outer;
       unpark();
     }
-  };
-  /** Whether the thread ran: false while its wait has no value yet. */
-  async #turn(t: SpawnedThread, step: Step, nested: NestedCall): Promise<boolean> {
-    const { cpu } = this;
+  }
+  /** Polls what the thread waits for; false while that has no value yet. */
+  #awake(t: SpawnedThread): boolean {
+    if (!t.wait) return true;
+    const { table } = this,
+      outer = table.current;
+    table.current = t;
+    try {
+      const result = t.wait();
+      if (result === undefined) return false;
+      t.wait = undefined;
+      t.resume = registerValue(result);
+      return true;
+    } finally {
+      table.current = outer;
+    }
+  }
+  async #turn(t: SpawnedThread, step: Step, nested: NestedCall): Promise<void> {
     this.table.current = t;
     t.running = true;
     try {
-      if (t.wait) {
-        const result = t.wait();
-        if (result === undefined) return false;
-        t.wait = undefined;
-        t.resume = registerValue(result);
-      }
       this.registers.enter(t);
-      if (t.resume !== undefined) {
-        cpu.setReg(0, t.resume);
-        t.resume = undefined;
-      }
       this.turns.turns++;
       await this.#slices(t, step, nested);
       this.registers.leave(t);
-      return true;
     } finally {
       t.running = false;
     }

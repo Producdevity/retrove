@@ -260,7 +260,7 @@ export class OwnCpu implements WorkerCpu {
     try {
       return run();
     } finally {
-      this.#running--;
+      if (!--this.#running) this.tier.sweep();
     }
   }
   #fetchable(pc: number): void {

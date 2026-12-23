@@ -6,14 +6,7 @@ import {
   WorkerControl,
   type ChannelRequest,
 } from "./channel";
-import {
-  ExecutionMessage,
-  isToWorker,
-  type CodeMessage,
-  type WorkerPort,
-  type StartMessage,
-  type TrapRange,
-} from "./protocol";
+import { type CodeMessage, type WorkerPort, type StartMessage, type TrapRange } from "./protocol";
 import { WorkerCode } from "./worker-code";
 import { LocalGates } from "./local-gates";
 import { HostCalls } from "../translation/host-calls";
@@ -21,24 +14,16 @@ import { Preemption } from "./preemption";
 import { GuestView } from "../../graphics/remote/guest-view";
 import { runWorkerSlice } from "./worker-runner";
 import { nextTask } from "./next-task";
-import { translateOnWorker, translationRequest, TranslationMessage } from "./worker-translation";
+import { translateOnWorker, TranslationMessage } from "./worker-translation";
 import type { TranslationJob } from "../translation/translation-job";
 import type { CallingThread } from "../../graphics/remote/graphics-server";
 import type { WorkerGraphics } from "../../graphics/remote/graphics-owner";
-
-/** The GL owner on this worker, if the main thread moved its WebGL context here. */
-export interface GraphicsService {
-  /** Handles a graphics message; false when the message is not one. */
-  receive(message: unknown): boolean;
-  readonly owner: WorkerGraphics | undefined;
-}
 
 /** Instructions per slice; the worker checks for stop requests and code flushes between slices. */
 export const WORKER_SLICE = 65_536;
 /** Losses reported per function: several times `PATIENCE`, after which code that does not recover stops asking. */
 const MAX_LOSS_REPORTS = 64;
 const THUMB_BIT = 1;
-const WAKE = { type: ExecutionMessage.Wake } as const;
 const WORD_BYTES = 4;
 const RESULT_REGISTER = 0;
 
@@ -98,21 +83,23 @@ export class ExecutionThread {
       start.memory,
       () => this.#layout,
       this.#control.generation,
+      { slots: this.#control.retired, worker: start.worker, seen: start.retired },
       this.#host.call,
     );
   }
-  /** Drops what belongs to code from before the main thread's last flush. */
-  #renew(generation: number): void {
-    if (generation === this.#code.generation) return;
+  /** Drops what belongs to code from before the main thread's last flush, and code it replaced since. */
+  #renew(): void {
+    const { generation } = this.#control;
+    if (generation !== this.#code.generation) this.#losses.clear();
     this.#code.renew(generation);
-    this.#losses.clear();
+    this.#code.giveUp();
   }
   /** Delivers a code reply from the main thread. */
   receive(message: CodeMessage): void {
     this.#layout = { ...this.#layout, index: message.index };
-    if (message.compiled && message.generation === this.#control.generation) {
-      this.#renew(message.generation);
-      this.#code.install(message.compiled);
+    if (message.generation === this.#control.generation) {
+      if (message.generation !== this.#code.generation) this.#losses.clear();
+      this.#code.receive(message);
     }
     this.#channel.answer();
     const waiter = this.#codeWaiter;
@@ -148,6 +135,7 @@ export class ExecutionThread {
       this.#view.setUint32(this.#layout.exclusiveAddress, 0, true);
       const graphics = this.graphics();
       if (graphics) await this.#serveGraphics(graphics);
+      this.#code.giveUp();
       channel.sleep(signals);
     }
   }
@@ -213,6 +201,13 @@ export class ExecutionThread {
     graphics.serve();
     if (graphics.takeFrame() || graphics.asynchronous) await nextTask();
   }
+  /** What the thread does whenever it wakes while it waits for the main thread. */
+  #wake(graphics: WorkerGraphics | undefined): () => void {
+    return () => {
+      graphics?.serve();
+      this.#code.giveUp();
+    };
+  }
   /** Runs the host call at gate `pc`; returns where to resume, or undefined when the thread ended. */
   async #hostCall(pc: number, graphics: WorkerGraphics | undefined): Promise<number | undefined> {
     const pending = this.#pending;
@@ -231,10 +226,7 @@ export class ExecutionThread {
     graphics: WorkerGraphics | undefined,
   ): Promise<number | undefined> {
     this.#channel.park.leave(pc);
-    const answer = this.#channel.call(
-      this.#request(kind, pc),
-      graphics && (() => graphics.serve()),
-    );
+    const answer = this.#channel.call(this.#request(kind, pc), this.#wake(graphics));
     return answer === ResponseKind.Finish ? undefined : this.#enter();
   }
   /** Whether the main thread should hear that `lostIn` left at an instruction it does not translate. */
@@ -271,13 +263,10 @@ export class ExecutionThread {
       }
       if ((pc & ~THUMB_BIT) === (this.start.until & ~THUMB_BIT)) {
         park.leave(pc);
-        this.#channel.call(
-          this.#request(RequestKind.Exit, pc),
-          graphics && (() => graphics.serve()),
-        );
+        this.#channel.call(this.#request(RequestKind.Exit, pc), this.#wake(graphics));
         return;
       }
-      this.#renew(this.#control.generation);
+      this.#renew();
       if (!this.#ready(pc) || tries > 0 || lost) {
         const next = await this.#fetch(pc, tries, missing);
         if (next !== pc) tries = 0;
@@ -303,30 +292,4 @@ export class ExecutionThread {
       else pc = result.pc;
     }
   }
-}
-
-/** Serves one execution worker: each start message runs a thread; code replies feed the running one. */
-export function serveExecution(port: WorkerPort, graphics?: GraphicsService): void {
-  let thread: ExecutionThread | undefined;
-  port.listen((message) => {
-    const request = translationRequest(message);
-    if (request) {
-      thread?.translate(request.job, port);
-      return;
-    }
-    if (graphics?.receive(message) || !isToWorker(message)) return;
-    if (message.type === ExecutionMessage.Code) {
-      thread?.receive(message);
-      return;
-    }
-    const current = new ExecutionThread(
-      message,
-      () => graphics?.owner,
-      () => port.post(WAKE),
-    );
-    thread = current;
-    current.run().catch((error: unknown) => {
-      port.post({ type: ExecutionMessage.Failed, message: String(error) });
-    });
-  });
 }

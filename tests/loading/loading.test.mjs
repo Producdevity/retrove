@@ -7,7 +7,7 @@ const LOAD = {workers: 3, perThread: 30, shared: 40, chain: 3, size: 24, frames:
 
 let bundle = '';
 beforeAll(async () => {
-  bundle = await bundleNodeWorker(new URL('../../src/runtime/cpu/worker/execution-core.ts', import.meta.url), 'serveExecution');
+  bundle = await bundleNodeWorker(new URL('../../src/runtime/cpu/worker/serve-execution.ts', import.meta.url), 'serveExecution');
 }, 60_000);
 
 test('worker threads load the same code to the same result, whoever translates it', async () => {

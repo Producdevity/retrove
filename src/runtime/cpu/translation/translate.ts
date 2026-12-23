@@ -14,6 +14,8 @@ import type {
   Translation,
   TranslationInput,
 } from "./translation-types";
+import type { StateLayout } from "./layout";
+import type { Code } from "./wasm-code";
 import { module, type ModuleFunction } from "./wasm-module";
 import { Type } from "./wasm-opcodes";
 
@@ -33,6 +35,33 @@ const ItRounds = 4;
 const ThumbBit = 1;
 const Hex = 16;
 const NoFunction = (): undefined => undefined;
+
+const TYPES = [
+  { params: [Type.I32], results: [Type.I32] },
+  { params: stateTypes(), results: [] },
+  { params: [], results: stateTypes() },
+];
+let helpers: { readonly layout: string; readonly functions: readonly ModuleFunction[] } | undefined;
+
+/** The functions every module starts with, kept encoded as long as the layout stays the same. */
+function helperFunctions(layout: StateLayout): readonly ModuleFunction[] {
+  const key = JSON.stringify(layout);
+  if (helpers?.layout !== key) {
+    const encoded = (type: number, code: Code): ModuleFunction => {
+      const bytes = code.encode();
+      return { type, code: { encode: () => bytes } };
+    };
+    helpers = {
+      layout: key,
+      functions: [
+        encoded(FunctionType, emitDispatch(layout)),
+        encoded(SpillType, emitSpill(layout)),
+        encoded(ReloadType, emitReload(layout)),
+      ],
+    };
+  }
+  return helpers.functions;
+}
 
 /** Marks the IT instructions at `starts` unsupported so execution leaves before the block begins. */
 function withItExits(decoded: readonly Decoded[], starts: ReadonlySet<number>): readonly Decoded[] {
@@ -109,11 +138,7 @@ export function translate(input: TranslationInput): Translation {
     const index = indexOf.get(address);
     return index === undefined ? undefined : FirstTranslated + index;
   };
-  const bodies: ModuleFunction[] = [
-    { type: FunctionType, code: emitDispatch(input.layout) },
-    { type: SpillType, code: emitSpill(input.layout) },
-    { type: ReloadType, code: emitReload(input.layout) },
-  ];
+  const bodies = [...helperFunctions(input.layout)];
   const translated: TranslatedFunction[] = [];
   const unsupportedExecutable: number[] = [];
   let instructions = 0,
@@ -137,12 +162,7 @@ export function translate(input: TranslationInput): Translation {
     unsupportedCount += result.unsupported;
     unsupportedExecutable.push(...result.unsupportedLeaders);
   }
-  const types = [
-    { params: [Type.I32], results: [Type.I32] },
-    { params: stateTypes(), results: [] },
-    { params: [], results: stateTypes() },
-  ];
-  const wasm = module({ types, functions: bodies, shared: input.shared, host: true });
+  const wasm = module({ types: TYPES, functions: bodies, shared: input.shared, host: true });
   return {
     wasm,
     functions: translated,

@@ -6,7 +6,6 @@ import {
   installTranslation,
   instantiateTranslation,
   instantiateTranslationNow,
-  reserveTranslation,
   setExport,
   writeLabels,
   type Instantiated,
@@ -20,6 +19,7 @@ import type { TierStatistics } from "./tier-statistics";
 import { labelBlockBytes, runJob, type TranslationJob } from "./translation-job";
 import type { TranslatedFunction, Translation } from "./translation-types";
 import { countCompiled } from "../../diagnostics/compiled-code";
+import type { TableSlots } from "./table-slots";
 import type { Translator } from "./translator";
 
 export interface InstalledModule {
@@ -34,6 +34,7 @@ export interface InstalledModule {
 interface InstallerParts {
   readonly memory: WebAssembly.Memory;
   readonly table: WebAssembly.Table;
+  readonly slots: TableSlots;
   readonly pages: GuestPages;
   readonly layout: () => StateLayout;
   readonly labels: LabelAreas;
@@ -97,7 +98,8 @@ export class ModuleInstaller {
       modules = this.parts.options.modules,
       bytes = translation.wasm.length;
     budget.add(bytes);
-    const slots = installTranslation(table, pages.bytes, compiled.exports, translation, block);
+    const slots = this.parts.slots.take(translation.functions.length);
+    installTranslation(table, slots, pages.bytes, compiled.exports, translation, block);
     modules?.record({
       module: compiled.module,
       labels: block,
@@ -110,6 +112,10 @@ export class ModuleInstaller {
   get missing(): WebAssembly.ExportValue {
     this.#missing ??= missingFunction(this.#env(0), this.parts.layout(), this.parts.pages.shared);
     return this.#missing;
+  }
+  /** Forgets a dropped module that was never instantiated here. */
+  forget(slots: readonly number[]): void {
+    for (const slot of slots) this.#deferred.delete(slot);
   }
   /** Frees every table entry and label block; other threads first stop running modules that use them. */
   reset(): void {
@@ -191,7 +197,10 @@ export class ModuleInstaller {
   ): InstalledModule {
     const { table, pages, budget, statistics } = this.parts;
     budget.add(bytes);
-    const slots = reserveTranslation(table, pages.bytes, translation, block, this.missing);
+    const slots = this.parts.slots.take(translation.functions.length),
+      { missing } = this;
+    writeLabels(pages.bytes, translation, block);
+    for (const slot of slots) table.set(slot, missing);
     const compiled = {
       module,
       labels: block,

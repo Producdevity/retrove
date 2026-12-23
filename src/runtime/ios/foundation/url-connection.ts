@@ -1,7 +1,11 @@
+import type { Eventually } from "../libc/files/eventually";
 import { Argument } from "../objc/host";
 import type { FoundationHost } from "../objc/host";
 import { RunLoopMode } from "./ports";
 import { endsLoad, type LoadEvent, type Post, type Transfer } from "./url-protocol/events";
+
+/** What an idle turn finds, without an array of its own. */
+const NONE: readonly never[] = [];
 const CONNECTION_CLASS = "NSURLConnection";
 interface ConnectionHost extends Pick<
   FoundationHost,
@@ -176,7 +180,14 @@ class URLConnections {
   known(): ReadonlySet<number> {
     return new Set(this.connections.keys());
   }
-  async pump(loop: number, mode: string, except?: ReadonlySet<number>): Promise<boolean> {
+  pump(loop: number, mode: string, except?: ReadonlySet<number>): Eventually<boolean> {
+    return this.ready(loop, mode) && this.pumpAll(loop, mode, except);
+  }
+  private async pumpAll(
+    loop: number,
+    mode: string,
+    except: ReadonlySet<number> | undefined,
+  ): Promise<boolean> {
     let handled = false;
     for (const [self, connection] of [...this.connections]) {
       if (except?.has(self)) continue;
@@ -217,7 +228,8 @@ class URLConnections {
     }
     return handled;
   }
-  private scheduled(loop: number, mode: string): Connection[] {
+  private scheduled(loop: number, mode: string): readonly Connection[] {
+    if (!this.connections.size) return NONE;
     return [...this.connections.values()].filter(
       (connection) =>
         connection.pending && !connection.delivering && this.matches(connection, loop, mode),

@@ -78,6 +78,7 @@ function nativeLeaves(context: ImportContext, funcs: Functions, words: GraphicsW
     memcpy: libSystem("_memcpy"),
     memset: libSystem("_memset"),
     divide: libSystem("___umodsi3"),
+    qsort: libSystem("_qsort"),
   });
   const vfp = vfpBuiltins(cpu, heap);
   const fenv = fenvFunctions(cpu, heap);

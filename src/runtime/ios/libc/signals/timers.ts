@@ -25,6 +25,16 @@ const OFF: Schedule = { due: Infinity, interval: 0 };
 /** setitimer's timers. Processor time passes with real time here, as getrusage reports it. */
 export class IntervalTimers {
   readonly #timers: Schedule[] = SIGNALS.map(() => OFF);
+  /** When the first of them runs out. */
+  #first = Infinity;
+  /** Whether any timer ran out. */
+  get due(): boolean {
+    return this.#first <= performance.now();
+  }
+  #set(which: number, schedule: Schedule): void {
+    this.#timers[which] = schedule;
+    this.#first = Math.min(...this.#timers.map(({ due }) => due));
+  }
   /** The signals of timers that ran out; each repeats at its interval. */
   expired(): number[] {
     const now = performance.now(),
@@ -32,9 +42,8 @@ export class IntervalTimers {
     this.#timers.forEach(({ due, interval }, which) => {
       if (due > now) return;
       // Times missed while the page was away count as one, like a signal that is already pending.
-      this.#timers[which] = interval
-        ? { due: now + interval - ((now - due) % interval), interval }
-        : OFF;
+      const next = now + interval - ((now - due) % interval);
+      this.#set(which, interval ? { due: next, interval } : OFF);
       fired.push(SIGNALS[which] ?? 0);
     });
     return fired;
@@ -46,7 +55,7 @@ export class IntervalTimers {
   }
   /** Fires after `delay` and then every `interval` milliseconds; a delay of 0 turns it off. */
   arm(which: number, delay: number, interval: number): void {
-    this.#timers[which] = delay ? { due: performance.now() + delay, interval } : OFF;
+    this.#set(which, delay ? { due: performance.now() + delay, interval } : OFF);
   }
   /** alarm, ualarm, setitimer and getitimer. */
   imports(cpu: ThreadCpu, fail: Fail): Record<string, SystemImport> {

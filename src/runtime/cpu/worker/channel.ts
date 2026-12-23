@@ -1,4 +1,5 @@
 import { PageBytes, StateBytes } from "../translation/layout";
+import { RetiredSlots, retiredWords } from "./retired-slots";
 import { PARK_WORDS, ThreadPark } from "./thread-park";
 
 const WORD_BYTES = 4;
@@ -20,17 +21,20 @@ declare global {
     ): { async: false; value: string } | { async: true; value: Promise<string> };
   }
 }
-const CONTROL_WORDS = Control.Active + MaxWorkerThreads;
+const RETIRED = Control.Active + MaxWorkerThreads;
+const CONTROL_WORDS = RETIRED + retiredWords(MaxWorkerThreads);
 
 /**
  * Words every execution worker shares with the main thread: the code generation (bumped when the
- * main thread drops every module), a doorbell counting requests, the main table's length, and per
- * worker whether it is inside translated code.
+ * main thread drops every module), a doorbell counting requests, the main table's length, per
+ * worker whether it is inside translated code, and the table slots to give up.
  */
 export class WorkerControl {
   readonly words: Int32Array<SharedArrayBuffer>;
+  readonly retired: RetiredSlots;
   constructor(readonly buffer = new SharedArrayBuffer(CONTROL_WORDS * WORD_BYTES)) {
     this.words = new Int32Array(buffer);
+    this.retired = new RetiredSlots(this.words, RETIRED, MaxWorkerThreads);
   }
   get generation(): number {
     return Atomics.load(this.words, Control.Generation);

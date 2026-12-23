@@ -14,7 +14,7 @@ const CHECKS = /\w+\.c:\d+: [^\n]*/g;
 const WORKER_SETTINGS = ["retrove.sharedMemory", "retrove.workerThreads"];
 let bundle = "";
 beforeAll(async () => {
-  const core = new URL("../src/runtime/cpu/worker/execution-core.ts", import.meta.url);
+  const core = new URL("../src/runtime/cpu/worker/serve-execution.ts", import.meta.url);
   bundle = await bundleNodeWorker(core, "serveExecution");
 }, RUN_LIMIT);
 afterEach(() => {

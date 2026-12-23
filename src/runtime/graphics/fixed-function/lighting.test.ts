@@ -1,3 +1,4 @@
+import { IDLE_HOST, texturedHost } from "./test-fixture";
 import { expect, test } from "vite-plus/test";
 import { floatBits } from "../../ios/abi/scalars";
 import { GL, GraphicsBridge, RenderingAPI, type GraphicsCall } from "./host";
@@ -5,6 +6,8 @@ import { installLighting } from "./lighting";
 import { lightingShader } from "./lighting-shader";
 import { normalMatrix, scaling, translation } from "./matrix";
 import { FixedState } from "./state";
+
+const HOST = texturedHost(0x1908);
 
 const FRONT_AND_BACK = 0x408;
 
@@ -15,16 +18,12 @@ function fixture() {
     state = new FixedState();
   const api: Record<string, GraphicsCall | undefined> = {};
   const bridge = new GraphicsBridge({
+    ...IDLE_HOST,
     api,
-    gl: () => {
-      throw new Error("Lighting state must not need a graphics context.");
-    },
     currentAPI: () => RenderingAPI.OpenGLES1,
     currentContext: () => 1,
-    boundArray: () => 0,
     read: (pointer, length) => memory.slice(pointer, pointer + length),
     write: (pointer, bytes) => memory.set(bytes, pointer),
-    string: () => 0,
     error: (code) => errors.push(code),
   });
   installLighting(bridge, () => state);
@@ -66,12 +65,11 @@ test("glMaterial sets both faces and rejects a single face or a bad shininess", 
 });
 
 test("a draw uses only the enabled lights, and none without GL_LIGHTING", () => {
-  const x = fixture(),
-    points = { drawing: false, sprite: GL.PointSprite };
+  const x = fixture();
   x.state.capabilities.add(GL.Light0 + 3);
-  expect(x.state.drawState(new Map(), GL.AlphaTest, points).lighting).toBeNull();
+  expect(x.state.drawState(HOST, false).lighting).toBeNull();
   x.state.capabilities.add(GL.Lighting);
-  const { lighting } = x.state.drawState(new Map(), GL.AlphaTest, points);
+  const { lighting } = x.state.drawState(HOST, false);
   expect(lighting?.lights).toEqual([x.state.lighting.lights[3]]);
   expect(lightingShader(lighting).vertex).toContain("i < 1");
   expect(lightingShader(null).vertex).toBe("");

@@ -12,6 +12,7 @@ const VertexAttrib = {
   Current: 0x8626,
   Normalized: 0x886a,
   BufferBinding: 0x889f,
+  Divisor: 0x88fe,
 } as const;
 const MAX_VERTEX_ATTRIBS = 0x8869;
 const POINTER_NAME = 0x8645;
@@ -42,7 +43,9 @@ function attributeValues(
     case VertexAttrib.Normalized:
       return [client ? Number(client.normalized) : numeric(gl.getVertexAttrib(index, name))];
     case VertexAttrib.BufferBinding:
-      return [client ? 0 : bufferName(host, gl.getVertexAttrib(index, name))];
+      return [client ? client.buffer : bufferName(host, gl.getVertexAttrib(index, name))];
+    case VertexAttrib.Divisor:
+      return [host.vertex.divisors.get(index) ?? 0];
     case VertexAttrib.Current: {
       const value: unknown = gl.getVertexAttrib(index, name);
       return value instanceof Float32Array ? Array.from(value) : undefined;

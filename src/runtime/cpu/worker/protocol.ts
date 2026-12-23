@@ -47,6 +47,8 @@ export interface StartMessage {
   readonly timeOrigin: number;
   /** Host address of the main thread's budget word, which the worker preempts (`Preemption`). */
   readonly preempt: number;
+  /** Table slots retired before the thread started (`RetiredSlots.start`). */
+  readonly retired: number;
   /** The thread's heap cache (`heapCacheBuffer`); without it allocations go to the main thread. */
   readonly heap?: SharedArrayBuffer;
 }
@@ -143,6 +145,7 @@ function startMessage(
     value.imports.every(gateName) &&
     typeof value.timeOrigin === "number" &&
     integer(value.preempt) &&
+    integer(value.retired) &&
     (value.heap === undefined || value.heap instanceof SharedArrayBuffer)
   );
 }

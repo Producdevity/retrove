@@ -53,7 +53,13 @@ export type ThreadFunctions = ReturnType<typeof threadImportFunctions>;
 export interface GuestThreads {
   readonly funcs: ThreadFunctions;
   readonly nativeFunctions: Map<string, number>;
-  readonly advance: (step: Step, nested: NestedCall, budgetMs?: number) => Promise<void>;
+  readonly advance: (
+    step: Step,
+    nested: NestedCall,
+    budgetMs?: number,
+  ) => Promise<void> | undefined;
+  /** Whether `advance` has anything to do. */
+  readonly ready: () => boolean;
   readonly schedulerTurns: () => SchedulerTurns;
   /** Execution workers for guest threads; only on shared memory with worker threads on. */
   readonly remote: WorkerThreads | undefined;
@@ -101,6 +107,7 @@ export function threadImports(
     funcs,
     nativeFunctions,
     advance: scheduler.advance,
+    ready: scheduler.ready,
     schedulerTurns: () => ({ ...scheduler.turns }),
     remote,
     control,

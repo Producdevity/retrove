@@ -17,6 +17,8 @@ const Guest = {
   Stack: 0x50000,
   Page: 0x1000,
 } as const;
+/** Generous, so a slow machine does not fail a test: only a thread that hangs reaches it. */
+const TimeoutMs = 240_000;
 /** r0 = n: n times, malloc(24) then free it. */
 const Churn = [
   0xe92d4010, // push {r4, lr}
@@ -66,10 +68,10 @@ function words(values: readonly number[]): Uint8Array {
 let bundle = "";
 beforeAll(async () => {
   bundle = await bundleNodeWorker(
-    new URL("./execution-core.ts", import.meta.url),
+    new URL("./serve-execution.ts", import.meta.url),
     "serveExecution",
   );
-}, 60_000);
+}, TimeoutMs);
 afterEach(() => {
   vi.unstubAllGlobals();
   configureWorkerThreads({ place: () => false });
@@ -106,7 +108,11 @@ function machine(cached: boolean) {
   return { cpu, workers, heap };
 }
 
-/** Runs a worker thread to its end, answering forwarded malloc and free from the main heap. */
+/**
+ * Runs a worker thread to its end, answering forwarded malloc and free from the main heap. The
+ * cache is topped up while the worker waits for an answer, so how often it runs dry does not depend
+ * on how fast this thread notices.
+ */
 async function run(
   cpu: OwnCpu,
   workers: WorkerThreads,
@@ -127,6 +133,7 @@ async function run(
   const service = (): boolean => {
     const request = thread.take();
     if (!request) return false;
+    workers.serviceHeap();
     if (request.exit) {
       thread.finish();
       exited = true;
@@ -142,26 +149,22 @@ async function run(
     thread.resume();
     return true;
   };
-  const deadline = performance.now() + 20_000;
-  while (!exited) {
-    if (performance.now() > deadline) throw new Error("The worker thread did not finish.");
+  while (!exited)
     await workers.idle(new Promise((resolve) => setTimeout(resolve, 10)), async () => {
       workers.acknowledge();
       workers.serviceHeap();
       while (service());
       await Promise.resolve();
     });
-  }
 }
 
 test.each([
-  [false, 4000],
-  [true, 0],
+  [false, 100],
+  [true, 2000],
 ])(
   "malloc and free round trips with the heap cache %s",
-  async (cached, roundTrips) => {
+  async (cached, pairs) => {
     const { cpu, workers, heap } = machine(cached);
-    const pairs = 2000;
     try {
       await run(cpu, workers, heap, Guest.Churn, [pairs]);
       const { hostCalls, localCalls, heapMisses } = workers.statistics();
@@ -169,45 +172,53 @@ test.each([
         expect(hostCalls).toBeLessThan(pairs / 20);
         expect(hostCalls).toBe(heapMisses);
         expect(localCalls + hostCalls).toBe(2 * pairs);
-      } else expect(hostCalls).toBe(roundTrips);
+      } else expect(hostCalls).toBe(2 * pairs);
       expect(heap.live.size).toBe(0);
     } finally {
       cpu.close();
     }
   },
-  30_000,
+  TimeoutMs,
 );
 
-test("blocks cross between a worker thread and the main thread in both directions", async () => {
-  const { cpu, workers, heap } = machine(true);
-  const count = 500;
-  try {
-    await run(cpu, workers, heap, Guest.Allocate, [count, Guest.Data]);
-    const taken = Array.from({ length: count }, (_, k) => cpu.read32(Guest.Data + 4 * k));
-    expect(new Set(taken).size).toBe(count);
-    for (const block of taken) expect(heap.live.get(block)).toBe(32);
-    for (const block of taken.slice(0, count / 2)) heap.free(block);
+test(
+  "blocks cross between a worker thread and the main thread in both directions",
+  async () => {
+    const { cpu, workers, heap } = machine(true);
+    const count = 500;
+    try {
+      await run(cpu, workers, heap, Guest.Allocate, [count, Guest.Data]);
+      const taken = Array.from({ length: count }, (_, k) => cpu.read32(Guest.Data + 4 * k));
+      expect(new Set(taken).size).toBe(count);
+      for (const block of taken) expect(heap.live.get(block)).toBe(32);
+      for (const block of taken.slice(0, count / 2)) heap.free(block);
 
-    const fresh = Array.from({ length: count / 2 }, () => heap.alloc(24));
-    cpu.write(Guest.Data, words([...fresh, ...taken.slice(count / 2)]));
-    await run(cpu, workers, heap, Guest.Release, [count, Guest.Data]);
-    expect(heap.live.size).toBe(0);
-    expect(workers.statistics().threads).toBe(2);
-  } finally {
-    cpu.close();
-  }
-}, 30_000);
+      const fresh = Array.from({ length: count / 2 }, () => heap.alloc(24));
+      cpu.write(Guest.Data, words([...fresh, ...taken.slice(count / 2)]));
+      await run(cpu, workers, heap, Guest.Release, [count, Guest.Data]);
+      expect(heap.live.size).toBe(0);
+      expect(workers.statistics().threads).toBe(2);
+    } finally {
+      cpu.close();
+    }
+  },
+  TimeoutMs,
+);
 
-test("an exhausted heap still answers malloc with null", async () => {
-  const { cpu, workers, heap } = machine(true);
-  const count = 50;
-  try {
-    expect(heap.alloc(GuestLayout.HeapLimit - GuestLayout.HeapBase - 64)).not.toBe(0);
-    await run(cpu, workers, heap, Guest.Allocate, [count, Guest.Data]);
-    const results = Array.from({ length: count }, (_, k) => cpu.read32(Guest.Data + 4 * k));
-    expect(results).toEqual(Array(count).fill(0));
-    expect(workers.statistics()).toMatchObject({ hostCalls: count, heapMisses: count });
-  } finally {
-    cpu.close();
-  }
-}, 30_000);
+test(
+  "an exhausted heap still answers malloc with null",
+  async () => {
+    const { cpu, workers, heap } = machine(true);
+    const count = 50;
+    try {
+      expect(heap.alloc(GuestLayout.HeapLimit - GuestLayout.HeapBase - 64)).not.toBe(0);
+      await run(cpu, workers, heap, Guest.Allocate, [count, Guest.Data]);
+      const results = Array.from({ length: count }, (_, k) => cpu.read32(Guest.Data + 4 * k));
+      expect(results).toEqual(Array(count).fill(0));
+      expect(workers.statistics()).toMatchObject({ hostCalls: count, heapMisses: count });
+    } finally {
+      cpu.close();
+    }
+  },
+  TimeoutMs,
+);

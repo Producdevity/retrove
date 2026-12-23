@@ -17,6 +17,8 @@ function reading(state: FixedState, target: number, name: number): Reading | und
     return name === GL.CoordReplace
       ? { quantity: "flag", values: [Number(stage.coordReplace)] }
       : undefined;
+  if (target === GL.FilterControl)
+    return name === GL.LodBias ? { quantity: "scale", values: [stage.bias] } : undefined;
   if (target !== GL.TextureEnvironment) return undefined;
   if (name === GL.EnvironmentMode) return { quantity: "enumeration", values: [stage.mode] };
   if (name === GL.EnvironmentColor) return { quantity: "color", values: stage.color };

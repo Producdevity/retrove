@@ -13,7 +13,7 @@ const layout = stateLayout(
   { base: 0x410000, start: Code, end: Code + 0x100 },
 );
 
-function translateWords(words: readonly number[], thumb: boolean) {
+function translateWords(words: readonly number[], thumb: boolean, state = layout) {
   const bytes = new DataView(new ArrayBuffer(4 * words.length));
   words.forEach((word, k) => bytes.setUint32(4 * k, word, true));
   const range: FunctionRange = { start: Code | (thumb ? 1 : 0), end: Code + 4 * words.length };
@@ -26,7 +26,7 @@ function translateWords(words: readonly number[], thumb: boolean) {
     isCode: (address) => address >= Code && address < range.end,
     entries: [],
     stopPC: 1,
-    layout,
+    layout: state,
     labelAddress: () => LabelBase,
   });
 }
@@ -71,6 +71,20 @@ async function run(words: readonly number[], thumb: boolean, r0: number, r1: num
 }
 
 describe("translate", () => {
+  test("the helpers kept from the last module are those of the layout asked for", () => {
+    const moved = stateLayout(
+      0x1000,
+      { arena: 0, mask: 0xffff },
+      { base: 0x410000, start: Code, end: Code + 0x200 },
+    );
+    const emit = (state: typeof layout) => translateWords([0xe12fff1e], false, state).wasm;
+    const first = emit(layout),
+      other = emit(moved);
+    expect(other).not.toEqual(first);
+    expect(emit({ ...layout })).toEqual(first);
+    expect(emit(moved)).toEqual(other);
+  });
+
   test("thumb strd may store the same register twice", async () => {
     // strd r0, r0, [r1]; ldr r0, [r1, #4]; bx lr
     const words = [0x0000e9c1, 0x47706848];

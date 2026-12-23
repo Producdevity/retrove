@@ -26,6 +26,10 @@ test('EAGL refuses OpenGL ES 3.0 like the A6 it reports, and frees the context',
  const x=await fixture(t),object=await x.send(x.cls('EAGLContext'),'alloc');
  assert.equal(await x.send(object,'initWithAPI:',3),0);
  assert.equal(x.heap.live.has(object),false);
+ const first=await x.send(await x.send(x.cls('EAGLContext'),'alloc'),'initWithAPI:',2),group=await x.send(first,'sharegroup');
+ const shared=await x.send(x.cls('EAGLContext'),'alloc');
+ assert.equal(await x.send(shared,'initWithAPI:sharegroup:',3,group),0);
+ assert.equal(x.heap.live.has(shared),false);
 });
 
 test('legacy and animated status-bar setters share the application orientation',async t=>{

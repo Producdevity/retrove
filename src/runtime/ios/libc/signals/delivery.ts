@@ -112,6 +112,10 @@ export class SignalDelivery {
       free = (thread: GuestThread): boolean => !table.blocks(thread.id, number);
     return free(control.current) ? control.current : control.live().find(free);
   }
+  /** Whether `tick` has anything to send. */
+  get due(): boolean {
+    return this.parts.timers.due || this.#sending.length > 0;
+  }
   /**
    * Sends the signals of timers that ran out to the process, from no thread's code: the current
    * one may stand between two instructions.
@@ -119,7 +123,8 @@ export class SignalDelivery {
   tick(): void {
     const { control, table } = this,
       thread = control.current;
-    this.#sending = this.#sending.filter((sent) => sent() === undefined);
+    if (this.#sending.length) this.#sending = this.#sending.filter((sent) => sent() === undefined);
+    if (!this.parts.timers.due) return;
     for (const number of this.parts.timers.expired()) {
       if (this.#receiver(number) !== thread) {
         const sent = this.sendProcess(number);

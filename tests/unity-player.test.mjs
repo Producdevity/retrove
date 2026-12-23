@@ -16,7 +16,7 @@ const FRAME_MS = 16;
 const FRAMES = 15;
 let bundle = '';
 beforeAll(async () => {
-  bundle = await bundleNodeWorker(new URL('../src/runtime/cpu/worker/execution-core.ts', import.meta.url), 'serveExecution');
+  bundle = await bundleNodeWorker(new URL('../src/runtime/cpu/worker/serve-execution.ts', import.meta.url), 'serveExecution');
 }, RUN_LIMIT);
 afterEach(() => {
   vi.unstubAllGlobals();

@@ -51,9 +51,13 @@ export class Controllers {
     this.#leaving = undefined;
   }
   /** One turn of the main run loop, where handlers and notifications may run. */
-  async pump(active: boolean, now = performance.now()): Promise<void> {
-    if (!active || this.#busy || this.pads.hidden) return;
-    if (!this.#connections.size && !this.pads.pending && !this.discovery.active) return;
+  pump(active: boolean, now = performance.now()): Promise<void> | undefined {
+    if (!active || this.#busy || this.pads.hidden) return undefined;
+    return this.#connections.size || this.pads.pending || this.discovery.active
+      ? this.#pump(now)
+      : undefined;
+  }
+  async #pump(now: number): Promise<void> {
     this.#busy = true;
     this.#pumped = now;
     try {
@@ -64,8 +68,8 @@ export class Controllers {
       this.#busy = false;
     }
   }
-  async pumpNested(now = performance.now()): Promise<void> {
-    if (now - this.#pumped >= DISPLAY_INTERVAL_MS - EARLY_MS) await this.pump(true, now);
+  pumpNested(now = performance.now()): Promise<void> | undefined {
+    return now - this.#pumped >= DISPLAY_INTERVAL_MS - EARLY_MS ? this.pump(true, now) : undefined;
   }
   async #accept(): Promise<void> {
     await this.#leave();

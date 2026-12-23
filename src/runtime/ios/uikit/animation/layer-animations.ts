@@ -227,8 +227,11 @@ export class LayerAnimations {
   find(layer: number, key: string): number {
     return this.#running.find((item) => item.layer === layer && item.key === key)?.animation ?? 0;
   }
-  async pump(): Promise<void> {
-    if (!this.#running.length) return this.#settle();
+  pump(): Promise<void> | undefined {
+    if (this.#running.length) return this.#advance();
+    return this.#ended.length ? this.#settle() : undefined;
+  }
+  async #advance(): Promise<void> {
     const now = this.host.now();
     const ended = this.#running.filter(
       (item) =>

@@ -1,3 +1,4 @@
+import type { Eventually } from "../libc/files/eventually";
 import type { HostResult } from "../objc/host";
 interface Delivery {
   readonly thread: number;
@@ -42,7 +43,7 @@ export class ThreadDeliveries {
     );
   }
   pending(thread: number, loop: number, mode: string): boolean {
-    return this.ready(thread, loop, mode).length > 0;
+    return this.queue.length > 0 && this.ready(thread, loop, mode).length > 0;
   }
   /** Takes the message out of the queue; false when a nested run has done so already. */
   private take(item: Delivery): boolean {
@@ -55,7 +56,10 @@ export class ThreadDeliveries {
     await this.host.release(item.target);
     await this.host.release(item.argument);
   }
-  async pump(thread: number, loop: number, mode: string): Promise<boolean> {
+  pump(thread: number, loop: number, mode: string): Eventually<boolean> {
+    return this.queue.length > 0 && this.sendAll(thread, loop, mode);
+  }
+  private async sendAll(thread: number, loop: number, mode: string): Promise<boolean> {
     let handled = false;
     for (const item of this.ready(thread, loop, mode)) {
       if (!this.take(item)) continue;

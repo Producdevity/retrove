@@ -1,9 +1,28 @@
 import { WORD_BYTES } from "../../ios/abi/scalars";
 import type { DiagnosticSink } from "../../ios/libc/files/types";
 import { installFixedFunction } from "./imports";
-import type { GraphicsCall } from "./host";
+import { newRecord } from "../gles/texture-state";
+import { GL, type FixedHost, type GraphicsCall } from "./host";
 
 const MEMORY_BYTES = 4096;
+/** The parts of a graphics host that state-only tests do not exercise. */
+export const IDLE_HOST = {
+  gl: () => {
+    throw new Error("A state-only test must not allocate a graphics context.");
+  },
+  boundArray: () => 0,
+  vertexArray: () => 0,
+  enabledAttributes: () => new Set<number>(),
+  texture: () => newRecord(GL.Texture2D),
+  viewport: () => [0, 0, 1, 1],
+  drawSquare: () => undefined,
+  withoutDivisors: (draw) => draw(),
+  string: () => 0,
+} satisfies Partial<FixedHost>;
+/** A host whose units all hold a complete texture of `format`. */
+export const texturedHost = (format: number): Pick<FixedHost, "texture"> => ({
+  texture: () => ({ ...newRecord(GL.Texture2D), format, complete: true }),
+});
 
 /** A guest memory, an ES 1 API table and recorders for the errors and diagnostics it raises. */
 export function fixedFixture() {
@@ -27,15 +46,11 @@ export function fixedFixture() {
     diagnostics.push({ level, message, details });
   installFixedFunction({
     api,
-    gl: () => {
-      throw new Error("A state-only test must not allocate a graphics context.");
-    },
+    ...IDLE_HOST,
     currentAPI: () => 1,
     currentContext: () => 1,
-    boundArray: () => 0,
     read: (pointer, length) => memory.slice(pointer, pointer + length),
     write: (pointer, bytes) => memory.set(bytes, pointer),
-    string: () => 0,
     error: (code) => errors.push(code),
     diagnostic,
   });

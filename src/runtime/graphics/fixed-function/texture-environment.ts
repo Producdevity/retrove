@@ -24,27 +24,37 @@ export const AlphaFunction = {
   GreaterOrEqual: 0x0206,
   Always: 0x0207,
 } as const;
+/** An enabled texture unit whose texture can be sampled. */
 export interface TextureStage {
-  readonly enabled: boolean;
+  readonly unit: number;
   readonly format: number;
   readonly mode: number;
   readonly combine: Combine;
-  /** GL_COORD_REPLACE_OES for this unit. */
-  readonly coordReplace: boolean;
+  /** Whether a point sprite replaces the coordinates of this unit. */
+  readonly pointCoord: boolean;
+  /** Added to the level of detail. */
+  readonly bias: number;
   readonly color: readonly [number, number, number, number];
   readonly matrix: Float32Array;
 }
-export function textureExpression(stage: TextureStage, unit: number, pointCoord = false): string {
-  const sample = pointCoord
-    ? `texture2D(uTexture${unit}, gl_PointCoord)`
-    : `texture2DProj(uTexture${unit}, vTexture${unit})`;
-  const hasColor = stage.format !== TextureFormat.Alpha;
+const BGRA = 0x80e1;
+/** The base format whose components a texture of `format` has. */
+function baseFormat(format: number): number {
+  if (format === BGRA) return TextureFormat.RGBA;
+  return Object.values(TextureFormat).find((base) => base === format) ?? TextureFormat.RGBA;
+}
+export function textureExpression(stage: TextureStage): string {
+  const { unit } = stage,
+    format = baseFormat(stage.format),
+    bias = stage.bias ? `, uBias${unit}` : "";
+  const sample = stage.pointCoord
+    ? `texture2D(uTexture${unit}, gl_PointCoord${bias})`
+    : `texture2DProj(uTexture${unit}, vTexture${unit}${bias})`;
+  const hasColor = format !== TextureFormat.Alpha;
   const hasAlpha =
-    stage.format === TextureFormat.Alpha ||
-    stage.format === TextureFormat.RGBA ||
-    stage.format === TextureFormat.LuminanceAlpha;
-  if (!Object.values(TextureFormat).some((format) => format === stage.format))
-    throw new Error("Unsupported ES 1 texture base format.");
+    format === TextureFormat.Alpha ||
+    format === TextureFormat.RGBA ||
+    format === TextureFormat.LuminanceAlpha;
   if (stage.mode === COMBINE_MODE)
     return `{ vec4 texel = ${sample}; ${combineExpression(stage.combine, unit)} }`;
   let color: string,
@@ -64,9 +74,9 @@ export function textureExpression(stage: TextureStage, unit: number, pointCoord 
       color = hasColor ? `mix(color.rgb, uEnvironment${unit}.rgb, texel.rgb)` : "color.rgb";
       break;
     case TextureMode.Decal:
-      if (stage.format !== TextureFormat.RGB && stage.format !== TextureFormat.RGBA)
-        throw new Error("Undefined ES 1 decal texture format.");
-      color = hasAlpha ? "mix(color.rgb, texel.rgb, texel.a)" : "texel.rgb";
+      // The specification leaves the other formats undefined.
+      if (!hasColor) color = "color.rgb";
+      else color = hasAlpha ? "mix(color.rgb, texel.rgb, texel.a)" : "texel.rgb";
       alpha = "color.a";
       break;
     default:

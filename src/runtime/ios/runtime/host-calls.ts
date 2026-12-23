@@ -1,6 +1,7 @@
 import type { GuestCPU } from "../../cpu/cpu";
 import { GuestLandingPad } from "../../cxx/landing-pad";
 import { GuestWords } from "../objc/host";
+import { DRAW_CALLS } from "../../graphics/draw-calls";
 import { read32 } from "../../memory/guest-memory";
 import { registerValue, type StepResult, type WaitPoll } from "../threads/thread-types";
 import type { GuestThreads } from "../threads/threads";
@@ -17,6 +18,9 @@ const LOW_WORD = 0xffffffffn;
 export const THREAD_TIMING_STRIDE = 64;
 /** A slice whose time goes into in-place imports ends after this long; its budget counts only loops and entries. */
 const HOST_SLICE_MS = 8;
+/** After a call this long, so many more of the same import are timed: a few of them would hold a slice. */
+const SLOW_CALL_MS = 1;
+const WATCHED_CALLS = 16;
 
 /** A call the runner finishes. */
 interface CallSite {
@@ -64,6 +68,8 @@ export class HostCalls {
   /** An import translated code started in place but that did not complete there; the runner finishes it. */
   #deferred: StartedCall | undefined;
   #count = 0;
+  /** The clock as the last graphics call read it when it ended. */
+  #graphicsEnded = 0;
   constructor(
     private readonly cpu: GuestCPU,
     private readonly threads: GuestThreads,
@@ -85,22 +91,31 @@ export class HostCalls {
   readonly hostInPlace = (gate: number): number | undefined => {
     const host = this.stubs.get(gate);
     if (!host) return undefined;
-    const timed = ++this.#count % THREAD_TIMING_STRIDE === 0,
+    const sampled = ++this.#count % THREAD_TIMING_STRIDE === 0,
+      timed = sampled || host.watched > 0,
       begun = timed ? performance.now() : 0;
     try {
       return this.#inPlace(host, gate);
     } finally {
-      if (timed) {
-        const now = performance.now();
-        this.report.state.inPlaceMilliseconds += (now - begun) * THREAD_TIMING_STRIDE;
-        if (now - this.sliceStarted > HOST_SLICE_MS) this.cpu.endSlice?.();
-      }
+      if (timed) this.#timed(host, begun, sampled);
+      else if (host.graphics) this.#endLongSlice(this.#graphicsEnded);
     }
   };
+  #timed(host: HostStub, begun: number, sampled: boolean): void {
+    const now = performance.now(),
+      milliseconds = now - begun;
+    if (milliseconds >= SLOW_CALL_MS) host.watched = WATCHED_CALLS;
+    else if (host.watched) host.watched--;
+    if (sampled) this.report.state.inPlaceMilliseconds += milliseconds * THREAD_TIMING_STRIDE;
+    this.#endLongSlice(now);
+  }
+  #endLongSlice(now: number): void {
+    if (now - this.sliceStarted > HOST_SLICE_MS) this.cpu.endSlice?.();
+  }
   /** Continues the slice that began at `started`, after slices of its own inside one of its calls. */
   resumeSlice(started: number): void {
     this.sliceStarted = started;
-    if (performance.now() - started > HOST_SLICE_MS) this.cpu.endSlice?.();
+    this.#endLongSlice(performance.now());
   }
   #inPlace(host: HostStub, gate: number): number | undefined {
     const { state } = this.report,
@@ -229,7 +244,7 @@ export class HostCalls {
     if (host.symbol === "_glClear") {
       render.clearCalls++;
       report.onRender();
-    } else if (host.symbol === "_glDrawArrays" || host.symbol === "_glDrawElements") {
+    } else if (DRAW_CALLS.has(host.symbol ?? "")) {
       render.drawCalls++;
       report.onRender();
     }
@@ -237,9 +252,10 @@ export class HostCalls {
   #leave(host: HostStub, graphicsStarted: number, graphicsCpuStarted: number): void {
     const { state } = this.report;
     if (host.graphics) {
+      this.#graphicsEnded = performance.now();
       const duration = Math.max(
         0,
-        performance.now() - graphicsStarted - (state.guestMilliseconds() - graphicsCpuStarted),
+        this.#graphicsEnded - graphicsStarted - (state.guestMilliseconds() - graphicsCpuStarted),
       );
       state.graphicsMilliseconds += duration;
       state.graphicsMetrics.record(host.symbol ?? "", duration);

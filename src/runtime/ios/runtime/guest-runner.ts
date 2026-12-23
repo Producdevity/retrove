@@ -1,5 +1,6 @@
 import type { MemoryAccess } from "../../cpu/translation/runner";
 import type { GuestCPU } from "../../cpu/cpu";
+import { nextTask } from "../../cpu/worker/next-task";
 import { GuestLandingPad } from "../../cxx/landing-pad";
 import { write32 } from "../../memory/guest-memory";
 import type { SignalDelivery } from "../libc/signals/delivery";
@@ -19,6 +20,7 @@ import type { GuestReport } from "./guest-report";
 import { THREAD_TIMING_STRIDE, type HostCalls } from "./host-calls";
 import { RETURN, type HostStub } from "./host-gates";
 import { faultOf, GuestMemoryFault } from "./memory-fault";
+import { inOrder, unsettled, type Pump } from "./in-order";
 import { nestedCall, nestedStack, type RuntimeCall } from "./nested-call";
 
 const Register = { Arguments: 4, Sp: 13, Lr: 14 } as const;
@@ -40,8 +42,8 @@ const BLOCKED_SERVICE_MS = 8;
 
 /** The main run loop's per-turn work, once the frameworks behind it exist. */
 export interface MainLoop {
-  readonly sounds: { pump(): Promise<void> };
-  readonly queues: { pump(): Promise<void> };
+  readonly sounds: { pump(): Promise<void> | undefined };
+  readonly queues: { pump(): Promise<void> | undefined };
 }
 
 /** Drives guest code: CPU slices, host imports at gates, nested calls and cooperative threads. */
@@ -51,6 +53,24 @@ export class GuestRunner {
   #startup: Startup | undefined;
   #lastYield = 0;
   #lastService = 0;
+  readonly #pumps: readonly Pump[] = [
+    () => this.report.state.parts.audio?.pump(),
+    // After the callbacks, so that a handler does not wait below one.
+    () => {
+      this.signals?.tick();
+      return undefined;
+    },
+  ];
+  readonly #mainPumps: readonly Pump[] = [
+    ...this.#pumps,
+    () => unsettled(this.#objc.pumpMainQueue()),
+    () => this.#objc.pumpMovies(),
+    () => this.#objc.pumpAlerts(),
+    () => this.#objc.pumpAudioPlayers(),
+    () => initialized(this.report.state.parts.audio, "audio").pumpSession(this.#objc),
+    () => initialized(this.mainLoop, "sounds").sounds.pump(),
+    () => initialized(this.mainLoop, "sounds").queues.pump(),
+  ];
   readonly nested: RuntimeCall;
   /** Runs guest code to completion without yielding, for callbacks a synchronous host function waits on. */
   readonly nestedSync: (entry: number, args: readonly number[]) => number;
@@ -71,6 +91,9 @@ export class GuestRunner {
     this.#startup = startup;
     this.#lastYield = performance.now();
     this.#lastService = this.#lastYield;
+  }
+  get #objc() {
+    return initialized(this.report.state.parts.objc, "objc");
   }
   get startup(): Startup {
     return initialized(this.#startup, "startup");
@@ -103,12 +126,14 @@ export class GuestRunner {
         if (wait) pc = await this.#outside(pc, () => this.#block(wait));
         // Worker threads wait on their host calls; answer them at every slice boundary.
         if (threads.remote?.pending()) pc = await this.#outside(pc, threads.serviceRemote);
-        if (result.budget || performance.now() - this.#lastService > SERVICE_INTERVAL_MS)
-          pc = await this.#outside(pc, this.service);
-        if (performance.now() - this.#lastYield > YIELD_INTERVAL_MS) {
-          await this.yieldToBrowser();
-          this.#lastYield = performance.now();
+        if (result.budget || performance.now() - this.#lastService > SERVICE_INTERVAL_MS) {
+          if (threads.ready() || this.signals?.due) pc = await this.#outside(pc, this.service);
+          else {
+            const serving = this.service();
+            if (serving) await serving;
+          }
         }
+        if (this.#turnDue()) pc = await this.#outside(pc, this.#turn);
       } catch (error) {
         // A C++ throw can cross a guest callback invoked from a host import. Pass the transfer
         // back through nested() until its owning stack is active, then restore the registers
@@ -123,6 +148,17 @@ export class GuestRunner {
       }
     }
   }
+  /** The page's turn if it had none for a while. `call` takes it only between slices, so a run of short calls must. */
+  dueTurn(intervalMs = YIELD_INTERVAL_MS): Promise<void> | undefined {
+    return this.#turnDue(intervalMs) ? this.#turn() : undefined;
+  }
+  #turnDue(intervalMs = YIELD_INTERVAL_MS): boolean {
+    return performance.now() - this.#lastYield > intervalMs;
+  }
+  readonly #turn = async (): Promise<void> => {
+    await this.yieldToBrowser(nextTask());
+    this.#lastYield = performance.now();
+  };
   /** Sets the registers and stack a function called at `sp` finds. */
   #enter(args: readonly number[], sp: number): void {
     const { cpu } = this;
@@ -135,7 +171,7 @@ export class GuestRunner {
     }
   }
   /** Runs other threads' work while this one stands at `pc`; returns where it goes on. */
-  async #outside(pc: number, work: () => Promise<void>): Promise<number> {
+  async #outside(pc: number, work: () => Promise<void> | undefined): Promise<number> {
     // The slice whose host call started this one still has to unwind, and leaves its own PC behind.
     await Promise.resolve();
     setProgramCounter(this.cpu, pc);
@@ -201,31 +237,21 @@ export class GuestRunner {
       await this.yieldToBrowser();
     }
   }
-  readonly service = async (workerBudgetMs = 0, mainRunLoopTurn = false): Promise<void> => {
-    const { threads } = this,
-      { parts } = this.report.state;
+  readonly service = (workerBudgetMs = 0, mainRunLoopTurn = false): Promise<void> | undefined => {
     this.#lastService = performance.now();
-    await threads.advance(this.step, this.nested, workerBudgetMs);
-    await parts.audio?.pump();
-    // Last, so that a handler does not wait below an audio callback.
-    this.signals?.tick();
-    if (mainRunLoopTurn && threads.funcs._pthread_main_np()) {
-      const { sounds, queues } = initialized(this.mainLoop, "sounds"),
-        objc = initialized(parts.objc, "objc"),
-        audio = initialized(parts.audio, "audio");
-      await objc.pumpMainQueue();
-      await objc.pumpMovies();
-      await objc.pumpAlerts();
-      await objc.pumpAudioPlayers();
-      await audio.pumpSession(objc);
-      await sounds.pump();
-      await queues.pump();
-    }
+    const running = this.threads.advance(this.step, this.nested, workerBudgetMs);
+    return running ? running.then(() => this.#pump(mainRunLoopTurn)) : this.#pump(mainRunLoopTurn);
   };
-  async yieldToBrowser(): Promise<void> {
+  #pump(mainRunLoopTurn: boolean): Promise<void> | undefined {
+    const onMain = mainRunLoopTurn && this.threads.funcs._pthread_main_np();
+    return inOrder(onMain ? this.#mainPumps : this.#pumps);
+  }
+  /** Without `turn` it waits for a timer, which browsers slow down, so that a blocked caller does not spin. */
+  async yieldToBrowser(
+    turn = new Promise<void>((resolve) => setTimeout(resolve, 0)),
+  ): Promise<void> {
     const { threads } = this;
     const before = performance.now();
-    const turn = new Promise<void>((resolve) => setTimeout(resolve, 0));
     await (threads.remote ? threads.idle(turn) : turn);
     this.report.state.yieldMilliseconds += performance.now() - before;
   }

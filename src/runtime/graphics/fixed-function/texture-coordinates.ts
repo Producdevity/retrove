@@ -35,13 +35,13 @@ export function installTextureCoordinates(
     });
 }
 
-/** Sets the constant attribute of every unit whose texcoord array is disabled. */
+/** Sets the attribute of every unit that `constant` says has no array. */
 export function applyTextureCoordinates(
   gl: () => Pick<WebGLRenderingContext, "vertexAttrib4f">,
   coordinates: readonly Vector4[],
-  enabledArrays: ReadonlySet<number>,
+  constant: (attribute: number) => boolean,
 ): void {
   for (const [unit, [s, t, r, q]] of coordinates.entries())
-    if (!enabledArrays.has(Attribute.TextureStart + unit))
+    if (constant(Attribute.TextureStart + unit))
       gl().vertexAttrib4f(Attribute.TextureStart + unit, s, t, r, q);
 }

@@ -130,20 +130,20 @@ export class RunLoopTimers {
       this.host.commonModes.expand(loop, mode).every((name) => timer.modes.has(name))
     );
   }
-  private inMode(loop: number, mode: string): Timer[] {
-    const names = this.host.commonModes.expand(loop, mode);
-    return [...this.scheduled.values()].filter(
-      (timer) => timer.loop === loop && names.some((name) => timer.modes.has(name)),
-    );
+  private inMode(timer: Timer, loop: number, mode: string): boolean {
+    return timer.loop === loop && this.host.commonModes.takesPart(loop, timer.modes, mode);
   }
   /** Whether a timer, one that fires now included, keeps the loop alive in this mode. */
   has(loop: number, mode: string): boolean {
-    return this.inMode(loop, mode).length > 0;
+    for (const timer of this.scheduled.values()) if (this.inMode(timer, loop, mode)) return true;
+    return false;
   }
   /** The performance.now() time the next timer of the mode fires; Infinity without one. */
   nextDue(loop: number, mode: string): number {
-    const waiting = this.inMode(loop, mode).filter((timer) => !timer.firing);
-    return Math.min(...waiting.map((timer) => timer.at));
+    let next = Infinity;
+    for (const timer of this.scheduled.values())
+      if (!timer.firing && timer.at < next && this.inMode(timer, loop, mode)) next = timer.at;
+    return next;
   }
   /** The CFAbsoluteTime the next timer of the mode fires at, or 0 without one. */
   nextFireDate(loop: number, mode: string): number {
@@ -207,11 +207,13 @@ export class RunLoopTimers {
    * that a loop which turns with the display keeps the timer's rate. Times that passed are skipped,
    * but not one that has only just passed: a timer due right at a refresh would lose every other turn.
    */
-  async fireDue(now: number, loop: number, mode: string): Promise<void> {
-    const timers = new Set(this.inMode(loop, mode));
-    for (const [pointer, timer] of [...this.scheduled]) {
-      if (!timers.has(timer) || !this.scheduled.has(pointer) || timer.firing || timer.at > now)
-        continue;
+  fireDue(now: number, loop: number, mode: string): Promise<void> | undefined {
+    return this.nextDue(loop, mode) <= now ? this.fireAll(now, loop, mode) : undefined;
+  }
+  private async fireAll(now: number, loop: number, mode: string): Promise<void> {
+    const timers = [...this.scheduled].filter(([, timer]) => this.inMode(timer, loop, mode));
+    for (const [pointer, timer] of timers) {
+      if (!this.scheduled.has(pointer) || timer.firing || timer.at > now) continue;
       timer.at += Math.max(1, Math.round((now - timer.at) / timer.interval)) * timer.interval;
       await this.fire(pointer);
     }

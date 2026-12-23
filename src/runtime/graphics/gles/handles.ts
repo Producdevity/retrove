@@ -7,6 +7,8 @@ export const HandleKind = {
   Shader: "Shader",
   Program: "Program",
   VertexArray: "VertexArray",
+  Query: "Query",
+  Sync: "Sync",
 } as const;
 export type HandleKind = (typeof HandleKind)[keyof typeof HandleKind];
 
@@ -18,15 +20,18 @@ interface HandleTypes {
   readonly Shader: WebGLShader;
   readonly Program: WebGLProgram;
   readonly VertexArray: VertexArrayObject;
+  readonly Query: WebGLQuery;
+  readonly Sync: WebGLSync;
 }
 
 /** Guest-visible names for the WebGL objects a context created. */
 export class GlesHandles {
   readonly #numbers = new Map<object, number>();
-  readonly #objects = new Map<number, object>();
-  readonly #kinds = new Map<number, HandleKind | undefined>();
+  /** The names the guest got or chose, unlike those of objects that only the driver reported. */
+  readonly #owned = new Map<HandleKind, Set<number>>();
+  readonly #chosen = new Set<number>();
   /** EXT_debug_label names, which go with the object name for its whole life. */
-  readonly labels = new Map<number, string>();
+  readonly #labels = new Map<string, string>();
   readonly #tables: { [Kind in HandleKind]: Map<number, HandleTypes[Kind]> } = {
     Buffer: new Map(),
     Texture: new Map(),
@@ -35,6 +40,8 @@ export class GlesHandles {
     Shader: new Map(),
     Program: new Map(),
     VertexArray: new Map(),
+    Query: new Map(),
+    Sync: new Map(),
   };
   #next = 1;
 
@@ -61,14 +68,20 @@ export class GlesHandles {
     return this.#register(object, HandleKind.VertexArray, this.#tables.VertexArray);
   }
 
+  query(object: WebGLQuery | null): number {
+    return this.#register(object, HandleKind.Query, this.#tables.Query);
+  }
+  sync(object: WebGLSync | null): number {
+    return this.#register(object, HandleKind.Sync, this.#tables.Sync);
+  }
+
   /** A name for an object the driver reported; its kind stays unknown unless it is a native one. */
   any(object: object | null): number {
     if (object === null) return 0;
     const existing = this.#numbers.get(object);
     if (existing !== undefined) return existing;
-    const handle = this.#next++;
+    const handle = this.#unused();
     this.#numbers.set(object, handle);
-    this.#objects.set(handle, object);
     this.#classify(handle, object);
     return handle;
   }
@@ -96,18 +109,53 @@ export class GlesHandles {
     return this.#get(handle, this.#tables.VertexArray);
   }
 
-  is(handle: number, kind: HandleKind): boolean {
-    return this.#kinds.get(handle) === kind;
+  getQuery(handle: number): WebGLQuery | null {
+    return this.#get(handle, this.#tables.Query);
   }
-  remove(handle: number): void {
-    const object = this.#objects.get(handle);
-    if (object) this.#numbers.delete(object);
-    this.#objects.delete(handle);
-    this.#kinds.delete(handle);
-    this.labels.delete(handle);
-    for (const table of Object.values(this.#tables)) table.delete(handle);
+  getSync(handle: number): WebGLSync | null {
+    return this.#get(handle, this.#tables.Sync);
   }
 
+  is(handle: number, kind: HandleKind): boolean {
+    return this.#owned.get(kind)?.has(handle) ?? false;
+  }
+  /** Whether the guest can bind the name; the kinds of objects have names of their own. */
+  known(handle: number, kind: HandleKind): boolean {
+    return this.#tables[kind].has(handle);
+  }
+  /** Gives an object the name the guest chose for it, without a glGen* call. */
+  adopt<Kind extends HandleKind>(kind: Kind, handle: number, object: HandleTypes[Kind]): void {
+    const table: Map<number, HandleTypes[Kind]> = this.#tables[kind];
+    this.#chosen.add(handle);
+    this.#numbers.set(object, handle);
+    this.#own(handle, kind);
+    table.set(handle, object);
+  }
+  remove(handle: number, kind: HandleKind): void {
+    const object = this.#tables[kind].get(handle);
+    if (object) this.#numbers.delete(object);
+    this.#tables[kind].delete(handle);
+    this.#owned.get(kind)?.delete(handle);
+    this.#labels.delete(kind + handle);
+  }
+  label(handle: number, kind: HandleKind): string {
+    return this.#labels.get(kind + handle) ?? "";
+  }
+  setLabel(handle: number, kind: HandleKind, label: string): void {
+    if (label) this.#labels.set(kind + handle, label);
+    else this.#labels.delete(kind + handle);
+  }
+
+  /** The next name that neither a glGen* call nor the guest itself has used. */
+  #unused(): number {
+    while (this.#chosen.has(this.#next)) this.#next++;
+    return this.#next++;
+  }
+  #own(handle: number, kind: HandleKind): void {
+    const names = this.#owned.get(kind) ?? new Set();
+    names.add(handle);
+    this.#owned.set(kind, names);
+  }
   #classify(handle: number, object: object): void {
     if (typeof WebGLBuffer !== "undefined" && object instanceof WebGLBuffer)
       this.#tables.Buffer.set(handle, object);
@@ -124,18 +172,9 @@ export class GlesHandles {
   }
   #register<T extends object>(object: T | null, kind: HandleKind, table: Map<number, T>): number {
     if (object === null) return 0;
-    const existing = this.#numbers.get(object);
-    if (existing !== undefined) {
-      const current = this.#kinds.get(existing);
-      if (current && current !== kind) throw new Error("Graphics object type changed.");
-      this.#kinds.set(existing, kind);
-      table.set(existing, object);
-      return existing;
-    }
-    const handle = this.#next++;
+    const handle = this.#numbers.get(object) ?? this.#unused();
     this.#numbers.set(object, handle);
-    this.#objects.set(handle, object);
-    this.#kinds.set(handle, kind);
+    this.#own(handle, kind);
     table.set(handle, object);
     return handle;
   }

@@ -72,9 +72,11 @@ export class ThreadRegisters {
   #load(thread: SpawnedThread): void {
     const { cpu } = this;
     if (thread.state !== undefined) {
-      const { state } = thread;
+      const { state, resume } = thread;
       thread.state = undefined;
       this.#restore(state);
+      thread.resume = undefined;
+      if (resume !== undefined) cpu.setReg(0, resume);
       return;
     }
     cpu.threadPointer = thread.pointer;

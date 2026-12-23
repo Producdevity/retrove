@@ -75,7 +75,10 @@ export class FieldEditors {
       });
     }
   }
-  async pump(): Promise<void> {
+  pump(): Promise<void> | undefined {
+    return this.events.length ? this.handleEvents() : undefined;
+  }
+  private async handleEvents(): Promise<void> {
     for (let left = this.events.length; left > 0; left--) {
       const event = this.events.shift();
       if (!event || !this.fields.fields.has(event.self)) continue;
