@@ -6,6 +6,7 @@ import { MoviePlayback } from "../media/movie-playback";
 import { AvError, ItemStatus } from "./constants";
 import { MediaFailure } from "./element";
 import type { VideoNode } from "./element";
+import { ItemSound } from "./item-sound";
 
 export type ItemChange =
   | "status"
@@ -66,13 +67,13 @@ export class ItemMedia {
   bufferFull = false;
   /** Whether an output takes the pictures, so that layers do not show them. */
   hidden = false;
+  /** Whether the app has turned the video tracks off. */
+  pictureOff = false;
+  readonly sound: ItemSound;
   readonly #listeners = new Set<Listener>();
   readonly #playback: MoviePlayback;
   /** Counts the sources, of which only the last one opens. */
   #version = 0;
-  /** What the audio mix leaves of the player's volume. */
-  #gain = 1;
-  #volume = 1;
   /** The object URL of a movie made for this item. */
   #made: string | undefined;
   #picture: ShownPicture;
@@ -88,10 +89,11 @@ export class ItemMedia {
   constructor(private readonly options: MediaOptions) {
     const { video, diagnostic } = options;
     const { surface } = video;
+    this.sound = new ItemSound(surface);
     this.#picture = new ShownPicture(surface, undefined);
     this.#playback = new MoviePlayback(surface, video.document, {
       needsResume: mutedUntilTap({
-        video: surface,
+        video: this.sound,
         document: video.document,
         alive: () => !this.#closed,
         replay: () => this.#playback.play(),
@@ -134,17 +136,6 @@ export class ItemMedia {
     this.#forget();
     if (made) this.#made = source;
     this.#load(Promise.resolve(source));
-  }
-  setVolume(volume: number): void {
-    this.#volume = volume;
-    this.surface.volume = volume * this.#gain;
-  }
-  /** Scales the player's volume; false where the page may not set the volume of media. */
-  setGain(gain: number): boolean {
-    this.#gain = gain;
-    const wanted = this.#volume * gain;
-    this.surface.volume = wanted;
-    return this.surface.volume === wanted;
   }
   /** Shows the picture as `fit`, an object-fit. */
   show(fit: string): void {

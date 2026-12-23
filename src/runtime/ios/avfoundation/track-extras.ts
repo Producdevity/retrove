@@ -7,6 +7,7 @@ import { replyLater } from "../services/host";
 import { hasCharacteristic, valueStatus } from "./characteristics";
 import { AvClass, MediaType, TRACK_KEYS } from "./constants";
 import type { AvHost } from "./host";
+import { optional } from "./optional";
 import {
   INVALID_TIME,
   readTime,
@@ -82,10 +83,14 @@ export function installTrackExtras(host: AvHost, registry: AvRegistry): void {
   const method = (selector: string, implementation: HostMethod) =>
     host.method(AvClass.Track, false, selector, implementation);
   for (const name of EMPTY_LISTS) method(name, () => host.array([]));
-  method("formatDescriptions", async (self) => {
-    const { formatDescriptions } = await import("./reading/track-formats");
-    return formatDescriptions(host, registry, self);
-  });
+  method("formatDescriptions", (self) =>
+    optional(
+      host,
+      () => import("./reading/track-formats"),
+      ({ formatDescriptions }) => formatDescriptions(host, registry, self),
+      () => host.array([]),
+    ),
+  );
   method("associatedTracksOfType:", () => host.array([]));
   method("metadataForFormat:", () => host.array([]));
   method("estimatedDataRate", (self) => {

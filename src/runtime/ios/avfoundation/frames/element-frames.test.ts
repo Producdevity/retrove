@@ -1,4 +1,5 @@
-import { expect, test, vi } from "vite-plus/test";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
+import { MEDIA_EVENT_MS } from "../media-event";
 import { FakeVideo } from "../fake-video";
 import { elementFrames } from "./element-frames";
 import { FrameOrder } from "./frame-order";
@@ -39,4 +40,18 @@ test("closing ends a wait for a movie that never loads", async () => {
   cursor.close();
   await expect(frame).rejects.toThrow("The movie cannot be decoded");
   expect(await cursor.next()).toBeUndefined();
+});
+test("a movie that says nothing fails after a while", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const held = open(new FakeVideo({ width: 1, height: 1, seconds: 1, held: true })).open(0),
+    loading = expect(held.next()).rejects.toMatchObject({ code: -11821 });
+  await vi.advanceTimersByTimeAsync(MEDIA_EVENT_MS);
+  await loading;
+
+  const video = new FakeVideo({ width: 1, height: 1, seconds: 1 });
+  Object.defineProperty(video, "currentTime", { set: () => undefined, get: () => 0 });
+  const seeking = expect(open(video).open(0).next()).rejects.toMatchObject({ code: -11821 });
+  await vi.advanceTimersByTimeAsync(MEDIA_EVENT_MS);
+  await seeking;
 });

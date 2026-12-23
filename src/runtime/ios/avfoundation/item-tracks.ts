@@ -1,9 +1,24 @@
 import { floatBits } from "../abi/scalars";
 import { Argument } from "../objc/host";
 import { trackObjects } from "./asset";
-import { AvClass, ItemStatus } from "./constants";
+import { AvClass, ItemStatus, MediaType } from "./constants";
 import type { AvHost } from "./host";
-import type { AvRegistry, ItemTrackState } from "./state";
+import { AUDIO_MIX, render } from "./item-extras";
+import type { AvRegistry, ItemState, ItemTrackState } from "./state";
+
+/** Turns the picture or the only sound of an item on or off; false where that takes a mix. */
+function switched(registry: AvRegistry, item: ItemState, changed: number): boolean {
+  const states = item.tracks.flatMap((track) => registry.itemTracks.get(track) ?? []),
+    typeOf = ({ assetTrack }: ItemTrackState) => registry.tracks.get(assetTrack)?.info.mediaType,
+    type = typeOf(states[item.tracks.indexOf(changed)] ?? { assetTrack: 0, enabled: false }),
+    alike = states.filter((state) => typeOf(state) === type),
+    off = alike.every(({ enabled }) => !enabled);
+  if (type === MediaType.Video) item.media.pictureOff = off;
+  else if (type === MediaType.Audio) item.media.sound.setSilent(off);
+  // Text is not shown while an item plays.
+  else return true;
+  return alike.length === 1 && !(type === MediaType.Audio && item.props.has(AUDIO_MIX));
+}
 
 /** AVPlayerItemTrack and AVPlayerItem.tracks, which list the asset's tracks once an item is ready. */
 export function installItemTracks(host: AvHost, registry: AvRegistry): void {
@@ -32,9 +47,9 @@ export function installItemTracks(host: AvHost, registry: AvRegistry): void {
       enabled = !!args(Argument.First);
     if (state.enabled === enabled) return;
     state.enabled = enabled;
-    const { renderItem } = await import("./mixing/item-mix");
     for (const item of registry.items.values())
-      if (item.tracks.includes(self)) renderItem(host, registry, item);
+      if (item.tracks.includes(self) && !switched(registry, item, self))
+        await render(host, registry, item);
   });
   host.method(AvClass.ItemTrack, false, "currentVideoFrameRate", (self) => {
     const info = registry.tracks.get(track(self).assetTrack)?.info;

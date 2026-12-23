@@ -86,7 +86,8 @@ class Images {
   }
   async #finder(asset: number): Promise<FrameFinder> {
     const { host, registry } = this.context,
-      tracks = await trackObjects(host, registry, asset),
+      local = await registry.asset(asset).source.isLocal(),
+      tracks = local ? await trackObjects(host, registry, asset) : [],
       video = tracks.find(
         (track) => registry.tracks.get(track)?.info.mediaType === MediaType.Video,
       ),

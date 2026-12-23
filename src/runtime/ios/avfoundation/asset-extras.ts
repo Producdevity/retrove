@@ -6,6 +6,7 @@ import { hasCharacteristic } from "./characteristics";
 import { AvClass, MediaType } from "./constants";
 import type { AvHost } from "./host";
 import { MEDIA_TYPES } from "./media-types";
+import { optional } from "./optional";
 import { writeTransform } from "./time";
 import type { AvRegistry } from "./state";
 import { IDENTITY_TRANSFORM } from "./track-probe";
@@ -24,6 +25,9 @@ const METADATA = [
   "creationDate",
   "lyrics",
 ] as const;
+/** Metadata that is one object or nil; the rest is lists. */
+const SINGLE: ReadonlySet<string> = new Set(["creationDate", "lyrics"]);
+const selection = () => import("./selection/selection");
 
 /** The media types the page's own elements can play, which is what assets are played with. */
 function playable(host: AvHost, pick: (type: (typeof MEDIA_TYPES)[number]) => string): number {
@@ -59,11 +63,15 @@ export function installAssetExtras(host: AvHost, registry: AvRegistry): void {
     host.method(AvClass.Asset, false, selector, implementation);
   for (const name of EMPTY_LISTS) method(name, () => host.array([]));
   for (const name of METADATA)
-    method(name, async (self, args) => {
+    method(name, (self, args) => {
       const pointer = name.endsWith(":") ? args(Argument.First) : 0,
-        format = pointer ? host.text(pointer) : "",
-        { assetMetadata } = await import("./metadata/asset-metadata");
-      return assetMetadata(host, registry, self, { name, format });
+        format = pointer ? host.text(pointer) : "";
+      return optional(
+        host,
+        () => import("./metadata/asset-metadata"),
+        ({ assetMetadata }) => assetMetadata(host, registry, self, { name, format }),
+        () => (SINGLE.has(name) ? 0 : host.array([])),
+      );
     });
   for (const name of ["isCompatibleWithSavedPhotosAlbum", "referenceRestrictions"])
     method(name, () => 0);
@@ -78,15 +86,23 @@ export function installAssetExtras(host: AvHost, registry: AvRegistry): void {
       }),
     );
   });
-  method("mediaSelectionGroupForMediaCharacteristic:", async (self, args) => {
-    const characteristic = host.text(args(Argument.First)),
-      { selectionGroup } = await import("./selection/selection");
-    return selectionGroup(host, registry, self, characteristic);
+  method("mediaSelectionGroupForMediaCharacteristic:", (self, args) => {
+    const characteristic = host.text(args(Argument.First));
+    return optional(
+      host,
+      selection,
+      ({ selectionGroup }) => selectionGroup(host, registry, self, characteristic),
+      () => 0,
+    );
   });
-  method("availableMediaCharacteristicsWithMediaSelectionOptions", async (self) => {
-    const { selectionCharacteristics } = await import("./selection/selection");
-    return selectionCharacteristics(host, registry, self);
-  });
+  method("availableMediaCharacteristicsWithMediaSelectionOptions", (self) =>
+    optional(
+      host,
+      selection,
+      ({ selectionCharacteristics }) => selectionCharacteristics(host, registry, self),
+      () => host.array([]),
+    ),
+  );
   method("unusedTrackID", async (self) => {
     const info = await loaded(registry.asset(self));
     return Math.max(0, ...(info?.tracks.map((track) => track.id) ?? [])) + 1;

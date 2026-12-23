@@ -13,6 +13,12 @@ export function renderItem(host: AvHost, registry: AvRegistry, state: ItemState)
   );
 }
 
+/** Whether some of the pictures are left out. */
+const pictureChanged = (registry: AvRegistry, tracks: number[], all: number[]): boolean =>
+  all.some(
+    (track) =>
+      !tracks.includes(track) && registry.tracks.get(track)?.info.mediaType === MediaType.Video,
+  );
 /** The last mix that each item was asked to play, so that a slow one does not replace it. */
 const latest = new WeakMap<ItemState, number>();
 /**
@@ -34,12 +40,17 @@ async function mixItem(host: AvHost, registry: AvRegistry, state: ItemState): Pr
       .filter(({ mediaType }) => mediaType === MediaType.Audio)
       .map(({ id }) => context.mixes.track(mix, id));
   if (!current()) return;
+  const sounds = all.some(
+    (track) => registry.tracks.get(track)?.info.mediaType === MediaType.Audio,
+  );
+  state.media.sound.setSilent(sounds && !layers.length);
+  if (sounds && !layers.length && !pictureChanged(registry, tracks, all)) return;
   const [first] = layers,
     volume = first ? first.volume.constant : 1,
     even =
       !silenced.changed && layers.every((layer) => !layer.tap && layer.volume.constant === volume);
   // A page on an iPhone cannot set volumes, but there is nothing to set for full volume.
-  if (even && volume !== undefined && (state.media.setGain(volume) || volume === 1)) {
+  if (even && volume !== undefined && (state.media.sound.setGain(volume) || volume === 1)) {
     if (!state.media.remade) return;
     const own = await registry.asset(state.asset).source.href();
     if (current()) state.media.change(own, false);
@@ -51,6 +62,6 @@ async function mixItem(host: AvHost, registry: AvRegistry, state: ItemState): Pr
     host.note("Only a file of the app can be played with this audio mix or choice of tracks");
     return;
   }
-  state.media.setGain(1);
+  state.media.sound.setGain(1);
   state.media.change(URL.createObjectURL(movie), true);
 }

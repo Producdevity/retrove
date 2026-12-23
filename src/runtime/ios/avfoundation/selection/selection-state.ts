@@ -1,7 +1,7 @@
 import { boxAt, BoxFields } from "../../../audio/files/packets/mp4-boxes";
 import { trackObjects } from "../asset";
 import { hasCharacteristic } from "../characteristics";
-import { MediaCharacteristic } from "../constants";
+import { MediaCharacteristic, MediaType } from "../constants";
 import type { AvHost } from "../host";
 import { Instances } from "../reading/instances";
 import type { AssetState, AvRegistry, ItemState } from "../state";
@@ -105,11 +105,13 @@ export async function silencedTracks(
   context: SelectionContext,
   item: ItemState,
 ): Promise<{ readonly tracks: ReadonlySet<number>; readonly changed: boolean }> {
-  const tracks = new Set<number>();
-  for (const track of item.tracks) {
-    const state = context.registry.itemTracks.get(track),
-      info = state && context.registry.tracks.get(state.assetTrack)?.info;
-    if (info && !state.enabled) tracks.add(info.id);
+  const tracks = new Set<number>(),
+    states = item.tracks.flatMap((track) => context.registry.itemTracks.get(track) ?? []);
+  for (const { assetTrack, enabled } of states) {
+    const info = context.registry.tracks.get(assetTrack)?.info;
+    // Without any picture the video track stays, and is not shown.
+    if (info && !enabled && !(info.mediaType === MediaType.Video && item.media.pictureOff))
+      tracks.add(info.id);
   }
   let changed = tracks.size > 0;
   for (const [characteristic, options] of await alternatives(context, item.asset)) {

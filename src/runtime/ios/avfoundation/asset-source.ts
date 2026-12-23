@@ -4,6 +4,8 @@ import { readPicture, type MoviePicture } from "../media/movie-picture";
 import { pictureSize } from "../media/shown-picture";
 import { AvError, KeyStatus, MediaType } from "./constants";
 import { MediaFailure } from "./element";
+import { MEDIA_EVENT_MS, mediaEvent, MediaLate } from "./media-event";
+import { withCode } from "../objc/optional-code";
 import type { VideoNode } from "./element";
 import { IDENTITY_TRANSFORM, probeTracks, UNDETERMINED_LANGUAGE } from "./track-probe";
 import type { TrackInfo } from "./track-probe";
@@ -144,10 +146,13 @@ export class AssetSource implements MediaSource {
     } catch (error) {
       const blob = await this.file().catch(() => undefined);
       if (!blob) throw error;
-      const { unplayableInfo } = await import("./sound/file-info"),
-        info = await unplayableInfo(blob);
+      const info = await withCode(
+        () => import("./sound/file-info"),
+        ({ unplayableInfo }) => unplayableInfo(blob),
+        () => undefined,
+      );
       if (!info) throw error;
-      return info;
+      return { ...info, playable: error instanceof MediaLate };
     }
   }
   /** The metadata as the browser's player sees it. */
@@ -156,14 +161,13 @@ export class AssetSource implements MediaSource {
     const video = this.host.createSilentVideo();
     try {
       const { surface } = video;
-      const loaded = new Promise<void>((resolve, reject) => {
-        surface.addEventListener("loadedmetadata", () => resolve(), { once: true });
-        surface.addEventListener(
-          "error",
-          () => reject(new MediaFailure(AvError.FileFormatNotRecognized, "Media is not playable")),
-          { once: true },
-        );
-      });
+      // Media from the network may take as long as the network does.
+      const limit = (await this.isLocal()) ? MEDIA_EVENT_MS : undefined,
+        loaded = mediaEvent(surface, "loadedmetadata", limit, (end) => {
+          const refused = () =>
+            end(new MediaFailure(AvError.FileFormatNotRecognized, "Media is not playable"));
+          surface.addEventListener("error", refused, { once: true });
+        });
       surface.src = href;
       await loaded;
       const blob = await this.file();

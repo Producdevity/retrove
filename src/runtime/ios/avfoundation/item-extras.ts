@@ -3,15 +3,16 @@ import type { GuestArguments, HostMethod } from "../objc/host";
 import { structureMethod } from "../uikit/host";
 import { AvClass, TimePitch } from "./constants";
 import type { AvHost } from "./host";
+import { optional } from "./optional";
 import { readTime, timeSeconds, writeTime } from "./time";
 import type { AvRegistry, ItemState } from "./state";
 
-const MIX = "audioMix";
+export const AUDIO_MIX = "audioMix";
 const COMPOSITION = "videoComposition";
 const KEYS_PROPERTY = "automaticallyLoadedAssetKeys";
 /** Object properties an item only stores, by getter and setter. */
 const STORED = [
-  [MIX, "setAudioMix:"],
+  [AUDIO_MIX, "setAudioMix:"],
   [COMPOSITION, "setVideoComposition:"],
   ["textStyleRules", "setTextStyleRules:"],
   ["audioTimePitchAlgorithm", "setAudioTimePitchAlgorithm:"],
@@ -21,10 +22,14 @@ export const TIMED_METADATA = "timedMetadata";
 const ABSENT = ["currentDate", "customVideoCompositor"] as const;
 
 /** The code for what few apps do with an item, which loads when it is first needed. */
-const render = async (host: AvHost, registry: AvRegistry, state: ItemState): Promise<void> => {
-  const { renderItem } = await import("./mixing/item-mix");
-  renderItem(host, registry, state);
-};
+export const render = (host: AvHost, registry: AvRegistry, state: ItemState): Promise<void> =>
+  optional(
+    host,
+    () => import("./mixing/item-mix"),
+    ({ renderItem }) => renderItem(host, registry, state),
+    () => undefined,
+  );
+const selection = () => import("./selection/selection");
 
 /** Keeps the keys an item was created to load as the property apps can read back. */
 export function storeLoadedKeys(
@@ -103,10 +108,14 @@ function installUnavailable(host: AvHost, registry: AvRegistry): void {
     host.method(AvClass.Item, false, selector, implementation);
   for (const name of ABSENT) method(name, () => 0);
   method(TIMED_METADATA, (self) => registry.item(self).props.get(TIMED_METADATA) ?? 0);
-  method("timebase", async (self) => {
-    const { itemTimebase } = await import("./outputs/item-timebase");
-    return itemTimebase(host, registry.item(self));
-  });
+  method("timebase", (self) =>
+    optional(
+      host,
+      () => import("./outputs/item-timebase"),
+      ({ itemTimebase }) => itemTimebase(host, registry.item(self)),
+      () => 0,
+    ),
+  );
   method("seekToDate:", () => 0);
   method("seekToDate:completionHandler:", () => 0);
   method("stepByCount:", () => undefined);
@@ -123,22 +132,34 @@ function installChoices(host: AvHost, registry: AvRegistry): void {
   const method = (selector: string, implementation: HostMethod) =>
     host.method(AvClass.Item, false, selector, implementation);
   for (const kind of ["access", "error"] as const)
-    method(`${kind}Log`, async (self) => {
-      const state = registry.item(self),
-        { itemLog } = await import("./logs/item-log");
-      return itemLog(host, registry, state, kind);
+    method(`${kind}Log`, (self) => {
+      const state = registry.item(self);
+      return optional(
+        host,
+        () => import("./logs/item-log"),
+        ({ itemLog }) => itemLog(host, registry, state, kind),
+        () => 0,
+      );
     });
-  method("selectedMediaOptionInMediaSelectionGroup:", async (self, args) => {
+  method("selectedMediaOptionInMediaSelectionGroup:", (self, args) => {
     const group = args(Argument.First);
     if (!group) return 0;
-    const { selectedOption } = await import("./selection/selection");
-    return selectedOption(host, registry, registry.item(self), group);
+    return optional(
+      host,
+      selection,
+      ({ selectedOption }) => selectedOption(host, registry, registry.item(self), group),
+      () => 0,
+    );
   });
   const select = async (self: number, option: number, group: number): Promise<void> => {
     if (!group) return;
-    const { selectOption } = await import("./selection/selection");
-    if (selectOption(host, registry, registry.item(self), { option, group }))
-      await render(host, registry, registry.item(self));
+    const changed = await optional(
+      host,
+      selection,
+      ({ selectOption }) => selectOption(host, registry, registry.item(self), { option, group }),
+      () => false,
+    );
+    if (changed) await render(host, registry, registry.item(self));
   };
   method("selectMediaOption:inMediaSelectionGroup:", (self, args) =>
     select(self, args(Argument.First), args(Argument.Second)),
@@ -168,7 +189,7 @@ export function installItemExtras(
     });
     host.method(AvClass.Item, false, setter, async (self, args) => {
       const state = registry.item(self),
-        changes = getter === MIX && args(Argument.First) !== (state.props.get(getter) ?? 0);
+        changes = getter === AUDIO_MIX && args(Argument.First) !== (state.props.get(getter) ?? 0);
       if (getter === COMPOSITION && args(Argument.First))
         host.note("A video composition is read and exported, but not shown while an item plays");
       await store(host, state, getter, args(Argument.First));

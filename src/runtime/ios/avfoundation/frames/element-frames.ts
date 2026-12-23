@@ -1,6 +1,7 @@
 import { AvError } from "../constants";
 import type { VideoNode, VideoSurface } from "../element";
 import { MediaFailure } from "../element";
+import { MEDIA_EVENT_MS, mediaEvent } from "../media-event";
 import type { FrameOrder } from "./frame-order";
 import type { Frame, FrameCursor, FrameSource } from "./picture";
 
@@ -74,11 +75,8 @@ class SteppedVideo {
     this.#abandon?.(this.#failure);
   }
   #event(name: string): Promise<void> {
-    return new Promise((resolve, reject) => {
-      if (this.#failure) reject(this.#failure);
-      this.#abandon = reject;
-      this.video.surface.addEventListener(name, () => resolve(), { once: true });
-    });
+    if (this.#failure) return Promise.reject(this.#failure);
+    return mediaEvent(this.video.surface, name, MEDIA_EVENT_MS, (end) => (this.#abandon = end));
   }
 }
 

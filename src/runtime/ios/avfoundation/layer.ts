@@ -60,6 +60,6 @@ export function installLayers(
   });
   return (pointer) => {
     const media = layers.media(pointer);
-    return media?.hidden ? undefined : media?.node;
+    return media?.hidden || media?.pictureOff ? undefined : media?.node;
   };
 }

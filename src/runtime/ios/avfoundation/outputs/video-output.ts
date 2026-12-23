@@ -36,7 +36,7 @@ async function shownPicture(
   { host, registry }: ReadingContext,
   item: ItemState | undefined,
 ): Promise<Shown | undefined> {
-  if (item?.media.status !== ItemStatus.ReadyToPlay) return undefined;
+  if (item?.media.status !== ItemStatus.ReadyToPlay || item.media.pictureOff) return undefined;
   const { surface } = item.media;
   if (surface.readyState < MediaReadyState.CurrentData || !surface.videoWidth) return undefined;
   const info = (await trackObjects(host, registry, item.asset))

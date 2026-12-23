@@ -68,12 +68,12 @@ export class PlayerControl {
 
   setVolume(volume: number): void {
     this.volume = Math.min(1, Math.max(0, Number.isFinite(volume) ? volume : 0));
-    this.media?.setVolume(this.volume);
+    this.media?.sound.setVolume(this.volume);
   }
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    if (this.media) this.media.surface.muted = muted;
+    if (this.media) this.media.sound.muted = muted;
   }
 
   /** Replaces the queue: the player keeps its items alive until they leave it. */
@@ -120,8 +120,8 @@ export class PlayerControl {
     const { media } = this;
     if (media) {
       this.#unbind = media.subscribe((change) => this.#changed(media, change));
-      media.setVolume(this.volume);
-      if (this.muted) media.surface.muted = true;
+      media.sound.setVolume(this.volume);
+      if (this.muted) media.sound.muted = true;
       if (this.#wanted > 0 && !media.atEnd) media.play(this.#wanted);
     }
     this.#sync();

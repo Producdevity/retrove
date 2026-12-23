@@ -10,6 +10,7 @@ import {
   PlayerNotification,
 } from "./constants";
 import type { AvHost } from "./host";
+import { optional } from "./optional";
 import { installItemExtras, releaseItemExtras, storeLoadedKeys } from "./item-extras";
 import { watchMetadata } from "../media/timed-cues";
 import { TIMED_METADATA } from "./item-extras";
@@ -100,8 +101,12 @@ function deliver(host: AvHost, registry: AvRegistry, self: number, change: ItemC
 async function tellMetadata(host: AvHost, registry: AvRegistry, self: number): Promise<void> {
   const state = registry.items.get(self);
   if (!state) return;
-  const { timedItems } = await import("./metadata/timed-metadata"),
-    items = await timedItems(host, registry, state.media.surface),
+  const items = await optional(
+      host,
+      () => import("./metadata/timed-metadata"),
+      ({ timedItems }) => timedItems(host, registry, state.media.surface),
+      () => 0,
+    ),
     previous = state.props.get(TIMED_METADATA) ?? 0;
   await host.changeValue(self, TIMED_METADATA, () => {
     if (items) state.props.set(TIMED_METADATA, host.retain(items));
