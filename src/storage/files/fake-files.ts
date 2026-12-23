@@ -3,7 +3,6 @@ import { FileMessage, isFileRequest, type FileResponse } from "./protocol";
 import { SyncFiles, type SyncDirectory } from "./sync-files";
 
 const missing = (): DOMException => new DOMException("missing", "NotFoundError");
-const locked = (): DOMException => new DOMException("locked", "NoModificationAllowedError");
 const full = (): DOMException => new DOMException("full", "QuotaExceededError");
 
 class FakeHandle {
@@ -48,6 +47,8 @@ export class FakeDisk {
   readonly files = new Map<string, Uint8Array<ArrayBuffer>>();
   readonly locks = new Set<string>();
   quota = Infinity;
+  /** Safari names a locked file differently, and lets go of it when it is removed. */
+  safari = false;
   /** The most a single write stores. */
   maxWrite = Infinity;
   flushes = 0;
@@ -72,18 +73,26 @@ export class FakeDisk {
         return this.#file(name, path);
       },
       removeEntry: async (name: string) => {
-        if (this.locks.has(prefix + name)) throw locked();
+        if (this.locks.has(prefix + name) && !this.safari) throw this.#locked();
         if (!this.files.delete(prefix + name)) throw missing();
       },
     };
   }
+  #locked(): DOMException {
+    return this.safari
+      ? new DOMException("The object is in an invalid state.", "InvalidStateError")
+      : new DOMException("locked", "NoModificationAllowedError");
+  }
   #file(name: string, path: string) {
     return {
       getFile: async () => new File([this.files.get(path) ?? new Uint8Array()], name),
-      createWritable: async () => this.#stream(path),
+      createWritable: async () => {
+        if (this.locks.has(path)) throw this.#locked();
+        return this.#stream(path);
+      },
       createSyncAccessHandle: async () => {
         if (!this.files.has(path)) throw missing();
-        if (this.locks.has(path)) throw locked();
+        if (this.locks.has(path)) throw this.#locked();
         this.locks.add(path);
         return new FakeHandle(this, path);
       },
@@ -106,7 +115,14 @@ export class FakeDisk {
 
 /** A worker without a thread: messages are cloned and delivered later, as between real ones. */
 export function fakeWorker(root: () => Promise<SyncDirectory>, supported = true) {
-  const state = { started: 0, terminated: 0, stop: (_reason: string): void => undefined };
+  const state = {
+    started: 0,
+    terminated: 0,
+    /** Whether the next worker to start says so. */
+    answers: true,
+    ready: (): void => undefined,
+    stop: (_reason: string): void => undefined,
+  };
   const connect = (): FilePort => {
     state.started += 1;
     let deliver: (data: unknown) => void = () => undefined;
@@ -125,7 +141,8 @@ export function fakeWorker(root: () => Promise<SyncDirectory>, supported = true)
       listen(message, stopped) {
         deliver = message;
         state.stop = stopped;
-        send({ type: FileMessage.Ready, supported }, []);
+        state.ready = () => send({ type: FileMessage.Ready, supported }, []);
+        if (state.answers) state.ready();
       },
       terminate: () => {
         state.terminated += 1;

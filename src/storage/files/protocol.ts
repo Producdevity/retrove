@@ -99,7 +99,3 @@ export function describeError(error: unknown): FileError {
 export function restoreError({ exception, name, message }: FileError): Error {
   return exception ? new DOMException(message, name) : Object.assign(new Error(message), { name });
 }
-/** Someone else is writing the file. */
-export function isLocked(error: unknown): boolean {
-  return error instanceof DOMException && error.name === "NoModificationAllowedError";
-}

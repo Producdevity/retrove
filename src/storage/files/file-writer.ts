@@ -1,6 +1,12 @@
 import { deferred } from "./deferred";
+import { openLocked } from "./lock";
 import { FileMessage, isFileResponse, type FileRequest } from "./protocol";
 import { WorkerFile } from "./worker-file";
+
+const START_LIMIT_MS = 5_000;
+const RETRY_MS = 30_000;
+const Phase = { Starting: 0, Running: 1, Ended: 2 } as const;
+type Phase = (typeof Phase)[keyof typeof Phase];
 
 export interface WriteOptions {
   readonly progress?: (bytes: number) => void;
@@ -69,13 +75,15 @@ export class FileWriter {
   #port: Promise<FilePort | undefined> | undefined;
   readonly #files = new Map<number, WorkerFile>();
   #next = 0;
+  #retryAt = Infinity;
+  #retryMs = RETRY_MS;
   constructor(private readonly connect: () => FilePort | undefined = browserPort) {}
 
   /** Empties the file at a path below the storage root. Undefined when the browser cannot write. */
   async open(path: readonly string[], handle: WritableFile): Promise<FileSink | undefined> {
-    const port = await (this.#port ??= this.#start());
+    const port = await this.#connected();
     if (!port) {
-      const stream = await handle.createWritable?.();
+      const stream = await openLocked(async () => handle.createWritable?.());
       return stream && new StreamFile(stream);
     }
     const id = this.#next++;
@@ -84,31 +92,56 @@ export class FileWriter {
     await file.opened;
     return file;
   }
+  #connected(): Promise<FilePort | undefined> {
+    if (performance.now() >= this.#retryAt) {
+      this.#retryAt = Infinity;
+      this.#port = undefined;
+    }
+    return (this.#port ??= this.#start());
+  }
+  /** Every failed start doubles the wait, since each can hold up a write. */
+  #retryLater(): void {
+    this.#retryAt = performance.now() + this.#retryMs;
+    this.#retryMs += this.#retryMs;
+  }
   #start(): Promise<FilePort | undefined> {
-    const { promise, resolve } = deferred<FilePort | undefined>();
     let port: FilePort | undefined;
     try {
       port = this.connect();
     } catch {
-      port = undefined;
+      this.#retryLater();
     }
     if (!port) return Promise.resolve(undefined);
     const live = port;
-    let ready = false;
+    const { promise, resolve } = deferred<FilePort | undefined>();
+    let phase: Phase = Phase.Starting;
+    const end = (): void => {
+      phase = Phase.Ended;
+      clearTimeout(limit);
+      live.terminate();
+      resolve(undefined);
+    };
+    const limit = setTimeout(() => {
+      end();
+      this.#retryLater();
+    }, START_LIMIT_MS);
     live.listen(
       (message) => {
-        if (!isFileResponse(message)) return;
-        if (message.type === FileMessage.Ready) {
-          ready = message.supported;
-          if (!ready) live.terminate();
-          resolve(ready ? live : undefined);
-        } else if (this.#files.get(message.id)?.receive(message)) this.#files.delete(message.id);
+        if (phase === Phase.Ended || !isFileResponse(message)) return;
+        if (message.type !== FileMessage.Ready) {
+          if (this.#files.get(message.id)?.receive(message)) this.#files.delete(message.id);
+        } else if (message.supported) {
+          phase = Phase.Running;
+          clearTimeout(limit);
+          this.#retryMs = RETRY_MS;
+          resolve(live);
+        } else end();
       },
       (reason) => {
-        live.terminate();
-        resolve(undefined);
-        // One that worked before may work again; one that never started will not.
-        if (ready) this.#port = undefined;
+        if (phase === Phase.Ended) return;
+        if (phase === Phase.Running) this.#port = undefined;
+        else this.#retryLater();
+        end();
         for (const file of this.#files.values())
           file.fail(new Error(`The file worker stopped: ${reason}`));
         this.#files.clear();

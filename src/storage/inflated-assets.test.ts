@@ -121,10 +121,13 @@ describe.each([
     expect([disk.files.size, disk.locks.size]).toEqual([0, 0]);
   });
 });
-it("leaves an inflated asset to whoever else is writing it", async () => {
+it.each([
+  ["Chrome", false],
+  ["Safari", true],
+])("leaves an inflated asset to whoever else is writing it in %s", async (_, safari) => {
   vi.useFakeTimers();
   try {
-    const disk = new FakeDisk();
+    const disk = Object.assign(new FakeDisk(), { safari });
     const path = `retrove-archives/${KEY}.assets/${inflatedAssetName(entry)}`;
     disk.files.set(path, new Uint8Array([1, 2]));
     disk.locks.add(path);

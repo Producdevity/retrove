@@ -1,8 +1,8 @@
+import { openLocked } from "./lock";
 import {
   CHUNK_BYTES,
   FileMessage,
   describeError,
-  isLocked,
   type FileRequest,
   type FileResponse,
 } from "./protocol";
@@ -29,21 +29,6 @@ interface OpenFile {
 }
 type Reply = (message: FileResponse, transfer: Transferable[]) => void;
 type Request<T extends FileRequest["type"]> = Extract<FileRequest, { type: T }>;
-
-const LOCK_ATTEMPTS = 10;
-const LOCK_WAIT_MS = 100;
-
-/** An earlier page can hold a file for a moment longer than it lives. */
-async function lockFile(file: SyncFile): Promise<SyncHandle> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await file.createSyncAccessHandle();
-    } catch (error) {
-      if (!isLocked(error) || attempt === LOCK_ATTEMPTS) throw error;
-      await new Promise((resolve) => setTimeout(resolve, LOCK_WAIT_MS));
-    }
-  }
-}
 
 /** The worker's side: files being written through sync access handles. */
 export class SyncFiles {
@@ -75,7 +60,8 @@ export class SyncFiles {
   async #create(path: readonly string[]): Promise<SyncHandle> {
     let directory = await this.root();
     for (const name of path.slice(0, -1)) directory = await directory.getDirectoryHandle(name);
-    const handle = await lockFile(await directory.getFileHandle(path.at(-1) ?? ""));
+    const file = await directory.getFileHandle(path.at(-1) ?? "");
+    const handle = await openLocked(() => file.createSyncAccessHandle());
     try {
       await handle.truncate(0);
       return handle;
@@ -93,6 +79,8 @@ export class SyncFiles {
       const chunk = await blob.slice(file.total, file.total + CHUNK_BYTES).arrayBuffer();
       // Stopped while reading; the file is closed by now.
       if (this.#open.get(id) !== file) return;
+      if (!chunk.byteLength)
+        throw new Error(`The file ended at ${file.total} of ${blob.size} bytes.`);
       this.#write(file, new Uint8Array(chunk));
       this.reply({ type: FileMessage.Written, id, total: file.total }, []);
     }

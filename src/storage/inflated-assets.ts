@@ -1,5 +1,5 @@
 import { fileWriter, type FileWriter, type WritableFile } from "./files/file-writer";
-import { isLocked } from "./files/protocol";
+import { isLocked } from "./files/lock";
 
 export const ARCHIVE_DIRECTORY = "retrove-archives";
 export const OWNED_ARCHIVE =
