@@ -3,19 +3,17 @@ import { read32, write32, readCStringBytes } from "../memory/guest-memory";
 import type { Diagnostic } from "../ios/package/ipa";
 import { sqliteImports, type SqliteHost } from "./imports";
 import type { SqliteImports } from "./statements";
-import { loadSqlite } from "./engine";
-import { guestFiles, type GuestLibc } from "./guest-files";
+import type { SharedDatabases } from "./shared/databases";
 
-/** Guest SQLite databases are whole files in the app's sandbox, read and written through libc. */
+/** SQLite for an app, over its memory and its database files. */
 export function guestSqlite(
   cpu: GuestMemory,
   heap: Pick<Heap, "alloc" | "free" | "string">,
-  sys: GuestLibc,
+  databases: SharedDatabases,
   nested: SqliteHost["callGuest"],
   nestedSync: SqliteHost["callGuestSync"],
   diagnostic: Diagnostic,
 ): SqliteImports {
-  const { readFile, writeFile, writable } = guestFiles(sys);
   return sqliteImports({
     read: (pointer) => read32(cpu, pointer),
     write: (pointer, value) => write32(cpu, pointer, value),
@@ -28,12 +26,9 @@ export function guestSqlite(
       return pointer;
     },
     free: (pointer) => heap.free(pointer),
-    readFile,
-    writeFile,
-    writable,
     callGuest: (implementation, args) => nested(implementation, args),
     callGuestSync: (implementation, args) => nestedSync(implementation, args),
-    engine: loadSqlite,
+    databases,
     warn: (message, details) => diagnostic("warn", "sqlite", message, details),
   });
 }

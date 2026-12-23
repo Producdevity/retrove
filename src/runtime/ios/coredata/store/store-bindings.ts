@@ -32,12 +32,12 @@ export function installStores(objects: StoreObjects, stores: Stores): void {
   own.word("identifier", (state) => host.string(state.uuid));
   host.method(Store, false, "setIdentifier:", (self, args) => {
     const state = objects.stores.of(self);
-    state.setMetadata({ ...state.metadata, uuid: host.text(args(Argument.First)) });
+    state.metadata = { ...state.metadata, uuid: host.text(args(Argument.First)) };
   });
   own.word("metadata", (state) => metadataDictionary(host, state.metadata));
   host.method(Store, false, "setMetadata:", (self, args) => {
     const state = objects.stores.of(self);
-    state.setMetadata(metadataFrom(host, args(Argument.First), state.metadata));
+    state.metadata = metadataFrom(host, args(Argument.First), state.metadata);
   });
   for (const selector of [
     "didAddToPersistentStoreCoordinator:",

@@ -26,6 +26,7 @@ export type PreparedApplication = Awaited<ReturnType<typeof prepareApplication>>
 /** What the runtime closes when the run ends, in the order it built them. */
 export interface Resources {
   closeFiles?: () => unknown;
+  closeDatabases?: () => unknown;
   queues?: { close(): void };
   sounds?: { close(): void };
   closeAudioFiles?: () => unknown;

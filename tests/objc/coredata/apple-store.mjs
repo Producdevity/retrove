@@ -2,7 +2,7 @@ import {encodeBinaryPlist} from '../../../src/runtime/ios/foundation/archives/pl
 import {Database} from '../../../src/runtime/ios/coredata/store/database.ts';
 import {loadSqlite} from '../../../src/runtime/sqlite/engine.ts';
 
-export const databaseOf = async (image = new Uint8Array()) => new Database(await loadSqlite(), image);
+export const databaseOf = async (image = new Uint8Array()) => Database.inMemory(await loadSqlite(), image);
 
 /** A database file made by running `statements`; each is SQL or [SQL, values]. */
 export async function databaseFile(statements, start) {
@@ -27,6 +27,8 @@ function checksum(view, from, to, [a, b]) {
   for (let at = from; at < to; at += 8) { a = (a + view.getUint32(at) + b) >>> 0; b = (b + view.getUint32(at + 4) + a) >>> 0; }
   return [a, b];
 }
+/** The same database as SQLite marks it while it keeps a log. */
+export const logging = image => { const copy = image.slice(); copy[18] = copy[19] = 2; return copy; };
 /** A write-ahead log that turns `before` into `after`, in big-endian checksums. */
 export function writeLog(before, after) {
   const size = after[16] << 8 | after[17], pages = after.length / size, changed = [];
@@ -58,6 +60,5 @@ export async function appleLibrary() {
     ['INSERT INTO ZBOOK VALUES (1, 1, 1, 1, ?)', ['Dune']],
   ]);
   const later = await databaseFile([['INSERT INTO ZBOOK VALUES (2, 1, 1, 1, ?)', ['Emma']]], bytes);
-  for (const image of [bytes, later]) { image[18] = 2; image[19] = 2; }
-  return {uuid, bytes, log: writeLog(bytes, later)};
+  return {uuid, bytes: logging(bytes), log: writeLog(logging(bytes), logging(later))};
 }

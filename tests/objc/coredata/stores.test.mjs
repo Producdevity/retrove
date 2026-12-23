@@ -99,9 +99,9 @@ test('opens a file in Apple\'s layout, with its log, and names its records by UR
   assert.equal(await x.readFile(`${PATH}-wal`), undefined);
 });
 test('applies only the committed frames of a write-ahead log', async () => {
-  const {bytes, log} = await appleLibrary(), {withLog} = await import('../../../src/runtime/ios/coredata/store/wal.ts');
+  const {bytes, log} = await appleLibrary(), {withLog} = await import('../../../src/runtime/sqlite/shared/log-format.ts');
   const titles = async image => { const db = await databaseOf(image); try { return db.all('SELECT ZTITLE FROM ZBOOK ORDER BY Z_PK').flat(); } finally { db.close(); } };
-  assert.deepEqual(await titles(withLog(bytes, undefined)), ['Dune']);
+  assert.deepEqual(await titles(bytes), ['Dune']);
   assert.deepEqual(await titles(withLog(bytes, log)), ['Dune', 'Emma']);
   assert.deepEqual(await titles(withLog(bytes, logged(log, {torn: true}))), ['Dune']);
 });

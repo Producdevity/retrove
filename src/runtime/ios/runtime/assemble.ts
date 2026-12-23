@@ -169,6 +169,7 @@ export async function release(state: RunState, resources: Resources): Promise<vo
     () => resources.queues?.close(),
     () => audio?.close(),
     () => resources.closeAudioFiles?.(),
+    () => resources.closeDatabases?.(),
     () => resources.closeFiles?.(),
     () => threads?.close(),
     () => cpu?.close(),

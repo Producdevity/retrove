@@ -7,7 +7,10 @@ import {doubleFromBits, doubleWords} from '../../../src/runtime/ios/abi/scalars.
 import {BlockFlag} from '../../../src/runtime/ios/threads/block-runtime.ts';
 import {dispatchImports} from '../../../src/runtime/ios/threads/dispatch.ts';
 import {fileImports} from '../../../src/runtime/ios/libc/files/index.ts';
-import {guestFiles} from '../../../src/runtime/sqlite/guest-files.ts';
+import {loadSqlite} from '../../../src/runtime/sqlite/engine.ts';
+import {databaseStorage, guestFiles} from '../../../src/runtime/sqlite/guest-files.ts';
+import {guestSqlite} from '../../../src/runtime/sqlite/sqlite.ts';
+import {SharedDatabases} from '../../../src/runtime/sqlite/shared/databases.ts';
 import {memoryStorage} from '../../memory-storage.mjs';
 
 // The app fetches SQLite's code; tests read the build made for Node.
@@ -28,19 +31,20 @@ export const split = value => {
 export async function coreData(t, {files = new Map(), classes = {}, storage = memoryStorage()} = {}) {
   const blocks = new Map(), handlers = new Map(), workers = [], thread = {id: 1, last: 1}, disk = {refuses: () => false, delays: () => false, changed: async () => {}};
   disk.started = new Promise(done => { disk.begin = done; });
-  let sys;
+  let sys, databases;
   const options = (cpu, heap) => {
     const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {}, has: path => files.has(path), read: async path => files.get(path), entries: new Map([...files].map(([path, bytes]) => [path, {size: bytes.length}]))};
     const libc = fileImports(cpu, ipa, heap, () => errno, () => {}, storage);
     sys = {
-      funcs: {...libc, ___error: () => errno}, readFile: libc.readFile, checkWritable: libc.checkWritable,
+      funcs: {...libc, ___error: () => errno}, readFile: libc.readFile, replaceFile: libc.replaceFile, identifyFile: libc.identifyFile,
       // Tests refuse or slow down the writes to the files `disk.refuses` or `disk.delays` picks.
-      replaceFile: async (path, bytes) => {
-        if (disk.refuses(path)) return NO_SPACE;
-        if (disk.delays(path)) disk.begin?.(), await new Promise(done => setTimeout(done, 5));
-        const errno = await libc.replaceFile(path, bytes);
-        await disk.changed(path);
-        return errno;
+      replaceFiles: async changes => {
+        const paths = changes.flatMap(({path, without}) => [path, ...without.map(suffix => path + suffix)]);
+        if (paths.some(path => disk.refuses(path))) return NO_SPACE;
+        if (paths.some(path => disk.delays(path))) disk.begin?.(), await new Promise(done => setTimeout(done, 5));
+        const versions = await libc.replaceFiles(changes);
+        for (const path of paths) await disk.changed(path);
+        return versions;
       },
     };
     // `disk.changed` hears of every write and deletion.
@@ -51,7 +55,9 @@ export async function coreData(t, {files = new Map(), classes = {}, storage = me
       await disk.changed(path);
       return result;
     };
-    return {sys, threads};
+    const wait = async poll => { while (poll() === undefined) await new Promise(done => setTimeout(done, 0)); };
+    databases = new SharedDatabases({...databaseStorage(sys), engine: loadSqlite, wait, warn: () => {}});
+    return {sys, threads, databases};
   };
   // Threads run when a test drains them; the queues that start them are the runtime's own.
   const spawnDetached = (fn, args, exited) => { workers.push({id: ++thread.last, fn, args, exited}); return thread.last; };
@@ -85,8 +91,24 @@ export async function coreData(t, {files = new Map(), classes = {}, storage = me
   const {send, cls} = x;
   const make = async (name, initializer = 'init', ...args) => send(await send(base(name), 'alloc'), initializer, ...args);
   const io = guestFiles(sys);
+  const sqlite = guestSqlite(cpu, heap, databases, call, () => 0, () => {});
+  /** The app's own connection to a database: runs SQL and returns [code, first integer]. */
+  const plain = async path => {
+    const slot = heap.zero(4), run = (name, ...args) => sqlite[`_sqlite3_${name}`](index => args[index] ?? 0);
+    assert.equal(await run('open', heap.string(path), slot), 0);
+    const db = read(slot);
+    return {
+      run: async sql => run('exec', db, heap.string(sql), 0, 0, 0),
+      number: async sql => {
+        assert.equal(await run('prepare_v2', db, heap.string(sql), -1, slot, 0), 0);
+        const statement = read(slot);
+        try { return [await run('step', statement), await run('column_int', statement, 0)]; } finally { await run('finalize', statement); }
+      },
+      close: () => run('close', db),
+    };
+  };
   const kit = {
-    ...x, ...values, storage, disk, workers, thread, dispatch, make, code, defined, handlers,
+    ...x, ...values, storage, disk, databases, plain, workers, thread, dispatch, make, code, defined, handlers,
     D, readFile: io.readFile, writeFile: io.writeFile,
     double: async (self, selector, ...args) => doubleFromBits(...split(await send(self, selector, ...args))),
     numberOf: value => send(cls('NSNumber'), 'numberWithInt:', value),

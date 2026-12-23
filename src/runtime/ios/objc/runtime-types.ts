@@ -8,6 +8,7 @@ import type { FileSystemServices } from "../foundation/files/types";
 import type { Diagnostic } from "../package/ipa";
 import type { SessionControl } from "../../audio/units/session-control";
 import type { Heap } from "../../memory/guest-memory";
+import type { SharedDatabases } from "../../sqlite/shared/databases";
 import type { QueueTurn } from "../threads/dispatch-turns";
 import type { GuestArguments, HostMethod, HostResult, StructureMethod } from "./host";
 
@@ -102,6 +103,7 @@ export interface ObjcOptions {
   needsMovieResume?: (needed: boolean) => void;
   threads?: GuestThreads;
   sys?: FileSystemServices;
+  databases?: SharedDatabases;
   audio?: { readonly session: SessionControl };
   audioOutput?: () => AudioContext | null;
   hostGate?: HostGate;

@@ -7,7 +7,7 @@ import { changedProperties, presentCell } from "../object/snapshots";
 import { hasChanges, type ContextState, type ObjectState } from "../object/state";
 import { Validate, type Validator } from "../object/validation";
 import type { Cell, LinkChange, ObjectId, RowChange } from "../store/cells";
-import { commit } from "../store/commit";
+import { commit } from "../store/changes";
 import { storeFor, type CoordinatorState } from "../store/coordinator";
 import type { StoreState } from "../store/state";
 import type { Conflicts } from "./conflicts";
