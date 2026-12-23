@@ -91,7 +91,10 @@ export class Alerts {
       }
     }
   }
-  async pump(): Promise<void> {
+  pump(): Promise<void> | undefined {
+    return this.selections.size ? this.deliver() : undefined;
+  }
+  private async deliver(): Promise<void> {
     for (const pointer of [...this.selections.keys()]) {
       // A callback before may have run the main loop, which then took this one.
       if (!this.selections.has(pointer)) continue;

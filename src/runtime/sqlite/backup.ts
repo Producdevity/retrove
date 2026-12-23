@@ -67,7 +67,7 @@ export function backupImports(ready: () => SqliteObjects): SqliteImports {
     if (code !== SqliteCode.Ok) return code;
     backup.pages = image.length / pageSize(image) || 0;
     backup.remaining = 0;
-    backup.destination.savedChanges = -1;
+    backup.destination.saved = undefined;
     await objects.persist(backup.destination);
     return SqliteCode.Done;
   };

@@ -1,3 +1,4 @@
+import type { Eventually } from "../libc/files/eventually";
 import { doubleBits } from "../abi/scalars";
 import { modeName, RunLoopModes } from "../foundation/run-loop-modes";
 import { DISPLAY_INTERVAL_MS } from "../uikit/application/display-refresh";
@@ -31,7 +32,7 @@ export interface DisplayLinks {
   /** Whether a link of the mode is to fire at the display refresh `time`. */
   readonly linksDue: (time: number, mode: string) => boolean;
   /** Fires the links that are due; true when there was one. */
-  readonly fireLinks: (time: number, mode: string) => Promise<boolean>;
+  readonly fireLinks: (time: number, mode: string) => Eventually<boolean>;
 }
 /** Display links fire up to half a millisecond before their deadline. */
 const FIRE_TOLERANCE_MS = 0.5;
@@ -47,29 +48,35 @@ function linkTurns(
     commonModes.covers(mainLoop(), link.modes, mode);
   const due = (link: DisplayLink, time: number, mode: string) =>
     !link.paused && !link.firing && time + FIRE_TOLERANCE_MS >= link.next && covers(link, mode);
-  return {
-    hasLinks: (mode) =>
-      [...displays.values()].some((link) =>
-        mode === undefined ? link.modes.size > 0 : covers(link, mode),
-      ),
-    linksDue: (time, mode) => [...displays.values()].some((link) => due(link, time, mode)),
-    async fireLinks(time, mode) {
-      let fired = false;
-      for (const [pointer, link] of [...displays]) {
-        // The method of one before may have invalidated it.
-        if (displays.get(pointer) !== link || !due(link, time, mode)) continue;
-        const period = link.interval * DISPLAY_INTERVAL_MS;
-        link.next += (Math.floor((time + FIRE_TOLERANCE_MS - link.next) / period) + 1) * period;
-        link.timestamp = time;
-        link.firing = fired = true;
-        try {
-          await messenger.send(link.target, link.action, [pointer]);
-        } finally {
-          link.firing = false;
-        }
+  const linksDue = (time: number, mode: string): boolean => {
+    for (const link of displays.values()) if (due(link, time, mode)) return true;
+    return false;
+  };
+  const fireAll = async (time: number, mode: string): Promise<boolean> => {
+    let fired = false;
+    for (const [pointer, link] of [...displays]) {
+      // The method of one before may have invalidated it.
+      if (displays.get(pointer) !== link || !due(link, time, mode)) continue;
+      const period = link.interval * DISPLAY_INTERVAL_MS;
+      link.next += (Math.floor((time + FIRE_TOLERANCE_MS - link.next) / period) + 1) * period;
+      link.timestamp = time;
+      link.firing = fired = true;
+      try {
+        await messenger.send(link.target, link.action, [pointer]);
+      } finally {
+        link.firing = false;
       }
-      return fired;
+    }
+    return fired;
+  };
+  return {
+    hasLinks: (mode) => {
+      for (const link of displays.values())
+        if (mode === undefined ? link.modes.size > 0 : covers(link, mode)) return true;
+      return false;
     },
+    linksDue,
+    fireLinks: (time, mode) => linksDue(time, mode) && fireAll(time, mode),
   };
 }
 /** NSRunLoop instances per thread and CADisplayLink on the main run loop at 60 Hz. */

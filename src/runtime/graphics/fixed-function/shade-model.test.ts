@@ -4,8 +4,10 @@ import { COMBINE_MODE, CombineFunction, setCombine } from "./texture-combine";
 import { Attribute, programKey, shaderSource, type FixedDrawState } from "./shader";
 import { drawnShadeModel, flatShadingSupported, ShadeModelWarnings } from "./shade-model";
 import { FixedState } from "./state";
-import { fixedFixture } from "./test-fixture";
+import { fixedFixture, texturedHost } from "./test-fixture";
 import { FogMode } from "./fog";
+
+const HOST = texturedHost(0x1908);
 
 const OUT = 128;
 const SHADE_MODEL = 0x0b54;
@@ -20,7 +22,7 @@ function drawState(
   const state = new FixedState();
   configure(state);
   state.shadeModel = shadeModel;
-  return state.drawState(new Map(), GL.AlphaTest, { drawing: points, sprite: GL.PointSprite });
+  return state.drawState(HOST, points);
 }
 
 const textured = (state: FixedState) => {
@@ -74,7 +76,9 @@ test.each(KEYS)("flat %s compiles from a GLSL ES 3.00 translation", (_name, conf
     expect(source).not.toMatch(/\b(attribute|varying|gl_FragColor|texture2D|texture2DProj)\b/);
   }
   expect(vertex).not.toMatch(/(?<!flat )out vec4 vColor;/);
-  const varyings = [...`${vertex}${fragment}`.matchAll(/(flat )?(?:in|out) \w+ (\w+);/g)];
+  const varyings = [
+    ...`${vertex}${fragment}`.matchAll(/(flat )?(?:in|out) (?:COORDINATE )?\w+ (\w+);/g),
+  ];
   const flatNames = new Set(varyings.flatMap(([, flat, name]) => (flat && name ? [name] : [])));
   const smoothNames = new Set(varyings.flatMap(([, flat, name]) => (!flat && name ? [name] : [])));
   expect([...flatNames].every((name) => ["vColor", "vBackColor"].includes(name))).toBe(true);
@@ -88,7 +92,7 @@ test("flat lighting flattens the back colour and keeps fog, clip and texture var
   expect(vertex).toContain("flat out vec4 vBackColor;");
   expect(fragment).toContain("flat in vec4 vBackColor;");
   for (const smooth of ["vec4 vTexture0", "float vFogDepth", "float vClip0", "float vClip1"])
-    expect(vertex).toContain(`out ${smooth};`);
+    expect(vertex).toContain(`out COORDINATE ${smooth};`);
   expect(vertex).not.toContain("flat out float");
   expect(vertex).not.toContain("flat out vec4 vTexture0");
   expect(fragment).toContain("textureProj(uTexture0, vTexture0)");
@@ -101,9 +105,7 @@ test("flat points sample point sprites with texture()", () => {
   stage.enabled = true;
   stage.coordReplace = true;
   state.shadeModel = GL.Flat;
-  const { fragment } = shaderSource(
-    state.drawState(new Map(), GL.AlphaTest, { drawing: true, sprite: GL.PointSprite }),
-  );
+  const { fragment } = shaderSource(state.drawState(HOST, true));
   expect(fragment).toContain("texture(uTexture0, gl_PointCoord)");
 });
 

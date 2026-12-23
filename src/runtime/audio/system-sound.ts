@@ -63,6 +63,16 @@ function play(sound: SystemSound): void {
   source.start();
 }
 
+async function reportCompleted(
+  sounds: ReadonlyMap<number, SystemSound>,
+  callGuest: GuestCall,
+): Promise<void> {
+  for (const [id, sound] of sounds) {
+    if (!sound.completed) continue;
+    sound.completed = false;
+    if (sound.callback) await callGuest(sound.callback, [id, sound.ref]);
+  }
+}
 /**
  * Audio Services owns the decoded clip. Guest completions run on the application
  * thread when the scheduler next polls, outside the Web Audio event callback.
@@ -124,20 +134,18 @@ export function systemSounds(
       if (sound) sound.callback = 0;
     },
   };
+  const report = (): Promise<void> => {
+    pumping = true;
+    return reportCompleted(sounds, callGuest).finally(() => {
+      pumping = false;
+    });
+  };
   return {
     funcs,
-    async pump(): Promise<void> {
-      if (pumping) return;
-      pumping = true;
-      try {
-        for (const [id, sound] of sounds) {
-          if (!sound.completed) continue;
-          sound.completed = false;
-          if (sound.callback) await callGuest(sound.callback, [id, sound.ref]);
-        }
-      } finally {
-        pumping = false;
-      }
+    pump(): Promise<void> | undefined {
+      if (pumping) return undefined;
+      for (const { completed } of sounds.values()) if (completed) return report();
+      return undefined;
     },
     close(): void {
       for (const sound of sounds.values()) stop(sound);

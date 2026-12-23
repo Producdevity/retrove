@@ -1,4 +1,5 @@
 import { read32, type GuestMemory } from "../../memory/guest-memory";
+import { DRAW_CALLS } from "../draw-calls";
 import { RenderingAPI } from "../fixed-function/host";
 import {
   ARGUMENT_REGISTERS,
@@ -24,7 +25,6 @@ export interface CallingThread {
 
 const Register = { Result: 0, Sp: 13, Lr: 14 } as const;
 const WORD_BYTES = 4;
-const DRAWS: ReadonlySet<string> = new Set(["_glDrawArrays", "_glDrawElements"]);
 const CLEAR = "_glClear";
 const IDLE_WAIT_MS = 1000;
 const HEX = 16;
@@ -96,7 +96,7 @@ export class GraphicsServer {
     if (index === undefined) throw new Error(`No GL import at gate 0x${pc.toString(HEX)}.`);
     // The main thread counts the calls it forwards itself.
     const name = this.names[index];
-    if (name && DRAWS.has(name)) this.channel.add(GraphicsStatistic.DrawCalls, 1);
+    if (name && DRAW_CALLS.has(name)) this.channel.add(GraphicsStatistic.DrawCalls, 1);
     else if (name === CLEAR) this.channel.add(GraphicsStatistic.ClearCalls, 1);
     const started = performance.now(),
       finish = (value: unknown): number => {

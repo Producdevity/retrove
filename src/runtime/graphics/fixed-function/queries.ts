@@ -1,6 +1,7 @@
 import { GL, type GraphicsBridge } from "./host";
 import { CLIP_PLANE_COUNT } from "./clip-planes";
 import { pointQuery } from "./point";
+import { extendedParameter, NORMALIZED_PARAMETERS } from "./state-parameters";
 import { encodeValues } from "./value-encoding";
 import {
   FIXED_TEXTURE_UNITS,
@@ -32,6 +33,18 @@ const Parameter = {
   AlphaReference: 0x0bc2,
   ClientActiveTexture: 0x84e1,
 } as const;
+const INT_MAX = 0x7fffffff;
+/** Parameters that OpenGL ES 2.0 split in two; the first half answers for the original. */
+const BlendFactor = {
+  Destination: 0x0be0,
+  Source: 0x0be1,
+  DestinationRgb: 0x80c8,
+  SourceRgb: 0x80c9,
+} as const;
+const DRIVER_NAMES: ReadonlyMap<number, number> = new Map([
+  [BlendFactor.Destination, BlendFactor.DestinationRgb],
+  [BlendFactor.Source, BlendFactor.SourceRgb],
+]);
 export function fixedParameter(
   state: FixedState,
   name: number,
@@ -82,23 +95,27 @@ export function fixedParameter(
   }
   return pointQuery(state.point, name);
 }
+const FORMATS = [
+  ["GetFloatv", "float"],
+  ["GetIntegerv", "integer"],
+  ["GetBooleanv", "boolean"],
+  ["GetFixedv", "fixed"],
+] as const;
+/** glGet{Float,Integer,Boolean,Fixed}v for the state that WebGL does not have. */
 export function installQueries(bridge: GraphicsBridge, current: () => FixedState): void {
-  for (const [name, format] of [
-    ["GetFloatv", "float"],
-    ["GetIntegerv", "integer"],
-    ["GetBooleanv", "boolean"],
-    ["GetFixedv", "fixed"],
-  ] as const)
+  for (const [name, format] of FORMATS)
     bridge.register(name, (args) => {
-      const value = fixedParameter(current(), args(0));
-      if (value === undefined) return bridge.call(name, [args(0), args(1)]);
-      const values = typeof value === "number" ? [value] : value;
+      const state = current(),
+        parameter = args(0),
+        source = DRIVER_NAMES.get(parameter);
+      if (source !== undefined) return bridge.call(name, [source, args(1)]);
+      const value = fixedParameter(state, parameter) ?? extendedParameter(state, parameter);
+      if (value === undefined) return bridge.call(name, [parameter, args(1)]);
+      let values = typeof value === "number" ? [value] : value;
+      // Integer queries map colours and normals to the full int range.
+      if (format === "integer" && NORMALIZED_PARAMETERS.has(parameter))
+        values = Array.from(values, (component) => component * INT_MAX);
       bridge.host.write(args(1), encodeValues(values, format));
       return undefined;
     });
-  let version = 0;
-  bridge.register("GetString", (args) => {
-    if (args(0) === GL.Version) return (version ||= bridge.host.string("OpenGL ES-CM 1.1 Retrove"));
-    return bridge.call("GetString", [args(0)]);
-  });
 }

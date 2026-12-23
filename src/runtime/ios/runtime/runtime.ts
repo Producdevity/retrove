@@ -15,6 +15,8 @@ export interface GuestResult {
 const Register = { Sp: 13 } as const;
 /** Initializers between progress reports. */
 const INITIALIZER_MILESTONE = 128;
+/** Longer than while playing: only the loading screen moves, and each turn delays the start. */
+const INITIALIZER_TURN_MS = 50;
 
 /** Installs the Objective-C metadata and reports the classes and selectors Retrove lacks. */
 function installObjc(report: GuestReport, linked: Linked): void {
@@ -81,6 +83,7 @@ async function execute(report: GuestReport, linked: Linked): Promise<GuestResult
       if (i % INITIALIZER_MILESTONE === 0) report.milestone(state.phase);
       await runner.call(pc, startup.args);
       state.completedInitializers++;
+      await runner.dueTurn(INITIALIZER_TURN_MS);
     }
     report.milestone("Application entry at " + hex(load.entry));
     const thread = load.entryKind === "thread";

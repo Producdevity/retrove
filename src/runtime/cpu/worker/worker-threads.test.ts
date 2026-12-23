@@ -218,6 +218,35 @@ test("host calls from a worker thread return their values in r0", async () => {
   }
 }, 30_000);
 
+test("a worker goes on in new translations while the main thread drops the ones it runs", async () => {
+  const iterations = 10_000_000,
+    rewrites = 100;
+  const { cpu, workers } = machine();
+  try {
+    const host = start(cpu, workers, Guest.Code, [Counter, iterations, Result]);
+    let written = 0;
+    // Under load the worker can end its loop before the last write.
+    while (written < rewrites && !host.exited) {
+      if (cpu.tier.entry(Guest.Code)) {
+        // The worker has its code; each write makes that stale. The main thread's own translation
+        // of the page takes the slots and label blocks the worker gives up, until the next write.
+        cpu.write(Guest.Code + 0x800, words([++written]));
+        expect(cpu.tier.translateNow(Guest.CallLoop)).toBe(true);
+        cpu.write(Guest.Code + 0x804, words([written]));
+      }
+      host.service();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    await host.finish();
+    expect(cpu.read32(Counter)).toBe(iterations);
+    expect(cpu.read32(Result)).toBe(7 * HOST_FACTOR);
+    expect(cpu.translation.supersededModules).toBeGreaterThan(written);
+    expect(cpu.tier.table.length).toBeLessThan(12);
+  } finally {
+    cpu.close();
+  }
+}, 60_000);
+
 test("code only a worker runs is not instantiated on the main thread until the main thread enters it", async () => {
   const { cpu, workers } = machine();
   try {

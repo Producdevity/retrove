@@ -4,7 +4,8 @@ import { hasBlit, numberParameter, objectParameter } from "../gl-parameters";
 import { TEXEL_BYTES } from "../gpu-memory";
 import { Gles } from "./constants";
 import type { GlesContext } from "./context";
-import { swapRedBlue } from "./textures";
+import { swapRedBlue } from "./pixels";
+import { Sized } from "./texture-formats";
 
 /** Imports only the host calls: a texture over pixels in guest memory, and reading it back. */
 export const IMAGE_TEXTURE_CALLS = {
@@ -26,17 +27,13 @@ export const ImageTextureWord = {
 /** Words of that state: writes finished, writers at work, and whether GL can draw into it. */
 export const ImageStateWord = { Revision: 0, Writers: 1, Rendered: 2, Count: 3 } as const;
 
-const Red = 0x1903;
-const Rg = 0x8227;
-const R8 = 0x8229;
-const Rg8 = 0x822b;
 const Channel = { One: 1, Two: 2, Three: 3, Four: 4 } as const;
 const BYTE_CHANNELS = new Map<number, number>([
   [Gles.Alpha, Channel.One],
   [Gles.Luminance, Channel.One],
-  [Red, Channel.One],
+  [Gles.Red, Channel.One],
   [Gles.LuminanceAlpha, Channel.Two],
-  [Rg, Channel.Two],
+  [Gles.Rg, Channel.Two],
   [Gles.Rgb, Channel.Three],
   [Gles.Rgba, Channel.Four],
   [Gles.Bgra, Channel.Four],
@@ -81,7 +78,7 @@ export class ImageTextures {
       gl = host.gl(),
       layout = this.#layout(descriptor);
     if (!imagePixelBytes(layout.format, layout.type)) return 0;
-    if ((layout.format === Red || layout.format === Rg) && !hasBlit(gl)) return 0;
+    if ((layout.format === Gles.Red || layout.format === Gles.Rg) && !hasBlit(gl)) return 0;
     const object = gl.createTexture(),
       name = host.handles.texture(object);
     this.#withTexture(object, () => {
@@ -92,6 +89,9 @@ export class ImageTextures {
     });
     const { width, height } = layout;
     host.memory.Texture.set(name, 0, width * height * TEXEL_BYTES);
+    const record = host.textures.record(name);
+    Object.assign(record, { width, height, format: layout.format, minFilter: gl.LINEAR });
+    record.levels.set(0, [width, height]);
     this.#textures.set(name, {
       descriptor,
       revision: this.#state(layout, "Revision"),
@@ -216,7 +216,7 @@ export class ImageTextures {
 }
 /** Only WebGL 2 samples the one- and two-channel formats, and it wants their sized names. */
 const internalFormat = (format: number): number =>
-  format === Red ? R8 : format === Rg ? Rg8 : format;
+  format === Gles.Red ? Sized.R8 : format === Gles.Rg ? Sized.Rg8 : format;
 
 export function installImageTextures(host: GlesContext): void {
   host.api[IMAGE_TEXTURE_CALLS.Create] = (a) => host.images.create(a(0));

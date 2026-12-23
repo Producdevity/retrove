@@ -1,73 +1,41 @@
 import { WORD_BYTES } from "../../ios/abi/scalars";
-import { hasBlit, type GraphicsContext } from "../gl-parameters";
 import { words2 } from "./arguments";
-import { Gles, PVRTC_FORMATS } from "./constants";
+import { Gles } from "./constants";
 import type { GlesContext } from "./context";
-import { writeNumber, type NumberKind } from "./data";
-import { numericList, pvrtcSupported } from "./extensions";
-import { vertexArrayApi } from "./vertex-arrays";
+import { numericList, write64, writeNumber, type NumberKind } from "./data";
+import { deviceParameter, deviceString } from "./device";
+import { TextureTarget } from "./texture-state";
 
-const VERSION_TEXT = "OpenGL ES 2.0 WebGL";
-const SHADING_LANGUAGE_TEXT = "OpenGL ES GLSL ES 1.00";
-const NATIVE_EXTENSIONS = [
-  "GL_APPLE_framebuffer_multisample",
-  "GL_OES_rgb8_rgba8",
-  "GL_OES_vertex_half_float",
-];
-const TEXTURE_EXTENSIONS = ["GL_IMG_texture_compression_pvrtc", "GL_EXT_texture_format_BGRA8888"];
 const QUERIES: readonly (readonly [string, NumberKind])[] = [
   ["GetIntegerv", "int"],
   ["GetFloatv", "float"],
   ["GetBooleanv", "boolean"],
+  ["GetFixedv", "fixed"],
 ];
 
-const ALWAYS_EXTENSIONS = [
-  "GL_OES_mapbuffer",
-  "GL_EXT_map_buffer_range",
-  "GL_EXT_discard_framebuffer",
-  "GL_EXT_debug_label",
-  "GL_EXT_debug_marker",
-  "GL_OES_packed_depth_stencil",
-];
-function extensionText(gl: GraphicsContext): string {
-  const names = [...ALWAYS_EXTENSIONS];
-  if (vertexArrayApi(gl)) names.push("GL_OES_vertex_array_object");
-  if (hasBlit(gl)) names.push("GL_OES_depth24");
-  if (gl.getExtension("OES_standard_derivatives")) names.push("GL_OES_standard_derivatives");
-  if (hasBlit(gl)) names.push(...NATIVE_EXTENSIONS);
-  if (hasBlit(gl) || gl.getExtension("OES_element_index_uint"))
-    names.push("GL_OES_element_index_uint");
-  if (hasBlit(gl) || gl.getExtension("OES_texture_half_float"))
-    names.push("GL_OES_texture_half_float");
-  names.push(...TEXTURE_EXTENSIONS);
-  return names.join(" ");
-}
+const State = {
+  TextureBinding2D: 0x8069,
+  TextureBindingCube: 0x8514,
+  ColorClearValue: 0x0c22,
+  BlendColor: 0x8005,
+  DepthRange: 0x0b70,
+  DepthClearValue: 0x0b73,
+} as const;
+/** State whose integer queries map [-1, 1] to the whole int range. */
+const NORMALIZED: ReadonlySet<number> = new Set([
+  State.ColorClearValue,
+  State.BlendColor,
+  State.DepthRange,
+  State.DepthClearValue,
+]);
+const INT_MAX = 0x7fffffff;
 
-function stringAnswer(gl: GraphicsContext, name: number): string | undefined {
-  switch (name) {
-    case Gles.Version:
-      return VERSION_TEXT;
-    case Gles.ShadingLanguageVersion:
-      return SHADING_LANGUAGE_TEXT;
-    case Gles.Extensions:
-      return extensionText(gl);
-    case Gles.Vendor:
-    case Gles.Renderer:
-      return String(gl.getParameter(name));
-    default:
-      return undefined;
-  }
-}
-
-function parameterAnswer(gl: GraphicsContext, name: number): unknown {
-  if (name === Gles.NumCompressedTextureFormats || name === Gles.CompressedTextureFormats) {
-    pvrtcSupported(gl);
-    const reported = numericList(gl.getParameter(Gles.CompressedTextureFormats)) ?? [];
-    const formats = [...new Set([...reported, ...PVRTC_FORMATS])];
-    return name === Gles.NumCompressedTextureFormats ? formats.length : formats;
-  }
-  if (name === Gles.MaxSamplesApple && !hasBlit(gl)) return 0;
-  return gl.getParameter(name);
+function parameterAnswer(host: GlesContext, name: number): unknown {
+  if (name === State.TextureBinding2D) return host.textures.name(TextureTarget.TwoD);
+  if (name === State.TextureBindingCube) return host.textures.name(TextureTarget.CubeMap);
+  if (name === Gles.Viewport) return host.currentViewport();
+  const gl = host.gl();
+  return deviceParameter(gl, host.currentAPI(), name) ?? gl.getParameter(name);
 }
 
 function elements(answer: unknown): unknown[] {
@@ -78,28 +46,39 @@ function elements(answer: unknown): unknown[] {
 
 /** glGetString and the glGet*v queries, which answer with driver values or object names. */
 export function installQueries(host: GlesContext): void {
-  const strings = new Map<number, number>();
+  const strings = new Map<string, number>();
   host.bind("GetString", (a) => {
-    const name = a(0);
-    if (!strings.has(name)) {
-      const text = stringAnswer(host.gl(), name);
-      if (text === undefined) return 0;
-      strings.set(name, host.heap.string(text));
+    const api = host.currentAPI(),
+      name = a(0),
+      key = `${api} ${name}`;
+    const known = strings.get(key);
+    if (known !== undefined) return known;
+    const text = deviceString(host.gl(), api, name);
+    if (text === undefined) {
+      host.setError(Gles.InvalidEnum);
+      return 0;
     }
-    return strings.get(name);
+    const address = host.heap.string(text);
+    strings.set(key, address);
+    return address;
+  });
+  const answers = (parameter: number): number[] =>
+    elements(parameterAnswer(host, parameter)).map((value) =>
+      value === null || typeof value === "object" ? host.handles.any(value) : Number(value),
+    );
+  host.bind("GetInteger64vAPPLE", (a) => {
+    const [parameter, pointer] = words2(a);
+    write64(host.cpu, pointer, answers(parameter).map(Math.round));
   });
   for (const [name, kind] of QUERIES) {
+    const integers = kind === "int",
+      width = kind === "boolean" ? 1 : WORD_BYTES;
     host.bind(name, (a) => {
-      const [parameter, pointer] = words2(a);
-      elements(parameterAnswer(host.gl(), parameter)).forEach((value, index) => {
-        const word =
-          value === null || typeof value === "object" ? host.handles.any(value) : Number(value);
-        writeNumber(
-          host.cpu,
-          pointer + (kind === "boolean" ? index : WORD_BYTES * index),
-          word,
-          kind,
-        );
+      const [parameter, pointer] = words2(a),
+        scale = integers && NORMALIZED.has(parameter) ? INT_MAX : 1;
+      answers(parameter).forEach((value, index) => {
+        const word = integers ? Math.round(value * scale) : value;
+        writeNumber(host.cpu, pointer + width * index, word, kind);
       });
     });
   }

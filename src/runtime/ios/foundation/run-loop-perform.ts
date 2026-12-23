@@ -1,5 +1,6 @@
 import { readString } from "../../memory/guest-memory";
 import { doubleFromBits } from "../abi/scalars";
+import type { Eventually } from "../libc/files/eventually";
 import type { GuestArguments, HostMethod, HostResult } from "../objc/host";
 import { RunLoopMode } from "./ports";
 import type { QueuedCall, RunLoopHost, SelectorCall } from "./run-loop-host";
@@ -227,7 +228,7 @@ export class SelectorQueue {
     return this.deliveries.deliver(host.threadIdentity(thread), message, Boolean(wait));
   }
 
-  pollThread(id: number, loop: number, mode: string): Promise<boolean> {
+  pollThread(id: number, loop: number, mode: string): Eventually<boolean> {
     return this.deliveries.pump(id, loop, mode);
   }
 
@@ -235,26 +236,28 @@ export class SelectorQueue {
     return this.deliveries.pending(id, loop, mode);
   }
 
-  private inMode(loop: number, mode: string): QueuedCall[] {
+  private inMode(call: QueuedCall, loop: number, mode: string): boolean {
     const { host } = this,
-      main = host.runLoop(MAIN_THREAD);
-    return this.calls.filter((call) => {
-      const [own = main, modes] = isSelectorCall(call)
-        ? [call.loop, call.modes]
-        : [main, COMMON_MODES];
-      return own === loop && host.commonModes.covers(loop, modes, mode);
-    });
+      selector = isSelectorCall(call) ? call : undefined,
+      own = selector?.loop ?? host.runLoop(MAIN_THREAD);
+    return own === loop && host.commonModes.covers(loop, selector?.modes ?? COMMON_MODES, mode);
   }
 
   /** The performance.now() time the next call of the mode is due; Infinity without one. */
   nextDue(loop: number, mode: string): number {
-    return Math.min(...this.inMode(loop, mode).map(({ at }) => at));
+    let next = Infinity;
+    for (const call of this.calls)
+      if (call.at < next && this.inMode(call, loop, mode)) next = call.at;
+    return next;
   }
 
   /** Makes the calls that are due and tells whether one was a source, as delayed ones are not. */
-  async pumpDue(now: number, loop: number, mode: string): Promise<boolean> {
+  pumpDue(now: number, loop: number, mode: string): Eventually<boolean> {
+    return this.nextDue(loop, mode) <= now && this.performAll(now, loop, mode);
+  }
+  private async performAll(now: number, loop: number, mode: string): Promise<boolean> {
     let delivered = false;
-    for (const call of this.inMode(loop, mode)) {
+    for (const call of this.calls.filter((each) => this.inMode(each, loop, mode))) {
       if (call.at > now || !this.take(call)) continue;
       if (!isSelectorCall(call)) {
         await call.run();

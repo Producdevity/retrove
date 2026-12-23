@@ -15,7 +15,7 @@ async function fixture() {
   const helpers = guestLibc(
     cpu,
     { alloc: () => base },
-    { memcpy: fallback, memset: fallback, divide: fallback },
+    { memcpy: fallback, memset: fallback, divide: fallback, qsort: fallback },
   );
   function call(symbol: string, ...args: number[]): number {
     const address = helpers.get(symbol);

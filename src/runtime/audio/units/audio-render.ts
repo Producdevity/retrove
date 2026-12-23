@@ -151,10 +151,13 @@ async function render(
   if (resampled[0]?.length) schedule(unit, context, resampled);
 }
 
-export async function pumpUnits(runtime: AudioRuntime): Promise<void> {
+export function pumpUnits(runtime: AudioRuntime): Promise<void> | undefined {
   const { context } = runtime;
-  if (runtime.rendering || !context || context.state !== "running" || !runtime.session.active)
-    return;
+  if (runtime.rendering || context?.state !== "running" || !runtime.session.active)
+    return undefined;
+  return renderUnits(runtime, context);
+}
+async function renderUnits(runtime: AudioRuntime, context: AudioContext): Promise<void> {
   runtime.rendering = true;
   try {
     for (const unit of runtime.units.values()) {

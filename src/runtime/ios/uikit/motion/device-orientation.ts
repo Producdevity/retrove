@@ -45,15 +45,18 @@ export function installDeviceOrientation(
     Number(requests > 0),
   );
   host.method(DEVICE, false, "orientation", () => (requests ? read() : DeviceOrientation.Unknown));
+  const post = async (): Promise<void> => {
+    const device = await host.send(host.classPointer(DEVICE), "currentDevice");
+    const center = await host.send(host.classPointer(CENTER), "defaultCenter");
+    await host.send(center, "postNotificationName:object:", [host.string(CHANGED), device]);
+  };
   return {
-    async pump(active = true): Promise<void> {
-      if (!active || !requests) return;
+    pump(active = true): Promise<void> | undefined {
+      if (!active || !requests) return undefined;
       const current = read();
-      if (current === posted) return;
+      if (current === posted) return undefined;
       posted = current;
-      const device = await host.send(host.classPointer(DEVICE), "currentDevice");
-      const center = await host.send(host.classPointer(CENTER), "defaultCenter");
-      await host.send(center, "postNotificationName:object:", [host.string(CHANGED), device]);
+      return post();
     },
   };
 }

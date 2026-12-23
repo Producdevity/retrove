@@ -2,9 +2,9 @@ import { hasBlit } from "../gl-parameters";
 import { float, Position, signed } from "./arguments";
 import { Gles } from "./constants";
 import type { GlesContext } from "./context";
-import { Size, TYPE_BYTES } from "./vertex-state";
+import { Size, type VertexState } from "./vertex-state";
+import { isForeignLayout, readsGuestMemory, stageAttributes } from "./attribute-staging";
 import { uploadBytes, wordReader } from "./data";
-import type { VertexState } from "./vertex-state";
 
 const HEX_RADIX = 16;
 const BYTE_BITS = 8;
@@ -18,6 +18,8 @@ function indexWidth(host: GlesContext, type: number): number {
     ? Size.Word
     : 0;
 }
+
+export const isIndexType = (host: GlesContext, type: number): boolean => indexWidth(host, type) > 0;
 
 function maxIndex(indices: Uint8Array, width: number, count: number): number {
   let max = 0;
@@ -79,61 +81,38 @@ function installArrays(host: GlesContext, state: VertexState): void {
       stride = a(Position.Fifth),
       pointer = a(Position.Sixth);
     const type = guestType === Gles.HalfFloatOes && hasBlit(host.gl()) ? Gles.HalfFloat : guestType;
-    if (host.array) {
-      const old = state.clientArrays.get(index);
-      if (old?.staging) host.gl().deleteBuffer(old.staging);
+    const previous = state.clientArrays.get(index);
+    if (host.array && !isForeignLayout(type, stride, pointer)) {
+      if (previous?.staging) host.gl().deleteBuffer(previous.staging);
       state.clientArrays.delete(index);
       host.gl().vertexAttribPointer(index, size, type, normalized, stride, pointer);
-    } else {
-      state.clientArrays.set(index, {
-        size,
-        type,
-        normalized,
-        stride,
-        pointer,
-        staging: state.clientArrays.get(index)?.staging,
-      });
+      return;
     }
+    const buffer = host.array;
+    const same =
+      previous?.size === size &&
+      previous.type === type &&
+      previous.normalized === normalized &&
+      previous.stride === stride &&
+      previous.pointer === pointer &&
+      previous.buffer === buffer;
+    if (same) return;
+    state.clientArrays.set(index, {
+      ...{ size, type, normalized, stride, pointer, buffer },
+      staging: previous?.staging,
+      staged: undefined,
+    });
   });
-}
-
-function stageAttributes(host: GlesContext, state: VertexState, lastIndex: number): void {
-  if (lastIndex < 0) return;
-  const gl = host.gl();
-  for (const [index, attribute] of state.clientArrays) {
-    if (!state.enabled.has(index)) continue;
-    const unit = attribute.type === Gles.HalfFloat ? Size.Short : TYPE_BYTES.get(attribute.type);
-    const width = (unit ?? 0) * attribute.size;
-    if (!width)
-      throw new Error("Unsupported GLES vertex type 0x" + attribute.type.toString(HEX_RADIX));
-    const length = (attribute.stride || width) * lastIndex + width;
-    attribute.staging ??= gl.createBuffer();
-    gl.bindBuffer(Gles.ArrayBuffer, attribute.staging);
-    gl.bufferData(
-      Gles.ArrayBuffer,
-      uploadBytes(host.cpu, attribute.pointer, length),
-      Gles.StaticDraw,
-    );
-    gl.vertexAttribPointer(
-      index,
-      attribute.size,
-      attribute.type,
-      attribute.normalized,
-      attribute.stride,
-      0,
-    );
-  }
-  gl.bindBuffer(Gles.ArrayBuffer, host.handles.getBuffer(host.array));
 }
 
 function elementIndices(
   host: GlesContext,
-  state: VertexState,
   pointer: number,
   count: number,
   width: number,
   live: boolean,
 ): Uint8Array | undefined {
+  const { vertex: state } = host;
   if (!host.elements) {
     const indices = uploadBytes(host.cpu, pointer, count * width);
     state.indexStaging ??= host.gl().createBuffer();
@@ -150,37 +129,87 @@ function elementIndices(
   return bytes.subarray(pointer, pointer + count * width);
 }
 
-/** Whether a draw reads an enabled attribute from guest memory. */
-function readsClientArrays(state: VertexState): boolean {
-  if (state.clientArrays.size)
-    for (const index of state.clientArrays.keys()) if (state.enabled.has(index)) return true;
-  return false;
+/** Runs `draw` with the arrays from `first` staged. */
+export function drawVertices(
+  host: GlesContext,
+  { first, count, instances }: { first: number; count: number; instances: number },
+  draw: () => void,
+): void {
+  host.flagDriverCheck();
+  if (host.vertex.clientArrays.size && count)
+    stageAttributes(host, { lastIndex: first + count - 1, instances });
+  host.images.refresh();
+  draw();
 }
 
-function installDraws(host: GlesContext, state: VertexState): void {
+export interface Elements {
+  readonly count: number;
+  readonly type: number;
+  /** A guest address, or an offset into the bound element buffer. */
+  readonly pointer: number;
+  readonly instances: number;
+}
+/** Runs `draw` with the arrays and indices staged, giving it the offset of the indices. */
+export function drawElements(
+  host: GlesContext,
+  { count, type, pointer, instances }: Elements,
+  draw: (offset: number) => void,
+): void {
+  host.flagDriverCheck();
+  const width = indexWidth(host, type);
+  if (!width) throw new Error("Unsupported GLES index type 0x" + type.toString(HEX_RADIX));
+  const live = readsGuestMemory(host),
+    indices = elementIndices(host, pointer, count, width, live);
+  if (count && host.vertex.clientArrays.size)
+    stageAttributes(host, {
+      lastIndex: live && indices ? maxIndex(indices, width, count) : 0,
+      instances,
+    });
+  host.images.refresh();
+  draw(host.elements ? pointer : 0);
+  if (!host.elements) host.gl().bindBuffer(Gles.ElementArrayBuffer, null);
+}
+
+function installDraws(host: GlesContext): void {
   host.bind("DrawArrays", (a) => {
-    host.flagDriverCheck();
     const first = signed(a(1)),
       count = signed(a(Position.Third));
-    if (state.clientArrays.size && count) stageAttributes(host, state, first + count - 1);
-    host.images.refresh();
-    host.gl().drawArrays(a(0), first, count);
+    drawVertices(host, { first, count, instances: 1 }, () =>
+      host.gl().drawArrays(a(0), first, count),
+    );
   });
-  const drawElements = (mode: number, count: number, type: number, pointer: number): void => {
-    host.flagDriverCheck();
-    const width = indexWidth(host, type);
-    if (!width) throw new Error("Unsupported GLES index type 0x" + type.toString(HEX_RADIX));
-    const live = readsClientArrays(state);
-    const indices = elementIndices(host, state, pointer, count, width, live);
-    if (live && count && indices) stageAttributes(host, state, maxIndex(indices, width, count));
-    host.images.refresh();
-    host.gl().drawElements(mode, count, type, host.elements ? pointer : 0);
-    if (!host.elements) host.gl().bindBuffer(Gles.ElementArrayBuffer, null);
-  };
-  host.bind("DrawElements", (a) => drawElements(a(0), a(1), a(Position.Third), a(Position.Fourth)));
+  const elements = (mode: number, count: number, type: number, pointer: number): void =>
+    drawElements(host, { count, type, pointer, instances: 1 }, (offset) =>
+      host.gl().drawElements(mode, count, type, offset),
+    );
+  host.bind("DrawElements", (a) => elements(a(0), a(1), a(Position.Third), a(Position.Fourth)));
   host.bind("DrawRangeElements", (a) =>
-    drawElements(a(0), a(Position.Fourth), a(Position.Fifth), a(Position.Sixth)),
+    elements(a(0), a(Position.Fourth), a(Position.Fifth), a(Position.Sixth)),
   );
+}
+
+const SQUARE = Float32Array.of(0, 0, 1, 0, 0, 1, 1, 1);
+const SQUARE_CORNERS = 4;
+/** Draws two triangles whose attribute 0 runs from (0, 0) to (1, 1), whichever way they face. */
+export function drawSquare(host: GlesContext): void {
+  const gl = host.gl(),
+    { enabled, clientArrays } = host.vertex;
+  const staging = clientArrays.get(0)?.staging;
+  if (staging) gl.deleteBuffer(staging);
+  clientArrays.delete(0);
+  const created = host.square === undefined;
+  host.square ??= gl.createBuffer();
+  gl.bindBuffer(Gles.ArrayBuffer, host.square);
+  if (created) gl.bufferData(Gles.ArrayBuffer, SQUARE, Gles.StaticDraw);
+  gl.vertexAttribPointer(0, Components.Two, Gles.Float, false, 0, 0);
+  if (!enabled.has(0)) gl.enableVertexAttribArray(0);
+  enabled.add(0);
+  if (host.culling) gl.disable(Gles.CullFace);
+  host.images.refresh();
+  host.flagDriverCheck();
+  gl.drawArrays(Gles.TriangleStrip, 0, SQUARE_CORNERS);
+  if (host.culling) gl.enable(Gles.CullFace);
+  gl.bindBuffer(Gles.ArrayBuffer, host.handles.getBuffer(host.array));
 }
 
 /** Vertex arrays, with client-memory arrays staged into driver buffers when a draw reads them. */
@@ -188,5 +217,5 @@ export function installVertex(host: GlesContext): void {
   const { vertex: state } = host;
   installAttributeValues(host);
   installArrays(host, state);
-  installDraws(host, state);
+  installDraws(host);
 }

@@ -196,31 +196,23 @@ test.each([
   ["reclaiming drops", false],
 ])("%s all of a window that translated again up to code of its own", (_, flush) => {
   if (flush) flushing();
-  const { halves, calls } = shortenedWindow();
-  /** Runs `calls` and returns the bytes translated by the time the window is shortened. */
-  const run = (codeBudget?: number) => {
-    const cpu = machine(halves, { codeBudget });
-    try {
-      const translated = calls.map(({ pc, r0, r1 }) => {
-        cpu.setReg(0, r0);
-        cpu.setReg(1, 7);
-        cpu.setReg(14, Return);
-        expect(cpu.run(pc, { until: Return }).reason).toBe("until");
-        expect(cpu.getReg(1)).toBe(r1);
-        return cpu.translation.wasmBytes;
-      });
+  const { halves, calls, shortened } = shortenedWindow(),
+    cpu = machine(halves, { codeBudget: 1 });
+  try {
+    calls.forEach(({ pc, r0, r1 }, call) => {
+      // Nothing is dropped until the window is shortened, then everything at each translation.
+      cpu.tier.codeOnStack = () => call < shortened;
+      cpu.setReg(0, r0);
+      cpu.setReg(1, 7);
+      cpu.setReg(14, Return);
+      expect(cpu.run(pc, { until: Return }).reason).toBe("until");
+      expect(cpu.getReg(1)).toBe(r1);
       const { flushes, reclaimedModules } = cpu.translation;
-      return {
-        bytes: translated[2] ?? 0,
-        dropped: flush ? flushes : Math.min(1, reclaimedModules),
-      };
-    } finally {
-      cpu.close();
-    }
-  };
-  const { bytes, dropped } = run();
-  expect(dropped).toBe(0);
-  expect(run(bytes - 1).dropped).toBe(1);
+      expect((flush ? flushes : reclaimedModules) > 0).toBe(call >= shortened);
+    });
+  } finally {
+    cpu.close();
+  }
 });
 
 test("a loop that returns behind a shortened window does not leave on every turn", () => {

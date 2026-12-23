@@ -157,10 +157,15 @@ export function installScrollViews(host: ScrollHost) {
   return {
     views,
     interaction,
-    pump: async () => {
-      const now = host.now();
-      await views.pump(now - previous);
+    pump: () => {
+      const now = host.now(),
+        moving = views.pump(now - previous);
+      if (moving)
+        return moving.then(() => {
+          previous = now;
+        });
       previous = now;
+      return undefined;
     },
     close: () => {
       interaction.close();

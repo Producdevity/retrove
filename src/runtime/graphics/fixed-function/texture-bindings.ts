@@ -1,22 +1,16 @@
 import { floatFromBits, WORD_BYTES } from "../../ios/abi/scalars";
 import { FIXED_TEXTURE_UNITS } from "./matrix-stack";
 import { Component, GL, type GraphicsBridge } from "./host";
-import { TextureFormat, TextureMode } from "./texture-environment";
+import { TextureMode } from "./texture-environment";
 import { COMBINE_MODE, isCombineParameter, isScaleParameter, setCombine } from "./texture-combine";
 import type { FixedState } from "./state";
 const COLOR_COMPONENTS = 4;
 /** GLfixed is 16.16. */
 const FIXED_ONE = 0x10000;
+/** GL_MAX_TEXTURE_LOD_BIAS_EXT of a PowerVR SGX. */
+export const MAX_LOD_BIAS = 4;
 const INT_COLOR_MAX = 0x7fffffff;
-const TEXTURE_UPLOAD_ARGUMENTS = 9;
-const COMPRESSED_UPLOAD_ARGUMENTS = 8;
-const UploadArgument = { Format: 2, Level: 1 } as const;
-const PVRTC = { RGB2: 0x8c01, RGB4: 0x8c00, RGBA2: 0x8c03, RGBA4: 0x8c02 } as const;
-export function installTextures(
-  bridge: GraphicsBridge,
-  current: () => FixedState,
-  formats: Map<number, number>,
-): void {
+export function installTextures(bridge: GraphicsBridge, current: () => FixedState): void {
   const select = (value: number): number | undefined => {
     const unit = value - GL.Texture0;
     if (unit < 0 || unit >= FIXED_TEXTURE_UNITS) {
@@ -35,30 +29,6 @@ export function installTextures(
     current().matrices.textureUnit = unit;
     return bridge.call("ActiveTexture", [args(0)]);
   });
-  bridge.register("BindTexture", (args) => {
-    if (args(0) === GL.Texture2D) current().texture().handle = args(1);
-    return bridge.call("BindTexture", [args(0), args(1)]);
-  });
-  for (const [name, count] of [
-    ["TexImage2D", TEXTURE_UPLOAD_ARGUMENTS],
-    ["CompressedTexImage2D", COMPRESSED_UPLOAD_ARGUMENTS],
-  ] as const)
-    bridge.register(name, (args) => {
-      const format = args(UploadArgument.Format);
-      if (args(0) === GL.Texture2D && args(UploadArgument.Level) === 0)
-        formats.set(
-          current().texture().handle,
-          format === PVRTC.RGB2 || format === PVRTC.RGB4
-            ? TextureFormat.RGB
-            : format === PVRTC.RGBA2 || format === PVRTC.RGBA4
-              ? TextureFormat.RGBA
-              : format,
-        );
-      return bridge.call(
-        name,
-        Array.from({ length: count }, (_, index) => args(index)),
-      );
-    });
   installEnvironment(bridge, current);
 }
 /** How a glTexEnv variant passes values: enums as integers, scales and colours as numbers. */
@@ -105,6 +75,11 @@ function installEnvironment(bridge: GraphicsBridge, current: () => FixedState): 
       if (target === GL.TextureEnvironment) setEnvironment(bridge, state, name, bits, decoding);
       else if (target === GL.PointSprite && name === GL.CoordReplace)
         state.texture().coordReplace = decoding.number(bits) !== 0;
+      else if (target === GL.FilterControl && name === GL.LodBias)
+        state.texture().bias = Math.max(
+          -MAX_LOD_BIAS,
+          Math.min(MAX_LOD_BIAS, decoding.number(bits)),
+        );
       else bridge.host.error(GL.InvalidEnum);
     };
     bridge.register("TexEnv" + suffix, (args) => scalar(args(0), args(1), args(Component.Z)));
