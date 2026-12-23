@@ -38,7 +38,7 @@ test('persistent domains can be replaced and removed by name', async t => {
   assert.equal(await text(await x.send(read, 'objectForKey:', await str('mode'))), 'on');
   await x.send(defaults, 'removePersistentDomainForName:', await str('other'));
   assert.equal(await x.send(defaults, 'persistentDomainForName:', await str('other')), 0);
-  assert.deepEqual(await x.send(defaults, 'persistentDomainNames').then(names => x.send(names, 'count')), 2);
+  assert.deepEqual(await x.send(await x.send(defaults, 'persistentDomainNames'), 'count'), 2);
   await x.send(defaults, 'setObject:forKey:', await str('v'), await str('k'));
   await x.send(defaults, 'removePersistentDomainForName:', await str('com.test.fixture'));
   assert.equal(await x.send(defaults, 'objectForKey:', await str('k')), 0);
@@ -49,7 +49,7 @@ test('volatile domains are searched after the persistent one', async t => {
   const entry = await x.send(x.cls('NSDictionary'), 'dictionaryWithObject:forKey:', await str('temp'), await str('level'));
   await x.send(defaults, 'setVolatileDomain:forName:', entry, await str('custom'));
   assert.equal(await text(await x.send(defaults, 'stringForKey:', await str('level'))), 'temp');
-  assert.deepEqual(await x.send(defaults, 'volatileDomainNames').then(names => (async () => (await x.send(names, 'count')))()), 1);
+  assert.deepEqual(await x.send(await x.send(defaults, 'volatileDomainNames'), 'count'), 1);
   await x.send(defaults, 'setObject:forKey:', await str('saved'), await str('level'));
   assert.equal(await text(await x.send(defaults, 'stringForKey:', await str('level'))), 'saved');
   await x.send(defaults, 'removeVolatileDomainForName:', await str('custom'));

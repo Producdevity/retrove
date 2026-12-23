@@ -40,6 +40,8 @@ export interface ObjectOwnership {
   readonly poolPush: (token?: number) => number;
   /** A kept token stays allocated for the caller's next push; nested pools above it are still freed. */
   readonly poolPop: (token: number, keep?: boolean) => Promise<void>;
+  /** `poolPop` that makes a promise only when a release waits. */
+  readonly poolDrain: (token: number, keep?: boolean) => Promise<void> | undefined;
 }
 /** Calls a host implementation the runtime invokes with the receiver only, such as dealloc. */
 export function callWithReceiver(
@@ -60,9 +62,21 @@ export function objectOwnership(
   const destroyListeners: ((self: number) => void)[] = [];
   const weak = weakReferences(memory, (self) => owned.get(self)?.count === 0);
   const threadId = () => threads?.funcs._pthread_self() ?? MAIN_THREAD;
-  const pools = autoreleasePools(memory, heap, threadId, owned, (self) =>
-    ownership.releaseFromHost(self),
-  );
+  /** Releases for the host; a promise only when a dealloc runs guest code or waits. */
+  const releaseNow = (self: number): Promise<unknown> | undefined => {
+    const object = owned.get(self);
+    if (object?.count === 1) {
+      const implementation = registry.lookup(memory.read(self), DEALLOC);
+      if (typeof implementation === "number") {
+        object.count = 0;
+        weak.clear(self);
+        return callGuest(implementation, [self, registry.selector(DEALLOC)]);
+      }
+    }
+    const released: unknown = ownership.release(self);
+    return released instanceof Promise ? released : undefined;
+  };
+  const pools = autoreleasePools(memory, heap, threadId, owned, releaseNow);
   const ownership: ObjectOwnership = {
     owned,
     coreGraphics: undefined,
@@ -110,30 +124,20 @@ export function objectOwnership(
       return callWithReceiver(dealloc, self);
     },
     async releaseFromHost(self) {
-      const object = owned.get(self);
-      if (object?.count === 1) {
-        const implementation = registry.lookup(memory.read(self), DEALLOC);
-        if (typeof implementation === "number") {
-          object.count = 0;
-          weak.clear(self);
-          await callGuest(implementation, [self, registry.selector(DEALLOC)]);
-          return;
-        }
-      }
-      await ownership.release(self);
+      await releaseNow(self);
     },
     ...pools,
   };
   return ownership;
 }
-type AutoreleasePools = Pick<ObjectOwnership, "autorelease" | "poolPush" | "poolPop">;
+type AutoreleasePools = Pick<ObjectOwnership, "autorelease" | "poolPush" | "poolPop" | "poolDrain">;
 /** Per-thread autorelease pool stacks; a pool's token is the guest word objc returns for it. */
 function autoreleasePools(
   memory: GuestAccess,
   heap: ObjcGuest["heap"],
   threadId: () => number,
   owned: ReadonlyMap<number, OwnedObject>,
-  releaseFromHost: (self: number) => Promise<void>,
+  releaseNow: (self: number) => Promise<unknown> | undefined,
 ): AutoreleasePools {
   const poolStacks = new Map<number, AutoreleasePool[]>();
   function poolStack(): AutoreleasePool[] {
@@ -141,6 +145,38 @@ function autoreleasePools(
     let pools = poolStacks.get(id);
     if (!pools) poolStacks.set(id, (pools = []));
     return pools;
+  }
+  /** Empties a pool, newest object first; resumes asynchronously from the first release that waits. */
+  function empty(objects: number[]): Promise<void> | undefined {
+    for (let self = objects.pop(); self !== undefined; self = objects.pop()) {
+      const pending = releaseNow(self);
+      if (pending) return pending.then(() => empty(objects));
+    }
+    return undefined;
+  }
+  function popTo(
+    pools: AutoreleasePool[],
+    index: number,
+    kept: number | undefined,
+  ): Promise<void> | undefined {
+    while (pools.length > index) {
+      const pool = pools.pop();
+      if (!pool) break;
+      const pending = empty(pool.objects);
+      if (pending)
+        return pending.then(() => {
+          if (pool.token !== kept) heap.free(pool.token);
+          return popTo(pools, index, kept);
+        });
+      if (pool.token !== kept) heap.free(pool.token);
+    }
+    return undefined;
+  }
+  function poolDrain(token: number, keep = false): Promise<void> | undefined {
+    const pools = poolStack();
+    const index = pools.findIndex((pool) => pool.token === token);
+    if (index < 0) throw new Error("Invalid Objective-C autorelease pool");
+    return popTo(pools, index, keep ? token : undefined);
   }
   return {
     autorelease: (self) => {
@@ -151,16 +187,9 @@ function autoreleasePools(
       poolStack().push({ token, objects: [] });
       return token;
     },
-    poolPop: async (token, keep = false) => {
-      const pools = poolStack();
-      const index = pools.findIndex((pool) => pool.token === token);
-      if (index < 0) throw new Error("Invalid Objective-C autorelease pool");
-      while (pools.length > index) {
-        const pool = pools.pop();
-        if (!pool) break;
-        for (const self of pool.objects.reverse()) await releaseFromHost(self);
-        if (!keep || pool.token !== token) heap.free(pool.token);
-      }
+    poolDrain,
+    poolPop: async (token, keep) => {
+      await poolDrain(token, keep);
     },
   };
 }

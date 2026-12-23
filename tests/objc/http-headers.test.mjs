@@ -13,7 +13,7 @@ test('native request headers copy dictionaries, preserve case-insensitive lookup
    const key=await x.send(keys,'objectAtIndex:',i);out[await text(key)]=await text(await x.send(fields,'objectForKey:',key));
   }return out;
  };
- const lookup=()=>x.send(request,'valueForHTTPHeaderField:',xKey).then(text),xKey=await string('x-CuStOm');
+ const lookup=async()=>text(await x.send(request,'valueForHTTPHeaderField:',xKey)),xKey=await string('x-CuStOm');
  assert.equal(await headers(),null);assert.equal(await lookup(),null);
  const dictionary=await x.send(x.cls('NSMutableDictionary'),'dictionary');
  await x.send(dictionary,'setObject:forKey:',await string('one'),await string('x-custom'));

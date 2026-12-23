@@ -1,9 +1,9 @@
 import type { ClassRegistry } from "./class-registry";
 import { ClassField } from "./class-registry";
 import type { GuestAccess } from "./guest-access";
-import { MISSING_DESTINATION } from "./guest-access";
+import { MISSING_DESTINATION, withoutArguments } from "./guest-access";
 import type { GuestArguments, HostResult } from "./host";
-import type { ClassRecord, ObjcGuest } from "./runtime-types";
+import type { ClassRecord, MethodValue, ObjcGuest } from "./runtime-types";
 import { returnsStructure } from "./runtime-types";
 import { FORWARD_INVOCATION, methodResolution, type MethodResolution } from "./method-resolution";
 
@@ -33,7 +33,7 @@ export interface Messenger {
     arg: GuestArguments,
     mode?: DispatchMode,
     stret?: boolean,
-  ) => Promise<HostResult>;
+  ) => HostResult | Promise<HostResult>;
   readonly send: (
     self: number,
     name: string,
@@ -46,16 +46,22 @@ export interface Messenger {
   readonly forgetThread: (thread: number) => void;
   readonly lastSelector: (thread: number) => string | undefined;
 }
+interface Initializer {
+  readonly initialize: (cls: number) => Promise<void>;
+  /** Whether a message to the class need not wait for its +initialize. */
+  readonly started: (cls: number) => boolean;
+}
 /** Runs +initialize once per class, superclasses first, as objc_msgSend does on first use. */
 function classInitializer(
   { callGuest }: ObjcGuest,
   { read }: GuestAccess,
   { classes, lookup, selector }: ClassRegistry,
-): (cls: number) => Promise<void> {
+): Initializer {
   const initializing = new Set<number>(),
     initialized = new Set<number>();
+  const started = (cls: number) => !cls || initialized.has(cls) || initializing.has(cls);
   async function initialize(cls: number): Promise<void> {
-    if (!cls || initialized.has(cls) || initializing.has(cls)) return;
+    if (started(cls)) return;
     const info = classes.get(cls);
     if (!info?.supported) throw new Error(`Unimplemented Objective-C class ${info?.name ?? cls}`);
     initializing.add(cls);
@@ -69,7 +75,7 @@ function classInitializer(
       initializing.delete(cls);
     }
   }
-  return initialize;
+  return { initialize, started };
 }
 /** The last selector each guest thread sent, for crash reports. */
 function dispatchHistory(threadId: () => number) {
@@ -135,28 +141,101 @@ function sender(
   return send;
 }
 interface DispatchSteps {
-  readonly initialize: (cls: number) => Promise<void>;
+  readonly initializer: Initializer;
   readonly remember: (cls: ClassRecord | undefined, method: string) => void;
   readonly send: Messenger["send"];
   readonly forward: ForwardInvocation;
   readonly resolution: MethodResolution;
 }
-/** objc_msgSend from guest code: guest IMPs become tail jumps, host methods run in place. */
+/** A message's arguments after the receiver and selector; calls through one accessor share the result. */
+function messageArguments(first: number): (arg: GuestArguments) => GuestArguments {
+  let source: GuestArguments | undefined,
+    shifted: GuestArguments = withoutArguments;
+  return (arg) => {
+    if (arg !== source) {
+      source = arg;
+      shifted = (index) => arg(index + first);
+    }
+    return shifted;
+  };
+}
+
+type Deliver = (
+  start: number,
+  self: number,
+  arg: GuestArguments,
+  stret: boolean,
+  name: string,
+) => HostResult | Promise<HostResult>;
+/** Finds a message's method and runs it: a guest IMP as a tail jump, a host method in place. */
+function deliverer(
+  { classes, lookup }: ClassRegistry,
+  { send, forward, resolution }: DispatchSteps,
+  dispatch: Messenger["dispatch"],
+): Deliver {
+  const wordArguments = messageArguments(MESSAGE_ARGUMENTS),
+    structureArguments = messageArguments(MESSAGE_ARGUMENTS + 1);
+  function invoke(
+    implementation: MethodValue,
+    self: number,
+    arg: GuestArguments,
+    stret: boolean,
+    name: string,
+  ): HostResult | Promise<HostResult> {
+    if (typeof implementation === "number") return { jump: implementation };
+    if (stret !== returnsStructure(implementation))
+      throw new Error(`Unsupported return ABI for ${name}`);
+    if (!returnsStructure(implementation)) return implementation(self, wordArguments(arg));
+    const written: unknown = implementation(self, structureArguments(arg), arg(0));
+    return written instanceof Promise ? written.then(() => arg(0)) : arg(0);
+  }
+  /** A method no class defines: a resolver, a forwarding target, forwardInvocation:, or a failure. */
+  const missing = async (...[start, self, arg, stret, name]: Parameters<Deliver>) => {
+    const r = stret ? STRUCTURE_RETURN_REGISTER : 0;
+    const implementation = await resolution.resolve(start, name, send);
+    if (implementation) return invoke(implementation, self, arg, stret, name);
+    const target = await resolution.forwardingTarget(start, self, arg(r + 1), send);
+    if (target)
+      return dispatch((index) => (index === r ? target : arg(index)), DispatchMode.Normal, stret);
+    if (resolution.overridden(start, FORWARD_INVOCATION))
+      return forward(
+        self,
+        arg(r + 1),
+        (index) => arg(index + r + MESSAGE_ARGUMENTS),
+        stret ? arg(0) : undefined,
+      );
+    const info = classes.get(start);
+    throw new Error(
+      `Unimplemented Objective-C method ${info?.isMeta ? "+" : "-"}[${info?.name} ${name}]`,
+    );
+  };
+  return (start, self, arg, stret, name) => {
+    const implementation = lookup(start, name);
+    return implementation
+      ? invoke(implementation, self, arg, stret, name)
+      : missing(start, self, arg, stret, name);
+  };
+}
+/**
+ * objc_msgSend from guest code. Only a class's first message, a missing method and an
+ * asynchronous host method make a promise; a failed message always rejects.
+ */
 function dispatcher(
   cpu: ObjcGuest["cpu"],
-  memory: GuestAccess,
-  { classes, lookup }: ClassRegistry,
-  { initialize, remember, send, forward, resolution }: DispatchSteps,
+  { read }: GuestAccess,
+  registry: ClassRegistry,
+  steps: DispatchSteps,
 ): Messenger["dispatch"] {
-  const { read } = memory;
-  async function dispatch(
+  const { initializer, remember } = steps;
+  const deliver = deliverer(registry, steps, (...args) => dispatch(...args));
+  function dispatch(
     arg: GuestArguments,
     mode: DispatchMode = DispatchMode.Normal,
     stret = false,
-  ): Promise<HostResult> {
+  ): HostResult | Promise<HostResult> {
     const r = stret ? STRUCTURE_RETURN_REGISTER : 0;
     let self = arg(r),
-      start: number | undefined;
+      start = 0;
     if (mode !== DispatchMode.Normal) {
       const superInfo = self;
       self = read(superInfo + SuperField.Receiver);
@@ -168,43 +247,21 @@ function dispatcher(
       if (!stret) cpu.setReg(RESULT_HIGH_REGISTER, 0);
       return stret ? arg(0) : 0;
     }
-    start ??= read(self);
-    const name = memory.cString(arg(r + 1));
-    const first = classes.get(start);
+    if (mode === DispatchMode.Normal) start = read(self);
+    const name = registry.selectorName(arg(r + 1));
+    const first = registry.classes.get(start);
     remember(first, name);
     if (!first) throw new Error(`Unknown Objective-C receiver class at 0x${start.toString(HEX)}`);
-    await initialize(first.owner);
-    let implementation = lookup(start, name);
-    if (typeof implementation === "number") return { jump: implementation };
-    if (!implementation) {
-      implementation = await resolution.resolve(start, name, send);
-      if (typeof implementation === "number") return { jump: implementation };
-    }
-    if (!implementation) {
-      const target = await resolution.forwardingTarget(start, self, arg(r + 1), send);
-      if (target)
-        return dispatch((index) => (index === r ? target : arg(index)), DispatchMode.Normal, stret);
-      if (resolution.overridden(start, FORWARD_INVOCATION))
-        return forward(
-          self,
-          arg(r + 1),
-          (index) => arg(index + r + MESSAGE_ARGUMENTS),
-          stret ? arg(0) : undefined,
-        );
-      const info = classes.get(start);
-      throw new Error(
-        `Unimplemented Objective-C method ${info?.isMeta ? "+" : "-"}[${info?.name} ${name}]`,
-      );
-    }
-    if (stret !== returnsStructure(implementation))
-      throw new Error(`Unsupported return ABI for ${name}`);
-    if (returnsStructure(implementation)) {
-      await implementation(self, (index) => arg(index + MESSAGE_ARGUMENTS + 1), arg(0));
-      return arg(0);
-    }
-    return implementation(self, (index) => arg(index + MESSAGE_ARGUMENTS));
+    if (initializer.started(first.owner)) return deliver(start, self, arg, stret, name);
+    return initializer.initialize(first.owner).then(() => deliver(start, self, arg, stret, name));
   }
-  return dispatch;
+  return (arg, mode, stret) => {
+    try {
+      return dispatch(arg, mode, stret);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  };
 }
 export function messenger(
   guest: ObjcGuest,
@@ -212,7 +269,8 @@ export function messenger(
   registry: ClassRegistry,
   threadId: () => number,
 ): Messenger {
-  const initialize = classInitializer(guest, memory, registry),
+  const initializer = classInitializer(guest, memory, registry),
+    { initialize } = initializer,
     history = dispatchHistory(threadId);
   const forward: ForwardInvocation = (self, name, args, output) => {
     if (!api.forwardInvocation)
@@ -222,7 +280,7 @@ export function messenger(
   const resolution = methodResolution(registry, memory);
   const send = sender(guest, memory, registry, initialize, forward, resolution);
   const dispatch = dispatcher(guest.cpu, memory, registry, {
-    initialize,
+    initializer,
     remember: history.remember,
     send,
     forward,
