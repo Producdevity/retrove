@@ -161,9 +161,10 @@ export class TextureStates {
   }
   ensureObject(target: number): void {
     const key = cubeTarget(target);
-    if (this.name(target) || this.#objects.has(key)) return;
+    if (this.name(target)) return;
+    // Deleting a bound texture leaves the driver without this object.
     const gl = this.host.gl(),
-      object = gl.createTexture();
+      object = this.#objects.get(key) ?? gl.createTexture();
     if (!object) return;
     this.#objects.set(key, object);
     gl.bindTexture(key, object);

@@ -65,7 +65,7 @@ export function installSync(host: GlesContext): void {
     const gl = host.gl();
     if (hasBlit(gl)) gl.deleteSync(host.handles.getSync(name));
     fences.delete(name);
-    host.handles.remove(name);
+    host.handles.remove(name, HandleKind.Sync);
   });
   host.bind("ClientWaitSyncAPPLE", (a) => {
     const [name, flags, low, high] = words4(a),

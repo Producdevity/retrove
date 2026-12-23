@@ -97,7 +97,7 @@ export function installVertexArrays(host: GlesContext): void {
         for (const array of saved.get(name)?.clientArrays.values() ?? [])
           if (array.staging) host.gl().deleteBuffer(array.staging);
         saved.delete(name);
-        host.handles.remove(name);
+        host.handles.remove(name, HandleKind.VertexArray);
       }
       return undefined;
     },

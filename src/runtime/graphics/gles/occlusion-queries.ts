@@ -51,7 +51,7 @@ class OcclusionQueries {
         this.#active = undefined;
       }
       gl.deleteQuery(this.host.handles.getQuery(name));
-      this.host.handles.remove(name);
+      this.host.handles.remove(name, HandleKind.Query);
     }
   }
   exists(name: number): boolean {
