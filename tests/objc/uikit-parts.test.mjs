@@ -4,7 +4,14 @@ import {serviceApp, Guest} from './service-app.mjs';
 import {withFiles} from './file-system.mjs';
 import {constant, withFramework} from './framework.mjs';
 
-const app = async (t, selectors) => withFramework(await serviceApp(t, selectors, withFiles), "UIKit's less used classes");
+const app = async (t, selectors) => {
+  const gates = new Map(), hostGate = (_, implementation) => {
+    const address = 0x9000 + gates.size * 4;
+    gates.set(address, args => implementation(index => args[index] ?? 0));
+    return address;
+  };
+  return withFramework(await serviceApp(t, selectors, (cpu, heap) => ({...withFiles(cpu, heap), hostGate}), pc => gates.get(pc)), "UIKit's less used classes");
+};
 /** An instance of an app class derived from `parent` whose methods are the app's selectors. */
 const subclass = async (x, name, parent, selectors, initializer, ...args) => {
   const cls = x.instance(name, selectors.map(([selector, index]) => [selector, x.selectorFor(index)]), [], parent);
