@@ -1,8 +1,6 @@
 import { expect, it } from "vite-plus/test";
 import { CodeBudget } from "./code-budget";
 import { CodeEventLog } from "./code-events";
-import { LabelAreas } from "./label-areas";
-import { arenaRegion, PageBytes } from "./layout";
 import { CodeReclaimer } from "./reclaim";
 import { parseReclaimTuning } from "./reclaim-tuning";
 import { emptyStatistics } from "./tier-statistics";
@@ -61,7 +59,6 @@ function simulateReclaim(load: SimulatedLoad): SimulatedResult {
     code = nothing(),
     trap = nothing(),
     budget = new CodeBudget(load.budgetModules),
-    labels = new LabelAreas(0, arenaRegion(PageBytes, PageBytes)),
     statistics = emptyStatistics(),
     table = new TimedTable((value) => {
       clock.ms += value === trap ? load.armMs : value === null ? load.dropMs : 0;
@@ -69,12 +66,15 @@ function simulateReclaim(load: SimulatedLoad): SimulatedResult {
     reclaimer = new CodeReclaimer({
       table,
       budget,
-      labels,
       statistics,
       tuning: parseReclaimTuning(load.tuning),
       trap: () => trap,
       events: new CodeEventLog(statistics.codeEvents),
-      release: () => {},
+      drop: (dropped) => {
+        for (const slot of dropped.slots) table.set(slot, null);
+        budget.remove(dropped.bytes);
+        reclaimer.forget(dropped);
+      },
       now: () => clock.ms,
     });
   const install = (): number => {

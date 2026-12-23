@@ -27,6 +27,8 @@ export interface TierStatistics {
   reclaimedModules: number;
   rearmedModules: number;
   longestReclaimMs: number;
+  /** Modules dropped because newer code replaced all of theirs. */
+  supersededModules: number;
   /** The latest rounds of arming, spells of dropping and flushes, with what followed each. */
   codeEvents: CodeEvent[];
   /** How reclaiming spreads its work, as `retrove.codeReclaimTuning` spells it. */
@@ -69,6 +71,7 @@ export function emptyStatistics(): TierStatistics {
     reclaimedModules: 0,
     rearmedModules: 0,
     longestReclaimMs: 0,
+    supersededModules: 0,
     codeEvents: [],
     reclaimTuning: "",
     deferredModules: 0,

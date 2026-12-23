@@ -1,26 +1,13 @@
 import type { CodeBudget } from "./code-budget";
-import type { LabelAreas } from "./label-areas";
 import type { CodeEpisode, CodeEventLog } from "./code-events";
+import type { LiveCode } from "./code-store";
 import { describeReclaimTuning, type ReclaimTuning } from "./reclaim-tuning";
 import type { TierStatistics } from "./tier-statistics";
-import type { FunctionRange } from "./translation-types";
 
-/** Where one table slot of a module was installed: an executable function or a foreign page. */
-export type CodePlace =
-  | { readonly slot: number; readonly range: FunctionRange }
-  | { readonly slot: number; readonly page: number };
-
-/** A module's installed code, as much as is needed to drop it again. */
-export interface LiveCode {
-  readonly slots: readonly number[];
-  readonly places: readonly CodePlace[];
-  readonly bytes: number;
-  readonly labels: number;
-  readonly labelBytes: number;
-}
-interface Tracked extends LiveCode {
-  /** What each slot held when installed, put back when the code runs again. */
-  readonly functions: readonly unknown[];
+interface Tracked {
+  readonly code: LiveCode;
+  /** What each slot held when installed, put back when the code runs again; empty once dropped. */
+  functions: readonly unknown[];
   armed: boolean;
   /** The round of arming it was last put back in, and when it was last armed. */
   restoredIn: number;
@@ -29,13 +16,12 @@ interface Tracked extends LiveCode {
 export interface ReclaimParts {
   readonly table: WebAssembly.Table;
   readonly budget: CodeBudget;
-  readonly labels: LabelAreas;
   readonly statistics: TierStatistics;
   readonly tuning: ReclaimTuning;
   /** The function an armed slot holds: it leaves translated code at the called PC. */
   readonly trap: () => WebAssembly.ExportValue;
-  /** Sends a place back to untranslated code, if it still leads to the slot. */
-  readonly release: (place: CodePlace) => void;
+  /** Drops a module; the reclaimer hears of it through `forget`. */
+  readonly drop: (code: LiveCode) => void;
   readonly events: CodeEventLog;
   /** Milliseconds since the page started. */
   readonly now: () => number;
@@ -56,9 +42,8 @@ const FRAME_WINDOW_MS = 16;
  * puts it back and moves it to the end of the recency order; a module put back in the last rounds
  * is left out and counts as used. Once live code nears the budget, modules are dropped from the front of that order
  * until it is down to the share kept. Both run in steps of a few milliseconds per frame, except
- * that code past the budget is dropped at once. Dropped modules lose their table slots, index
- * entries and label blocks, so the engine can free their code. Callers reclaim only while no
- * translated frame is on the stack, so label blocks are free at once.
+ * that code past the budget is dropped at once. Callers reclaim only while no translated frame is
+ * on the stack.
  */
 export class CodeReclaimer {
   /** Least recently installed or run first. */
@@ -88,15 +73,9 @@ export class CodeReclaimer {
   }
   add(code: LiveCode): void {
     const { table } = this.parts,
-      functions = code.slots.map((slot): unknown => table.get(slot)),
-      { slots, places, bytes, labels, labelBytes } = code,
-      tracked = {
-        slots,
-        places,
-        bytes,
-        labels,
-        labelBytes,
-        functions,
+      tracked: Tracked = {
+        code,
+        functions: code.slots.map((slot): unknown => table.get(slot)),
         armed: false,
         restoredIn: -Infinity,
         armedAt: 0,
@@ -115,7 +94,7 @@ export class CodeReclaimer {
     this.#armedOrder.delete(tracked);
     this.#live.delete(tracked);
     this.#live.add(tracked);
-    tracked.slots.forEach((slot, k) => this.parts.table.set(slot, tracked.functions[k]));
+    tracked.code.slots.forEach((slot, k) => this.parts.table.set(slot, tracked.functions[k]));
     this.parts.statistics.rearmedModules++;
     this.#events.restored(started, this.#now());
     return entry;
@@ -135,6 +114,16 @@ export class CodeReclaimer {
       { statistics } = this.parts;
     this.#worked += ended - started;
     statistics.longestReclaimMs = Math.max(statistics.longestReclaimMs, ended - started);
+  }
+  /** Forgets a dropped module, whose slots may hold other code from now on. */
+  forget({ slots: [slot = -1, ...others] }: LiveCode): void {
+    const tracked = this.#bySlot.get(slot);
+    if (!tracked) return;
+    this.#live.delete(tracked);
+    this.#armedOrder.delete(tracked);
+    // A round of arming can still list it, which must not keep its code alive.
+    tracked.functions = [];
+    for (const dropped of [slot, ...others]) this.#bySlot.delete(dropped);
   }
   /** Forgets every module, after a flush dropped them all. */
   clear(): void {
@@ -177,7 +166,7 @@ export class CodeReclaimer {
       if (next.done) return this.#finishDropping(tuning.idleMs, episode, started, slots);
       if (!this.#idle(next.value)) continue;
       this.#dropOne(next.value);
-      slots += next.value.slots.length;
+      slots += next.value.code.slots.length;
     }
     if (slots) this.#events.step(episode, started, this.#now(), slots);
     return episode;
@@ -202,7 +191,7 @@ export class CodeReclaimer {
     let slots = 0;
     const drop = (tracked: Tracked): void => {
       this.#dropOne(tracked);
-      slots += tracked.slots.length;
+      slots += tracked.code.slots.length;
     };
     // Modules armed later are idle for less time: the first that is not idle ends the pass.
     for (const tracked of tuning.idleMs ? this.#armedOrder : this.#live) {
@@ -276,8 +265,8 @@ export class CodeReclaimer {
       tracked.armed = true;
       tracked.armedAt = started;
       this.#armedOrder.add(tracked);
-      for (const slot of tracked.slots) table.set(slot, trap);
-      armed += tracked.slots.length;
+      for (const slot of tracked.code.slots) table.set(slot, trap);
+      armed += tracked.code.slots.length;
     }
     if (visited) this.#events.step(round.episode, started, this.#now(), armed);
     if (round.next < round.modules.length) return;
@@ -285,16 +274,7 @@ export class CodeReclaimer {
     this.#round = undefined;
   }
   #dropOne(tracked: Tracked): void {
-    const { table, budget, labels, statistics } = this.parts;
-    this.#live.delete(tracked);
-    this.#armedOrder.delete(tracked);
-    for (const slot of tracked.slots) {
-      this.#bySlot.delete(slot);
-      table.set(slot, null);
-    }
-    for (const place of tracked.places) this.parts.release(place);
-    budget.remove(tracked.bytes);
-    labels.free(tracked.labels, tracked.labelBytes);
-    statistics.reclaimedModules++;
+    this.parts.drop(tracked.code);
+    this.parts.statistics.reclaimedModules++;
   }
 }

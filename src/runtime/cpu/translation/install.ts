@@ -63,20 +63,20 @@ export function compileTranslation(
   countCompiled(translation.wasm.length);
   return module;
 }
-/** Adds the module's functions to the shared table and writes their label tables; returns table slots. */
+/** Sets the module's functions in the shared table's `slots` and writes their label tables. */
 export function installTranslation(
   table: WebAssembly.Table,
+  slots: readonly number[],
   heap: Uint8Array,
   exports: WebAssembly.Exports,
   translation: Translation,
   /** Host address of the module's label block; label addresses are offsets into it. */
   labels: number,
-): number[] {
-  const slots = reserveTranslation(table, heap, translation, labels);
+): void {
+  writeLabels(heap, translation, labels);
   slots.forEach((slot, offset) =>
     setExport(table, slot, exports, translation.functions[offset]?.exportName ?? ""),
   );
-  return slots;
 }
 /** Sets a table slot to the instance's exported function `name`. */
 export function setExport(
@@ -89,22 +89,15 @@ export function setExport(
   if (typeof exported !== "function") throw new Error(`Missing translated export ${name}.`);
   table.set(slot, exported);
 }
-/** Grows the table with `fill` for the module's functions and writes their label tables; returns slots. */
-export function reserveTranslation(
-  table: WebAssembly.Table,
+/** Writes the label tables of the module's functions into its label block at `labels`. */
+export function writeLabels(
   heap: Uint8Array,
   translation: Pick<Translation, "functions">,
   labels: number,
-  fill?: WebAssembly.ExportValue,
-): number[] {
-  const count = translation.functions.length,
-    first = fill === undefined ? table.grow(count) : table.grow(count, fill);
-  return translation.functions.map((translated, offset) => {
-    const labelTable = translated.labels;
+): void {
+  for (const { labels: table, labelAddress } of translation.functions)
     heap.set(
-      new Uint8Array(labelTable.buffer, labelTable.byteOffset, labelTable.byteLength),
-      labels + translated.labelAddress,
+      new Uint8Array(table.buffer, table.byteOffset, table.byteLength),
+      labels + labelAddress,
     );
-    return first + offset;
-  });
 }

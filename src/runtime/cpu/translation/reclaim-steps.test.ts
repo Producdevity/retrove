@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
 import { CodeBudget } from "./code-budget";
-import { LabelAreas } from "./label-areas";
-import { arenaRegion, PageBytes } from "./layout";
 import { CodeReclaimer } from "./reclaim";
 import { CodeEventLog } from "./code-events";
 import { describeReclaimTuning, parseReclaimTuning } from "./reclaim-tuning";
@@ -30,18 +28,20 @@ const code = nothing(),
 function reclaimer(tuningText: string, count: number, tick = Tick) {
   const table = new WebAssembly.Table({ element: "anyfunc", initial: 0 }),
     budget = new CodeBudget(Limit),
-    labels = new LabelAreas(0, arenaRegion(PageBytes, PageBytes)),
     statistics = emptyStatistics(),
     clock = { ms: 0 },
     reclaim = new CodeReclaimer({
       table,
       budget,
-      labels,
       statistics,
       tuning: parseReclaimTuning(tuningText),
       trap: () => trap,
       events: new CodeEventLog(statistics.codeEvents),
-      release: () => {},
+      drop: (dropped) => {
+        for (const slot of dropped.slots) table.set(slot, null);
+        budget.remove(dropped.bytes);
+        reclaim.forget(dropped);
+      },
       now: () => (clock.ms += tick),
     });
   const slots: number[] = [];
@@ -54,7 +54,7 @@ function reclaimer(tuningText: string, count: number, tick = Tick) {
         slots: [slot],
         places: [],
         bytes: ModuleBytes,
-        labels: labels.allocate(LabelBytes) ?? 0,
+        labels: 0,
         labelBytes: LabelBytes,
       });
       slots.push(slot);

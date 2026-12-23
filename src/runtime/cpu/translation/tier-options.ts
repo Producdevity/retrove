@@ -31,6 +31,13 @@ export interface PlannedCode {
 export interface ModuleSink {
   record(compiled: CompiledModule): void;
   flush(): void;
+  /**
+   * Asks every other thread to give up table slots that nothing leads to any more; returns a ticket
+   * for `released`, or undefined when threads are too far behind to be asked now.
+   */
+  retire(slots: readonly number[]): number | undefined;
+  /** Whether every thread gave up the slots of `ticket` and those before it. */
+  released(ticket: number): boolean;
 }
 export interface TierOptions {
   /** `env.host` of every translated module; see `HostCalls`. */

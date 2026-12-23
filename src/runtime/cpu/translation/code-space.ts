@@ -5,9 +5,12 @@ import { FunctionIndex } from "./function-index";
 import { PageBytes, type StateLayout } from "./layout";
 import type { LabelAreas } from "./label-areas";
 import type { InstalledModule } from "./module-installer";
-import { CodeReclaimer, type CodePlace } from "./reclaim";
+import { CodeStore, type CodePlace, type LiveCode } from "./code-store";
+import { CodeReclaimer } from "./reclaim";
 import type { ReclaimTuning } from "./reclaim-tuning";
 import { Refetches } from "./refetches";
+import { TableSlots } from "./table-slots";
+import type { ModuleSink } from "./tier-options";
 import type { TierStatistics } from "./tier-statistics";
 import type { FunctionRange } from "./translation-types";
 
@@ -28,6 +31,12 @@ interface CodeSpaceParts {
   readonly reclaim:
     | { readonly trap: () => WebAssembly.ExportValue; readonly tuning: ReclaimTuning }
     | undefined;
+  /** Other threads with instances of the modules, if any. */
+  readonly modules?: Pick<ModuleSink, "retire" | "released"> | undefined;
+  /** Whether translated frames are on the stack; no code is dropped then. */
+  readonly codeOnStack?: (() => boolean) | undefined;
+  /** Forgets what else is kept for a dropped module before its slots hold other code. */
+  readonly dropped?: ((slots: readonly number[]) => void) | undefined;
   /** Milliseconds since the page started. */
   readonly now?: (() => number) | undefined;
 }
@@ -39,15 +48,21 @@ export class CodeSpace {
   /** Executable functions with code installed. */
   readonly translated = new Set<number>();
   readonly budget: CodeBudget;
+  /** Function table slots for new modules. */
+  readonly slots: TableSlots;
   readonly events: CodeEventLog;
   readonly #now: () => number;
   readonly #refetches: Refetches;
   readonly #reclaimer: CodeReclaimer | undefined;
+  readonly #store: CodeStore;
   constructor(private readonly parts: CodeSpaceParts) {
     const { view, layout, statistics, reclaim } = parts;
-    this.index = new FunctionIndex(view, () => layout().index);
-    this.foreign = new ForeignPages(parts.foreign, view);
+    const replaced = (entry: number): void => this.#store.replaced(entry);
+    this.index = new FunctionIndex(view, () => layout().index, replaced);
+    this.foreign = new ForeignPages(parts.foreign, view, replaced);
     this.budget = new CodeBudget(parts.codeBudget);
+    this.slots = new TableSlots(parts.table);
+    this.#store = this.#createStore();
     this.#refetches = new Refetches(statistics);
     this.events = new CodeEventLog(statistics.codeEvents);
     this.#now = parts.now ?? (() => performance.now());
@@ -59,8 +74,25 @@ export class CodeSpace {
         budget: this.budget,
         events: this.events,
         now: this.#now,
-        release: (place) => this.#release(place),
+        drop: (code) => void this.#store.drop(code),
       });
+  }
+  #createStore(): CodeStore {
+    const { table, labels, statistics, modules, codeOnStack, dropped } = this.parts,
+      { slots, budget } = this;
+    return new CodeStore({
+      ...{ table, slots, labels, budget, statistics, modules },
+      codeOnStack: codeOnStack ?? (() => false),
+      leads: (place) =>
+        "page" in place
+          ? this.foreign.entry(place.page) === place.slot + 1
+          : this.index.leads(place.range, place.slot + 1),
+      release: (place) => this.#release(place),
+      dropped: (code) => {
+        this.#reclaimer?.forget(code);
+        dropped?.(code.slots);
+      },
+    });
   }
   /** Function table slot + 1 for a guest PC, 0 when not translated. */
   entry(pc: number): number {
@@ -100,16 +132,27 @@ export class CodeSpace {
     this.track(installed, places);
     return places.map((place) => ("range" in place ? place.range.start : place.page));
   }
-  /** Tracks a module for reclaiming; keeps no reference to its translation, which holds its Wasm bytes. */
+  /**
+   * Tracks an installed module until nothing leads to it or it is reclaimed; keeps no reference to
+   * its translation, which holds its Wasm bytes.
+   */
   track(installed: InstalledModule, places: readonly CodePlace[]): void {
     const { slots, bytes, labels, labelBytes } = installed;
-    this.#reclaimer?.add({ slots, places, bytes, labels, labelBytes });
+    const code: LiveCode = { slots, places, bytes, labels, labelBytes };
+    this.#store.add(code);
+    this.#reclaimer?.add(code);
+    this.sweep();
+  }
+  /** Drops the modules that newer code replaced or a write to the guest's code made stale. */
+  sweep(): void {
+    this.#store.sweep();
   }
   /** Over the budget with nothing that could drop only part of the code. */
   get mustFlush(): boolean {
     return !this.#reclaimer && this.budget.exceeded;
   }
   reclaim(): void {
+    this.sweep();
     this.#reclaimer?.check();
   }
   /** Sends every place back to untranslated code and logs a flush; the caller drops the modules. */
@@ -126,6 +169,7 @@ export class CodeSpace {
       table.set(slot, null);
     }
     this.budget.release();
+    this.#store.clear();
     this.#reclaimer?.clear();
     this.events.once("flush", started, this.#now(), emptied);
   }
