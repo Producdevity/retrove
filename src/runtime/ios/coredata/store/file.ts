@@ -33,7 +33,7 @@ export class StoreFile {
     private readonly files: PathWrites,
     image: Uint8Array,
     private readonly closed: () => void,
-    /** Whether there is a log beside the file whose changes only the database has. */
+    /** Whether there is a log beside the file, which must be gone before the file changes. */
     private logged = false,
   ) {
     this.#mark = mark(image);
@@ -74,15 +74,19 @@ export class StoreFile {
     if (path === undefined) return;
     await this.files.write(path, async (files) => {
       const image = this.database.image();
+      await this.#foldLog(files, path);
       await writeImage(files, path, image);
       this.#mark = mark(image);
-      if (this.logged) await removeLog(files, path);
-      this.logged = false;
     });
   }
-  /** Moves what a log holds into the file. */
+  /** Moves what a log beside the file holds into it. */
   async fold(): Promise<void> {
-    if (this.logged) await this.flush();
+    const { path } = this;
+    if (path !== undefined) await this.files.write(path, (files) => this.#foldLog(files, path));
+  }
+  async #foldLog(files: StoreFiles, path: string): Promise<void> {
+    if (this.logged) await foldLog(files, path);
+    this.logged = false;
   }
 }
 /** Lets the writes to one path happen one after another, and readers wait for them. */
@@ -105,6 +109,12 @@ class PathWrites {
     return written;
   }
 }
+interface FoundFile {
+  readonly image: Uint8Array;
+  readonly exists: boolean;
+  /** Whether there is a write-ahead log. */
+  readonly logged: boolean;
+}
 /** Every store file the app has open, by path. */
 export class OpenFiles {
   readonly #open = new Map<string, StoreFile>();
@@ -112,31 +122,29 @@ export class OpenFiles {
   constructor(private readonly files: StoreFiles) {
     this.#writes = new PathWrites(files);
   }
-  /** The contents of a database file with its write-ahead log applied. */
-  async read(path: string): Promise<{ image: Uint8Array; logged: boolean } | undefined> {
+  /** The contents of a database file with its write-ahead log applied; empty without a file. */
+  async read(path: string): Promise<FoundFile> {
     await this.#writes.settled(path);
-    const bytes = await this.files.readFile(path);
-    if (!bytes) return undefined;
-    const log = await this.files.readFile(path + LOG);
-    if (bytes.length && !isDatabase(bytes))
+    const bytes = await this.files.readFile(path),
+      log = await this.files.readFile(path + LOG);
+    if (bytes?.length && !isDatabase(bytes))
       throw new CoreDataError(ErrorCode.FileCorrupt, "The file is not a Core Data store");
-    // Beside an empty database SQLite takes a log for a leftover and deletes it.
-    const image = bytes.length ? withLog(bytes, log) : bytes;
-    return { image, logged: Boolean(log?.length) };
+    // Without a database SQLite takes a log for a leftover and deletes it.
+    const image = bytes?.length ? withLog(bytes, log) : new Uint8Array();
+    return { image, exists: bytes !== undefined, logged: Boolean(log?.length) };
   }
   async open(path: string | undefined, readOnly: boolean): Promise<StoreFile> {
     const engine = await loadSqlite();
-    const found = path === undefined ? undefined : await this.read(path);
-    if (path === undefined || !found) {
-      if (path !== undefined && readOnly)
-        throw new CoreDataError(ErrorCode.NoSuchFile, `There is no store at ${path}`);
+    if (path === undefined)
       return this.#keep(path, new Database(engine, new Uint8Array()), new Uint8Array());
-    }
-    if (readOnly && !found.image.length)
+    const { image, exists, logged } = await this.read(path);
+    if (readOnly && !exists)
+      throw new CoreDataError(ErrorCode.NoSuchFile, `There is no store at ${path}`);
+    if (readOnly && !image.length)
       throw new CoreDataError(ErrorCode.FileCorrupt, `The store at ${path} is empty`);
-    const known = this.#open.get(path);
-    if (known?.holds(found.image)) return known;
-    return this.#keep(path, new Database(engine, found.image), found.image, found.logged);
+    const known = exists ? this.#open.get(path) : undefined;
+    if (known?.holds(image)) return known;
+    return this.#keep(path, new Database(engine, image), image, logged);
   }
   #keep(
     path: string | undefined,
@@ -151,20 +159,27 @@ export class OpenFiles {
     if (path !== undefined) this.#open.set(path, file);
     return file;
   }
-  /** Puts a database in the place of the one at a path, whose log must not be applied to it. */
+  /** Puts a database in the place of the one at a path. */
   replace(path: string, image: Uint8Array): Promise<void> {
     return this.#writes.write(path, async (files) => {
+      await foldLog(files, path);
       await writeImage(files, path, image);
-      await removeLog(files, path);
     });
   }
   remove(path: string): Promise<void> {
     return this.#writes.write(path, async (files) => {
+      await foldLog(files, path);
       await files.remove(path);
-      await removeLog(files, path);
     });
   }
 }
-async function removeLog(files: StoreFiles, path: string): Promise<void> {
+/**
+ * Moves the log of a file into it and removes the log. This comes before any other change to the
+ * file: SQLite would apply the log to the new contents if the app ended between the two.
+ */
+async function foldLog(files: StoreFiles, path: string): Promise<void> {
+  const log = await files.readFile(path + LOG),
+    bytes = log?.length ? await files.readFile(path) : undefined;
+  if (bytes && isDatabase(bytes)) await writeImage(files, path, withLog(bytes, log));
   for (const suffix of [LOG, LOG_INDEX]) await files.remove(path + suffix);
 }

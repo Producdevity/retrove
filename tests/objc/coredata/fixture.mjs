@@ -18,6 +18,7 @@ export const FOLDER = '/Documents';
 export const D = doubleWords;
 const BLOCK_CODE = 0x9001, NO_SPACE = 28;
 const LIBRARIES = ['/System/Library/Frameworks/CoreData.framework/CoreData'];
+const cString = (cpu, at) => { const bytes = []; for (let byte; (byte = cpu.read(at + bytes.length, 1)[0]);) bytes.push(byte); return new TextDecoder().decode(Uint8Array.from(bytes)); };
 export const split = value => {
   assert.equal(typeof value, 'bigint');
   return [Number(value & 0xffffffffn), Number(value >> 32n)];
@@ -25,7 +26,7 @@ export const split = value => {
 
 /** An app that links Core Data. `classes` maps a class name to [base, {selector: run | [run, types]}, properties]. */
 export async function coreData(t, {files = new Map(), classes = {}, storage = memoryStorage()} = {}) {
-  const blocks = new Map(), handlers = new Map(), workers = [], thread = {id: 1, last: 1}, disk = {refuses: () => false, delays: () => false};
+  const blocks = new Map(), handlers = new Map(), workers = [], thread = {id: 1, last: 1}, disk = {refuses: () => false, delays: () => false, changed: async () => {}};
   disk.started = new Promise(done => { disk.begin = done; });
   let sys;
   const options = (cpu, heap) => {
@@ -37,8 +38,18 @@ export async function coreData(t, {files = new Map(), classes = {}, storage = me
       replaceFile: async (path, bytes) => {
         if (disk.refuses(path)) return NO_SPACE;
         if (disk.delays(path)) disk.begin?.(), await new Promise(done => setTimeout(done, 5));
-        return libc.replaceFile(path, bytes);
+        const errno = await libc.replaceFile(path, bytes);
+        await disk.changed(path);
+        return errno;
       },
+    };
+    // `disk.changed` hears of every write and deletion.
+    sys.funcs._unlink = async args => {
+      const at = args(0), path = cString(cpu, at);
+      if (disk.refuses(path)) return -1;
+      const result = await libc._unlink(() => at);
+      await disk.changed(path);
+      return result;
     };
     return {sys, threads};
   };

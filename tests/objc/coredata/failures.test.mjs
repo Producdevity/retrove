@@ -147,6 +147,66 @@ test('leaves a file and its log alone when it cannot open the store', async t =>
   await assert.rejects(x.coordinate(0, OTHER), /Store: 134100/);
   assert.deepEqual([await x.readFile(OTHER), await x.readFile(`${OTHER}-wal`)], [image, log]);
 });
+/** A store with Mary and a tag, and at OTHER a copy from before the tag, whose log names its author Jane. */
+const logged = async t => {
+  const x = await library(t), context = await x.context();
+  await x.add(context, 'Author', {name: 'Mary'});
+  await x.save(context);
+  const image = await x.readFile(PATH), log = writeLog(image, await databaseFile([["UPDATE ZAUTHOR SET ZNAME = 'Jane'"], ['CREATE TABLE EXTRA (B)']], image));
+  await x.writeFile(OTHER, image);
+  await x.writeFile(`${OTHER}-wal`, log);
+  await x.add(context, 'Tag', {name: 'new'});
+  await x.save(context);
+  const url = await x.url(OTHER), type = x.symbol('NSSQLiteStoreType'), coordinator = x.cls('NSPersistentStoreCoordinator');
+  const label = async slot => x.send(coordinator, 'setMetadata:forPersistentStoreOfType:URL:error:', await x.dictionary({mine: await x.str('yes')}), type, url, slot);
+  return {
+    ...x, url, image, log,
+    replace: slot => x.send(x.owner, 'migratePersistentStore:toURL:options:withType:error:', x.store, url, 0, type, slot),
+    label, destroy: slot => x.send(coordinator, 'removeUbiquitousContentAndPersistentStoreAtURL:options:error:', url, 0, slot),
+  };
+};
+/** What is at OTHER after each write and deletion while `change` runs, opened as after a restart. */
+const stops = async (x, change) => {
+  const states = [], seen = [];
+  x.disk.changed = async path => { if (path.startsWith(OTHER)) states.push([await x.readFile(OTHER), await x.readFile(`${OTHER}-wal`)]); };
+  assert.deepEqual((await x.failing(change))[1], 0);
+  x.disk.changed = async () => {};
+  for (const [index, [file, log]] of states.entries()) {
+    const path = `${FOLDER}/Stop${index}.sqlite`;
+    if (file) await x.writeFile(path, file);
+    if (log) await x.writeFile(`${path}-wal`, log);
+    const {owner} = await x.coordinate(0, path);
+    seen.push([...await authors(x, owner), await x.send(await x.context(owner), 'countForFetchRequest:error:', await x.send(x.cls('NSFetchRequest'), 'fetchRequestWithEntityName:', await x.str('Tag')), 0)].join());
+  }
+  return [seen.filter((names, index) => names !== seen[index - 1]), states.some(([file, log], index) => !log && states[index - 1]?.[1])];
+};
+test('holds a whole store wherever the app ends while a store with a log changes', async t => {
+  for (const [name, expected] of [['replace', ['Jane,0', 'Mary,1']], ['label', ['Jane,0']], ['destroy', ['Jane,0', '0']]]) {
+    const x = await logged(t);
+    assert.deepEqual(await stops(x, x[name]), [expected, true], name);
+  }
+});
+test('begins a store without the log another one left', async t => {
+  const x = await logged(t);
+  await x.destroy(0);
+  await x.writeFile(`${OTHER}-wal`, x.log);
+  const [seen] = await stops(x, async () => { await x.coordinate(0, OTHER); return 1; });
+  assert.deepEqual(seen, ['0']);
+});
+test('changes nothing in a store whose log it could not fold in', async t => {
+  for (const refused of ['Other.sqlite', 'Other.sqlite-wal']) {
+    const x = await logged(t);
+    for (const change of [x.replace, x.label, async () => x.coordinate(0, OTHER)]) {
+      let left = 1;
+      x.disk.refuses = path => path.endsWith(refused) && left-- > 0;
+      const failure = await x.failing(change).then(([, error]) => x.code32(error), error => Number(/Store: (\d+)/.exec(error.message)[1]));
+      assert.deepEqual([failure, left], [512, 0]);
+      assert.deepEqual(await x.readFile(`${OTHER}-wal`), x.log);
+    }
+    assert.deepEqual(await authors(x, (await x.coordinate(0, OTHER)).owner), ['Jane']);
+    assert.equal(await x.readFile(`${OTHER}-wal`), undefined);
+  }
+});
 test('reports a store it cannot read', async t => {
   const x = await library(t);
   await assert.rejects(x.coordinate(0, FOLDER), /Store: 256/);

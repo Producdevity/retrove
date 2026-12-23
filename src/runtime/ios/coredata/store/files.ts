@@ -13,20 +13,23 @@ export interface StoreFiles extends Pick<GuestFiles, "readFile" | "writeFile"> {
 /** Whole store files; a write replaces all of a file or none of it. */
 export function storeFiles(heap: ObjcHeap, sys: FileSystemServices): StoreFiles {
   const { readFile, writeFile } = guestFiles(sys);
+  const read = async (path: string): Promise<Uint8Array | undefined> => {
+    try {
+      return await readFile(path);
+    } catch (failure) {
+      if (!(failure instanceof UnreadableFile)) throw failure;
+      throw new CoreDataError(ErrorCode.FileRead, failure.message);
+    }
+  };
   return {
-    readFile: async (path) => {
-      try {
-        return await readFile(path);
-      } catch (failure) {
-        if (!(failure instanceof UnreadableFile)) throw failure;
-        throw new CoreDataError(ErrorCode.FileRead, failure.message);
-      }
-    },
+    readFile: read,
     writeFile,
     remove: async (path) => {
       const pointer = heap.string(path);
       try {
-        await sys.funcs[UNLINK]?.((index) => (index ? 0 : pointer));
+        const failed = await sys.funcs[UNLINK]?.((index) => (index ? 0 : pointer));
+        if (failed && (await read(path)))
+          throw new CoreDataError(ErrorCode.FileWrite, `Failed to delete ${path}`);
       } finally {
         heap.free(pointer);
       }

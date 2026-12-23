@@ -140,7 +140,7 @@ export class Stores {
   }
   async #withFile<Result>(path: string, use: (database: Database) => Result): Promise<Result> {
     const found = await this.files.read(path);
-    if (!found?.image.length)
+    if (!found.image.length)
       throw new CoreDataError(ErrorCode.NoSuchFile, `There is no store at ${path}`);
     const database = new Database(await loadSqlite(), found.image);
     try {
