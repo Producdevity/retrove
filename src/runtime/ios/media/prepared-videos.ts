@@ -18,14 +18,12 @@ export class PreparedVideos<Video extends Preparable> {
   readonly #spares: Video[] = [];
   constructor(private readonly page: VideoPage<Video>) {
     for (const name of GESTURES)
-      page.addEventListener(name, this.#fill, { capture: true, passive: true });
+      page.addEventListener(name, this.#prepare, { capture: true, passive: true });
   }
-  readonly #fill = (): void => {
-    while (this.#spares.length < SPARES) {
-      const video = this.#create();
-      video.load();
-      this.#spares.push(video);
-    }
+  readonly #prepare = (): void => {
+    while (this.#spares.length < SPARES) this.#spares.push(this.#create());
+    // Not every key press counts as a gesture, so earlier spares may still lack the right to sound.
+    for (const video of this.#spares) video.load();
   };
   #create(): Video {
     const video = this.page.createElement("video");
