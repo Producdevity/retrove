@@ -22,7 +22,7 @@ export function installPaymentQueue(host: ServiceHost): void {
     host.later(async () => {
       const value = argument();
       for (const observer of [...observers])
-        await host.send(observer, selector, [queue, value], true);
+        if (observers.has(observer)) await host.send(observer, selector, [queue, value], true);
     });
   host.method(QUEUE_CLASS, true, "defaultQueue", () => (queue ||= host.alloc(queueClass)));
   host.method(QUEUE_CLASS, true, "canMakePayments", () => 0);

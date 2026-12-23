@@ -63,15 +63,20 @@ export function keyValueSubclasses(core: ObjcCore): KeyValueSubclasses {
     const done = wrapped.get(subclass) ?? new Set<string>();
     wrapped.set(subclass, done);
     if (done.has(key)) return;
-    done.add(key);
     const selector = setterName(key);
     const original: MethodValue | null = registry.lookup(subclass, selector);
-    if (!original || (typeof original !== "number" && "stret" in original)) return;
+    if (!original || (typeof original !== "number" && "stret" in original)) {
+      done.add(key);
+      return;
+    }
     const automatic = await messenger.send(
       registry.record(originals.get(subclass) ?? 0).owner,
       "automaticallyNotifiesObserversForKey:",
       [strings.string(key)],
     );
+    // Another thread may have been here while the app answered.
+    if (done.has(key)) return;
+    done.add(key);
     if (!automatic) return;
     const words = typeof original === "number" ? argumentWords(registry.typeEncoding(original)) : 0;
     registry.record(subclass).methods.set(selector, notifying(key, selector, original, words));

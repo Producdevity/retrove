@@ -2,7 +2,7 @@ import { read32 } from "../../memory/guest-memory";
 import { StreamResampler } from "../stream-output";
 import { WorkletStream } from "../worklet-stream";
 import { withRenderNotifies } from "./audio-unit-extras";
-import { freeUnused } from "./audio-state";
+import { freeUnused, inCallback } from "./audio-state";
 import type { AudioRuntime, OutputUnit } from "./audio-state";
 import { pullUnit } from "./mixer/mixer-input";
 import type { InputSource } from "./mixer/mixer-state";
@@ -153,14 +153,16 @@ async function render(
 
 export function pumpUnits(runtime: AudioRuntime): Promise<void> | undefined {
   const { context } = runtime;
-  if (runtime.rendering || context?.state !== "running" || !runtime.session.active)
+  if (context?.state !== "running" || !runtime.session.active || inCallback(runtime))
     return undefined;
   return renderUnits(runtime, context);
 }
 async function renderUnits(runtime: AudioRuntime, context: AudioContext): Promise<void> {
-  runtime.rendering = true;
-  try {
-    for (const unit of runtime.units.values()) {
+  for (const unit of runtime.units.values()) {
+    // Another thread can be in its callback, waiting.
+    if (runtime.rendering.has(unit)) continue;
+    runtime.rendering.set(unit, runtime.threadId());
+    try {
       // Cap callback count if guest rendering takes longer than real time.
       const now = context.currentTime;
       unit.lead.settle(unit.settled ? now - unit.settled : 0);
@@ -176,9 +178,9 @@ async function renderUnits(runtime: AudioRuntime, context: AudioContext): Promis
           : unit.time < now + unit.lead.target;
       for (let burst = 0; burst < MAX_BURSTS && unit.started && behind(); burst++)
         await render(runtime, unit, context);
+    } finally {
+      runtime.rendering.delete(unit);
+      freeUnused(runtime);
     }
-  } finally {
-    runtime.rendering = false;
-    freeUnused(runtime);
   }
 }

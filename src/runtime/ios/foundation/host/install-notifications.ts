@@ -1,11 +1,12 @@
 import { Argument } from "../../objc/host";
+import { keptAlive } from "../../objc/kept-alive";
 import {
   BLOCK_INVOKE_OFFSET,
   NOTIFICATION_BYTES,
   NOTIFICATION_FIELDS,
   NotificationField,
 } from "./constants";
-import type { FoundationContext } from "./types";
+import type { DispatchService, FoundationContext } from "./types";
 import { readString } from "../../../memory/guest-memory";
 
 const CENTER = "NSNotificationCenter";
@@ -20,8 +21,31 @@ interface Observer {
   block?: number;
 }
 
+/** Gives an observer the notification; others may remove and release it meanwhile. */
+async function deliver(
+  ctx: FoundationContext,
+  dispatch: () => DispatchService,
+  { observer, sel, block }: Observer,
+  pointer: number,
+): Promise<void> {
+  if (block === undefined) {
+    const selector = readString(ctx.cpu, sel);
+    const { lifetime, retain, release, send } = ctx;
+    await keptAlive({ owned: lifetime.owned, retain, release }, observer, () =>
+      send(observer, selector, [pointer]),
+    );
+    return;
+  }
+  const held = await dispatch().copy(block);
+  try {
+    await ctx.callBlock(ctx.read(held + BLOCK_INVOKE_OFFSET), [held, pointer]);
+  } finally {
+    await dispatch().release(held);
+  }
+}
+
 export function installNotifications(ctx: FoundationContext): void {
-  const { method, hostClass, h, text, read, retain, release, autorelease, send } = ctx;
+  const { method, hostClass, h, text, read, retain, release, autorelease } = ctx;
   hostClass(CENTER, "NSObject");
   hostClass(BLOCK_OBSERVER, "NSObject");
   const notification = installNotificationObjects(ctx);
@@ -79,14 +103,10 @@ export function installNotifications(ctx: FoundationContext): void {
     for (const entry of [...observers]) {
       if (
         (entry.name === null || entry.name === name) &&
-        (!entry.sender || entry.sender === sender)
-      ) {
-        if (entry.block === undefined) {
-          await send(entry.observer, readString(ctx.cpu, entry.sel), [pointer]);
-        } else {
-          await ctx.callBlock(read(entry.block + BLOCK_INVOKE_OFFSET), [entry.block, pointer]);
-        }
-      }
+        (!entry.sender || entry.sender === sender) &&
+        observers.includes(entry)
+      )
+        await deliver(ctx, dispatch, entry, pointer);
     }
   };
   method(CENTER, false, "postNotification:", (_, args) => post(args(0)));

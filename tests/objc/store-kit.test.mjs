@@ -125,3 +125,12 @@ test('the StoreKit constants hold their documented text', async t => {
   for (const [symbol, text] of [['_SKErrorDomain','SKErrorDomain'],['_SKReceiptPropertyIsVolumePurchase','vpp'],['_SKStoreProductParameterITunesItemIdentifier','id']])
     assert.equal(await x.text(x.read(x.objc.resolveData(symbol))), text, symbol);
 });
+
+test('an observer that another one removes hears nothing more', async t => {
+  const x = await store(t), queue = await x.send(x.cls('SKPaymentQueue'),'defaultQueue'), second = await x.send(x.read(x.state.observer),'new');
+  x.hooks.set(Guest.Restore, async ([self]) => { if (self === x.state.observer) await x.send(queue,'removeTransactionObserver:',second); });
+  for (const observer of [x.state.observer, second]) await x.send(queue,'addTransactionObserver:',observer);
+  await x.send(queue,'restoreCompletedTransactions');
+  await x.turn();
+  assert.deepEqual(x.calls.map(([pc, [self]]) => [pc, self]), [[Guest.Restore, x.state.observer]]);
+});

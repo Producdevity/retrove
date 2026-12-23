@@ -140,17 +140,19 @@ export class OfflineStreams {
   ): Promise<number> {
     const state = this.get(pointer);
     if (!state) return 0;
-    if (state.releaseInfo && state.info) await this.host.callGuest(state.releaseInfo, [state.info]);
     const word = (index: number): number =>
         context ? this.host.read(context + index * WORD_BYTES) : 0,
-      retain = word(Client.Retain);
-    state.events = callback ? events : 0;
-    state.callback = callback;
-    state.info =
-      callback && retain
-        ? await this.host.callGuest(retain, [word(Client.Info)])
-        : word(Client.Info);
-    state.releaseInfo = callback ? word(Client.Release) : 0;
+      retain = word(Client.Retain),
+      given = word(Client.Info);
+    const info = callback && retain ? await this.host.callGuest(retain, [given]) : given;
+    const { info: oldInfo, releaseInfo: oldRelease } = state;
+    Object.assign(state, {
+      callback,
+      info,
+      events: callback ? events : 0,
+      releaseInfo: callback ? word(Client.Release) : 0,
+    });
+    if (oldInfo && oldRelease) await this.host.callGuest(oldRelease, [oldInfo]);
     return 1;
   }
   async schedule(pointer: number, loop: number, mode: number): Promise<void> {

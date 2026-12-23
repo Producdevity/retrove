@@ -131,8 +131,8 @@ export async function renderMixer(
 ): Promise<number> {
   if (!mixer.initialized) return AudioStatus.Uninitialized;
   if (frames > mixer.maximum) return AudioStatus.BadFrames;
-  if (mixer.rendering) return AudioStatus.Rendering;
-  mixer.rendering = true;
+  if (runtime.mixing.has(mixer)) return AudioStatus.Rendering;
+  runtime.mixing.add(mixer);
   try {
     reserveMix(mixer);
     const status = await renderSlice(runtime, mixer, frames);
@@ -140,7 +140,7 @@ export async function renderMixer(
     if (status) mixer.lastError = status;
     return status;
   } finally {
-    mixer.rendering = false;
+    runtime.mixing.delete(mixer);
     freeUnused(runtime);
   }
 }

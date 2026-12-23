@@ -12,12 +12,12 @@ function memory(){
   return {b,cpu,heap,view,read:p=>read32(cpu,p),write:(p,n)=>write32(cpu,p,n)};
 }
 /** A mono 16-bit queue at 1000 Hz so frame counts equal milliseconds. */
-function fixture(){
+function fixture(callback){
   const m=memory(),calls=[],starts=[],context={currentTime:0,state:'running',destination:{},
     createBuffer:(channels,frames)=>({duration:frames/1000,getChannelData:()=>new Float32Array(frames)}),
     createGain:()=>({gain:{value:1},connect(){},disconnect(){}}),
     createBufferSource:()=>{const node={connect(){},disconnect(){},stop(){},start(t){starts.push([node.buffer.duration,t]);}};return node;}};
-  const audio=audioQueues(m.cpu,m.heap,async(pc,args)=>{calls.push([pc,...args]);return 0;},()=>context);
+  const audio=audioQueues(m.cpu,m.heap,async(pc,args)=>{calls.push([pc,...args]);return callback?.(pc,args)??0;},()=>context);
   m.view.setFloat64(100,1000,true);[tag('lpcm'),12,2,1,2,1,16].forEach((v,i)=>m.write(108+4*i,v));
   const f=(name,...args)=>audio.funcs['_AudioQueue'+name](i=>args[i]??0);
   assert.equal(f('NewOutput',100,77,5,0,0,0,20),0);
@@ -116,4 +116,13 @@ test('AudioQueue properties report their size and the format the queue was creat
   assert.equal(sizeOf('aqmc'),0);assert.equal(x.read(500),3);
   x.write(24,3);assert.equal(x.f('GetProperty',x.queue,tag('aqmc'),800,24),0);assert.deepEqual([...x.b.slice(800,803)],[1,2,3]);
   assert.equal(x.f('GetPropertySize',999,tag('aqrn'),500),-66682);
+});
+
+test('a buffer callback that disposes of the queue is the last one',async()=>{
+  let x;const calls=[];
+  x=fixture(async(pc,args)=>{calls.push(args[2]);x.f('Dispose',x.queue,1);return 0;});
+  const first=x.buffer(100),second=x.buffer(100);
+  for(const buffer of [first,second])assert.equal(x.f('EnqueueBuffer',x.queue,buffer,0,0),0);
+  await x.f('Reset',x.queue);
+  assert.deepEqual(calls,[first]);
 });

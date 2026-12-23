@@ -10,13 +10,16 @@ interface Queue {
   maximum: number;
   suspended: boolean;
   name: number;
+  /** Whether a thread starts its operations, which can wait in the app's methods, */
+  pumping: boolean;
+  /** and whether it has to look again, because something changed meanwhile. */
+  changed: boolean;
 }
 export class OperationQueues {
   private readonly queues = new Map<number, Queue>();
   private readonly queued = new Set<number>();
   /** The queue whose operation each worker thread runs. */
   private readonly running = new Map<number, number>();
-  private pumping = false;
   /** Whether something changed since the main queue's operations were last looked at. */
   private mainChanged = false;
   private mainPointer = 0;
@@ -34,6 +37,7 @@ export class OperationQueues {
         maximum: 1,
         suspended: false,
         name: 0,
+        ...{ pumping: false, changed: false },
       });
     }
     return this.mainPointer;
@@ -62,6 +66,7 @@ export class OperationQueues {
         maximum: DEFAULT_CONCURRENCY,
         suspended: false,
         name: 0,
+        ...{ pumping: false, changed: false },
       };
       this.queues.set(self, state);
     }
@@ -88,17 +93,22 @@ export class OperationQueues {
     return this.pending() > 0 && this.startReady(main);
   }
   private async startReady(main: boolean): Promise<boolean> {
-    if (!this.pumping) {
-      this.pumping = true;
-      try {
-        for (const [queue, state] of this.queues)
-          if (!state.main) await this.startWorkers(queue, state);
-      } finally {
-        this.pumping = false;
-      }
-    }
+    for (const [queue, state] of this.queues) if (!state.main) await this.startQueue(queue, state);
     const state = this.queues.get(this.mainPointer);
     return main && state ? this.runMain(state) : false;
+  }
+  private async startQueue(queue: number, state: Queue): Promise<void> {
+    state.changed = true;
+    if (state.pumping) return;
+    state.pumping = true;
+    try {
+      while (state.changed) {
+        state.changed = false;
+        await this.startWorkers(queue, state);
+      }
+    } finally {
+      state.pumping = false;
+    }
   }
   /** Whether the main queue has an operation and something changed since it was last looked at. */
   hasMain(): boolean {
@@ -165,8 +175,12 @@ export class OperationQueues {
   }
   async cancel(self: number): Promise<void> {
     const state = this.get(self);
-    for (const operation of [...state.pending, ...state.active])
+    const operations = [...state.pending, ...state.active];
+    for (const operation of operations) this.host.retain(operation);
+    for (const operation of operations) {
       await this.host.send(operation, "cancel");
+      await this.host.release(operation);
+    }
     await this.pump(false);
   }
   async destroy(self: number): Promise<void> {

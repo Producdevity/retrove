@@ -6,7 +6,7 @@ import { pumpUnits } from "./audio-render";
 import { audioSession } from "./audio-session";
 import { newSession } from "./session-control";
 import type { SessionObjects } from "./session-model";
-import { AudioStatus, release, stopSources, withUnit } from "./audio-state";
+import { AudioStatus, freeUnused, inCallback, release, stopSources, withUnit } from "./audio-state";
 import type { AudioImport, AudioRuntime, OutputUnit } from "./audio-state";
 import { unitProperty } from "./audio-unit-properties";
 import { unitExtras } from "./audio-unit-extras";
@@ -28,8 +28,8 @@ async function renderUnit(runtime: AudioRuntime, args: (index: number) => number
   const { source } = unit;
   if (args(Render.Bus) !== 0 || !source || !("proc" in source)) return AudioStatus.NoCallback;
   if (args(Render.Frames) > unit.maximum) return AudioStatus.BadFrames;
-  if (runtime.rendering) return AudioStatus.Rendering;
-  runtime.rendering = true;
+  if (runtime.rendering.has(unit) || inCallback(runtime)) return AudioStatus.Rendering;
+  runtime.rendering.set(unit, runtime.threadId());
   try {
     return Number(
       await runtime.callGuest(source.proc, [
@@ -42,7 +42,8 @@ async function renderUnit(runtime: AudioRuntime, args: (index: number) => number
       ]),
     );
   } finally {
-    runtime.rendering = false;
+    runtime.rendering.delete(unit);
+    freeUnused(runtime);
   }
 }
 
@@ -51,7 +52,7 @@ function setRunning(
   args: (index: number) => number,
   change: (unit: OutputUnit) => number,
 ): number | Promise<number> {
-  if (runtime.rendering) return AudioStatus.Rendering;
+  if (inCallback(runtime)) return AudioStatus.Rendering;
   const unit = runtime.units.get(args(0));
   return unit ? changeRunning(runtime, args(0), unit, () => change(unit)) : AudioStatus.Parameter;
 }
@@ -62,7 +63,7 @@ function unitImports(runtime: AudioRuntime): Record<string, AudioImport> {
     ...unitExtras(runtime),
     ...componentQueries(runtime),
     _AudioComponentInstanceNew: (args) => {
-      if (runtime.rendering) return AudioStatus.Rendering;
+      if (inCallback(runtime)) return AudioStatus.Rendering;
       const component = componentFor(args(0));
       if (!component || !args(1)) return AudioStatus.Parameter;
       write32(cpu, args(1), openUnit(runtime, component));
@@ -98,6 +99,7 @@ export function audioImports(
   heap: GuestHeap,
   callGuest: GuestCall,
   getAudioContext: AudioContextSource,
+  threadId: () => number = () => 1,
 ) {
   const runtime: AudioRuntime = {
     cpu,
@@ -109,7 +111,9 @@ export function audioImports(
     nextHandle: 1,
     unused: [],
     session: newSession(),
-    rendering: false,
+    rendering: new Map(),
+    mixing: new Set(),
+    threadId,
     context: undefined,
     objects: undefined,
   };

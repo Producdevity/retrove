@@ -105,3 +105,14 @@ test('applies only the committed frames of a write-ahead log', async () => {
   assert.deepEqual(await titles(withLog(bytes, log)), ['Dune', 'Emma']);
   assert.deepEqual(await titles(withLog(bytes, logged(log, {torn: true}))), ['Dune']);
 });
+test('removing a store that an observer of the removal removes takes no other store', async t => {
+  const x = await coreData(t), owner = await coordinator(x, await codeModel(x, SPEC));
+  const [first] = await add(x, owner), [second] = await add(x, owner, {type: 'NSInMemoryStoreType', path: null});
+  let nested = 0;
+  const watcher = x.instance('Watcher', [['leaving:', x.code(async () => { if (!nested++) await x.send(owner, 'removePersistentStore:error:', first, 0); })]]);
+  x.install({'__objc_classlist': [watcher]});
+  await x.send(await x.send(x.cls('NSNotificationCenter'), 'defaultCenter'), 'addObserver:selector:name:object:', await x.send(watcher, 'new'), x.sel('leaving:'), symbol(x, 'NSPersistentStoreCoordinatorWillRemoveStoreNotification'), 0);
+  await x.send(owner, 'removePersistentStore:error:', first, 0);
+  assert.equal(nested, 2);
+  assert.deepEqual(await x.list(await x.send(owner, 'persistentStores')), [second]);
+});

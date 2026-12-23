@@ -77,7 +77,7 @@ export function systemLayer(context: ImportContext) {
   resources.closeFiles = sys.closeFiles;
   const queues = audioQueues(cpu, heap, nested, audioContext);
   resources.queues = queues;
-  const audio = audioImports(cpu, heap, nested, audioContext);
+  const audio = audioImports(cpu, heap, nested, audioContext, threads.funcs._pthread_self);
   parts.audio = audio;
   const al = openAL({
     read: (p, n) => cpu.read(p, n),

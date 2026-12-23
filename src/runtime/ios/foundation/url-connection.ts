@@ -217,7 +217,8 @@ class URLConnections {
       connection.transfer ??= await this.host.open(connection.request, (event) =>
         connection.events.push(event),
       );
-      const event = connection.events.shift();
+      // The app's NSURLProtocol starts the load, and another thread may cancel it meanwhile.
+      const event = connection.cancelled ? undefined : connection.events.shift();
       if (!event) break;
       handled = true;
       try {

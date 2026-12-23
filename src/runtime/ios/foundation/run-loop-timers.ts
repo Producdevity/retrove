@@ -34,8 +34,8 @@ interface Timer {
   loop: number;
   /** The modes the timer is scheduled in, with the common modes listed one by one as well. */
   readonly modes: Set<string>;
-  /** Whether its method runs now; a run of the loop made there passes the timer over. */
-  firing: boolean;
+  /** The calls of its method under way, on any thread; a run of the loop made there passes it over. */
+  firing: number;
 }
 
 interface TimerOptions {
@@ -82,7 +82,7 @@ export class RunLoopTimers {
       valid: true,
       loop: 0,
       modes: new Set(),
-      firing: false,
+      firing: 0,
     };
     this.timers.set(pointer, timer);
     if (options.schedule) this.add(host.runLoop(), pointer, RunLoopMode.Default);
@@ -188,12 +188,11 @@ export class RunLoopTimers {
   private async fire(pointer: number): Promise<void> {
     const timer = this.timers.get(pointer);
     if (!timer?.valid) return;
-    const { firing } = timer;
-    timer.firing = true;
+    timer.firing++;
     try {
       await this.host.send(timer.target, timer.name, [pointer]);
     } finally {
-      timer.firing = firing;
+      timer.firing--;
       if (!timer.repeats) await this.invalidate(pointer);
     }
   }

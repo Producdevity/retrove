@@ -173,9 +173,11 @@ function installAdding(objects: StoreObjects, stores: Stores, migrate: Migrate):
 async function remove(objects: StoreObjects, self: number, store: StoreState): Promise<void> {
   const { host, coordinators } = objects,
     { stores } = coordinators.of(self);
-  const index = stores.indexOf(store);
-  if (index < 0) throw invalid("The store does not belong to the coordinator");
+  if (!stores.includes(store)) throw invalid("The store does not belong to the coordinator");
   await host.post(Notice.WillRemoveStore, store.pointer);
+  // An observer, or another thread while one waits, may have removed stores.
+  const index = stores.indexOf(store);
+  if (index < 0) return;
   stores.splice(index, 1);
   await announce(host, self, Key.RemovedStores, store);
   await detach(host, store);

@@ -480,3 +480,28 @@ test('calendar items, events, reminders and calendars store their properties', a
   assert.equal(await x.send(await x.send(x.cls('EKCalendar'),'calendarWithEventStore:',store),'allowedEntityTypes'), 1);
   for (const object of [event, other, reminder, calendar, alarm]) await x.send(object,'release');
 });
+
+test('a reachability callback set while the old context is released replaces it', async t => {
+  const x = await services(t), released = [], RELEASE = 0x7780;
+  let again;
+  x.state.onCall = async ([info]) => { released.push(info); const next = again; again = undefined; await next?.(); };
+  const {queued} = fakeDispatch(x), local = await x.f('_SCNetworkReachabilityCreateWithName', 0, x.heap.string('localhost'));
+  const set = info => { const context = x.heap.zero(20); x.write(context + 4, info); x.write(context + 12, RELEASE); return x.f('_SCNetworkReachabilitySetCallback', local, 0x7777, context); };
+  await set(1);
+  again = () => set(3);
+  await set(2);
+  assert.deepEqual(released, [1, 2]);
+  await x.f('_SCNetworkReachabilitySetDispatchQueue', local, 0x5150);
+  assert.deepEqual(queued.map(([,, args]) => args[2]), [3]);
+});
+
+test('a stream client set while the old one is released replaces it', async t => {
+  const x = await services(t), released = [], stream = await x.f('_CFReadStreamCreateForHTTPRequest', 0, await x.f('_CFHTTPMessageCreateEmpty', 0, 1));
+  const set = info => { const context = x.heap.zero(20); x.write(context + 4, info); x.write(context + 12, 0x7780); return x.f('_CFReadStreamSetClient', stream, 8, 0x7777, context); };
+  let again = () => set(3);
+  x.state.onCall = async ([info]) => { released.push(info); const next = again; again = undefined; await next?.(); };
+  await set(1);
+  await set(2);
+  await set(4);
+  assert.deepEqual(released, [1, 2, 3]);
+});
