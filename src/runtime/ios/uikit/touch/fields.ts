@@ -58,6 +58,7 @@ function installTableWidgets(
     method: ctx.method,
     alloc: ctx.alloc,
     destroy: ctx.destroy,
+    read: ctx.read,
     retain: ctx.retain,
     release: ctx.releaseFromHost,
     autorelease: ctx.autorelease,

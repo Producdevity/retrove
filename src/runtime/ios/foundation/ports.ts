@@ -26,6 +26,7 @@ interface Registration {
 }
 export class PortRunLoops {
   private readonly ports = new Set<number>();
+  private readonly delegates = new Map<number, number>();
   private readonly registrations = new Map<number, Registration[]>();
   constructor(private readonly host: PortHost) {}
   initialize(self: number): number {
@@ -78,8 +79,16 @@ export class PortRunLoops {
     this.registrations.delete(loop);
     for (const { port } of entries) await this.host.release(port);
   }
+  delegate(self: number): number {
+    return this.delegates.get(self) ?? 0;
+  }
+  /** The delegate is not retained. */
+  setDelegate(self: number, delegate: number): void {
+    this.delegates.set(self, delegate);
+  }
   destroy(self: number): void {
     this.ports.delete(self);
+    this.delegates.delete(self);
     this.host.destroy(self);
   }
 }
@@ -100,5 +109,48 @@ export function installPorts(host: PortHost): PortRunLoops {
   host.method(RUN_LOOP_CLASS, false, "removePort:forMode:", (self, args) =>
     ports.remove(self, args(Argument.First), args(Argument.Second)),
   );
+  host.method(PORT_CLASS, false, "scheduleInRunLoop:forMode:", (self, args) =>
+    ports.add(args(Argument.First), self, args(Argument.Second)),
+  );
+  host.method(PORT_CLASS, false, "removeFromRunLoop:forMode:", (self, args) =>
+    ports.remove(args(Argument.First), self, args(Argument.Second)),
+  );
+  host.method(PORT_CLASS, false, "delegate", (self) => ports.delegate(self));
+  host.method(PORT_CLASS, false, "setDelegate:", (self, args) =>
+    ports.setDelegate(self, args(Argument.First)),
+  );
+  installPortMessages(host);
+  installMachPorts(host, ports);
   return ports;
+}
+/** No other process or port can receive a message here, which NSPort reports as not sent. */
+function installPortMessages(host: PortHost): void {
+  host.method(PORT_CLASS, false, "reservedSpaceLength", () => 0);
+  for (const selector of [
+    "sendBeforeDate:components:from:reserved:",
+    "sendBeforeDate:msgid:components:from:reserved:",
+  ])
+    host.method(PORT_CLASS, false, selector, () => 0);
+}
+/** NSMachPort around a port name the app already has. */
+function installMachPorts(host: PortHost, ports: PortRunLoops): void {
+  const names = new Map<number, number>();
+  const initialize = (self: number, name: number): number => {
+    names.set(self, name);
+    return ports.initialize(self);
+  };
+  for (const suffix of ["", "options:"]) {
+    host.method(MACH_PORT_CLASS, true, `portWithMachPort:${suffix}`, (cls, args) =>
+      host.autorelease(initialize(host.alloc(cls), args(Argument.First))),
+    );
+    host.method(MACH_PORT_CLASS, false, `initWithMachPort:${suffix}`, (self, args) =>
+      initialize(self, args(Argument.First)),
+    );
+  }
+  // A port that only keeps a run loop going has no Mach right, so its name is MACH_PORT_NULL.
+  host.method(MACH_PORT_CLASS, false, "machPort", (self) => names.get(self) ?? 0);
+  host.method(MACH_PORT_CLASS, false, "dealloc", (self) => {
+    names.delete(self);
+    ports.destroy(self);
+  });
 }

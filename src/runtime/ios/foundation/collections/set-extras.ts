@@ -1,3 +1,4 @@
+import { after } from "../../libc/files/eventually";
 import { ExceptionName, GuestRaise } from "../exceptions";
 import { Argument } from "../../objc/host";
 import { BYTES_PER_WORD } from "../host/constants";
@@ -88,5 +89,5 @@ export function installSetExtras(ctx: FoundationContext): void {
     ctx.autorelease(ctx.array(await sortWithDescriptors(ctx, items(self), items(args(0))))),
   );
   for (const selector of ["descriptionWithLocale:", "descriptionWithLocale:indent:"])
-    method(SET, false, selector, (self) => ctx.string(ctx.h.description(self)));
+    method(SET, false, selector, (self) => after(ctx.h.objectDescription(self), ctx.string));
 }

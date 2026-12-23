@@ -12,7 +12,18 @@ export interface HostWait {
 export class GuestWords {
   constructor(readonly words: readonly number[]) {}
 }
-export type HostResult = number | bigint | void | GuestJump | HostWait | GuestLandingPad;
+/** Ends the calling guest thread, whatever its stack still holds. */
+export interface ThreadExit {
+  readonly threadExit: number;
+}
+export type HostResult =
+  | number
+  | bigint
+  | void
+  | GuestJump
+  | HostWait
+  | GuestLandingPad
+  | ThreadExit;
 export type HostMethod = (
   self: number,
   arguments_: GuestArguments,

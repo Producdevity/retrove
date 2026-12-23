@@ -30,6 +30,8 @@ interface Walk {
   readonly pending: DirectoryEntry[][];
   /** The directory most recently returned, until its contents are queued. */
   descend: string | undefined;
+  /** The path most recently returned. */
+  last: string | undefined;
 }
 
 function visible(entries: readonly DirectoryEntry[], options: number): DirectoryEntry[] {
@@ -59,6 +61,7 @@ export function installDirectoryEnumerator(host: DirectoryEnumeratorHost): void 
       options,
       pending: [relative(visible(entries, options), "")],
       descend: undefined,
+      last: undefined,
     });
     return host.autorelease(self);
   };
@@ -93,6 +96,7 @@ export function installDirectoryEnumerator(host: DirectoryEnumeratorHost): void 
       }
       if (entry.directory && !(walk.options & Enumeration.SkipsSubdirectoryDescendants))
         walk.descend = entry.name;
+      walk.last = entry.name;
       if (!walk.urls) return host.autorelease(host.string(entry.name));
       return host.send(host.classNamed(FILE_URL_CLASS), "fileURLWithPath:isDirectory:", [
         host.string(joined(walk.root, entry.name)),
@@ -101,15 +105,38 @@ export function installDirectoryEnumerator(host: DirectoryEnumeratorHost): void 
     }
     return 0;
   });
-  host.method(DIRECTORY_ENUMERATOR_CLASS, false, "skipDescendents", (self) => {
-    const walk = walks.get(self);
-    if (walk) walk.descend = undefined;
-  });
+  installEntryDetails(host, walks);
   host.method(DIRECTORY_ENUMERATOR_CLASS, false, "dealloc", (self) => {
     walks.delete(self);
     host.destroy(self);
   });
   installEnumeratorFastEnumeration(host);
+}
+
+/** What the enumerator says about the entry it returned last, and about its root. */
+function installEntryDetails(
+  host: DirectoryEnumeratorHost,
+  walks: ReadonlyMap<number, Walk>,
+): void {
+  const method = (selector: string, body: (walk: Walk) => HostResult | Promise<HostResult>) =>
+    host.method(DIRECTORY_ENUMERATOR_CLASS, false, selector, (self) => {
+      const walk = walks.get(self);
+      return walk ? body(walk) : 0;
+    });
+  const attributes = async (path: string): Promise<HostResult> => {
+    const manager = await host.send(host.classNamed(MANAGER_CLASS), "defaultManager");
+    const args = [host.string(path), 0];
+    return host.send(Number(manager), "attributesOfItemAtPath:error:", args);
+  };
+  for (const selector of ["skipDescendents", "skipDescendants"])
+    method(selector, (walk) => {
+      walk.descend = undefined;
+    });
+  method("level", ({ last }) => last?.split("/").length ?? 0);
+  method("directoryAttributes", ({ root }) => attributes(root));
+  method("fileAttributes", ({ root, last }) =>
+    last === undefined ? 0 : attributes(joined(root, last)),
+  );
 }
 
 /** NSEnumerator's fast enumeration hands out one nextObject result per call. */

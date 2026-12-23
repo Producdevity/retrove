@@ -28,7 +28,7 @@ export function installCoreFoundation(
     makeUTF16: strings.makeUTF16,
     utf8: strings.utf8,
     foundation: {
-      description: objects.description,
+      described: objects.described,
       number: objects.number,
       unbox: objects.unbox,
       plist: objects.plist,

@@ -16,6 +16,9 @@ export interface UnarchiverHost extends FoundationHost {
   responds(pointer: number, selector: string): boolean;
   error(code: number, domain: string): number;
   cString(address: number): string;
+  /** A C string the caller frees again. */
+  cStringOf(text: string): number;
+  freeCString(pointer: number): void;
   writeBytes(address: number, bytes: Uint8Array): void;
   initializeBuiltin(
     pointer: number,

@@ -1,4 +1,5 @@
 import { installIndexSetOperations } from "./index-set-operations";
+import { WORD_BYTES } from "../abi/scalars";
 import { Argument, type FoundationHost, type HostMethod } from "../objc/host";
 
 export const IndexClass = {
@@ -12,6 +13,9 @@ const Position = { Section: 0, Row: 1 } as const;
 const HASH_MULTIPLIER = 31;
 const ComparisonResult = { Ascending: -1, Same: 0, Descending: 1 } as const;
 
+export interface IndexPathHost extends FoundationHost {
+  read(address: number): number;
+}
 export interface IndexPaths {
   /** A new NSIndexPath with a retain count of one. */
   create(indexes: readonly number[]): number;
@@ -30,7 +34,7 @@ function hashIndexes(indexes: readonly number[]): number {
   return indexes.reduce((hash, value) => (Math.imul(hash, HASH_MULTIPLIER) + value) >>> 0, 0);
 }
 
-function installPaths(host: FoundationHost): IndexPaths {
+function installPaths(host: IndexPathHost): IndexPaths {
   const klass = host.hostClass(IndexClass.Path, "NSObject"),
     paths = new Map<number, readonly number[]>();
   const create = (indexes: readonly number[]): number => {
@@ -57,6 +61,23 @@ function installPaths(host: FoundationHost): IndexPaths {
   method(false, "initWithIndex:", (self, args) => {
     paths.set(self, [args(Argument.First)]);
     return self;
+  });
+  const listed = (address: number, count: number): number[] =>
+    Array.from({ length: count }, (_, index) => host.read(address + index * WORD_BYTES));
+  method(true, "indexPathWithIndexes:length:", (_klass, args) =>
+    host.autorelease(create(listed(args(Argument.First), args(Argument.Second)))),
+  );
+  method(false, "initWithIndexes:length:", (self, args) => {
+    paths.set(self, listed(args(Argument.First), args(Argument.Second)));
+    return self;
+  });
+  const copy = (address: number, indexes: readonly number[]): void => {
+    for (const [at, value] of indexes.entries()) host.write(address + at * WORD_BYTES, value);
+  };
+  method(false, "getIndexes:", (self, args) => copy(args(Argument.First), get(self)));
+  method(false, "getIndexes:range:", (self, args) => {
+    const start = args(Argument.Second);
+    copy(args(Argument.First), get(self).slice(start, start + args(Argument.Third)));
   });
   method(false, "row", (self) => get(self)[Position.Row] ?? NOT_FOUND);
   method(false, "item", (self) => get(self)[Position.Row] ?? NOT_FOUND);
@@ -178,7 +199,7 @@ function installSets(host: FoundationHost): void {
 }
 
 /** NSIndexPath and NSIndexSet backed by host state. */
-export function installIndexPaths(host: FoundationHost): IndexPaths {
+export function installIndexPaths(host: IndexPathHost): IndexPaths {
   installSets(host);
   return installPaths(host);
 }

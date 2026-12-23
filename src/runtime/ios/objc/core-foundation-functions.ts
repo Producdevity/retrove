@@ -1,3 +1,4 @@
+import { after } from "../libc/files/eventually";
 import { replacePercentEscapes } from "../foundation/string-encodings";
 import type { ObjcCore } from "./core";
 import type { FoundationFrameworks } from "./foundation-frameworks";
@@ -17,10 +18,18 @@ export function coreFoundationFunctions(
   return {
     ...notificationFunctions(core),
     _CFStringCreateWithFormat: (a: GuestArguments) =>
-      makeString(foundation.formatted(a(Argument.Third), (index) => a(Argument.Fourth + index))),
+      after(
+        foundation.formatted(a(Argument.Third), (index) => a(Argument.Fourth + index)),
+        (value) => makeString(value),
+      ),
     _CFStringAppendFormat: (a: GuestArguments) => {
-      const value = foundation.formatted(a(Argument.Third), (index) => a(Argument.Fourth + index));
-      makeString(text(a(Argument.First)) + value, a(Argument.First));
+      const target = a(Argument.First);
+      return after(
+        foundation.formatted(a(Argument.Third), (index) => a(Argument.Fourth + index)),
+        (value) => {
+          makeString(text(target) + value, target);
+        },
+      );
     },
     _CFStringCreateArrayBySeparatingStrings: (a: GuestArguments) =>
       input.array(

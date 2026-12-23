@@ -45,6 +45,7 @@ import type { MoviePlayers } from "./late-bindings";
 import { callWithReceiver } from "./object-ownership";
 import { pointerResult } from "./runtime-types";
 import type { RunLoopServices } from "./run-loop-services";
+import { installValueClasses } from "./value-classes";
 
 const DIAGNOSTIC_LEVELS: readonly string[] = ["debug", "info", "warn", "error"];
 function isDiagnosticLevel(level: string): level is DiagnosticLevel {
@@ -138,6 +139,7 @@ function installFoundationServices(
     throwException,
     emptyArray: () => ownership.autorelease(input.array([])),
     cString: memory.cString,
+    read: memory.read,
     className: (pointer) =>
       (registry.classes.get(pointer) ?? registry.record(memory.read(pointer))).name,
   });
@@ -240,5 +242,7 @@ export function installAppServices(
   installGLKit(core, service);
   installSpriteKit(core, service);
   installGameController(core, service);
+  frameworks.foundation.installConveniences();
+  installValueClasses(core, frameworks, service);
   return { exceptions, movies: core.late.movies(), audioSession, host: service };
 }

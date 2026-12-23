@@ -1,6 +1,7 @@
 export interface UndoAction {
   /** Not retained: the undo manager only keeps the target as long as it lives. */
   target: number;
+  /** The message to send with the object, or 0 when the object is an NSInvocation. */
   selector: number;
   /** Retained for the life of the action. */
   object: number;
@@ -22,6 +23,9 @@ export interface UndoState {
   undoing: boolean;
   redoing: boolean;
   modes: number;
+  /** The proxy prepareWithInvocationTarget: hands out, and what its next message is aimed at. */
+  proxy: number;
+  prepared: number;
 }
 export const newState = (): UndoState => ({
   open: [],
@@ -33,6 +37,8 @@ export const newState = (): UndoState => ({
   undoing: false,
   redoing: false,
   modes: 0,
+  proxy: 0,
+  prepared: 0,
 });
 /** Objects held by the groups, for releasing when they are dropped. */
 export const heldObjects = (groups: readonly UndoGroup[]): number[] =>

@@ -1,3 +1,4 @@
+import { after } from "../../libc/files/eventually";
 import { installStringLongLong } from "../text/integer-value";
 import { DECIMAL_RADIX } from "./constants";
 import { installStringExtras } from "./install-string-extras";
@@ -12,10 +13,16 @@ const TRAILING_SLASHES = /\/+$/;
 export function installStrings(ctx: FoundationContext): void {
   const { method, h, string, text, autorelease } = ctx;
   method(STRING, true, "stringWithFormat:", (_, args) =>
-    string(h.formatted(args(0), (index) => args(index + 1))),
+    after(
+      h.formatted(args(0), (index) => args(index + 1)),
+      string,
+    ),
   );
   method(STRING, false, "stringByAppendingFormat:", (self, args) =>
-    string(text(self) + h.formatted(args(0), (index) => args(index + 1))),
+    after(
+      h.formatted(args(0), (index) => args(index + 1)),
+      (value) => string(text(self) + value),
+    ),
   );
   method(STRING, false, "lastPathComponent", (self) =>
     string(text(self).split("/").filter(Boolean).at(-1) ?? "/"),

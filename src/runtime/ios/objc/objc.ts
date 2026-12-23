@@ -222,6 +222,7 @@ export function objcImports(
     invocation,
     cg,
     exceptions: runtime.throwing,
+    services: runtime.services.host,
     applicationMain: applicationMain({ core, application, frameworks, displays, runLoop }),
   });
   const demanded = new DemandedFrameworks(

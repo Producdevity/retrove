@@ -6,6 +6,7 @@ import { fileURLPath } from "../foundation/file-url-readers";
 import { installGeometryCoding } from "../foundation/archives/geometry-coding";
 import { installUnarchiver } from "../foundation/archives/unarchiver";
 import { DataField } from "../foundation/data";
+import { readStream } from "../foundation/files/stream-content";
 import { installXMLParser } from "../foundation/xml/bindings";
 import { NibLoader } from "../uikit/nib/instantiate";
 import { macValues, standIn } from "../uikit/nib/mac-values";
@@ -53,12 +54,14 @@ function installXML(core: ObjcCore, frameworks: FoundationFrameworks): void {
     data: (bytes) => ownership.autorelease(data.archivedData(bytes)),
     contents: async (url) =>
       frameworks.files.contents(await fileURLPath({ send: core.messenger.send }, url)),
+    streamContents: (stream) =>
+      readStream({ cpu: core.guest.cpu, heap: core.guest.heap, send: core.messenger.send }, stream),
     dictionary: (attributes) => frameworks.foundation.property(attributes),
     error: (code, domain) => frameworks.files.error(code, domain),
     diagnostic: (message, code) => options.diagnostic("warn", "xml", message, { code }),
   });
 }
-function installNibs(core: ObjcCore, frameworks: FoundationFrameworks): NibLoader {
+function installNibs(core: ObjcCore, frameworks: FoundationFrameworks) {
   const { memory, registry, ownership, strings, data, late, ipa } = core;
   const { foundation: objects, input, files } = frameworks;
   const send = pointerSend(core);
@@ -97,6 +100,8 @@ function installNibs(core: ObjcCore, frameworks: FoundationFrameworks): NibLoade
     responds: (pointer, name) => !!pointer && responds(core, pointer, name),
     error: (code, domain) => files.error(code, domain),
     cString: memory.cString,
+    cStringOf: (value) => core.guest.heap.string(value),
+    freeCString: (pointer) => core.guest.heap.free(pointer),
     writeBytes: memory.writeBytes,
     scalar: (value) =>
       value instanceof Uint8Array
@@ -107,7 +112,7 @@ function installNibs(core: ObjcCore, frameworks: FoundationFrameworks): NibLoade
       (await initializeMacValue(pointer, name, fields, graph)) ??
       initializeFoundationArchive(pointer, name, fields, graph),
   });
-  return (late.bindings.nibs = new NibLoader({
+  const nibs = (late.bindings.nibs = new NibLoader({
     ...standardHost(core),
     selector: registry.selector,
     items: input.items,
@@ -130,12 +135,13 @@ function installNibs(core: ObjcCore, frameworks: FoundationFrameworks): NibLoade
         value,
       ),
   }));
+  return { nibs, fill: unarchiver.fill };
 }
-function installArchiving(core: ObjcCore, frameworks: FoundationFrameworks): void {
+function installArchiving(core: ObjcCore, frameworks: FoundationFrameworks) {
   const { memory, registry, ownership, strings, data } = core;
   const { foundation: objects, input, files } = frameworks;
   const send = pointerSend(core);
-  installArchiver({
+  const encode = installArchiver({
     ...standardHost(core),
     send,
     responds: (pointer, name) => !!pointer && responds(core, pointer, name),
@@ -177,11 +183,46 @@ function installArchiving(core: ObjcCore, frameworks: FoundationFrameworks): voi
     structure: (cls, selector, implementation) =>
       registry.method(cls, false, selector, implementation),
   });
+  return encode;
+}
+/** The classes keyed archives lay out by themselves; an app's subclass calls their methods. */
+const CONTAINERS = [
+  "NSArray",
+  "NSMutableArray",
+  "NSSet",
+  "NSMutableSet",
+  "NSDictionary",
+  "NSMutableDictionary",
+  "NSString",
+  "NSMutableString",
+  "NSData",
+  "NSMutableData",
+  "NSDate",
+  "NSNumber",
+  "NSNull",
+] as const;
+type ContainerCoder = (coder: number, object: number, name: string) => Promise<unknown>;
+function installContainerCoding(
+  core: ObjcCore,
+  encode: ContainerCoder,
+  fill: ContainerCoder,
+): void {
+  const { method } = core.registry;
+  for (const name of CONTAINERS) {
+    method(name, false, "encodeWithCoder:", async (self, args) => {
+      await encode(args(0), self, name);
+    });
+    method(name, false, "initWithCoder:", async (self, args) => {
+      await fill(args(0), self, name);
+      return self;
+    });
+    method(name, true, "supportsSecureCoding", () => 1);
+  }
 }
 /** XML parsing, keyed archives and nibs, in the order their classes register. */
 export function installArchives(core: ObjcCore, frameworks: FoundationFrameworks): NibLoader {
   installXML(core, frameworks);
-  const nibs = installNibs(core, frameworks);
-  installArchiving(core, frameworks);
+  const { nibs, fill } = installNibs(core, frameworks);
+  installContainerCoding(core, installArchiving(core, frameworks), fill);
   return nibs;
 }

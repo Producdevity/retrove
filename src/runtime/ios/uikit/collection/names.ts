@@ -8,6 +8,8 @@ export const CollectionClass = {
   Attributes: "UICollectionViewLayoutAttributes",
   Invalidation: "UICollectionViewLayoutInvalidationContext",
   FlowInvalidation: "UICollectionViewFlowLayoutInvalidationContext",
+  Transition: "UICollectionViewTransitionLayout",
+  UpdateItem: "UICollectionViewUpdateItem",
 } as const;
 export const ElementKind = {
   Header: "UICollectionElementKindSectionHeader",

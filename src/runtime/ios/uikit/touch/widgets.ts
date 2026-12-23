@@ -81,6 +81,10 @@ export function installControlWidgets(
       images.drawImage(...args);
     },
     touchPoint: helpers.touchPoint,
+    customize: async (bar, items) => {
+      if (services.appearance.get().inWindow(bar))
+        for (const item of items) await services.appearances.get().apply(item, bar);
+    },
   });
   services.toolbars.set(toolbars);
   services.controllerTree.set(

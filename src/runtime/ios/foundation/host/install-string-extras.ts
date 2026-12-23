@@ -1,3 +1,4 @@
+import { after } from "../../libc/files/eventually";
 import { Argument } from "../../objc/host";
 import { BYTES_PER_WORD } from "./constants";
 import { StringEncoding } from "../text/encoding";
@@ -41,19 +42,22 @@ function folded(value: string, options: number): string {
 export function installStringExtras(ctx: FoundationContext): void {
   const { method, h, text, string } = ctx;
   method(STRING, true, "localizedStringWithFormat:", (_, args) =>
-    string(h.formatted(args(0), (index) => args(index + 1))),
+    after(
+      h.formatted(args(0), (index) => args(index + 1)),
+      string,
+    ),
   );
   method(STRING, false, "initWithFormat:locale:", (self, args) =>
-    ctx.send(self, "initWithString:", [
-      string(h.formatted(args(0), (index) => args(index + LOCALE_SKIP))),
-    ]),
+    after(
+      h.formatted(args(0), (index) => args(index + LOCALE_SKIP)),
+      (value) => ctx.send(self, "initWithString:", [string(value)]),
+    ),
   );
   method(STRING, false, "initWithFormat:locale:arguments:", (self, args) =>
-    ctx.send(self, "initWithString:", [
-      string(
-        h.formatted(args(0), (index) => ctx.read(args(Argument.Third) + index * BYTES_PER_WORD)),
-      ),
-    ]),
+    after(
+      h.formatted(args(0), (index) => ctx.read(args(Argument.Third) + index * BYTES_PER_WORD)),
+      (value) => ctx.send(self, "initWithString:", [string(value)]),
+    ),
   );
   method(STRING, false, "stringByExpandingTildeInPath", (self) => {
     const value = text(self);

@@ -1,3 +1,5 @@
+import { WORD_BYTES } from "../abi/scalars";
+import { after, type Eventually } from "../libc/files/eventually";
 import type { RaiseException } from "../objc/guest-raise";
 import { Argument, type FoundationHost, type HostResult } from "../objc/host";
 
@@ -5,9 +7,10 @@ export { GuestRaise, type RaiseException } from "../objc/guest-raise";
 
 export interface ExceptionHost extends FoundationHost {
   /** Formats a printf-style NSString format with the guest variadic arguments. */
-  formatted(format: number, argument: (index: number) => number): string;
+  formatted(format: number, argument: (index: number) => number): Eventually<string>;
   /** objc_exception_throw: unwinds to a guest @catch or reports an uncaught exception. */
   throwException(exception: number): HostResult | Promise<HostResult>;
+  read(address: number): number;
   emptyArray(): number;
   cString(pointer: number): string;
   /** The name of an object's class, or of the class itself. */
@@ -106,14 +109,18 @@ export function installExceptions(host: ExceptionHost): {
       ),
     ),
   );
+  const raise = (name: number, format: number, word: (index: number) => number) =>
+    after(format ? host.formatted(format, word) : "", (reason) =>
+      host.throwException(create(name ? host.text(name) : ExceptionName.Generic, reason)),
+    );
   host.method(CLASS, true, "raise:format:", (_self, args) =>
-    host.throwException(
-      create(
-        args(Argument.First) ? host.text(args(Argument.First)) : ExceptionName.Generic,
-        args(Argument.Second)
-          ? host.formatted(args(Argument.Second), (index) => args(index + RAISE_VARIADIC_FIRST))
-          : "",
-      ),
+    raise(args(Argument.First), args(Argument.Second), (index) =>
+      args(index + RAISE_VARIADIC_FIRST),
+    ),
+  );
+  host.method(CLASS, true, "raise:format:arguments:", (_self, args) =>
+    raise(args(Argument.First), args(Argument.Second), (index) =>
+      host.read(args(Argument.Third) + index * WORD_BYTES),
     ),
   );
   for (const meta of [false, true])
@@ -165,8 +172,10 @@ function installAssertionHandler(
         ? host.formatted(args(at.format), (index) => args(at.format + 1 + index))
         : "Assertion failed";
       const file = args(at.file) ? host.text(args(at.file)) : "?";
-      return host.throwException(
-        create(ExceptionName.InternalInconsistency, `${description} (${file}:${args(at.line)})`),
+      return after(description, (text) =>
+        host.throwException(
+          create(ExceptionName.InternalInconsistency, `${text} (${file}:${args(at.line)})`),
+        ),
       );
     });
 }

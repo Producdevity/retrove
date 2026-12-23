@@ -6,6 +6,7 @@ import { classPointer, type UiContext } from "../touch/context";
 import { CollectionClass } from "./names";
 
 const LAYOUT = "collectionViewLayout";
+const SHARES = "useLayoutToLayoutNavigationTransitions";
 const CLEARS = "clearsSelectionOnViewWillAppear";
 
 /** UICollectionViewController: a view controller whose view is a collection view it serves. */
@@ -44,6 +45,10 @@ export function installCollectionControllers(ctx: UiContext): void {
   method(CLEARS, (self) => stored.get(self, CLEARS, 1));
   method("setClearsSelectionOnViewWillAppear:", (self, args) => {
     stored.set(self, CLEARS, args(Argument.First) ? 1 : 0);
+  });
+  method(SHARES, (self) => stored.get(self, SHARES));
+  method("setUseLayoutToLayoutNavigationTransitions:", (self, args) => {
+    stored.set(self, SHARES, args(Argument.First) ? 1 : 0);
   });
   method("viewWillAppear:", async (self) => {
     const view = ctx.state.controllerViews.get(self);

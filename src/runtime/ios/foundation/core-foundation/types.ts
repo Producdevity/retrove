@@ -1,3 +1,4 @@
+import type { Eventually } from "../../libc/files/eventually";
 import type { GlInvoke } from "../../../graphics/host-calls";
 import type { GuestMemory } from "../../../memory/guest-memory";
 import type { FoundationHost, GuestArguments, HostResult } from "../../objc/host";
@@ -8,7 +9,7 @@ export const Argument = { First: 0, Second: 1, Third: 2, Fourth: 3, Fifth: 4, Si
 export const CallbackSlot = { Retain: 0, Release: 1, Description: 2, Equal: 3 } as const;
 
 export interface FoundationBridge {
-  readonly description: (pointer: number) => string;
+  readonly described: (pointer: number) => Eventually<string>;
   readonly number: (value: number | boolean) => number;
   readonly unbox: (pointer: number) => unknown;
   /** The property list an object holds; throws when it holds anything else. */
@@ -20,7 +21,7 @@ export interface FoundationBridge {
   /** The key and value pointers of a Foundation dictionary. */
   readonly entries: (pointer: number) => Pair[];
   /** Expands a printf-style template with the words the `word` reader supplies. */
-  readonly formatted: (template: number, word: (index: number) => number) => string;
+  readonly formatted: (template: number, word: (index: number) => number) => Eventually<string>;
   /** The shared instance of a Foundation singleton class such as NSNull. */
   readonly singleton: (className: string) => number;
 }

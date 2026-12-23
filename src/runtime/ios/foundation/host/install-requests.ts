@@ -1,3 +1,4 @@
+import { invocationResult } from "../operations/invocation-result";
 import { readString } from "../../../memory/guest-memory";
 import { installRequestHeaders } from "../http-headers";
 import { installOperations } from "../operations/bindings";
@@ -42,6 +43,7 @@ export function installOperationService(ctx: FoundationContext) {
     write: ctx.write,
     send: ctx.send,
     raise: ctx.h.raise,
+    invocationResult: (invocation) => invocationResult(ctx, invocation),
     blocks: {
       copy: (block) => dispatch().copy(block),
       release: async (block) => {

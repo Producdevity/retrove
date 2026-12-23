@@ -40,4 +40,8 @@ export interface XMLRecord extends XMLSettings {
   error: number;
   phase: "ready" | "parsing" | "finished";
   aborted: boolean;
+  /** What the delegate has been told so far, from which the position is worked out on demand. */
+  readonly events: XMLEvent["kind"][];
+  /** Where parsing failed, once it has. */
+  failure?: { readonly line: number; readonly column: number };
 }

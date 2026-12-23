@@ -1,13 +1,14 @@
 import { Argument } from "../../objc/host";
-import { ExceptionName, GuestRaise } from "../exceptions";
 import type { FoundationContext } from "../host/types";
 import { Lifetimes } from "../containers/lifetimes";
 import { RunLoopMode } from "../ports";
+import { inconsistent, installInvocationProxy } from "./invocations";
 import {
   heldObjects,
   newGroup,
   newState,
   removeTarget,
+  type UndoAction,
   type UndoGroup,
   type UndoState,
 } from "./model";
@@ -25,8 +26,6 @@ const Notice = {
   WillRedo: "NSUndoManagerWillRedoChangeNotification",
   DidRedo: "NSUndoManagerDidRedoChangeNotification",
 } as const;
-const inconsistent = (reason: string) =>
-  new GuestRaise(ExceptionName.InternalInconsistency, reason);
 
 class UndoManagers {
   private readonly states = new Map<number, UndoState>();
@@ -117,11 +116,7 @@ class UndoManagers {
     state[flag] = true;
     try {
       await this.begin(self);
-      for (const action of [...group.actions].reverse())
-        await this.ctx.send(action.target, "performSelector:withObject:", [
-          action.selector,
-          action.object,
-        ]);
+      for (const action of [...group.actions].reverse()) await this.perform(action);
       const recorded = state.open[state.open.length - 1];
       if (recorded) recorded.name = group.name;
       await this.end(self);
@@ -130,6 +125,10 @@ class UndoManagers {
     }
     this.release(heldObjects([group]));
     await this.post(self, did);
+  }
+  private async perform({ target, selector, object }: UndoAction): Promise<void> {
+    if (selector) await this.ctx.send(target, "performSelector:withObject:", [selector, object]);
+    else await this.ctx.send(object, "invokeWithTarget:", [target]);
   }
   private async undoNested(self: number): Promise<void> {
     const state = this.state(self);
@@ -267,12 +266,18 @@ class UndoManagers {
     this.installPerforming();
     this.installSettings();
     this.installNames();
+    installInvocationProxy(
+      this.ctx,
+      (self) => this.state(self),
+      (self, target, invocation) => this.register(self, target, 0, invocation),
+    );
     this.ctx.method(UNDO, false, "dealloc", async (self) => {
       const state = this.states.get(self);
       this.states.delete(self);
       if (state) {
         this.release(heldObjects([...state.undoStack, ...state.redoStack, ...state.open]));
         if (state.modes) await this.ctx.release(state.modes);
+        if (state.proxy) await this.ctx.release(state.proxy);
       }
       this.ctx.destroy(self);
     });

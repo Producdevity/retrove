@@ -89,7 +89,7 @@ function stringOperations(host: CoreFoundationHost): HeapOperations {
     retain: async (value) => host.retain(value),
     release: (value) => host.release(value),
     compare: async (left, right) => comparisonOrder(await host.send(left, "compare:", [right])),
-    describe: async (value) => host.foundation.description(value),
+    describe: async (value) => host.foundation.described(value),
   };
 }
 

@@ -23,6 +23,7 @@ export interface InvocationHost extends Pick<
     selector: number,
     words: number[],
     signature: MethodEncoding,
+    replacement?: number,
   ): Promise<Uint8Array>;
 }
 interface Invocation {
@@ -174,7 +175,8 @@ export class Invocations {
       bytes.set(new Uint8Array(view.buffer).subarray(0, bytes.length));
     }
   }
-  async invoke(self: number): Promise<void> {
+  /** Sends the message, or calls `implementation` in place of the target's own method. */
+  async invoke(self: number, implementation?: number): Promise<void> {
     const state = this.get(self),
       target = loadWord(this.argument(self, 0)),
       selector = loadWord(this.argument(self, 1));
@@ -185,6 +187,7 @@ export class Invocations {
           selector,
           state.args.slice(IMPLICIT_ARGUMENTS).flatMap(wordsOf),
           state.type,
+          implementation,
         )
       : new Uint8Array(state.type.result.size);
   }

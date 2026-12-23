@@ -1,3 +1,5 @@
+import type { Timer, TimerOptions } from "./timer-state";
+import { installTimerTolerance } from "./timer-tolerance";
 import { readString } from "../../memory/guest-memory";
 import { doubleBits, doubleFromBigInt, doubleFromBits, doubleWords } from "../abi/scalars";
 import type { GuestArguments, HostResult } from "../objc/host";
@@ -21,33 +23,6 @@ const FireDate = {
 const Invocation = { Target: 2, Repeats: 3 } as const;
 const TIMER_CLASS = "NSTimer";
 const RUN_LOOP_CLASS = "NSRunLoop";
-
-interface Timer {
-  target: number;
-  readonly name: string;
-  userInfo: number;
-  readonly repeats: boolean;
-  readonly interval: number;
-  at: number;
-  valid: boolean;
-  /** The run loop that fires the timer once it is scheduled. */
-  loop: number;
-  /** The modes the timer is scheduled in, with the common modes listed one by one as well. */
-  readonly modes: Set<string>;
-  /** Whether its method runs now; a run of the loop made there passes the timer over. */
-  firing: boolean;
-}
-
-interface TimerOptions {
-  readonly seconds: number;
-  readonly target: number;
-  readonly name: string;
-  readonly userInfo: number;
-  readonly repeats: boolean;
-  readonly schedule: boolean;
-  /** The first fire time; one interval from now when absent. */
-  readonly at?: number;
-}
 
 export class RunLoopTimers {
   private readonly timers = new Map<number, Timer>();
@@ -229,6 +204,7 @@ export class RunLoopTimers {
       this.create(a, false),
     );
     this.installVariants();
+    installTimerTolerance(method, (self) => this.timers.get(self));
     method(TIMER_CLASS, false, "invalidate", (self) => this.invalidate(self));
     method(TIMER_CLASS, false, "fire", (self) => this.fire(self));
     method(TIMER_CLASS, false, "isValid", (self) => Number(this.timers.get(self)?.valid ?? false));

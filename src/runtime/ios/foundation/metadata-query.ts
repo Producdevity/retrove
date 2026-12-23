@@ -1,6 +1,8 @@
 import { Argument } from "../objc/host";
 import { ExceptionName } from "./exceptions";
 import type { FoundationContext } from "./host/types";
+import { NOT_FOUND } from "./host/constants";
+import { installInstanceValues } from "../objc/instance-values";
 import { PostingStyle } from "./notification-queue";
 
 const QUERY = "NSMetadataQuery";
@@ -89,7 +91,7 @@ export function installMetadataQuery(ctx: FoundationContext): void {
         `*** -[NSMetadataQuery ${selector}]: index ${args(selector === "resultAtIndex:" ? Argument.First : Argument.Second)} beyond bounds for empty results`,
       ),
     );
-  method(QUERY, false, "dealloc", async (self) => {
+  installQuerySettings(ctx, async (self) => {
     const state = queries.get(self);
     queries.delete(self);
     for (const value of state?.values.values() ?? []) await ctx.release(value);
@@ -98,6 +100,26 @@ export function installMetadataQuery(ctx: FoundationContext): void {
   method(ITEM, false, "valueForAttribute:", () => 0);
   method(ITEM, false, "attributes", () => ctx.autorelease(ctx.array([])));
   installFileVersions(ctx);
+}
+
+/** Settings a query keeps for the app; with no results there is nothing to group or batch. */
+function installQuerySettings(
+  ctx: FoundationContext,
+  finish: (self: number) => Promise<void>,
+): void {
+  const { method } = ctx;
+  const properties = {
+    objects: ["searchItems", "valueListAttributes", "groupingAttributes", "operationQueue"],
+    words: { delegate: 0 },
+    doubles: { notificationBatchingInterval: 1 },
+  };
+  installInstanceValues(ctx, QUERY, properties, finish);
+  for (const selector of ["enumerateResultsUsingBlock:", "enumerateResultsWithOptions:usingBlock:"])
+    method(QUERY, false, selector, () => undefined);
+  method(QUERY, false, "indexOfResult:", () => NOT_FOUND);
+  method(QUERY, false, "groupedResults", () => ctx.autorelease(ctx.array([])));
+  method(QUERY, false, "valueLists", () => ctx.h.property({}));
+  method(ITEM, false, "valuesForAttributes:", () => ctx.h.property({}));
 }
 
 function installFileVersions(ctx: FoundationContext): void {

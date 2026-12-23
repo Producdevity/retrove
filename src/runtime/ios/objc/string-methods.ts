@@ -1,3 +1,4 @@
+import { after } from "../libc/files/eventually";
 import { stringHash } from "../foundation/content-hash";
 import type { FoundationObjects } from "./late-bindings";
 import { WORD_BYTES } from "../abi/scalars";
@@ -103,16 +104,16 @@ function installFormattedStrings({
   const { method } = registry;
   const { text, makeString } = strings;
   method(STRING, false, "initWithFormat:", (self, args) =>
-    makeString(
+    after(
       foundation().formatted(args(0), (index) => args(index + 1)),
-      self,
+      (value) => makeString(value, self),
     ),
   );
   method(STRING, false, "initWithFormat:arguments:", (self, args) => {
     const list = args(1);
-    return makeString(
+    return after(
       foundation().formatted(args(0), (index) => memory.read(list + index * WORD_BYTES)),
-      self,
+      (value) => makeString(value, self),
     );
   });
   method(STRING, false, "initWithString:", (self, args) => makeString(text(args(0)), self));
@@ -129,9 +130,14 @@ function installFormattedStrings({
   method(MUTABLE_STRING, false, "appendString:", (self, args) => {
     makeString(text(self) + text(args(0)), self);
   });
-  method(MUTABLE_STRING, false, "appendFormat:", (self, args) => {
-    makeString(text(self) + foundation().formatted(args(0), (index) => args(index + 1)), self);
-  });
+  method(MUTABLE_STRING, false, "appendFormat:", (self, args) =>
+    after(
+      foundation().formatted(args(0), (index) => args(index + 1)),
+      (value) => {
+        makeString(text(self) + value, self);
+      },
+    ),
+  );
   method(MUTABLE_STRING, false, "copy", (self) => makeString(text(self)));
 }
 function installStringQueries({ memory, registry, ownership, strings }: StringMethodHost): void {

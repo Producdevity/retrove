@@ -1,9 +1,9 @@
 import { Argument } from "../../objc/host";
 import type { FoundationContext } from "../host/types";
+import { installCredentialStorage } from "./credential-storage";
 
 const CREDENTIAL = "NSURLCredential";
 const SPACE = "NSURLProtectionSpace";
-const STORAGE = "NSURLCredentialStorage";
 const CHALLENGE = "NSURLAuthenticationChallenge";
 const SPACE_ARGUMENTS = 5;
 const CHALLENGE_ARGUMENTS = 6;
@@ -28,8 +28,11 @@ interface Credential {
   readonly user: string;
   readonly password: string;
   readonly persistence: number;
+  /** A client identity and its certificates, which TLS inside the browser never asks for. */
+  readonly identity?: number;
+  readonly certificates?: number;
 }
-interface ProtectionSpace {
+export interface ProtectionSpace {
   readonly host: string;
   readonly port: number;
   readonly type: string;
@@ -47,7 +50,7 @@ interface Challenge {
 }
 
 /** Host state for one class of immutable value objects. */
-class ValueObjects<T> {
+export class ValueObjects<T> {
   readonly #values = new Map<number, T>();
   constructor(
     ctx: FoundationContext,
@@ -82,7 +85,10 @@ export function installCredentials(ctx: FoundationContext): void {
 }
 function installCredentialObjects(ctx: FoundationContext): void {
   const { method, string } = ctx;
-  const credentials = new ValueObjects<Credential>(ctx, CREDENTIAL);
+  const credentials = new ValueObjects<Credential>(ctx, CREDENTIAL, async (value) => {
+    await ctx.release(value.identity ?? 0);
+    await ctx.release(value.certificates ?? 0);
+  });
   const optionalText = (pointer: number) => (pointer ? ctx.text(pointer) : "");
   method(CREDENTIAL, true, "credentialWithUser:password:persistence:", (cls, args) =>
     ctx.autorelease(
@@ -103,6 +109,24 @@ function installCredentialObjects(ctx: FoundationContext): void {
   method(CREDENTIAL, true, "credentialForTrust:", (cls) =>
     ctx.autorelease(credentials.set(ctx.alloc(cls), { user: "", password: "", persistence: 0 })),
   );
+  method(CREDENTIAL, false, "initWithTrust:", (self) =>
+    credentials.set(self, { user: "", password: "", persistence: 0 }),
+  );
+  const identity = (args: (index: number) => number): Credential => ({
+    user: "",
+    password: "",
+    identity: ctx.retain(args(Argument.First)),
+    certificates: ctx.retain(args(Argument.Second)),
+    persistence: args(Argument.Third),
+  });
+  method(CREDENTIAL, true, "credentialWithIdentity:certificates:persistence:", (cls, args) =>
+    ctx.autorelease(credentials.set(ctx.alloc(cls), identity(args))),
+  );
+  method(CREDENTIAL, false, "initWithIdentity:certificates:persistence:", (self, args) =>
+    credentials.set(self, identity(args)),
+  );
+  method(CREDENTIAL, false, "identity", (self) => credentials.get(self).identity ?? 0);
+  method(CREDENTIAL, false, "certificates", (self) => credentials.get(self).certificates ?? 0);
   method(CREDENTIAL, false, "user", (self) => string(credentials.get(self).user));
   method(CREDENTIAL, false, "password", (self) => string(credentials.get(self).password));
   method(CREDENTIAL, false, "hasPassword", (self) =>
@@ -154,39 +178,9 @@ function installProtectionSpaces(ctx: FoundationContext): ValueObjects<Protectio
     );
   });
   // No TLS connection is ever made, so there is no server trust to evaluate.
-  method(SPACE, false, "serverTrust", () => 0);
+  for (const selector of ["serverTrust", "distinguishedNames"])
+    method(SPACE, false, selector, () => 0);
   return spaces;
-}
-/** Credentials live for the session, keyed by the protection space's contents. */
-function installCredentialStorage(
-  ctx: FoundationContext,
-  spaces: ValueObjects<ProtectionSpace>,
-): void {
-  const { method } = ctx;
-  ctx.hostClass(STORAGE, "NSObject");
-  const defaults = new Map<string, number>();
-  const key = (space: number): string => JSON.stringify(spaces.get(space));
-  const replace = async (space: number, credential: number): Promise<void> => {
-    const previous = defaults.get(key(space));
-    if (credential) defaults.set(key(space), ctx.retain(credential));
-    else defaults.delete(key(space));
-    if (previous) await ctx.release(previous);
-  };
-  method(STORAGE, true, "sharedCredentialStorage", ctx.h.singleton(STORAGE));
-  method(STORAGE, false, "defaultCredentialForProtectionSpace:", (_, args) =>
-    args(Argument.First) ? (defaults.get(key(args(Argument.First))) ?? 0) : 0,
-  );
-  for (const selector of [
-    "setDefaultCredential:forProtectionSpace:",
-    "setCredential:forProtectionSpace:",
-  ])
-    method(STORAGE, false, selector, (_, args) =>
-      replace(args(Argument.Second), args(Argument.First)),
-    );
-  method(STORAGE, false, "removeCredential:forProtectionSpace:", async (_, args) => {
-    if (defaults.get(key(args(Argument.Second))) === args(Argument.First))
-      await replace(args(Argument.Second), 0);
-  });
 }
 function installChallenges(ctx: FoundationContext): void {
   const { method } = ctx;
@@ -205,6 +199,12 @@ function installChallenges(ctx: FoundationContext): void {
       return challenges.set(self, { space, proposed, failures, response, error, sender });
     },
   );
+  method(CHALLENGE, false, "initWithAuthenticationChallenge:sender:", (self, args) => {
+    const copy = { ...challenges.get(args(Argument.First)), sender: args(Argument.Second) };
+    for (const held of [copy.space, copy.proposed, copy.response, copy.error, copy.sender])
+      ctx.retain(held);
+    return challenges.set(self, copy);
+  });
   for (const [selector, field] of [
     ["protectionSpace", "space"],
     ["proposedCredential", "proposed"],

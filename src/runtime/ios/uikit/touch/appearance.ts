@@ -49,6 +49,14 @@ export class ViewAppearance {
   #subtree(view: number): number[] {
     return [view, ...this.ctx.kit.data(view).children.flatMap((child) => this.#subtree(child))];
   }
+  /** Gives the views that enter a window what UIAppearance holds for them, and their bar items. */
+  async #customize(views: readonly number[]): Promise<void> {
+    const { appearances, toolbars } = this.ctx.services;
+    for (const view of views) {
+      await appearances.get().apply(view);
+      for (const item of toolbars.get().elements(view)) await appearances.get().apply(item, view);
+    }
+  }
   /** UIView's willMove/didMove callbacks around a change of superview or window. */
   async #moving(
     view: number,
@@ -66,6 +74,7 @@ export class ViewAppearance {
     await optional(view, "willMoveToSuperview:", [superview]);
     for (const moving of subtree) await optional(moving, "willMoveToWindow:", [window]);
     await change();
+    if (window) await this.#customize(subtree);
     if (superview) await optional(superview, "didAddSubview:", [view]);
     await optional(view, "didMoveToSuperview", []);
     for (const moved of subtree) await optional(moved, "didMoveToWindow", []);
@@ -91,6 +100,7 @@ export class ViewAppearance {
     const subviews = state.window === window ? [] : this.#subtree(window).slice(1);
     for (const view of subviews) await send(view, "willMoveToWindow:", [window], true);
     await this.#change(window, true, () => kit.key(window));
+    if (subviews.length) await this.#customize([window, ...subviews]);
     for (const view of subviews) await send(view, "didMoveToWindow", [], true);
   }
   forget(controller: number): void {

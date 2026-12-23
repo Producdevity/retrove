@@ -1,3 +1,4 @@
+import { after } from "../libc/files/eventually";
 import { timeFunctions } from "../media/time/functions";
 import { DataField } from "../foundation/data";
 import { decimalFunctions } from "../foundation/decimal/functions";
@@ -50,9 +51,12 @@ export function foundationFunctions(
   return {
     ...timeFunctions(memory.writeBytes, log),
     _NSLog: (a: GuestArguments) =>
-      log(objects.formatted(a(Argument.First), (index) => a(index + 1))),
+      after(
+        objects.formatted(a(Argument.First), (index) => a(index + 1)),
+        log,
+      ),
     _CFShow: (a: GuestArguments) =>
-      log(a(Argument.First) ? objects.description(a(Argument.First)) : "(null)"),
+      after(a(Argument.First) ? objects.described(a(Argument.First)) : "(null)", log),
     _CFRetain: (a: GuestArguments) => ownership.retain(a(Argument.First)),
     _CFRelease: (a: GuestArguments) => ownership.release(a(Argument.First)),
     _CFEqual: (a: GuestArguments) => frameworks.equalObjects(a(Argument.First), a(Argument.Second)),
@@ -77,10 +81,10 @@ export function foundationFunctions(
     },
     _NSLogv: (a: GuestArguments) => {
       const list = a(Argument.Second);
-      const message = objects.formatted(a(Argument.First), (index) =>
-        memory.read(list + index * WORD_BYTES),
+      return after(
+        objects.formatted(a(Argument.First), (index) => memory.read(list + index * WORD_BYTES)),
+        log,
       );
-      options.diagnostic("debug", "guest-output", message.slice(0, LOG_LIMIT));
     },
     _NSHomeDirectory: () => string("/"),
     _NSHomeDirectoryForUser: (a: GuestArguments) =>

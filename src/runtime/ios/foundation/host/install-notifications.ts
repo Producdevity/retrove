@@ -103,13 +103,18 @@ function installNotificationObjects(
 ): (name: number, sender: number, userInfo: number) => number {
   const { method, hostClass, h, read, write, retain, release, autorelease } = ctx;
   hostClass(NOTIFICATION, "NSObject", NOTIFICATION_BYTES);
-  const notification = (name: number, sender: number, userInfo: number): number => {
-    const pointer = ctx.alloc(h.classPointer(NOTIFICATION));
+  const fill = (pointer: number, name: number, sender: number, userInfo: number): number => {
     write(pointer + NotificationField.Name, retain(name));
     write(pointer + NotificationField.Sender, retain(sender));
     write(pointer + NotificationField.UserInfo, retain(userInfo));
-    return autorelease(pointer);
+    return pointer;
   };
+  const notification = (name: number, sender: number, userInfo: number): number =>
+    autorelease(fill(ctx.alloc(h.classPointer(NOTIFICATION)), name, sender, userInfo));
+  method(NOTIFICATION, false, "initWithName:object:userInfo:", (self, args) =>
+    fill(self, args(0), args(1), args(Argument.Third)),
+  );
+  for (const selector of ["copy", "copyWithZone:"]) method(NOTIFICATION, false, selector, retain);
   method(NOTIFICATION, true, "notificationWithName:object:", (_, args) =>
     notification(args(0), args(1), 0),
   );

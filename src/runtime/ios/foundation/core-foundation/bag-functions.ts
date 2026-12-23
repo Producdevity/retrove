@@ -125,20 +125,14 @@ function installObjectMethods(
       if ((await find(other, entry.value))?.count !== entry.count) return 0;
     return 1;
   });
-  host.method(BAG, false, "description", (self) =>
-    host.autorelease(
-      host.makeString(
-        describeCollection(
-          BAG,
-          self,
-          expanded(state(self)).length,
-          state(self).entries.map(
-            (entry) => `${host.foundation.description(entry.value)} (${entry.count})`,
-          ),
-        ),
-      ),
-    ),
-  );
+  host.method(BAG, false, "description", async (self) => {
+    const { entries } = state(self);
+    const lines: string[] = [];
+    for (const { value, count } of entries)
+      lines.push(`${await host.foundation.described(value)} (${count})`);
+    const total = expanded(state(self)).length;
+    return host.autorelease(host.makeString(describeCollection(BAG, self, total, lines)));
+  });
 }
 
 function bagQueries(

@@ -6,6 +6,8 @@ import { createViewKit } from "./kit";
 import { createGeometry } from "./geometry";
 import { createHelpers } from "./helpers";
 import { ViewAppearance } from "./appearance";
+import type { PointLike } from "./view-data";
+import { Appearances } from "../view/appearance-proxy";
 import { installGestures } from "../gesture/bindings";
 import type { UIImages } from "../image/uikit-images";
 import { installImages } from "./images";
@@ -90,6 +92,8 @@ export interface TouchUIKit {
   readonly fonts: Fonts;
   readonly webViews: ReturnType<UiContext["services"]["webViews"]["get"]>;
   readonly drawableGeometry: TouchContext["geo"]["drawableGeometry"];
+  /** A point of a view in the coordinates of its window. */
+  readonly toWindow: (point: PointLike, view: number) => PointLike;
   readonly snapshot: () => unknown;
   readonly scene: (className: (pointer: number) => string) => ReturnType<typeof describeScene>;
   readonly connect: () => void;
@@ -132,6 +136,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
   method("UIView", false, "dealloc", ctx.deallocateView);
   services.gestures.set(installGestures(ctx));
   services.appearance.set(new ViewAppearance(ctx));
+  services.appearances.set(new Appearances(ctx));
   const uiHost = createUiHost(ctx);
   installPrimaryWidgets(ctx, uiHost);
   const controlHost = createControlHost(ctx, uiHost);
@@ -155,6 +160,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
   installApplicationExtras(ctx);
   installControllerExtras(ctx);
   installBarExtras(ctx);
+  services.appearances.get().install();
   installCollections(ctx, collections);
   const { connect, disconnect } = createPointerEvents(ctx);
   const { pump, cancelTouches } = createDispatcher(ctx, installHitTesting(ctx), layout);
@@ -166,6 +172,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
     fonts: services.textViews.get().text.fonts,
     webViews: services.webViews.get(),
     drawableGeometry: ctx.geo.drawableGeometry,
+    toWindow: (point, view) => ctx.geo.convertPoint(point, view, 0),
     snapshot: () => ({
       ...state.inputMetrics.snapshot(),
       queued: state.queue.length,

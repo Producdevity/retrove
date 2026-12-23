@@ -1,3 +1,4 @@
+import { after } from "../../libc/files/eventually";
 import { Argument } from "../../objc/host";
 import { BYTES_PER_WORD } from "../host/constants";
 import type { FoundationContext } from "../host/types";
@@ -75,7 +76,9 @@ function installQueries(ctx: FoundationContext, addAll: Members): void {
       if (await ctx.send(args(Argument.First), "evaluateWithObject:", [object])) kept.push(object);
     return addAll(ctx.autorelease(ctx.alloc(ctx.h.classPointer(ORDERED_SET))), kept);
   });
-  method(ORDERED_SET, false, "description", (self) => ctx.string(ctx.h.description(self)));
+  method(ORDERED_SET, false, "description", (self) =>
+    after(ctx.h.objectDescription(self), ctx.string),
+  );
 }
 
 /** Removes members for which `drop` holds, releasing them. */

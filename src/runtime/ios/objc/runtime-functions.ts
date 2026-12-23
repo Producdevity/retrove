@@ -10,6 +10,9 @@ import { cfNetwork } from "../cfnetwork/cfnetwork";
 import { addressBookFunctions } from "../services/address-book";
 import { coreMediaTimeFunctions } from "../media/core-media-time";
 import { photoAlbumFunctions } from "../services/photo-album";
+import type { ServiceHost } from "../services/host";
+import { replyLater } from "../services/host";
+import { accessibilityConversions } from "../uikit/view/accessibility-geometry";
 import { accessibilityFunctions } from "../uikit/accessibility-functions";
 import type { Exceptions } from "./app-services";
 import { arcFunctions } from "./arc-functions";
@@ -203,7 +206,18 @@ export interface FunctionParts {
   readonly invocation: InvocationRuntime;
   readonly cg: Geometry;
   readonly exceptions: ExceptionThrowing;
+  readonly services: ServiceHost;
   readonly applicationMain: (args: GuestArguments) => Promise<never>;
+}
+function assistiveFunctions({ core, services }: FunctionParts): GuestFunctions {
+  return {
+    ...accessibilityFunctions(),
+    ...accessibilityConversions({
+      ...standardHost(core),
+      toWindow: (point, view) => core.late.input().toWindow(point, view),
+      refuse: (block) => replyLater(services, block, () => [0]),
+    }),
+  };
 }
 /** Every C function the runtime exports to the guest, later entries overriding earlier ones. */
 export function runtimeFunctions(parts: FunctionParts): GuestFunctions {
@@ -269,7 +283,7 @@ export function runtimeFunctions(parts: FunctionParts): GuestFunctions {
       isKind: (pointer, name) => isKind(core, pointer, name),
     }),
     ...coreMediaTimeFunctions(memory.writeBytes),
-    ...accessibilityFunctions(),
+    ...assistiveFunctions(parts),
     ...photoAlbumFunctions({
       later: (task) => core.late.scheduler().later(task),
       send: messenger.send,

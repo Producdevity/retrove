@@ -1,3 +1,6 @@
+import { installConveniences } from "./conveniences";
+import { installMutableProperties } from "./mutable-properties";
+import { after } from "../libc/files/eventually";
 import { installArrayEdits } from "./collections/array-edits";
 import { installArrayBlocksAndRanges } from "./collections/array-methods";
 import { installArrayQueries } from "./collections/array-queries";
@@ -106,7 +109,10 @@ function installAll(ctx: FoundationContext) {
   installOrderedSets(ctx);
   installContainers(ctx);
   installKeyValues(ctx);
-  ctx.method("NSObject", false, "description", (self) => ctx.string(ctx.h.description(self)));
+  installMutableProperties(ctx);
+  ctx.method("NSObject", false, "description", (self) =>
+    after(ctx.h.objectDescription(self), ctx.string),
+  );
   installPredicates(ctx);
   installRegularExpressions(ctx);
   installNullAndJson(ctx);
@@ -149,6 +155,8 @@ export function foundation(params: FoundationParams) {
   const dates = ctx.late.dates.get();
   return {
     threadIdentity,
+    /** The methods that need every Foundation class to exist. */
+    installConveniences: () => installConveniences(ctx),
     archiveNumber: (pointer: number) => state.numbers.get(pointer),
     archiveDate: dates.referenceTime,
     archiveEntries: h.entries,
@@ -160,6 +168,7 @@ export function foundation(params: FoundationParams) {
     plist: h.plist,
     formatted: h.formatted,
     description: h.description,
+    described: h.described,
     unbox: h.unbox,
     get: h.get,
     singleton: (name: string) => h.singleton(name)(),

@@ -13,6 +13,8 @@ export interface Toolbars {
   draw(pointer: number, context: CanvasRenderingContext2D): void;
   /** Gives another bar class the toolbar's style, layout, touches and drawing. */
   adopt(className: string, release?: (self: number) => Promise<void>): void;
+  /** The items a bar shows; none for a view that is not a bar. */
+  elements(self: number): readonly number[];
   /** Replaces a bar's UIBarButtonItems from host code. */
   setItems(self: number, array: number): Promise<void>;
 }
@@ -58,6 +60,7 @@ async function setItems(
     if (custom) await host.send(self, "addSubview:", [custom]);
   }
   if (old) await host.release(old);
+  await host.customize(self, next);
   views.layout(self);
   views.changed(self);
 }
@@ -156,6 +159,7 @@ export function installToolbars(host: ToolbarHost): Toolbars {
     has: (pointer) => toolbars.states.has(pointer),
     draw: (pointer, context) => toolbars.draw(pointer, context),
     adopt,
+    elements: (self) => toolbars.elements(self),
     setItems: (self, array) => setItems(host, toolbars, self, array),
   };
 }

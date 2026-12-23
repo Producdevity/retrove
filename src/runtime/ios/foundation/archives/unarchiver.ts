@@ -74,6 +74,11 @@ export function installUnarchiver(host: UnarchiverHost) {
   );
   installLifecycle(host, decoders, state, globalClasses);
   return {
+    /** Fills a subclass of a class with a layout of its own from the object being decoded. */
+    fill: (coder: number, object: number, name: string) => {
+      const { graph, contexts } = state(coder);
+      return host.initializeBuiltin(object, name, contexts.at(-1)?.fields ?? {}, graph);
+    },
     open: (source: unknown) => openArchive(host, unarchiverClass, initializeArchive, state, source),
   };
 }

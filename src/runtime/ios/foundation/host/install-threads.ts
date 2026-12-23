@@ -56,6 +56,7 @@ export function installThreads(ctx: FoundationContext): {
   });
   registry.register = (pointer) => instances.register(pointer);
   method(THREAD, true, "mainThread", () => thread(MAIN_THREAD_ID));
+  method(THREAD, true, "exit", () => ({ threadExit: 0 }));
   method(THREAD, true, "currentThread", () => thread(threadId()));
   for (const name of ["callStackSymbols", "callStackReturnAddresses"])
     method(THREAD, true, name, () => ctx.autorelease(ctx.array([])));

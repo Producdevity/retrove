@@ -6,6 +6,8 @@ const PLAIN_STRING = /^[A-Za-z0-9_$+/:.-]+$/u;
 const ASCII_PRINTABLE_END = 0x7e;
 const ASCII_PRINTABLE_START = 0x20;
 const ESCAPE_DIGITS = 4;
+/** Values that print without quotes; the text of any other object is quoted like a string. */
+const UNQUOTED = ["NSNumber", "NSData"];
 
 export interface Describer {
   isKind: (pointer: number, className: string) => boolean;
@@ -46,7 +48,10 @@ function sortedEntries(d: Describer, pointer: number): [number, number][] {
 }
 function element(d: Describer, pointer: number, level: number): string {
   if (d.isKind(pointer, "NSString")) return quotedText(d.text(pointer));
-  return describeCollection(d, pointer, level) ?? d.leaf(pointer);
+  const nested = describeCollection(d, pointer, level);
+  if (nested !== undefined) return nested;
+  const text = d.leaf(pointer);
+  return UNQUOTED.some((name) => d.isKind(pointer, name)) ? text : quotedText(text);
 }
 /** NSArray, NSDictionary and NSSet descriptions as Foundation prints them; undefined for other objects. */
 export function describeCollection(d: Describer, pointer: number, level = 0): string | undefined {

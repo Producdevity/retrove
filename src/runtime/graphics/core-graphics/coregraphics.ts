@@ -57,6 +57,8 @@ export interface CoreGraphics {
   /** Draws into the CGContext at `pointer`; false when it is not one. */
   paint(pointer: number, draw: (canvas: RasterContext) => void): boolean;
   currentCanvas(): RasterContext | null;
+  /** The context UIGraphicsGetCurrentContext returns, or 0. */
+  currentContext(): number;
   readonly imageContexts: ImageContexts;
 }
 
@@ -129,6 +131,7 @@ type ObjectSurface = Pick<
   | "withContext"
   | "drawCurrent"
   | "currentCanvas"
+  | "currentContext"
 >;
 function objectSurface(objects: QuartzObjects, paths: QuartzTable<Segment[]>): ObjectSurface {
   return {
@@ -142,6 +145,7 @@ function objectSurface(objects: QuartzObjects, paths: QuartzTable<Segment[]>): O
     withContext: (canvas, callback) => objects.withContext(canvas, callback),
     drawCurrent: (draw) => objects.drawCurrent(draw),
     currentCanvas: () => objects.canvas(objects.current()),
+    currentContext: () => objects.current(),
   };
 }
 

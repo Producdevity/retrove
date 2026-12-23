@@ -59,6 +59,8 @@ function installInput(core: ObjcCore, application: Application): TouchUIKit {
     copyBlock: (block) => late.dispatch().copy(block),
     releaseBlock: (block) => late.dispatch().release(block),
     className: (pointer: number) => registry.classes.get(memory.read(pointer))?.name ?? "unknown",
+    nameOfClass: (cls) => registry.record(cls).name,
+    heap: core.guest.heap,
     getOrientation: () => application.statusBar.orientation,
     getCoreGraphics: () => ownership.coreGraphics,
     ...standardHost(core),
@@ -152,6 +154,12 @@ function installFoundation(
     threads: guest.threads,
     ipa: core.ipa,
     isKind: (pointer, name) => isKind(core, pointer, name),
+    identify: (pointer) => {
+      const owner = registry.classes.get(pointer);
+      return owner
+        ? { name: owner.name, isClass: true }
+        : { name: registry.record(memory.read(pointer)).name, isClass: false };
+    },
     getDispatch: () => late.bindings.dispatch,
     callBlock: guest.callGuest,
     dataFrom: core.data.createData,

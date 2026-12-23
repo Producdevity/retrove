@@ -1,3 +1,4 @@
+import { hostMethodEncoding } from "./host-method-types";
 import { WORD_BYTES } from "../abi/scalars";
 import type { ObjcCore } from "./core";
 import { standardHost } from "./core";
@@ -46,13 +47,14 @@ function invocationCall(core: ObjcCore) {
     selector: number,
     args: number[],
     signature: MethodEncoding,
+    replacement?: number,
   ): Promise<Uint8Array> => {
     const type = signature.result,
       structure = type.kind === STRUCTURE_KIND && type.size > WORD_BYTES,
       output = structure ? memory.zero(type.size) : 0;
     await messenger.initialize(registry.record(memory.read(target)).owner);
     const name = memory.cString(selector),
-      implementation = registry.lookup(memory.read(target), name);
+      implementation = replacement ?? registry.lookup(memory.read(target), name);
     const argument = (index: number) => args[index] ?? 0;
     try {
       let value: HostResult;
@@ -109,10 +111,13 @@ export function installInvocationRuntime(core: ObjcCore): InvocationRuntime {
     releaseBlock: async (pointer) => {
       await dispatch().release(pointer);
     },
-    methodEncoding: (self, selector, instance) =>
-      registry.typeEncoding(
-        registry.lookup(instance ? self : memory.read(self), memory.cString(selector)),
-      ),
+    methodEncoding: (self, selector, instance) => {
+      const name = memory.cString(selector),
+        method = registry.lookup(instance ? self : memory.read(self), name);
+      return typeof method === "function"
+        ? hostMethodEncoding(name)
+        : registry.typeEncoding(method);
+    },
     bytes: memory.bytes,
     writeBytes: memory.writeBytes,
     allocate: memory.zero,

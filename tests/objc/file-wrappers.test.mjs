@@ -2,15 +2,9 @@ import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {fixture} from './fixture.mjs';
 import {guestValues} from './guest-values.mjs';
-import {fileImports} from '../../src/runtime/ios/libc/files/index.ts';
-import {memoryStorage} from '../memory-storage.mjs';
+import {withFiles} from './file-system.mjs';
 
 const ATOMIC = 1, UPDATE_NAMES = 2;
-const withFiles = (cpu, heap) => {
-  const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {CFBundleIdentifier: 'com.test.fixture'}, has: () => false, entries: new Map()};
-  const files = fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage());
-  return {sys: {funcs: {...files, ___error: () => errno}, setMetadata: files.setMetadata, protection: async () => undefined}};
-};
 async function setup(t) {
   const x = await fixture(t, undefined, undefined, withFiles), v = guestValues(x);
   const manager = await x.send(x.cls('NSFileManager'), 'defaultManager');

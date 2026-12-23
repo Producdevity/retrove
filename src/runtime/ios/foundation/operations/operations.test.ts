@@ -47,6 +47,7 @@ function fixture() {
     },
     retain,
     release,
+    invocationResult: () => Promise.resolve(undefined),
     autorelease: (value) => value,
     text: (value) => String(value),
     string: (value) => Number(value),

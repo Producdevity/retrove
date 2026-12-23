@@ -1,8 +1,10 @@
 import { Argument } from "../../objc/host";
 import type { FoundationContext } from "../host/types";
+import { installServiceBrowser } from "./service-browser";
 
 const SERVICE = "NSNetService";
 const MAX_RECORD = 255;
+const EQUALS_SIGN = "=".charCodeAt(0);
 /** NSNetServicesUnknownError. */
 const UNKNOWN_ERROR = -72000;
 /** kCFStreamErrorDomainNetServices. */
@@ -17,6 +19,7 @@ interface Service {
   readonly port: number;
   delegate: number;
   record: number;
+  peerToPeer: boolean;
 }
 
 /** Encodes a DNS TXT record: length-prefixed "key=value" strings. */
@@ -30,6 +33,48 @@ export function encodeTextRecord(
     bytes.push(item.length, ...item);
   }
   return Uint8Array.from(bytes.length ? bytes : [0]);
+}
+
+/** The values of a DNS TXT record by key; a key without "=" has an empty value. */
+export function decodeTextRecord(bytes: Uint8Array): Record<string, Uint8Array> {
+  const result: Record<string, Uint8Array> = {};
+  for (let at = 0; at < bytes.length;) {
+    const end = at + 1 + (bytes[at] ?? 0);
+    const item = bytes.subarray(at + 1, end);
+    const equals = item.indexOf(EQUALS_SIGN);
+    const key = new TextDecoder().decode(equals < 0 ? item : item.subarray(0, equals));
+    if (key && !(key in result))
+      result[key] = equals < 0 ? new Uint8Array() : item.slice(equals + 1);
+    at = end;
+  }
+  return result;
+}
+
+function installTextRecords(ctx: FoundationContext, get: (self: number) => Service): void {
+  const { method, text, h } = ctx;
+  method(SERVICE, false, "setTXTRecordData:", async (self, args) => {
+    const service = get(self),
+      previous = service.record;
+    service.record = ctx.retain(args(Argument.First));
+    await ctx.release(previous);
+    return 1;
+  });
+  method(SERVICE, false, "TXTRecordData", (self) => get(self).record);
+  method(SERVICE, true, "dataFromTXTRecordDictionary:", (_, args) => {
+    const entries = h.entries(args(Argument.First)).map(([key, value]) => {
+      const content = h.plist(value);
+      return [
+        text(key),
+        content instanceof Uint8Array ? content : new TextEncoder().encode(String(content)),
+      ] as const;
+    });
+    const record = encodeTextRecord(entries);
+    return record ? h.property(record) : 0;
+  });
+  method(SERVICE, true, "dictionaryFromTXTRecordData:", (_, args) => {
+    const record = args(Argument.First) ? h.plist(args(Argument.First)) : undefined;
+    return record instanceof Uint8Array ? h.property(decodeTextRecord(record)) : 0;
+  });
 }
 
 /** Bonjour services: no local network is reachable, so publishing and resolving report failure. */
@@ -54,6 +99,7 @@ export function installNetServices(ctx: FoundationContext): void {
         port: hasPort ? args(Argument.Fourth) : -1,
         delegate: 0,
         record: 0,
+        peerToPeer: false,
       });
       return self;
     });
@@ -77,29 +123,30 @@ export function installNetServices(ctx: FoundationContext): void {
     ["publish", DID_NOT_PUBLISH],
     ["publishWithOptions:", DID_NOT_PUBLISH],
     ["resolveWithTimeout:", DID_NOT_RESOLVE],
+    ["resolve", DID_NOT_RESOLVE],
   ] as const)
     method(SERVICE, false, selector, (self) => report(self, callback));
-  for (const selector of ["stop", "scheduleInRunLoop:forMode:", "removeFromRunLoop:forMode:"])
+  for (const selector of [
+    "stop",
+    "scheduleInRunLoop:forMode:",
+    "removeFromRunLoop:forMode:",
+    "startMonitoring",
+    "stopMonitoring",
+  ])
     method(SERVICE, false, selector, () => undefined);
-  method(SERVICE, false, "setTXTRecordData:", async (self, args) => {
-    const service = get(self),
-      previous = service.record;
-    service.record = ctx.retain(args(Argument.First));
-    await ctx.release(previous);
-    return 1;
+  installTextRecords(ctx, get);
+  // Only a service that was resolved has an address, and none can be.
+  method(SERVICE, false, "addresses", () => ctx.autorelease(ctx.array([])));
+  method(SERVICE, false, "hostName", () => 0);
+  method(SERVICE, false, "getInputStream:outputStream:", (_, args) => {
+    for (const out of [args(Argument.First), args(Argument.Second)]) if (out) ctx.write(out, 0);
+    return 0;
   });
-  method(SERVICE, false, "TXTRecordData", (self) => get(self).record);
-  method(SERVICE, true, "dataFromTXTRecordDictionary:", (_, args) => {
-    const entries = h.entries(args(Argument.First)).map(([key, value]) => {
-      const content = h.plist(value);
-      return [
-        text(key),
-        content instanceof Uint8Array ? content : new TextEncoder().encode(String(content)),
-      ] as const;
-    });
-    const record = encodeTextRecord(entries);
-    return record ? h.property(record) : 0;
+  method(SERVICE, false, "includesPeerToPeer", (self) => Number(get(self).peerToPeer));
+  method(SERVICE, false, "setIncludesPeerToPeer:", (self, args) => {
+    get(self).peerToPeer = Boolean(args(Argument.First));
   });
+  installServiceBrowser(ctx);
   method(SERVICE, false, "dealloc", async (self) => {
     const service = services.get(self);
     services.delete(self);

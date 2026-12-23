@@ -1,3 +1,4 @@
+import { doubleBits, doubleFromBits } from "../../abi/scalars";
 import { Argument } from "../../objc/host";
 import { ExceptionName } from "../exceptions";
 import { OperationClass, type OperationHost } from "./host";
@@ -11,6 +12,7 @@ export function installOperations(host: OperationHost) {
   const operations = new Operations(host),
     queues = new OperationQueues(host, queueClass);
   installOperationMethods(host, operations);
+  installInvocationOperation(host, operations);
   installQueueMethods(host, queues);
   installBlockOperations(host, operations, queues);
   return {
@@ -25,8 +27,7 @@ export function installOperations(host: OperationHost) {
   };
 }
 function installOperationMethods(host: OperationHost, operations: Operations): void {
-  const base = OperationClass.Base,
-    invocation = OperationClass.Invocation;
+  const base = OperationClass.Base;
   host.method(base, false, "init", (self) => {
     operations.get(self);
     return self;
@@ -50,6 +51,13 @@ function installOperationMethods(host: OperationHost, operations: Operations): v
   host.method(base, false, "setQueuePriority:", (self, args) => {
     operations.get(self).priority = args(Argument.First) | 0;
   });
+  host.method(base, false, "threadPriority", (self) =>
+    doubleBits(operations.get(self).threadPriority),
+  );
+  host.method(base, false, "setThreadPriority:", (self, args) => {
+    const value = doubleFromBits(args(Argument.First), args(Argument.Second));
+    operations.get(self).threadPriority = value;
+  });
   host.method(base, false, "addDependency:", (self, args) =>
     operations.addDependency(self, args(Argument.First)),
   );
@@ -63,6 +71,9 @@ function installOperationMethods(host: OperationHost, operations: Operations): v
     wait: () => (operations.get(self).state === "finished" ? 0 : undefined),
   }));
   host.method(base, false, "dealloc", (self) => operations.destroy(self));
+}
+function installInvocationOperation(host: OperationHost, operations: Operations): void {
+  const invocation = OperationClass.Invocation;
   host.method(invocation, false, "initWithTarget:selector:object:", (self, args) =>
     operations.initializeInvocation(
       self,
@@ -71,6 +82,13 @@ function installOperationMethods(host: OperationHost, operations: Operations): v
       args(Argument.Third),
     ),
   );
+  host.method(invocation, false, "initWithInvocation:", (self, args) =>
+    operations.initializePrepared(self, args(Argument.First)),
+  );
+  host.method(invocation, false, "invocation", (self) => {
+    const { invocation: held } = operations.get(self);
+    return held?.prepared ? held.target : 0;
+  });
   host.method(invocation, false, "main", (self) => operations.invoke(self));
   host.method(invocation, false, "result", (self) => {
     const operation = operations.get(self);
@@ -83,6 +101,11 @@ function installOperationMethods(host: OperationHost, operations: Operations): v
       return host.raise(
         "NSInvocationOperationVoidResultException",
         "*** -[NSInvocationOperation result]: the invocation has a void return type",
+      );
+    if (operation.cancelled && !operation.result)
+      return host.raise(
+        "NSInvocationOperationCancelledException",
+        "*** -[NSInvocationOperation result]: operation was cancelled",
       );
     return host.autorelease(host.retain(operation.result));
   });

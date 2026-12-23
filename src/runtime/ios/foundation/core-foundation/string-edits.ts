@@ -1,3 +1,4 @@
+import { after } from "../../libc/files/eventually";
 import { readCStringBytes } from "../../../memory/guest-memory";
 import { decodeText } from "../text/encoding";
 import { nsEncodingFor } from "../string-encodings";
@@ -81,12 +82,11 @@ export function stringEdits(host: CoreFoundationHost): Record<string, CoreFounda
       if (value !== null) set(a(0), text(a(0)) + value);
     },
     _CFStringAppendFormatAndArguments: (a) =>
-      set(
-        a(0),
-        text(a(0)) +
-          host.foundation.formatted(a(Argument.Third), (index) =>
-            host.read(a(Argument.Fourth) + index * Uint32Array.BYTES_PER_ELEMENT),
-          ),
+      after(
+        host.foundation.formatted(a(Argument.Third), (index) =>
+          host.read(a(Argument.Fourth) + index * Uint32Array.BYTES_PER_ELEMENT),
+        ),
+        (value) => set(a(0), text(a(0)) + value),
       ),
   };
 }

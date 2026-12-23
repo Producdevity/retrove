@@ -1,39 +1,8 @@
 import { Argument } from "../objc/host";
-import type { FoundationHost } from "../objc/host";
 import { RunLoopMode } from "./ports";
-import { endsLoad, type LoadEvent, type Post, type Transfer } from "./url-protocol/events";
+import type { Connection, ConnectionHost } from "./url-connection-state";
+import { endsLoad, type LoadEvent } from "./url-protocol/events";
 const CONNECTION_CLASS = "NSURLConnection";
-interface ConnectionHost extends Pick<
-  FoundationHost,
-  "method" | "alloc" | "destroy" | "autorelease" | "retain" | "release" | "text"
-> {
-  supported(request: number): Promise<boolean>;
-  currentLoop(): number;
-  open(request: number, post: Post): Promise<Transfer>;
-  notify(delegate: number, selector: string, args: number[]): Promise<void>;
-  /** Asks the delegate about a redirect: the request to follow, or 0. */
-  redirected(
-    connection: number,
-    delegate: number,
-    request: number,
-    response: number,
-  ): Promise<number>;
-  challenged(connection: number, delegate: number, event: LoadEvent): Promise<void>;
-}
-interface Connection {
-  readonly original: number;
-  request: number;
-  delegate: number;
-  started: boolean;
-  pending: boolean;
-  cancelled: boolean;
-  delivering: boolean;
-  held: boolean;
-  schedules: Map<number, Set<string>>;
-  /** Undefined until the load begins, and again when a redirect starts another. */
-  transfer: Transfer | undefined;
-  readonly events: LoadEvent[];
-}
 class URLConnections {
   private readonly connections = new Map<number, Connection>();
   constructor(private readonly host: ConnectionHost) {}
@@ -59,6 +28,7 @@ class URLConnections {
       schedules: new Map(),
       transfer: undefined,
       events: [],
+      queue: 0,
     });
     if (immediate) this.start(self);
     return self;
@@ -70,7 +40,8 @@ class URLConnections {
     connection.pending = true;
     this.host.retain(self);
     connection.held = true;
-    if (!connection.schedules.size)
+    if (connection.queue) this.advance(self, connection);
+    else if (!connection.schedules.size)
       this.schedule(self, this.host.currentLoop(), RunLoopMode.Default);
   }
   schedule(self: number, loop: number, mode: string): void {
@@ -89,7 +60,42 @@ class URLConnections {
     modes?.delete(mode);
     if (modes?.size === 0) schedules?.delete(loop);
   }
+  async setQueue(self: number, queue: number): Promise<void> {
+    const connection = this.connections.get(self);
+    if (!connection) return;
+    const previous = connection.queue;
+    connection.queue = this.host.retain(queue);
+    await this.host.release(previous);
+  }
+  private advance(self: number, connection: Connection): void {
+    this.host.later(() => this.turn(self, connection));
+  }
+  /** Hands the next event to the delegate queue; the one after it waits until the delegate is done. */
+  private async turn(self: number, connection: Connection): Promise<void> {
+    if (!connection.pending || connection.delivering) return;
+    connection.delivering = true;
+    connection.transfer ??= await this.host.open(connection.request, (event) => {
+      connection.events.push(event);
+      this.advance(self, connection);
+    });
+    const event = connection.events.shift();
+    if (!event) {
+      connection.delivering = false;
+      return;
+    }
+    await this.host.perform(connection.queue, async () => {
+      try {
+        if (!connection.cancelled) await this.receive(self, connection, event);
+      } finally {
+        connection.delivering = false;
+        await this.discard(event);
+        if (connection.pending) this.advance(self, connection);
+        else await this.finish(self, connection);
+      }
+    });
+  }
   private matches(connection: Connection, loop: number, mode: string): boolean {
+    if (connection.queue) return false;
     const modes = connection.schedules.get(loop);
     return Boolean(
       modes?.has(mode) || (mode === RunLoopMode.Default && modes?.has(RunLoopMode.Common)),
@@ -118,6 +124,7 @@ class URLConnections {
       await this.host.release(connection.original);
       await this.host.release(connection.request);
       await this.host.release(connection.delegate);
+      await this.host.release(connection.queue);
     }
     this.host.destroy(self);
   }
@@ -261,6 +268,9 @@ export function installURLConnections(host: ConnectionHost): URLConnections {
   );
   host.method(CONNECTION_CLASS, false, "unscheduleFromRunLoop:forMode:", (self, args) =>
     connections.unschedule(self, args(0), host.text(args(1))),
+  );
+  host.method(CONNECTION_CLASS, false, "setDelegateQueue:", (self, args) =>
+    connections.setQueue(self, args(0)),
   );
   host.method(CONNECTION_CLASS, false, "dealloc", (self) => connections.destroy(self));
   return connections;

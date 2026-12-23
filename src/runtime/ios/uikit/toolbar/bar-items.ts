@@ -15,7 +15,7 @@ type Retained = "title" | "image" | "customView" | "tint";
 function properties(
   get: (self: number) => BarItemState,
   replace: (self: number, field: Retained, value: number) => Promise<void>,
-  method: (selector: string, implementation: HostMethod) => void,
+  method: (selector: string, implementation: HostMethod, shared?: boolean) => void,
   changed: (item: number) => void,
 ): void {
   for (const [getter, setter, field] of [
@@ -24,8 +24,9 @@ function properties(
     ["customView", "setCustomView:", "customView"],
     ["tintColor", "setTintColor:", "tint"],
   ] as const) {
-    method(getter, (self) => get(self)[field]);
-    method(setter, (self, args) => replace(self, field, args(Argument.First)));
+    const shared = field === "title" || field === "image";
+    method(getter, (self) => get(self)[field], shared);
+    method(setter, (self, args) => replace(self, field, args(Argument.First)), shared);
   }
   for (const [getter, setter, field] of [
     ["style", "setStyle:", "style"],
@@ -33,17 +34,19 @@ function properties(
     ["action", "setAction:", "action"],
     ["tag", "setTag:", "tag"],
   ] as const) {
-    method(getter, (self) => get(self)[field]);
-    method(setter, (self, args) => {
+    method(getter, (self) => get(self)[field], field === "tag");
+    const set: HostMethod = (self, args) => {
       get(self)[field] = args(Argument.First);
       changed(self);
-    });
+    };
+    method(setter, set, field === "tag");
   }
-  method("isEnabled", (self) => Number(get(self).enabled));
-  method("setEnabled:", (self, args) => {
+  method("isEnabled", (self) => Number(get(self).enabled), true);
+  const enable: HostMethod = (self, args) => {
     get(self).enabled = Boolean(args(Argument.First));
     changed(self);
-  });
+  };
+  method("setEnabled:", enable, true);
   method("width", (self) => floatBits(get(self).width));
   method("setWidth:", (self, args) => {
     get(self).width = Math.max(0, floatFromBits(args(Argument.First)) || 0);
@@ -70,8 +73,9 @@ export function installBarItems(host: UIKitHost, changed: (item: number) => void
     if (old) await host.release(old);
     changed(self);
   };
-  const method = (selector: string, implementation: HostMethod): void =>
-    host.method(BAR_BUTTON_ITEM_CLASS, false, selector, implementation);
+  /** `shared` methods are UIBarItem's own. */
+  const method = (selector: string, implementation: HostMethod, shared = false): void =>
+    host.method(shared ? BAR_ITEM_CLASS : BAR_BUTTON_ITEM_CLASS, false, selector, implementation);
   method("init", (self) => {
     get(self);
     return self;

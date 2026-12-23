@@ -1,3 +1,4 @@
+import { after } from "../../libc/files/eventually";
 import {
   CORE_FOUNDATION_TYPES,
   NOT_A_TYPE,
@@ -68,7 +69,8 @@ export function typeIdOf(host: CoreFoundationHost, pointer: number): number {
 export function typeFunctions(host: CoreFoundationHost): Record<string, CoreFoundationFunction> {
   const functions: Record<string, CoreFoundationFunction> = {
     _CFGetTypeID: (a) => typeIdOf(host, a(0)),
-    _CFCopyDescription: (a) => host.makeString(host.foundation.description(a(0))),
+    _CFCopyDescription: (a) =>
+      after(host.foundation.described(a(0)), (value) => host.makeString(value)),
     _CFCopyTypeIDDescription: (a) => {
       const name = typeIdName(a(0));
       return name ? host.makeString(name) : 0;
