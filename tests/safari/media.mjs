@@ -1,5 +1,6 @@
 import {float, time} from '../objc/av/fixture.mjs';
 import {BGRA, clicks, FRAMES, FULL_RANGE, guest, judge, RATE, VIDEO_RANGE} from './guest.mjs';
+import {download, write} from './writing.mjs';
 
 const list = document.querySelector('#results'), stage = document.querySelector('#stage'), lines = [];
 function tell(mark, text) {
@@ -75,6 +76,10 @@ async function reading() {
     const at = clicks(await x.sound(await x.written('half.m4a')));
     return {good: near(at, [0.5, 1, 1.5], 0.003), text: `status ${status}, error ${code}, clicks at ${shown(at)}`};
   });
+  await step('AVAssetWriter with pictures and sound', () => write(x, asset, 'written.mov', 'com.apple.quicktime-movie', true));
+  await step('AVAssetWriter with sound', () => write(x, asset, 'written.wav', 'com.microsoft.waveform-audio', false));
+  const saved = (await Promise.all(['written.mov', 'written.wav', 'same.mp4', 'high.mov', 'low.mov', 'half.m4a'].map(file => download(x, file)))).filter(Boolean);
+  tell('👀', 'Save these files and open them with QuickTime Player: each plays for two seconds with three clicks').append(...saved);
   for (const file of ['high.mov', 'low.mov']) {
     const bytes = await x.contents(file), video = document.createElement('video');
     if (!bytes) continue;
