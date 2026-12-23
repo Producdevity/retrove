@@ -20,14 +20,14 @@ export const time = (value, scale = 600) => [value, Math.floor(value / 2 ** 32),
 export const float = value => new Uint32Array(Float32Array.of(value).buffer)[0];
 
 /** A runtime with `files` in the app's bundle and helpers for the classes that read media. */
-export async function avFixture(t, files = {}, {video = () => new DeafVideo(), mediaHost = pageWith(video)} = {}) {
+export async function avFixture(t, files = {}, {video = () => new DeafVideo(), mediaHost = pageWith(video), cpu} = {}) {
   const bundle = new Map(Object.entries(files).map(([name, bytes]) => ['Payload/Test.app/' + name, bytes]));
   const ipaParts = {entries: new Map([...bundle].map(([path, bytes]) => [path, {size: bytes.length}])), assetBlob: async path => new Blob([bundle.get(path)])};
   const x = await mediaFixture(t, (cpu, heap) => {
     const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {}, has: path => bundle.has(path), read: async path => bundle.get(path), ...ipaParts};
     const files = fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage());
     return {mediaHost, sys: {readFile: files.readFile, replaceFile: files.replaceFile, checkWritable: files.checkWritable, funcs: {...files, ___error: () => errno}}};
-  }, {bundle, ipaParts});
+  }, {bundle, ipaParts, cpu});
   const quartz = coreGraphics(x.cpu, x.heap, x.objc);
   x.objc.attachCoreGraphics(quartz);
   const deliver = async (queue, block, args, done) => { await blocks.get(block)(...args, queue); await done?.(); }, blocks = new Map();

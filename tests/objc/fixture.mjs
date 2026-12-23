@@ -3,7 +3,7 @@ import { Heap, read32, write32 } from '../../src/runtime/memory/guest-memory.ts'
 import { objcImports } from '../../src/runtime/ios/objc/objc.ts';
 
 export async function fixture(t, call = () => {}, files = new Map(), options = {}, page = {}) {
-  const cpu = await createCPU();
+  const cpu = await createCPU(page.cpu ? {cpu: page.cpu} : {});
   t.onTestFinished(() => cpu.close());
   const heap = new Heap(cpu);
   const ipa = { info: {CFBundleIdentifier: 'com.test.fixture', ...page.info}, bundlePath: 'Payload/Test.app', has: p => files.has(p), read: async p => files.get(p), ...page.ipaParts };

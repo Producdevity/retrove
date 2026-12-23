@@ -23,7 +23,8 @@ async function step(name, run) {
   } catch (error) { verdict(false, `${name}: ${error?.message ?? error}`); } finally { going = false; }
 }
 let made;
-const setUp = () => made ??= fetch(new URL('./clip.mp4', import.meta.url)).then(response => response.arrayBuffer()).then(clip => guest(stage, new Uint8Array(clip)));
+const clip = async () => new Uint8Array(await (await fetch(new URL('./clip.mp4', import.meta.url))).arrayBuffer()), start = async () => guest(stage, await clip());
+const setUp = () => made ??= start().catch(error => { made = undefined; throw error; });
 const near = (found, wanted, slack) => found.length === wanted.length && found.every((at, index) => Math.abs(at - wanted[index]) <= slack);
 const shown = values => values.map(value => value.toFixed(4)).join(', ') || 'none';
 
@@ -47,8 +48,7 @@ async function reading() {
   if (VideoDecoder) for (const [name, format] of [['BGRA', BGRA], ['420v', VIDEO_RANGE], ['420f', FULL_RANGE]])
     await step(`AVAssetReader ${name} with VideoDecoder`, async () => judge(await x.pictures(asset, format)));
   globalThis.VideoDecoder = undefined;
-  const plain = await guest(stage, new Uint8Array(await (await fetch(new URL('./clip.mp4', import.meta.url))).arrayBuffer()));
-  await step('AVAssetReader BGRA with a video element', async () => judge(await plain.pictures(await plain.asset('clip.mp4'))));
+  await step('AVAssetReader BGRA with a video element', async () => { const plain = await start(); try { return judge(await plain.pictures(await plain.asset('clip.mp4'))); } finally { plain.close(); } });
   globalThis.VideoDecoder = VideoDecoder;
   await step('AVAssetReader sound', async () => { const samples = await x.sound(asset), at = clicks(samples); return {good: Math.abs(samples.length - 88200) <= 1024 && near(at, [0.5, 1, 1.5], 0.002), text: `${samples.length} frames of 88200, clicks at ${shown(at)}`}; });
   await step('AVAssetImageGenerator at 1 s', async () => {
@@ -118,8 +118,8 @@ async function mixing() {
   tell('👀', 'There were three clicks, each clearly quieter than the one before (0.76, 0.53 and 0.29 of full volume).');
 }
 async function movies() {
-  const x = await setUp(), clip = new Uint8Array(await (await fetch(new URL('./clip.mp4', import.meta.url))).arrayBuffer());
-  await x.store('movie.mp4', clip);
+  const x = await setUp();
+  await x.store('movie.mp4', await clip());
   const player = await x.send(await x.send(x.cls('MPMoviePlayerController'), 'alloc'), 'initWithContentURL:', await x.fileURL('movie.mp4'));
   await step('MPMoviePlayerController from Documents', async () => { await x.until(async () => await x.send(player, 'loadState') !== 0); return {good: true, text: `load state ${await x.send(player, 'loadState')}`}; });
   await step('Thumbnail at 1 s', async () => {
@@ -160,7 +160,7 @@ const PARTS = {'1 Read, convert and write': reading, '2 Play into pixel buffers'
 for (const [name, run] of Object.entries(PARTS)) {
   const button = document.createElement('button');
   button.textContent = name;
-  button.onclick = () => run().catch(error => verdict(false, `${name}: ${error?.stack ?? error}`));
+  button.onclick = () => run().catch(error => verdict(false, `Part ${name}: ${error?.message ?? error}`));
   document.querySelector('#buttons').append(button);
 }
 document.querySelector('#copy').onclick = () => navigator.clipboard.writeText(lines.join('\n'));

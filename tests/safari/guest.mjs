@@ -4,9 +4,10 @@ export const BGRA = 0x42475241, VIDEO_RANGE = 0x34323076, FULL_RANGE = 0x3432306
 export const RATE = 30, FRAMES = 60;
 const COLOURS = [[235, 16, 16], [16, 200, 16], [16, 16, 235], [235, 235, 235]], BITS = 8;
 
-/** A runtime with the clip in its bundle, whose movies show in `stage`. */
+/** A runtime with the clip in its bundle, whose movies show in `stage`. It has the CPU that the app has on a phone, which takes less memory. */
 export async function guest(stage, clip) {
-  const x = await avFixture({onTestFinished() {}}, {'clip.mp4': clip}, {mediaHost: stage});
+  const ending = [], close = () => { for (const end of ending.splice(0)) end(); };
+  const x = await avFixture({onTestFinished: end => ending.push(end)}, {'clip.mp4': clip}, {mediaHost: stage, cpu: 'own'}).catch(error => { close(); throw Error('The runtime cannot start: ' + (error?.message ?? error)); });
   const mode = await x.str('kCFRunLoopDefaultMode');
   const turn = async () => { await x.f('_CFRunLoopRunInMode', mode, 0, 0, 0); await x.objc.pumpMovies(); await new Promise(resolve => setTimeout(resolve, 2)); };
   const until = async (done, limit = 15000) => { const start = performance.now(); while (!(await done())) { if (performance.now() - start > limit) throw Error('It never happened'); await turn(); } return performance.now() - start; };
@@ -59,7 +60,7 @@ export async function guest(stage, clip) {
     for (const {bytes} of parts) { whole.set(bytes, at); at += bytes.length; }
     return new Int16Array(whole.buffer);
   };
-  return {...x, turn, until, path, fileURL, written, store, contents, picture, pictures, sound, time};
+  return {...x, close, turn, until, path, fileURL, written, store, contents, picture, pictures, sound, time};
 }
 /** Seconds at which the clicks of the clip start in some sound. */
 export function clicks(samples, rate = 44100) {
