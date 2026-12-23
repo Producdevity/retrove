@@ -1,4 +1,5 @@
 import {afterEach, beforeAll, describe, expect, test, vi} from 'vite-plus/test';
+import {ThreadChannel} from '../../src/runtime/cpu/worker/channel.ts';
 import {bundleNodeWorker} from '../../src/runtime/cpu/worker/testing/node-port.ts';
 import {Cond} from './arm.mjs';
 import {fakeGraphics} from './call-graphics.mjs';
@@ -42,6 +43,18 @@ async function framesOf({blocks, functions}, bundle) {
   }, {blocks, functions}), libraries: LIBRARIES}));
   const {result} = await run(app, {timeoutMs: 15_000, graphics: () => fakeGraphics(() => {}), ...(bundle && {bundle})}).finally(() => clearTimeout(refresh));
   return {frames, status: result.exitStatus};
+}
+
+/** Makes a clock of the main thread's work, a little for each look at it, that stands while a worker computes: other programs cannot use up its time. */
+function workingClock() {
+  const LOOK_MS = 0.005, {respond, take} = ThreadChannel.prototype, computing = new Set();
+  let now = performance.now();
+  const spies = [
+    vi.spyOn(performance, 'now').mockImplementation(() => computing.size ? now : now += LOOK_MS),
+    vi.spyOn(ThreadChannel.prototype, 'respond').mockImplementation(function(...args) { computing.add(this); return respond.apply(this, args); }),
+    vi.spyOn(ThreadChannel.prototype, 'take').mockImplementation(function() { const request = take.call(this); if (request) computing.delete(this); return request; }),
+  ];
+  return () => spies.forEach(spy => spy.mockRestore());
 }
 
 let worker;
@@ -204,18 +217,19 @@ describe.each([['on one CPU', () => undefined], ['with workers', () => worker]])
   });
 
   test.each(['thread', 'operation'])('a sleep in the %s ends on time while the main thread is busy', async how => {
-    // Of 100 sleeps of a millisecond each, main counts how many end in 200 ms of its own work.
-    expect(await trail(out => {
+    // Main counts how many sleeps of a millisecond end in 200 ms of its own work: 180 or more, or 50 when they wait for its next service.
+    const restore = workingClock();
+    try { expect(await trail(out => {
       const {a, call, load, store, address} = out;
       const now = word => { call('_mach_absolute_time'); address(2, word); a.str(0, 2, 0); };
       out.spawn('sleeping', how); out.until('started'); now('token');
       a.label('busy'); call('_CFRunLoopRun'); call('_mach_absolute_time'); load(1, 'token'); a.sub(0, 0, 1).li(1, 200_000_000).cmp(0, 1).b('busy', Cond.CC);
-      load(0, 'count'); a.cmpImm(0, 70).movImm(0, 1).b('enough', Cond.CS); a.movImm(0, 2).label('enough'); store(0, 'trail'); out.set('done');
+      load(0, 'count'); a.cmpImm(0, 120).movImm(0, 1).b('enough', Cond.CS); a.movImm(0, 2).label('enough'); store(0, 'trail'); out.set('done');
     }, {
       blocks: {sleeping: ({a, load, store, set, pause}) => {
         set('started'); a.label('sleep'); pause(SHORT); load(0, 'count'); a.addImm(0, 0, 1); store(0, 'count'); load(0, 'done'); a.cmpImm(0, 0).b('sleep', Cond.EQ);
       }},
-    })).toBe(1);
+    })).toBe(1); } finally { restore(); }
   }, 20_000);
   test.each([
     ['a sleep', 'thread', out => out.pause(SHORT)], ['a sleep', 'operation', out => out.pause(SHORT)],
