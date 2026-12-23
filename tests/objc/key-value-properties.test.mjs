@@ -42,7 +42,9 @@ test('key-value coding reads and writes scalar, object and structure variables',
 test('a scalar variable refuses nil and objects without a number', async t => {
   const x = await hero(t);
   await assert.rejects(x.set('score', 0), /setNilValueForKey/);
-  await assert.rejects(x.set('score', await x.str('many')), /NSInvalidArgumentException.*scalar key score/);
+  await x.set('score', await x.str('7 lives'));
+  assert.equal(x.read(x.self + Ivar.score), 7);
+  await assert.rejects(x.set('score', await x.array([])), /NSInvalidArgumentException.*scalar key score/);
   await assert.rejects(x.get('wings'), /NSUnknownKeyException/);
 });
 test('views and layers take their scalar and structure properties by key', async t => {
