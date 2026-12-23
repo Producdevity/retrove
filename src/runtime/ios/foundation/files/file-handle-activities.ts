@@ -1,8 +1,12 @@
+import type { Eventually } from "../../libc/files/eventually";
 import { ExceptionName, GuestRaise } from "../exceptions";
 import type { LoopSource } from "../loop-sources";
 import { RunLoopMode } from "../ports";
 import type { FileHandles } from "./file-handles";
 import type { HostFiles } from "./host-files";
+
+/** What an idle turn finds, without an array of its own. */
+const NONE: readonly never[] = [];
 
 const CLASS = "NSFileHandle";
 const DATA_ITEM = "NSFileHandleNotificationDataItem";
@@ -53,7 +57,8 @@ export class HandleActivities implements LoopSource {
   async cancel(self: number): Promise<void> {
     if (this.running.delete(self)) await this.files.host.release(self);
   }
-  private active(loop: number, mode: string): [number, Activity][] {
+  private active(loop: number, mode: string): readonly [number, Activity][] {
+    if (!this.running.size) return NONE;
     return [...this.running].filter(
       ([, activity]) =>
         activity.loop === loop && this.files.host.inMode(loop, activity.modes, mode),
@@ -68,7 +73,10 @@ export class HandleActivities implements LoopSource {
   pending(): number {
     return [...this.running.keys()].filter((self) => this.handles.readable(self)).length;
   }
-  async pump(loop: number, mode: string): Promise<boolean> {
+  pump(loop: number, mode: string): Eventually<boolean> {
+    return this.ready(loop, mode) && this.advanceAll(loop, mode);
+  }
+  private async advanceAll(loop: number, mode: string): Promise<boolean> {
     let handled = false;
     for (const [self, activity] of this.active(loop, mode)) {
       if (this.running.get(self) !== activity || !this.handles.readable(self)) continue;

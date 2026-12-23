@@ -4,6 +4,9 @@ import type { LoopSource } from "../loop-sources";
 import type { RunLoopSources } from "../run-loop-sources";
 import { Argument, type CoreFoundationFunction, type CoreFoundationHost } from "./types";
 
+/** What an idle turn finds, without an array of its own. */
+const NONE: readonly never[] = [];
+
 const CLASS = "CFFileDescriptor";
 const BOOLEAN_MASK = 0xff;
 /** CFFileDescriptorCallBackTypes. */
@@ -111,7 +114,8 @@ class FileDescriptors implements LoopSource {
         ((type === CallBack.Read ? device?.readable?.() : device?.writable?.()) ?? true),
     );
   }
-  #scheduled(loop: number, mode: string): Watched[] {
+  #scheduled(loop: number, mode: string): readonly Watched[] {
+    if (!this.#watched.size) return NONE;
     return [...this.#watched.values()].filter(
       ({ source, enabled }) =>
         source && enabled && this.services.sources.contains(loop, source, mode),
@@ -129,7 +133,7 @@ class FileDescriptors implements LoopSource {
       await this.host.release(self);
     }
   }
-  async pump(loop: number, mode: string): Promise<boolean> {
+  pump(loop: number, mode: string): boolean {
     for (const watched of this.#scheduled(loop, mode))
       if (this.#due(watched) !== undefined) this.services.sources.signal(watched.source);
     return false;

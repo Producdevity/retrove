@@ -261,7 +261,7 @@ export class OwnCpu implements WorkerCpu {
     try {
       return runTranslated(this.tier, this.#state, pc, until, budget, this.#host.baseDepth);
     } finally {
-      this.#running--;
+      if (!--this.#running) this.tier.sweep();
     }
   }
   /** Translates the code at `pc` on this thread, or throws the fault the run loop would. */

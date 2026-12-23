@@ -1,3 +1,5 @@
+import { after, type Eventually } from "../libc/files/eventually";
+import { inOrder, unsettled, type Pump } from "../runtime/in-order";
 import { RunLoopMode } from "./ports";
 import { ViewAnimations } from "./run-loop-animations";
 import type { RunLoopHost } from "./run-loop-host";
@@ -7,18 +9,18 @@ import { RunLoopTimers } from "./run-loop-timers";
 export interface RunLoop {
   readonly timers: RunLoopTimers;
   later(run: () => Promise<void> | void): void;
-  pollThread(id: number, loop: number, mode: string): Promise<boolean>;
+  pollThread(id: number, loop: number, mode: string): Eventually<boolean>;
   hasThreadSource(id: number, loop: number, mode: string): boolean;
   pending(): number;
   /** One pass over the main run loop: its timers, delayed performs and view animations. */
-  pump(): Promise<void>;
+  pump(): Promise<void> | undefined;
   /** Moves the view animations of the main run loop on. */
-  animate(): Promise<void>;
+  animate(): Promise<void> | undefined;
   /**
    * Fires the due timers and performs of one mode; true when another thread had left one of the
    * performs, which counts as a source.
    */
-  pumpLoop(loop: number, mode: string): Promise<boolean>;
+  pumpLoop(loop: number, mode: string): Eventually<boolean>;
   /** The performance.now() time the mode next has a timer or perform; Infinity without one. */
   nextDue(loop: number, mode: string): number;
   /** Whether a timer or perform keeps the loop alive in this mode. */
@@ -34,6 +36,12 @@ export function foundationRunLoop(host: RunLoopHost): RunLoop {
   const selectors = new SelectorQueue(host);
   const animations = new ViewAnimations(host);
   const animate = () => animations.pumpDue(performance.now());
+  const mainLoop = () => host.runLoop(MAIN_THREAD);
+  const pumps: readonly Pump<number>[] = [
+    (now) => unsettled(selectors.pumpDue(now, mainLoop(), RunLoopMode.Default)),
+    (now) => animations.pumpDue(now),
+    (now) => timers.fireDue(now, mainLoop(), RunLoopMode.Default),
+  ];
   return {
     timers,
     later: (run) => {
@@ -42,19 +50,14 @@ export function foundationRunLoop(host: RunLoopHost): RunLoop {
     pollThread: (id, loop, mode) => selectors.pollThread(id, loop, mode),
     hasThreadSource: (id, loop, mode) => selectors.hasThreadSource(id, loop, mode),
     pending: () => timers.pending + selectors.calls.length + animations.pending,
-    async pump() {
-      const now = performance.now(),
-        loop = host.runLoop(MAIN_THREAD);
-      await selectors.pumpDue(now, loop, RunLoopMode.Default);
-      await animations.pumpDue(now);
-      await timers.fireDue(now, loop, RunLoopMode.Default);
-    },
+    pump: () => inOrder(pumps, performance.now()),
     animate,
-    async pumpLoop(loop, mode) {
-      const now = performance.now();
-      const delivered = await selectors.pumpDue(now, loop, mode);
-      await timers.fireDue(now, loop, mode);
-      return delivered;
+    pumpLoop(loop, mode) {
+      const start = performance.now();
+      return after(selectors.pumpDue(start, loop, mode), (delivered) => {
+        const fired = timers.fireDue(start, loop, mode);
+        return fired ? fired.then(() => delivered) : delivered;
+      });
     },
     nextDue: (loop, mode) => Math.min(selectors.nextDue(loop, mode), timers.nextDue(loop, mode)),
     waiting: (loop, mode) => timers.has(loop, mode) || selectors.nextDue(loop, mode) < Infinity,

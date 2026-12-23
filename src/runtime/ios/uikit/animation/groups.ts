@@ -76,8 +76,13 @@ class AnimationGroups {
   context() {
     return this.enabled ? this.current()?.timing : undefined;
   }
-  async pump() {
-    const due = this.waiting.filter((value) => value.deadline <= this.host.now());
+  pump(): Promise<void> | undefined {
+    const now = this.host.now();
+    for (const { deadline } of this.waiting) if (deadline <= now) return this.finish(now);
+    return undefined;
+  }
+  private async finish(now: number): Promise<void> {
+    const due = this.waiting.filter((value) => value.deadline <= now);
     for (const item of due) {
       const index = this.waiting.indexOf(item);
       if (index < 0) continue;

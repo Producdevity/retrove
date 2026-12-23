@@ -84,6 +84,7 @@ export class Sources {
 
   /** Delivers the expirations of the timers that came due. */
   poll(): void {
+    if (!this.#timers.size && !this.#merged.size) return;
     const now = uptime();
     for (const source of this.#timers) {
       if (!source.active) continue;
@@ -99,11 +100,12 @@ export class Sources {
   }
 
   isDue(): boolean {
+    for (const source of this.#merged) if (source.active) return true;
+    if (!this.#timers.size) return false;
     const now = uptime();
-    if ([...this.#merged].some((source) => source.active)) return true;
-    return [...this.#timers].some(
-      (source) => source.active && source.timer.due !== undefined && source.timer.due <= now,
-    );
+    for (const { active, timer } of this.#timers)
+      if (active && timer.due !== undefined && timer.due <= now) return true;
+    return false;
   }
 
   /** Forgets a source that was deallocated. */

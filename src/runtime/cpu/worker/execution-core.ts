@@ -113,21 +113,23 @@ export class ExecutionThread {
       start.memory,
       () => this.#layout,
       this.#control.generation,
+      { slots: this.#control.retired, worker: start.worker, seen: start.retired },
       this.#host.call,
     );
   }
-  /** Drops what belongs to code from before the main thread's last flush. */
-  #renew(generation: number): void {
-    if (generation === this.#code.generation) return;
+  /** Drops what belongs to code from before the main thread's last flush, and code it replaced since. */
+  #renew(): void {
+    const { generation } = this.#control;
+    if (generation !== this.#code.generation) this.#losses.clear();
     this.#code.renew(generation);
-    this.#losses.clear();
+    this.#code.giveUp();
   }
   /** Delivers a code reply from the main thread. */
   receive(message: CodeMessage): void {
     this.#layout = { ...this.#layout, index: message.index };
     if (message.generation === this.#control.generation) {
-      this.#renew(message.generation);
-      this.#code.install(message.compiled);
+      if (message.generation !== this.#code.generation) this.#losses.clear();
+      this.#code.receive(message);
     }
     this.#channel.answer();
     const waiter = this.#codeWaiter;
@@ -227,6 +229,13 @@ export class ExecutionThread {
     graphics.serve();
     if (graphics.takeFrame() || graphics.asynchronous) await nextTask();
   }
+  /** What the thread does whenever it wakes while it waits for the main thread. */
+  #wake(graphics: WorkerGraphics | undefined): () => void {
+    return () => {
+      graphics?.serve();
+      this.#code.giveUp();
+    };
+  }
   /** Runs the host call at gate `pc`; returns where to resume, or undefined when the thread ended. */
   async #hostCall(pc: number, graphics: WorkerGraphics | undefined): Promise<number | undefined> {
     const pending = this.#pending;
@@ -238,7 +247,7 @@ export class ExecutionThread {
     }
     const answer = this.#channel.call(
       this.#request(RequestKind.HostCall, pc),
-      graphics && (() => graphics.serve()),
+      this.#wake(graphics),
     );
     return answer.result === ResponseKind.Finish ? undefined : answer.pc;
   }
@@ -265,13 +274,10 @@ export class ExecutionThread {
         continue;
       }
       if ((pc & ~THUMB_BIT) === (this.start.until & ~THUMB_BIT)) {
-        this.#channel.call(
-          this.#request(RequestKind.Exit, pc),
-          graphics && (() => graphics.serve()),
-        );
+        this.#channel.call(this.#request(RequestKind.Exit, pc), this.#wake(graphics));
         return;
       }
-      this.#renew(this.#control.generation);
+      this.#renew();
       if (!this.#ready(pc) || tries > 0 || lost) {
         await this.#fetch(pc, tries, missing);
         missing = lost = false;
@@ -313,8 +319,15 @@ export function serveExecution(port: WorkerPort, graphics?: GraphicsService): vo
       () => port.post(WAKE),
     );
     thread = current;
-    current.run().catch((error: unknown) => {
-      port.post({ type: ExecutionMessage.Failed, message: String(error) });
-    });
+    const ended = (): void => {
+      // An idle worker keeps no code of its last thread.
+      if (thread === current) thread = undefined;
+    };
+    current
+      .run()
+      .catch((error: unknown) => {
+        port.post({ type: ExecutionMessage.Failed, message: String(error) });
+      })
+      .finally(ended);
   });
 }

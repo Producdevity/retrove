@@ -185,18 +185,23 @@ export class ScrollViews {
     }
     return 0;
   }
-  async pump(elapsed: number): Promise<void> {
+  pump(elapsed: number): Promise<void> | undefined {
+    for (const { animation, velocity } of this.states.values())
+      if (animation || velocity) return this.moveAll(elapsed);
+    for (const [self, state] of this.states) this.indicate(self, state);
+    return undefined;
+  }
+  private indicate(self: number, state: ScrollState): void {
+    const visible = Boolean(
+      state.dragging || state.decelerating || state.animation || this.host.now() < state.flashUntil,
+    );
+    if (visible === state.indicatorVisible) return;
+    state.indicatorVisible = visible;
+    this.host.view(self).needsDisplay = true;
+  }
+  private async moveAll(elapsed: number): Promise<void> {
     for (const [self, state] of this.states) {
-      const visible = Boolean(
-        state.dragging ||
-        state.decelerating ||
-        state.animation ||
-        this.host.now() < state.flashUntil,
-      );
-      if (visible !== state.indicatorVisible) {
-        state.indicatorVisible = visible;
-        this.host.view(self).needsDisplay = true;
-      }
+      this.indicate(self, state);
       const animation = state.animation;
       if (animation) {
         const progress = Math.min(1, (this.host.now() - animation.start) / ScrollTiming.Duration),

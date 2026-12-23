@@ -1,3 +1,5 @@
+import { createFrame } from "./frame";
+import type { Layout } from "./views";
 import { DropReason } from "../../../diagnostics/input-metrics";
 import { ScrollTiming } from "../scroll/state";
 import { touchConflict } from "./view-policy";
@@ -14,8 +16,6 @@ const MILLISECONDS_PER_SECOND = 1000;
 const DOUBLE_TAP_SECONDS = 0.35;
 const DOUBLE_TAP_DISTANCE = 10;
 const GL_LAYER_CLASS = "CAEAGLLayer";
-
-type Layout = (view: number) => Promise<void>;
 
 function createDelivery(ctx: UiContext) {
   const { state, geo, collections, alloc, names, className, send, releaseFromHost } = ctx;
@@ -221,19 +221,6 @@ function createFinisher(ctx: UiContext) {
   };
 }
 
-function createFrame(ctx: UiContext, layout: Layout) {
-  const { state, services } = ctx;
-  return async (): Promise<void> => {
-    await services.animationGroups.get().pump();
-    await services.basicAnimations.get().pump();
-    await services.scrollers.get().pump();
-    if (state.window) await layout(state.window);
-    await services.imageViews.get().render(state.window);
-    await services.textFields.get().pump();
-    services.webViews.get().render();
-  };
-}
-
 export function createDispatcher(ctx: UiContext, hit: HitTest, layout: Layout) {
   const { state, services } = ctx;
   const deliver = createDelivery(ctx);
@@ -256,8 +243,14 @@ export function createDispatcher(ctx: UiContext, hit: HitTest, layout: Layout) {
       }
     }
   };
-  const pump = async (): Promise<void> => {
-    await frame();
+  const pump = (): Promise<void> | undefined => {
+    const drawing = frame();
+    if (drawing) return drawing.then(input);
+    if (state.queue.length || state.active.size || services.gestures.get().ticks()) return input();
+    services.transactions.get().flush();
+    return undefined;
+  };
+  const input = async (): Promise<void> => {
     for (const event of state.queue.takeTurn()) {
       let touch = state.active.get(event.id);
       if (event.type === PointerPhase.Down) {

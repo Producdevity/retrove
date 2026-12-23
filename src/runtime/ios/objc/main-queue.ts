@@ -1,3 +1,4 @@
+import { after, type Eventually } from "../libc/files/eventually";
 import type { FoundationObjects } from "./late-bindings";
 import type { DispatchService } from "./runtime-types";
 
@@ -16,29 +17,40 @@ export class MainQueue {
     private readonly dispatch: () => DispatchService | undefined,
     private readonly operations: () => Operations,
   ) {}
-  async #drain(work: () => Promise<boolean | undefined>): Promise<boolean> {
+  readonly #performOperations = () => this.operations().pumpOperations();
+  readonly #runBlocks = () => this.dispatch()?.pollMain?.() ?? false;
+  readonly #drained = (): void => {
+    this.#draining = false;
+  };
+  #drain(work: () => Eventually<boolean>): Eventually<boolean> {
     if (this.#draining) return false;
     this.#draining = true;
+    let ran: Eventually<boolean> = false;
     try {
-      return Boolean(await work());
+      ran = work();
     } finally {
-      this.#draining = false;
+      if (!(ran instanceof Promise)) this.#drained();
     }
+    return ran instanceof Promise ? ran.finally(this.#drained) : ran;
   }
   /** Runs the queued dispatch blocks; true when there was one. */
-  async drainDispatch(): Promise<boolean> {
+  drainDispatch(): Eventually<boolean> {
     // Delayed blocks and sources of other queues do not wait for the main queue.
-    if (this.#draining) await this.dispatch()?.pollDelayed?.();
-    return this.#drain(async () => this.dispatch()?.pollMain?.());
+    const delayed = this.#draining ? this.dispatch()?.pollDelayed?.() : undefined;
+    return delayed
+      ? delayed.then(() => this.#drain(this.#runBlocks))
+      : this.#drain(this.#runBlocks);
   }
   /** Runs the operations of the main queue, then the callbacks the frameworks have for the loop. */
-  async drainOperations(): Promise<boolean> {
-    const performed = await this.#drain(() => this.operations().pumpOperations());
-    return (await this.operations().pumpRequests()) || performed;
+  drainOperations(): Eventually<boolean> {
+    return after(this.#drain(this.#performOperations), (performed) =>
+      after(this.operations().pumpRequests(), (called) => called || performed),
+    );
   }
-  async drain(): Promise<boolean> {
-    const operations = await this.drainOperations();
-    return (await this.drainDispatch()) || operations;
+  drain(): Eventually<boolean> {
+    return after(this.drainOperations(), (operations) =>
+      after(this.drainDispatch(), (blocks) => blocks || operations),
+    );
   }
   pending(): boolean {
     const operations = this.operations();

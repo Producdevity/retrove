@@ -50,9 +50,11 @@ export class ImageCompositor {
     this.#placements.forget(view);
   }
 
-  async render(window: number): Promise<void> {
+  render(window: number): Promise<void> | undefined {
     const media = this.host.mediaHost;
-    if (!media || !this.store.document) return;
+    return media && this.store.document ? this.#render(window, media) : undefined;
+  }
+  async #render(window: number, media: HTMLElement): Promise<void> {
     const pass = this.#startPass(window, media);
     const [, , w, h] = pass.screen;
     if (w && h) {

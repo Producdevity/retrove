@@ -22,6 +22,8 @@ export interface HostStub {
   readonly graphics: boolean;
   /** The import's name as reports show it, formatted at its first call. */
   symbol?: string;
+  /** Calls still to be timed one by one, after one that took long. */
+  watched: number;
   /** The entry its calls push while they run, kept for calls from the same thread. */
   active?: ActiveImport;
 }
@@ -43,6 +45,7 @@ export class HostGates {
       binding,
       counter: this.metrics.register(binding.name),
       graphics: binding.name.startsWith("_gl"),
+      watched: 1,
     });
     return at;
   };

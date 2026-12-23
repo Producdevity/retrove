@@ -1,4 +1,5 @@
 import { doubleFromBits } from "../abi/scalars";
+import { after, type Eventually } from "../libc/files/eventually";
 import { RunLoopMode } from "./ports";
 import { RunLoopActivity, type RunLoopObservers } from "./run-loop-observers";
 import type { RunLoopSources } from "./run-loop-sources";
@@ -15,7 +16,7 @@ export type WaitResult = number | { again: true; wait(): number | undefined };
 /** What a run of a loop has to do besides its CFRunLoopSources and blocks. */
 export interface RunLoopWork {
   /** Whether a source was handled, and whether UIKit had a turn. Timers count as neither. */
-  poll(loop: number, mode: string): Promise<{ delivered: boolean; refreshed: boolean }>;
+  poll(loop: number, mode: string): Eventually<{ delivered: boolean; refreshed: boolean }>;
   /** Whether there is something to do now. */
   pending(loop: number, mode: string): boolean;
   /** Whether there is something to wait for. */
@@ -30,7 +31,7 @@ export interface RunLoopRunHost {
   text(pointer: number): string;
   currentLoop(): number;
   poolPush(): number;
-  poolPop(token: number): Promise<void>;
+  poolPop(token: number): Promise<void> | undefined;
 }
 /** What ends a run besides a stop and an empty mode. */
 interface Limits {
@@ -63,13 +64,15 @@ export class RunLoopRuns {
   }
   #begin(loop: number, thread: number, options: Limits & Pick<Run, "mode">): Run {
     const run = { ...options, loop, thread, stopped: false, parked: false, pool: 0 };
-    this.#active.set(loop, [...(this.#active.get(loop) ?? []), run]);
+    const runs = this.#active.get(loop);
+    if (runs) runs.push(run);
+    else this.#active.set(loop, [run]);
     return run;
   }
   #end(run: Run): void {
     const runs = this.#active.get(run.loop) ?? [],
       index = runs.indexOf(run);
-    if (index >= 0) this.#active.set(run.loop, runs.slice(0, index));
+    if (index >= 0) runs.length = index;
   }
   /** UIKit's own run of the main loop, which goes on when it is asked to stop; returns its end. */
   application(loop: number, thread: number): () => void {
@@ -110,7 +113,8 @@ export class RunLoopRuns {
     let run = last?.parked && last.thread === thread && last.mode === mode ? last : undefined;
     const resumed = run !== undefined;
     if (!run) {
-      const limits = await start();
+      let limits = start();
+      if (limits instanceof Promise) limits = await limits;
       if (!this.#alive(loop, mode)) return undefined;
       run = this.#begin(loop, thread, { mode, ...limits });
     }
@@ -124,46 +128,63 @@ export class RunLoopRuns {
   }
   async #turn(run: Run, resumed: boolean, resume: number): Promise<WaitResult> {
     const { loop, mode } = run,
-      { observers, work } = this.host;
+      { observers } = this.host;
     run.parked = false;
     this.#woken.delete(loop);
-    if (resumed) await observers.afterWaiting(loop, mode);
-    else {
-      if (work.pooled(loop, mode)) run.pool = this.host.poolPush();
-      await observers.entry(loop, mode);
-    }
-    let handled = false;
-    if (!run.stopped) handled = await this.#service(run, resumed);
-    else if (resumed) await observers.performBlocks(loop, mode);
+    const starting = resumed ? observers.afterWaiting(loop, mode) : this.#enter(run);
+    if (starting) await starting;
+    let handled = this.#handle(run, resumed);
+    if (handled instanceof Promise) handled = await handled;
     const result = this.#result(run, handled);
+    const ending =
+      result === undefined ? observers.beforeWaiting(loop, mode) : observers.exit(loop, mode);
+    if (ending) await ending;
+    const { pool } = run,
+      popping = this.#drain(run);
+    if (popping) await popping;
     if (result !== undefined) {
-      await observers.exit(loop, mode);
-      await this.#drain(run);
       this.#end(run);
       return result;
     }
-    await observers.beforeWaiting(loop, mode);
-    if (await this.#drain(run)) run.pool = this.host.poolPush();
+    if (pool) run.pool = this.host.poolPush();
     run.parked = true;
     return { again: true, wait: () => (this.#ready(run) ? resume : undefined) };
   }
-  async #drain(run: Run): Promise<boolean> {
+  #enter(run: Run): Promise<void> | undefined {
+    const { loop, mode } = run;
+    if (this.host.work.pooled(loop, mode)) run.pool = this.host.poolPush();
+    return this.host.observers.entry(loop, mode);
+  }
+  #drain(run: Run): Promise<void> | undefined {
     const { pool } = run;
     run.pool = 0;
-    if (pool) await this.host.poolPop(pool);
-    return pool !== 0;
+    return pool ? this.host.poolPop(pool) : undefined;
+  }
+  #handle(run: Run, resumed: boolean): Eventually<boolean> {
+    if (!run.stopped) return this.#service(run, resumed);
+    const performing = resumed ? this.host.observers.performBlocks(run.loop, run.mode) : undefined;
+    return performing ? performing.then(() => false) : false;
   }
   /** Fires timers and handles sources and blocks; tells whether there was a source. */
-  async #service(run: Run, resumed: boolean): Promise<boolean> {
+  #service(run: Run, resumed: boolean): Eventually<boolean> {
     const { loop, mode } = run,
       { observers, work, sources } = this.host;
-    await observers.notify(loop, mode, RunLoopActivity.BeforeTimers);
-    const { delivered, refreshed } = await work.poll(loop, mode);
-    await observers.notify(loop, mode, RunLoopActivity.BeforeSources);
-    await observers.performBlocks(loop, mode);
-    const performed = await sources.perform(loop, mode, run.once);
-    if (performed) await observers.performBlocks(loop, mode);
-    return performed || delivered || (Boolean(run.refreshes) && resumed && refreshed);
+    const step = <T>(before: Promise<void> | undefined, next: () => Eventually<T>) =>
+      before ? before.then(next) : next();
+    return after(
+      step(observers.notify(loop, mode, RunLoopActivity.BeforeTimers), () => work.poll(loop, mode)),
+      ({ delivered, refreshed }) =>
+        after(
+          step(observers.notify(loop, mode, RunLoopActivity.BeforeSources), () =>
+            step(observers.performBlocks(loop, mode), () => sources.perform(loop, mode, run.once)),
+          ),
+          (performed) =>
+            step(
+              performed ? observers.performBlocks(loop, mode) : undefined,
+              () => performed || delivered || (Boolean(run.refreshes) && resumed && refreshed),
+            ),
+        ),
+    );
   }
   /** Why the run ends, in the order CFRunLoop looks for a reason; undefined when it goes on. */
   #result(run: Run, handled: boolean): number | undefined {
