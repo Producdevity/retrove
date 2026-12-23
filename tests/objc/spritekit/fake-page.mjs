@@ -17,9 +17,22 @@ function fakeText(canvas, log) {
     set: (target, name, value) => { target[name] = value; log.push([`${String(name)}=`, value]); return true; },
   });
 }
+/** What the shader for filters makes of white, the only color targets have here. */
+function changedWhite({weights, added, power, lowest, steps, share, curveParts}, curves) {
+  const clamp = value => Math.min(1, Math.max(0, value));
+  const [red, green, blue, alpha] = added.map((value, row) => weights.slice(row * 4, row * 4 + 4).reduce((sum, part) => sum + part, value));
+  const colors = [red, green, blue].map((value, channel) => {
+    let changed = value + lowest;
+    if (power !== 1) changed = Math.max(0, changed) ** (1 / power);
+    if (curveParts) changed = curves[Math.round(clamp(changed) * curveParts) * 4 + channel];
+    if (steps) changed = Math.floor(clamp(changed) * steps + 0.5) / steps;
+    return clamp(1 + (changed - 1) * share) * clamp(alpha);
+  });
+  return [...colors, clamp(alpha)].map(value => Math.round(value * 255));
+}
 /** A WebGL 2 context that keeps the state each draw call saw. */
 function fakeGl(frames) {
-  const state = {textures: [null, null], unit: 0, framebuffer: null, blend: [], equation: [], scissor: undefined, clip: undefined, vertices: undefined, clearColor: [], pixels: {}};
+  const state = {textures: [null, null], unit: 0, framebuffer: null, blend: [], equation: [], scissor: undefined, clip: undefined, vertices: undefined, clearColor: [], pixels: {}, uniforms: {}};
   const target = () => state.framebuffer?.texture ?? 'canvas';
   const calls = {
     isContextLost: () => false, getExtension: () => ({loseContext: () => {}}), getProgramParameter: () => true, getUniformLocation: (_, name) => name, createShader: () => ({}), createProgram: () => ({}),
@@ -40,6 +53,14 @@ function fakeGl(frames) {
     clearColor: (...color) => { state.clearColor = color; },
     clear: () => frames.push({clear: state.clearColor, target: target(), scissor: state.clip ? state.scissor : undefined}),
     uniform2f: (name, x, y) => { state[name] = [x, y]; },
+    uniform1f: (name, value) => { state.uniforms[name] = value; },
+    uniform4fv: (name, values) => { state.uniforms[name] = [...values]; },
+    uniformMatrix4fv: (name, transpose, values) => { state.uniforms[name] = [...values]; },
+    drawArrays: () => {
+      const {texture} = state.framebuffer, color = changedWhite(state.uniforms, state.textures[1].rgba);
+      texture.rgba = Uint8Array.from({length: texture.width * texture.height * 4}, (_, at) => color[at % 4]);
+      frames.push({pass: {...state.uniforms}, image: state.textures[0], target: texture});
+    },
     bufferSubData: (_, offset, data, from, length) => { state.vertices = data.slice(from, from + length); },
     readPixels: (x, y, width, height, format, type, out) => { out.fill(255); frames.push({read: target()}); },
     drawElements: () => {

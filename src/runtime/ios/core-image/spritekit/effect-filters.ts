@@ -13,9 +13,11 @@ import type { TexturePixels } from "../../spritekit/textures/pixels";
 import { placeScene, type Extent } from "../../spritekit/view/scene-space";
 import { Key } from "../effects/inputs";
 import { heightOf, widthOf } from "../image/area";
+import { filterInputs } from "../objects/filter-values";
 import type { Filters, FilterSetting } from "../objects/filters";
 import { ContentRecord, sameSetting } from "./content-record";
 import { pictureOf, pixelsOf, type FilterRunner } from "./filter-runner";
+import { develop } from "./recipe-pass";
 
 /** How far outside a view, in points, content still matters to what a filter shows in it. */
 const MARGIN = 64;
@@ -57,6 +59,21 @@ class Origin {
   begun = 0;
   /** The node shows the picture begun last. */
   valid = false;
+  /** Gives back what the shown picture takes. */
+  release: (() => void) | undefined;
+}
+
+function show(
+  node: NodeState,
+  origin: Origin,
+  filtered: FilteredContent | undefined,
+  release?: () => void,
+): void {
+  const effect = effectOf(node);
+  origin.release?.();
+  origin.release = release;
+  origin.valid = true;
+  if (effect) effect.filtered = filtered;
 }
 
 /** The filters of SKEffectNodes, whose output stands in for what the nodes contain. */
@@ -71,13 +88,9 @@ export class EffectFilters {
   ) {}
 
   drop(node: NodeState): void {
-    this.#show(node, undefined);
+    const origin = this.#origins.get(node);
+    if (origin) show(node, origin, undefined);
     this.#origins.delete(node);
-  }
-  #show(node: NodeState, filtered: FilteredContent | undefined): void {
-    const effect = effectOf(node);
-    effect?.filtered?.pixels.dispose();
-    if (effect) effect.filtered = filtered;
   }
   /** Filters the nodes below `root`, the innermost first. */
   async apply(root: NodeState, surface: ViewSurface, extent: Extent | undefined): Promise<void> {
@@ -117,20 +130,25 @@ export class EffectFilters {
     this.#origins.set(node, origin);
     const setting = await this.settings.setting(filter);
     const input = await surface.content(node, box, (content) => {
-      const repeated = origin.content.repeats(content, node, box);
+      const { device, draw } = content,
+        repeated = origin.content.repeats(content, node, box);
       if (repeated && origin.valid && holds(origin, setting, effect)) return undefined;
       Object.assign(origin, { setting, centered: effect.centerFilter, valid: false });
       origin.begun++;
-      return takePixels(content.device, content.draw());
+      const recipe = setting?.definition.recipe?.(filterInputs(setting.values));
+      if (!recipe) return takePixels(device, draw());
+      const pixels = develop(device, draw(), recipe);
+      show(node, origin, { pixels, box }, () => device.targets.release(pixels));
+      return undefined;
     });
     if (!input) return;
     const { begun } = origin,
-      filtered = await this.#picture(effect, filter, box, input);
+      filtered = await this.#picture(effect, filter, box, input),
+      release = () => filtered?.pixels.dispose();
     // The app may have replaced the filter or drawn the node elsewhere in the meantime.
-    if (this.#origins.get(node) !== origin || origin.begun !== begun)
-      return filtered?.pixels.dispose();
-    this.#show(node, filtered);
-    origin.valid = true;
+    if (this.#origins.get(node) === origin && origin.begun === begun)
+      show(node, origin, filtered, release);
+    else release();
   }
   /** What the filter makes of the content of a node; undefined when it gives nothing. */
   async #picture(
@@ -138,7 +156,7 @@ export class EffectFilters {
     filter: number,
     [x, y, width, height]: Box,
     input: TexturePixels,
-  ): Promise<FilteredContent | undefined> {
+  ): Promise<(FilteredContent & { readonly pixels: TexturePixels }) | undefined> {
     const picture = pictureOf(input);
     if (!picture) return undefined;
     if (centerFilter) await this.runner.center(filter, picture.extent);

@@ -2,7 +2,7 @@ import type { RGBA } from "../../../graphics/core-graphics/colors/model";
 import { BlendMode } from "../constants";
 import { Corner, type DrawItem, type DrawList, type Group } from "./draw-list";
 import { QuadProgram } from "./program";
-import { TargetPool, type RenderTarget } from "./targets";
+import { RenderTarget, TargetPool } from "./targets";
 import { TextureCache, type TextureSource } from "./texture-cache";
 
 type Rect = readonly [number, number, number, number];
@@ -92,6 +92,23 @@ export class Device {
     this.#bind({ target, mask: undefined });
     gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
     return rgba;
+  }
+  /**
+   * Has another program draw what it makes of `source`, which is given back, into a target of
+   * the same size. The result is a new object even if its texture was used before.
+   */
+  develop(source: RenderTarget, draw: (gl: WebGL2RenderingContext) => void): RenderTarget {
+    const { gl } = this,
+      target = this.acquire(),
+      { texture, framebuffer, width, height } = target;
+    this.#bind({ target, mask: undefined });
+    gl.bindTexture(gl.TEXTURE_2D, source.texture);
+    gl.disable(gl.BLEND);
+    draw(gl);
+    gl.enable(gl.BLEND);
+    this.#program.use();
+    this.targets.release(source);
+    return new RenderTarget(texture, framebuffer, width, height);
   }
   /** Draws a list, limited to a rectangle in pixels from the bottom left. */
   draw(list: DrawList, target: RenderTarget | undefined, clip?: Rect): void {

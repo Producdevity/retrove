@@ -28,7 +28,7 @@ async function stage(t, {filter = 'CIGaussianBlur', cls = 'SKEffectNode', framew
     let count = 0;
     for (let frame = 0; frame < frames; frame++) {
       await k.frame(view, ms);
-      count += k.page.frames.filter(({read}) => read).length;
+      count += k.page.frames.filter(({read, pass}) => read || pass).length;
     }
     return count;
   };
@@ -153,4 +153,37 @@ test('an outer filter sees what an inner one made', async t => {
   assert.equal(await s.runs(3), 2);
   await s.set(blur, 'inputRadius', await s.number(2));
   assert.equal(await s.runs(3), 2);
+});
+
+test('an outer filter runs again when the inner picture changed out of its sight', async t => {
+  const s = await stage(t), {k, effect, scene} = s, inner = await k.make('SKEffectNode');
+  const sprite = await k.sprite(inner, 0, 0, 10, 10);
+  await k.send(inner, 'setFilter:', await s.make('CIColorInvert'));
+  await k.send(effect, 'addChild:', inner);
+  assert.equal(await s.runs(2), 2);
+  const move = async (hidden, parent) => {
+    await k.send(effect, 'setHidden:', hidden);
+    await k.send(inner, 'removeFromParent');
+    await k.send(parent, 'addChild:', inner);
+  };
+  let alpha = 1;
+  // Targets are used in turns, so after some changes the picture is where it was at first.
+  for (let changes = 1; changes <= 4; changes++) {
+    await move(1, scene);
+    for (let change = 1; change <= changes; change++) {
+      await k.send(sprite, 'setAlpha:', F(alpha *= 0.9));
+      assert.equal(await s.runs(2), 1);
+    }
+    await move(0, effect);
+    assert.equal(await s.runs(2), 1, `after ${changes}`);
+  }
+});
+
+test('a lost context takes the picture along, even in a paused view', async t => {
+  const s = await stage(t, {filter: 'CIColorInvert'}), {k, view} = s;
+  await k.send(view, 'setPaused:', 1);
+  await s.runs();
+  assert.equal(await s.runs(2), 0);
+  for (const canvas of k.page.canvases) canvas.dispatchEvent(new Event('webglcontextlost'));
+  assert.equal(await s.runs(2), 1);
 });

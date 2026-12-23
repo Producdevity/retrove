@@ -8,6 +8,7 @@ import { BlendMode, HALF, HorizontalAlignment, ScaleMode, VerticalAlignment } fr
 import type { BodyState } from "../physics/body";
 import type { PhysicsWorld } from "../physics/physics-world";
 import type { Raster } from "../render/rasters";
+import type { RenderTarget } from "../render/targets";
 import type { TexturePixels } from "../textures/pixels";
 import type { TextureState } from "../textures/store";
 import type { ViewState } from "../view/view-state";
@@ -84,7 +85,7 @@ interface EffectFields {
 }
 /** A picture that stands for what an effect node contains, in the node's coordinates. */
 export interface FilteredContent {
-  readonly pixels: TexturePixels;
+  readonly pixels: TexturePixels | RenderTarget;
   readonly box: Box;
 }
 export interface EffectContent extends EffectFields {

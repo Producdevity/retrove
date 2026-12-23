@@ -46,32 +46,36 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string): WebG
   gl.compileShader(shader);
   return shader;
 }
-function link(gl: WebGL2RenderingContext): WebGLProgram {
+export function link(gl: WebGL2RenderingContext, vertex: string, fragment: string): WebGLProgram {
   const program = gl.createProgram();
-  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
-  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT));
+  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, vertex));
+  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fragment));
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost())
     throw new Error(`SpriteKit cannot link its shaders: ${gl.getProgramInfoLog(program) ?? ""}`);
   return program;
 }
 
-/** The one shader program, and a buffer that collects rectangles for it. */
+/** The shader program of `Device`, and a buffer that collects rectangles for it. */
 export class QuadProgram {
   readonly #floats = new Float32Array(BATCH_QUADS * CORNERS * VERTEX_WORDS);
   readonly #words = new Uint32Array(this.#floats.buffer);
   readonly #size: WebGLUniformLocation | null;
   readonly #maskScale: WebGLUniformLocation | null;
+  readonly #program: WebGLProgram;
   #quads = 0;
 
   constructor(private readonly gl: WebGL2RenderingContext) {
-    const program = link(gl);
-    gl.useProgram(program);
+    const program = (this.#program = link(gl, VERTEX, FRAGMENT));
+    this.use();
     this.#size = gl.getUniformLocation(program, "size");
     this.#maskScale = gl.getUniformLocation(program, "maskScale");
     gl.uniform1i(gl.getUniformLocation(program, "image"), 0);
     gl.uniform1i(gl.getUniformLocation(program, "mask"), 1);
     this.#createBuffers();
+  }
+  use(): void {
+    this.gl.useProgram(this.#program);
   }
   #createBuffers(): void {
     const { gl } = this;

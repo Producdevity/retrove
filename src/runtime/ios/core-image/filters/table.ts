@@ -1,7 +1,9 @@
 import { colorOutputs } from "../effects/color";
 import { compositeOutputs } from "../effects/composite";
 import { generatorOutputs } from "../effects/generators";
-import type { FilterOutput } from "../effects/inputs";
+import type { FilterInputs, FilterOutput } from "../effects/inputs";
+import type { Recipe } from "../effects/recipe";
+import { RECIPES } from "../effects/recipes";
 import { imageOutputs } from "../effects/stylize";
 import { tableOutputs } from "../effects/tables";
 import entries from "./filter-table.json";
@@ -37,6 +39,8 @@ export interface FilterEntry {
 export interface FilterDefinition extends FilterEntry {
   readonly name: string;
   readonly output: FilterOutput;
+  /** For a filter that changes each color by itself in a way a shader can. */
+  readonly recipe: ((inputs: FilterInputs) => Recipe) | undefined;
 }
 
 const OUTPUTS: Readonly<Record<string, FilterOutput>> = {
@@ -51,6 +55,6 @@ const TABLE: Readonly<Record<string, FilterEntry>> = entries;
 export const FILTERS: ReadonlyMap<string, FilterDefinition> = new Map(
   Object.entries(TABLE).flatMap(([name, entry]) => {
     const output = OUTPUTS[name];
-    return output ? [[name, { ...entry, name, output }] as const] : [];
+    return output ? [[name, { ...entry, name, output, recipe: RECIPES[name] }] as const] : [];
   }),
 );

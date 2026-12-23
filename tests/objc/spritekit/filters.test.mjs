@@ -86,3 +86,37 @@ test('a transition shows what its filter mixes', async t => {
   await k.frame(view, 600);
   assert.ok(shown(await k.draws(view)).every(({image}) => image.width !== 640));
 });
+
+test('filters that only change colors stay on the graphics chip and give what Core Image does', async t => {
+  const k = await setup(t), scene = await k.scene(), view = await k.present(scene), effect = await k.make('SKEffectNode');
+  await k.send(scene, 'addChild:', effect);
+  await k.sprite(effect, 50, 50, 10, 10);
+  const white = await k.send(view, 'textureFromNode:', effect);
+  const vector = values => k.send(k.cls('CIVector'), 'vectorWithX:Y:Z:W:', ...values.map(F));
+  const matrix = await k.filter('CIColorMatrix');
+  for (const [key, row] of Object.entries({inputRVector: [0.1, 0.2, 0.3, 0], inputGVector: [0, 0.5, 0, 0.25], inputBVector: [0, 0, 0.1, 0], inputAVector: [0, 0, 0, 0.75], inputBiasVector: [0.1, 0, 0.5, 0]}))
+    await k.send(matrix, 'setValue:forKey:', await vector(row), await k.str(key));
+  const filters = [
+    matrix,
+    await k.filter('CISepiaTone', {inputIntensity: 0.5}),
+    await k.filter('CIColorMonochrome', {inputIntensity: 0.25}),
+    await k.filter('CIHueAdjust', {inputAngle: 1}),
+    await k.filter('CIColorControls', {inputBrightness: -0.25, inputContrast: 0.5}),
+    await k.filter('CIExposureAdjust', {inputEV: -1}),
+    await k.filter('CIColorPosterize', {inputLevels: 3}),
+  ];
+  for (const name of ['Chrome', 'Fade', 'Instant', 'Mono', 'Noir', 'Process', 'Tonal', 'Transfer']) filters.push(await k.filter(`CIPhotoEffect${name}`));
+  for (const filter of filters) {
+    await k.send(effect, 'setFilter:', filter);
+    const [{image}] = shown(await k.draws(view)), name = await k.text(await k.send(filter, 'name'));
+    assert.equal(k.page.frames.filter(({pass}) => pass).length, 1, name);
+    assert.ok(k.page.frames.every(({read}) => !read), name);
+    const texture = await k.send(white, 'textureByApplyingCIFilter:', filter), sprite = await k.send(k.cls('SKSpriteNode'), 'spriteNodeWithTexture:', texture);
+    await k.send(scene, 'addChild:', sprite);
+    const [, computed] = shown(await k.draws(view));
+    // One is premultiplied and the other is not.
+    const [red, green, blue, alpha] = pixel(computed.image);
+    near(pixel(image), [red, green, blue].map(value => value * alpha / 255).concat(alpha), 1.01);
+    await k.send(sprite, 'removeFromParent');
+  }
+});

@@ -17,7 +17,11 @@ const SEPIA = [
   { gain: 1, power: 0.78 },
   { gain: 0.989, power: 1.086 },
   { gain: 0.921, power: 1.915 },
-] as const;
+].map(
+  ({ gain, power }): Curve =>
+    (light) =>
+      gain * Math.pow(light, power),
+);
 /** The weights hue-rotate has in SVG for the gray part and, row by row, for the sine. */
 const Hue = {
   Gray: { red: 0.213, green: 0.715, blue: 0.072 },
@@ -129,11 +133,7 @@ export const RECIPES: Readonly<Record<string, (inputs: FilterInputs) => Recipe>>
   CIHueAdjust: (inputs) => hue(inputs.number(Key.Angle)),
   CISepiaTone: (inputs) => ({
     matrix: weighing([LIGHT]),
-    curves: SEPIA.map(
-      ({ gain, power }): Curve =>
-        (light) =>
-          gain * Math.pow(light, power),
-    ),
+    curves: SEPIA,
     share: inputs.number(Key.Intensity),
   }),
   CIWhitePointAdjust: (inputs) => ({ matrix: scaling(inputs.color(Key.Color)) }),
