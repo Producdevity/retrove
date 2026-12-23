@@ -112,18 +112,22 @@ test("dispatch_sync waits behind work already on a serial queue", async () => {
 test("dispatch_sync to the serial queue the thread is already running would deadlock", async () => {
   const h = dispatchHarness();
   const queue = Number(await h.call("_dispatch_queue_create", h.string("com.test.owner"), 0));
-  let outcome: Promise<unknown> | undefined;
+  let outcome: unknown;
   const inner = h.block();
   await h.call(
     "_dispatch_async",
     queue,
     h.block(() => {
-      outcome = Promise.resolve(h.call("_dispatch_sync", queue, inner));
+      try {
+        outcome = h.call("_dispatch_sync", queue, inner);
+      } catch (error) {
+        outcome = error;
+      }
     }),
   );
   await h.runWorker();
-  await expect(outcome).rejects.toThrow('serial queue "com.test.owner"');
-  await expect(h.call("_dispatch_sync", h.mainQueue(), h.block())).rejects.toThrow("deadlock");
+  expect(String(outcome)).toContain('serial queue "com.test.owner"');
+  expect(() => h.call("_dispatch_sync", h.mainQueue(), h.block())).toThrow("deadlock");
 });
 
 test("main queue blocks run on the main thread, and a worker can wait for one", async () => {

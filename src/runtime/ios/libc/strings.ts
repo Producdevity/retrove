@@ -117,12 +117,8 @@ function familyImports(
   };
 }
 
-function numberImports(
-  cpu: GuestMemory,
-  errno: number,
-  strings: GuestStrings,
-): Record<string, StringImport> {
-  const numbers = new StringNumbers(cpu, errno, (address, width) => strings.units(address, width));
+function numberImports(cpu: GuestMemory, errno: number): Record<string, StringImport> {
+  const numbers = new StringNumbers(cpu, errno);
   const integer = (a: GuestArguments, width: number, format: IntegerFormat) =>
     numbers.integer(a(0), a(1), a(Arg.Third), width, format);
   return {
@@ -155,7 +151,7 @@ function numberImports(
 export function stringImports(cpu: GuestMemory, errno: number): Record<string, StringImport> {
   const strings = new GuestStrings(cpu);
   return {
-    ...numberImports(cpu, errno, strings),
+    ...numberImports(cpu, errno),
     _wcstombs: multibyte(cpu, errno, strings),
     _memset_pattern16: memsetPattern(cpu),
     _strtok: tokenizer(cpu, strings),

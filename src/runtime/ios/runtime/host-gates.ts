@@ -1,6 +1,7 @@
 import type { ImportCounter, ImportMetrics } from "../../diagnostics/import-metrics";
 import { GuestLayout } from "../../memory/guest-layout";
 import type { GuestArguments } from "../objc/host";
+import type { ActiveImport } from "./run-state";
 
 const GATE_WORD = 4;
 export const GATES = GuestLayout.Gates;
@@ -21,6 +22,8 @@ export interface HostStub {
   readonly graphics: boolean;
   /** The import's name as reports show it, formatted at its first call. */
   symbol?: string;
+  /** The entry its calls push while they run, kept for calls from the same thread. */
+  active?: ActiveImport;
 }
 
 /** One guest-callable gate address per imported library function. */

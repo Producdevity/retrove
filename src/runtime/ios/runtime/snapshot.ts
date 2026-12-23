@@ -86,7 +86,7 @@ function recentActivity(state: RunState) {
     openAL: parts.al?.snapshot(),
     audioPlayers: parts.objc?.audioPlayerSnapshot(),
     topImports: state.importMetrics.snapshot(),
-    recentImports: state.recent.slice(),
+    recentImports: state.recent.snapshot(),
     missingAssetRequests: state.missingAssetRequests,
     missingAssets: state.missingAssets.slice(),
     recentMissingAssets: state.recentMissingAssets.slice(),

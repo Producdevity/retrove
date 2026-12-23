@@ -46,7 +46,7 @@ test('lines, paragraphs and composed sequences report their ranges',async t=>{
  assert.equal(await text(await x.send(await str('hello wORLD it\'s'),'capitalizedString')),"Hello World It's");
 });
 test('enumerating lines and substrings calls the block with ranges and honours stop',async t=>{
- const seen=[];const {x,block,str}=await setup(t,async([,sub,loc,len,,,stop],x)=>{seen.push([sub?await x.send(sub,'UTF8String').then(p=>p):0,loc,len]);return 0;});
+ const seen=[];const {x,block,str}=await setup(t,async([,sub,loc,len,,,stop],x)=>{seen.push([sub?await x.send(sub,'UTF8String'):0,loc,len]);return 0;});
  const value=await str('one\ntwo\r\nthree');
  await x.send(value,'enumerateLinesUsingBlock:',block);assert.equal(seen.length,3);
  seen.length=0;await x.send(value,'enumerateSubstringsInRange:options:usingBlock:',0,14,3|512,block);assert.equal(seen.length,3);

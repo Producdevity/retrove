@@ -9,6 +9,7 @@ import type { GuestThreads } from "../threads/threads";
 import type { GuestReport } from "./guest-report";
 import { THREAD_TIMING_STRIDE, type HostCalls } from "./host-calls";
 import { RETURN, type HostStub } from "./host-gates";
+import { STACK_LEVELS } from "./stack-levels";
 
 const Register = { Arguments: 4, Sp: 13, Lr: 14, High: 1 } as const;
 const WORD_BYTES = 4;
@@ -122,7 +123,8 @@ export class GuestRunner {
     }
   }
   #callSync(entry: number, args: readonly number[]): number {
-    const { cpu } = this;
+    const { cpu, calls } = this,
+      { sliceStarted } = calls;
     const state = cpu.saveState();
     const sp =
       Math.floor(
@@ -154,6 +156,7 @@ export class GuestRunner {
     } finally {
       cpu.restoreState(state);
       cpu.freeState(state);
+      calls.resumeSlice(sliceStarted);
     }
   }
   async #block(wait: () => unknown): Promise<void> {
@@ -220,6 +223,7 @@ export class GuestRunner {
       calls.pending = pc;
       return calls.finishPending();
     }
+    calls.sliceStarted = performance.now();
     let result;
     if (state.cpuSlices % THREAD_TIMING_STRIDE) result = cpu.run(pc, SLICE);
     else {
@@ -248,12 +252,22 @@ export class GuestRunner {
 
 /** Calls guest code on the current thread's stack below the caller's frame, then restores the caller. */
 function nestedCall(runner: GuestRunner): RuntimeCall {
+  let levels = 0;
   function nested(entry: number, args: readonly number[]): Promise<number>;
   function nested(entry: number, args: readonly number[], wide?: boolean): Promise<number | bigint>;
-  async function nested(
+  function nested(entry: number, args: readonly number[], wide = false): Promise<number | bigint> {
+    if (levels >= STACK_LEVELS) return Promise.resolve().then(() => nested(entry, args, wide));
+    levels++;
+    try {
+      return run(entry, args, wide);
+    } finally {
+      levels--;
+    }
+  }
+  async function run(
     entry: number,
     args: readonly number[],
-    wide = false,
+    wide: boolean,
   ): Promise<number | bigint> {
     const { cpu, threads } = runner;
     const state = cpu.saveState();

@@ -35,6 +35,7 @@ export interface ClassRegistry {
   /** Classes the app executable defines, as opposed to host or run-time created classes. */
   readonly appClasses: Set<number>;
   readonly selector: (name: string) => number;
+  readonly selectorName: (pointer: number) => string;
   /** Whether a pointer is a selector this runtime handed out. */
   readonly isSelector: (pointer: number) => boolean;
   readonly hostClass: (
@@ -119,27 +120,26 @@ function hierarchyLookup(
   start: number,
   name: string,
 ): MethodValue | null {
-  const seen = new Set<number>();
-  for (let pointer = start; pointer; pointer = read(pointer + ClassField.Superclass)) {
+  for (let pointer = start, depth = 0; pointer; pointer = read(pointer + ClassField.Superclass)) {
     const info = classes.get(pointer);
-    if (!info || seen.has(pointer))
+    // A chain longer than the class table repeats a class.
+    if (!info || ++depth > classes.size)
       throw new Error(`Invalid Objective-C class hierarchy at 0x${pointer.toString(HEX)}`);
     if (!info.supported) throw new Error(`Unimplemented Objective-C class ${info.name} (${name})`);
-    seen.add(pointer);
     const value = info.methods.get(name);
     if (value !== undefined) return value;
   }
   return null;
 }
-function isSubclass(read: GuestAccess["read"], start: number, ancestor: number): boolean {
-  const seen = new Set<number>();
-  for (
-    let pointer = start;
-    pointer && !seen.has(pointer);
-    pointer = read(pointer + ClassField.Superclass)
-  ) {
+function isSubclass(
+  classes: ReadonlyMap<number, ClassRecord>,
+  read: GuestAccess["read"],
+  start: number,
+  ancestor: number,
+): boolean {
+  for (let pointer = start, depth = 0; pointer; pointer = read(pointer + ClassField.Superclass)) {
     if (pointer === ancestor) return true;
-    seen.add(pointer);
+    if (++depth > classes.size) return false;
   }
   return false;
 }
@@ -234,13 +234,13 @@ export function classRegistry(memory: GuestAccess, heap: ObjcHeap): ClassRegistr
   };
   const { classes, names, methodTypes } = tables;
   const selectors = new Map<string, number>();
-  const selectorPointers = new Set<number>();
+  const selectorNames = new Map<number, string>();
   const selector = (name: string): number => {
     const existing = selectors.get(name);
     if (existing !== undefined) return existing;
     const created = heap.string(name);
     selectors.set(name, created);
-    selectorPointers.add(created);
+    selectorNames.set(created, name);
     return created;
   };
   const record = (pointer: number): ClassRecord => {
@@ -280,7 +280,8 @@ export function classRegistry(memory: GuestAccess, heap: ObjcHeap): ClassRegistr
     referencedSelectors: tables.referencedSelectors,
     appClasses: tables.appClasses,
     selector,
-    isSelector: (pointer) => selectorPointers.has(pointer),
+    selectorName: (pointer) => selectorNames.get(pointer) ?? memory.cString(pointer),
+    isSelector: (pointer) => selectorNames.has(pointer),
     hostClass: (name, parentName, size = MINIMUM_INSTANCE_SIZE, supported = true) =>
       defineHostClass(tables, memory, heap, name, parentName, size, supported),
     method,
@@ -289,7 +290,7 @@ export function classRegistry(memory: GuestAccess, heap: ObjcHeap): ClassRegistr
     },
     record,
     lookup: (start, name) => hierarchyLookup(classes, read, start, name),
-    subclass: (start, ancestor) => isSubclass(read, start, ancestor),
+    subclass: (start, ancestor) => isSubclass(classes, read, start, ancestor),
     ...imageClasses(tables, memory, selector),
     typeEncoding: (value) => (typeof value === "number" ? methodTypes.get(value) : undefined),
     coverage: () => classCoverage(tables),

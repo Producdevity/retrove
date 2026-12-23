@@ -1,5 +1,5 @@
 import { WORD_BYTES } from "../../ios/abi/scalars";
-import { write32, type GuestMemory } from "../../memory/guest-memory";
+import { peek, read32, write32, type GuestMemory } from "../../memory/guest-memory";
 import { signed } from "./arguments";
 import { MAX_GUEST_BYTES } from "./constants";
 
@@ -19,6 +19,12 @@ export interface PixelType {
   new (buffer: ArrayBufferLike, byteOffset: number, length: number): PixelArray;
 }
 
+function checkedLength(length: number): number {
+  if (!Number.isSafeInteger(length) || length < 0 || length > MAX_GUEST_BYTES)
+    throw new Error("Invalid GLES buffer length: " + length);
+  return length;
+}
+
 /** A typed view over a copy of guest memory. */
 export function sourceBuffer<T>(
   cpu: GuestMemory,
@@ -26,13 +32,49 @@ export function sourceBuffer<T>(
   length: number,
   Type: ViewType<T>,
 ): T {
-  if (!Number.isSafeInteger(length) || length < 0 || length > MAX_GUEST_BYTES)
-    throw new Error("Invalid GLES buffer length: " + length);
-  const bytes = cpu.read(pointer, length);
+  const bytes = cpu.read(pointer, checkedLength(length));
   return new Type(bytes.buffer, bytes.byteOffset, length / Type.BYTES_PER_ELEMENT);
 }
 export function sourceBytes(cpu: GuestMemory, pointer: number, length: number): Uint8Array {
   return sourceBuffer(cpu, pointer, length, Uint8Array);
+}
+
+/** Guest bytes for a driver call that takes its own copy before it returns; not to be kept or changed. */
+export function uploadBytes(cpu: GuestMemory, pointer: number, length: number): Uint8Array {
+  return peek(cpu, pointer, checkedLength(length));
+}
+/** `uploadBytes` as typed elements. */
+export function uploadBuffer<T>(
+  cpu: GuestMemory,
+  pointer: number,
+  length: number,
+  Type: ViewType<T>,
+): T {
+  const bytes = uploadBytes(cpu, pointer, length);
+  if (bytes.byteOffset % Type.BYTES_PER_ELEMENT) return sourceBuffer(cpu, pointer, length, Type);
+  return new Type(bytes.buffer, bytes.byteOffset, length / Type.BYTES_PER_ELEMENT);
+}
+
+/** Room for four 4 x 4 matrices; longer uniform arrays are read through a view. */
+const REUSED_WORDS = 64;
+/** Reads the few words of a uniform or attribute into arrays that every call of that length reuses. */
+export function wordReader<T>(
+  cpu: GuestMemory,
+  Type: ViewType<T>,
+): (pointer: number, count: number) => T {
+  const reused: { readonly bits: Uint32Array; readonly data: T }[] = [];
+  return (pointer, count) => {
+    if (count > REUSED_WORDS || checkedLength(count * WORD_BYTES) === 0)
+      return uploadBuffer(cpu, pointer, count * WORD_BYTES, Type);
+    let entry = reused[count];
+    if (!entry) {
+      const bits = new Uint32Array(count);
+      reused[count] = entry = { bits, data: new Type(bits.buffer, 0, count) };
+    }
+    for (let index = 0; index < count; index++)
+      entry.bits[index] = read32(cpu, pointer + index * WORD_BYTES);
+    return entry.data;
+  };
 }
 
 export function writeNumber(

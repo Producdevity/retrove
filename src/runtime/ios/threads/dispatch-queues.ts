@@ -50,6 +50,11 @@ export class DispatchQueue extends DispatchObject {
     yield this;
     if (this.target) yield* this.target.chain();
   }
+  /** Whether work of this queue ends up on `queue`. */
+  reaches(queue: DispatchQueue): boolean {
+    for (let link = this.target; link; link = link.target) if (link === queue) return true;
+    return queue === this;
+  }
   /** Whether such work runs alone: all work on a serial queue, barriers on a concurrent one. */
   solo(barrier: boolean | undefined): boolean {
     return this.serial || (this.kind === QueueKind.Custom && barrier === true);
@@ -129,8 +134,6 @@ export class ExecutingQueues {
   }
   /** Whether the thread is inside a block of `queue`, or of a queue targeting it. */
   isRunning(thread: number, queue: DispatchQueue): boolean {
-    return (this.#stacks.get(thread) ?? []).some((entry) =>
-      [...entry.chain()].some((link) => link === queue),
-    );
+    return this.#stacks.get(thread)?.some((entry) => entry.reaches(queue)) ?? false;
   }
 }

@@ -11,15 +11,16 @@ import { hex, label } from "./snapshot";
 
 const Register = { Arguments: 4, Sp: 13, Lr: 14, High: 1 } as const;
 const WORD_BYTES = 4;
-const RECENT_IMPORTS = 12;
 const HIGH_WORD_SHIFT = 32n;
 const LOW_WORD = 0xffffffffn;
 /** One in-place import in this many is timed; reading the clock on every call costs more than the estimate is worth. */
 export const THREAD_TIMING_STRIDE = 64;
+/** A slice whose time goes into in-place imports ends after this long; its budget counts only loops and entries. */
+const HOST_SLICE_MS = 8;
 
+/** A call the runner finishes. */
 interface CallSite {
   readonly host: HostStub;
-  readonly symbol: string;
   readonly gate: number;
   readonly lr: number;
   readonly graphicsStarted: number;
@@ -37,6 +38,13 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
   return typeof then === "function";
 }
 
+/** The guest PC a tail call continues at, or 0 for any other result. */
+function jumpTarget(value: unknown): number {
+  return typeof value === "object" && value !== null && "jump" in value
+    ? registerValue(value.jump)
+    : 0;
+}
+
 function isPoll(value: unknown): value is WaitPoll {
   return typeof value === "function";
 }
@@ -45,6 +53,8 @@ function isPoll(value: unknown): value is WaitPoll {
 export class HostCalls {
   /** The gate the last trap stopped at. */
   pending = 0;
+  /** When the running slice of translated code began. */
+  sliceStarted = 0;
   /** An import translated code started in place but that did not complete there; the runner finishes it. */
   #deferred: StartedCall | undefined;
   #count = 0;
@@ -63,48 +73,70 @@ export class HostCalls {
     return this.#finish(started);
   }
   /**
-   * Called from translated code at an import gate with its frames still live: plain results
-   * continue there; anything else (a wait, promise, exception or transfer) is finished by the runner.
+   * Called from translated code at an import gate with its frames still live: plain results and
+   * jumps continue there; anything else (a wait, promise or exception) is finished by the runner.
    */
   readonly hostInPlace = (gate: number): number | undefined => {
-    if (!this.stubs.has(gate)) return undefined;
+    const host = this.stubs.get(gate);
+    if (!host) return undefined;
     const timed = ++this.#count % THREAD_TIMING_STRIDE === 0,
       begun = timed ? performance.now() : 0;
     try {
-      const started = this.#start(gate),
-        value = started.value;
-      if (
-        started.failed ||
-        (value !== null && (typeof value === "object" || typeof value === "function"))
-      ) {
-        this.#deferred = started;
-        return undefined;
-      }
-      this.#account(started.site, value, false);
-      this.#store(value);
-      return started.site.lr;
+      return this.#inPlace(host, gate);
     } finally {
-      if (timed)
-        this.report.state.inPlaceMilliseconds += (performance.now() - begun) * THREAD_TIMING_STRIDE;
+      if (timed) {
+        const now = performance.now();
+        this.report.state.inPlaceMilliseconds += (now - begun) * THREAD_TIMING_STRIDE;
+        if (now - this.sliceStarted > HOST_SLICE_MS) this.cpu.endSlice?.();
+      }
     }
   };
-  #start(gate: number): StartedCall {
-    const { cpu, report } = this,
-      { state } = report;
-    const host = this.stubs.get(gate);
-    if (!host) throw Error("Invalid import gate " + hex(gate));
-    const lr = cpu.getReg(Register.Lr);
-    const symbol = (host.symbol ??= label(host.binding.name));
-    const thread = this.threads.funcs._pthread_self(),
-      { lastCall, recent } = state;
-    // Formatted only when the call site changes: imports run hundreds of thousands of times a second.
-    if (gate !== lastCall.gate || lr !== lastCall.lr || thread !== lastCall.thread) {
-      lastCall.gate = gate;
-      lastCall.lr = lr;
-      lastCall.thread = thread;
-      recent.push(symbol + " ← " + hex(lr) + " (thread " + thread + ")");
-      if (recent.length > RECENT_IMPORTS) recent.shift();
+  /** Continues the slice that began at `started`, after slices of its own inside one of its calls. */
+  resumeSlice(started: number): void {
+    this.sliceStarted = started;
+    if (performance.now() - started > HOST_SLICE_MS) this.cpu.endSlice?.();
+  }
+  #inPlace(host: HostStub, gate: number): number | undefined {
+    const { state } = this.report,
+      lr = this.cpu.getReg(Register.Lr);
+    this.#enter(host, gate, lr);
+    const graphicsStarted = host.graphics ? performance.now() : 0,
+      graphicsCpuStarted = host.graphics ? state.guestMilliseconds() : 0;
+    let value: unknown,
+      failed = false;
+    try {
+      value = host.fn?.(this.#arguments);
+    } catch (error) {
+      value = error;
+      failed = true;
     }
+    const jump = failed ? 0 : jumpTarget(value);
+    if (jump) {
+      this.#close(host, graphicsStarted, graphicsCpuStarted);
+      return jump;
+    }
+    if (failed || (value !== null && (typeof value === "object" || typeof value === "function"))) {
+      const site = { host, gate, lr, graphicsStarted, graphicsCpuStarted };
+      this.#deferred = { site, value, failed };
+      return undefined;
+    }
+    this.#close(host, graphicsStarted, graphicsCpuStarted);
+    this.#store(value);
+    return lr;
+  }
+  /** One accessor for every call: it reads the registers and stack as they are when it is asked. */
+  readonly #arguments = (n: number): number => {
+    const { cpu } = this;
+    return n < Register.Arguments
+      ? cpu.getReg(n)
+      : read32(cpu, cpu.getReg(Register.Sp) + (n - Register.Arguments) * WORD_BYTES);
+  };
+  /** Opens a call's bookkeeping. */
+  #enter(host: HostStub, gate: number, lr: number): void {
+    const { state } = this.report,
+      symbol = (host.symbol ??= label(host.binding.name)),
+      thread = this.threads.funcs._pthread_self();
+    state.recent.record(gate, symbol, lr, thread);
     if (!host.fn)
       throw Error(
         "Missing import " +
@@ -117,21 +149,24 @@ export class HostCalls {
       );
     state.calls++;
     host.counter.calls++;
-    const arg = (n: number) =>
-      n < Register.Arguments
-        ? cpu.getReg(n)
-        : read32(cpu, cpu.getReg(Register.Sp) + (n - Register.Arguments) * WORD_BYTES);
-    state.active.push({ name: symbol, thread });
+    if (host.active?.thread !== thread) host.active = { name: symbol, thread };
+    state.active.push(host.active);
+  }
+  #start(gate: number): StartedCall {
+    const { state } = this.report,
+      host = this.stubs.get(gate);
+    if (!host) throw Error("Invalid import gate " + hex(gate));
+    const lr = this.cpu.getReg(Register.Lr);
+    this.#enter(host, gate, lr);
     const site: CallSite = {
       host,
-      symbol,
       gate,
       lr,
       graphicsStarted: host.graphics ? performance.now() : 0,
       graphicsCpuStarted: host.graphics ? state.guestMilliseconds() : 0,
     };
     try {
-      return { site, value: host.fn(arg), failed: false };
+      return { site, value: host.fn?.(this.#arguments), failed: false };
     } catch (error) {
       return { site, value: error, failed: true };
     }
@@ -170,33 +205,41 @@ export class HostCalls {
   }
   /** Closes the call's bookkeeping; a failure other than a C++ transfer is the run's fault. */
   #account(site: CallSite, value: unknown, failed: boolean): void {
-    const { report } = this,
-      { state } = report;
+    const { host, graphicsStarted, graphicsCpuStarted } = site;
+    if (!failed || value instanceof GuestLandingPad) {
+      this.#close(host, graphicsStarted, graphicsCpuStarted);
+      return;
+    }
     try {
-      if (failed && !(value instanceof GuestLandingPad)) {
-        report.captureFault(value);
-        throw value;
-      }
+      this.report.captureFault(value);
+      throw value;
     } finally {
-      if (site.host.graphics) {
-        const duration = Math.max(
-          0,
-          performance.now() -
-            site.graphicsStarted -
-            (state.guestMilliseconds() - site.graphicsCpuStarted),
-        );
-        state.graphicsMilliseconds += duration;
-        state.graphicsMetrics.record(site.symbol, duration);
-      }
-      state.active.pop();
+      this.#leave(host, graphicsStarted, graphicsCpuStarted);
     }
-    if (site.symbol === "_glClear") {
-      state.render.clearCalls++;
+  }
+  #close(host: HostStub, graphicsStarted: number, graphicsCpuStarted: number): void {
+    const { report } = this,
+      { render } = report.state;
+    this.#leave(host, graphicsStarted, graphicsCpuStarted);
+    if (host.symbol === "_glClear") {
+      render.clearCalls++;
       report.onRender();
-    } else if (site.symbol === "_glDrawArrays" || site.symbol === "_glDrawElements") {
-      state.render.drawCalls++;
+    } else if (host.symbol === "_glDrawArrays" || host.symbol === "_glDrawElements") {
+      render.drawCalls++;
       report.onRender();
     }
+  }
+  #leave(host: HostStub, graphicsStarted: number, graphicsCpuStarted: number): void {
+    const { state } = this.report;
+    if (host.graphics) {
+      const duration = Math.max(
+        0,
+        performance.now() - graphicsStarted - (state.guestMilliseconds() - graphicsCpuStarted),
+      );
+      state.graphicsMilliseconds += duration;
+      state.graphicsMetrics.record(host.symbol ?? "", duration);
+    }
+    state.active.pop();
   }
   /** A plain result goes into r0, or r0 and r1 for a 64-bit one. */
   #store(value: unknown): void {

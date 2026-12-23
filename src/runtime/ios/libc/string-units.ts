@@ -1,4 +1,4 @@
-import { fill, move, type GuestMemory } from "../../memory/guest-memory";
+import { fill, move, read32, type GuestMemory } from "../../memory/guest-memory";
 import { WORD_BYTES } from "../abi/scalars";
 import { ADDRESS_SPACE } from "./guest-imports";
 import { asciiLower } from "./rune-locale";
@@ -10,6 +10,40 @@ export const Width = { Narrow: 1, Wide: WORD_BYTES } as const;
 export interface Scanned {
   n: number;
   found: boolean;
+}
+
+const WORD_OFFSET = WORD_BYTES - 1;
+const BYTE_BITS = 8;
+const BYTE_MASK = 0xff;
+
+/**
+ * Reads a string one unit at a time through whole aligned words: a word never crosses a page, so
+ * reading stops in the page that holds the terminator.
+ */
+export class UnitReader {
+  #word = 0;
+  #loaded = -1;
+  constructor(
+    private readonly cpu: GuestMemory,
+    public at: number,
+    readonly width: number,
+  ) {
+    if (width === Width.Wide && at % WORD_BYTES) throw new Error("Unaligned wchar_t string");
+  }
+  next(): number {
+    const { at, width } = this,
+      offset = at & WORD_OFFSET,
+      word = at - offset;
+    if (word !== this.#loaded) {
+      if (at >= ADDRESS_SPACE) throw new Error("Unterminated guest string");
+      this.#word = read32(this.cpu, word);
+      this.#loaded = word;
+    }
+    this.at = at + width;
+    return width === Width.Wide
+      ? this.#word | 0
+      : (this.#word >>> (offset * BYTE_BITS)) & BYTE_MASK;
+  }
 }
 
 export class GuestStrings {
@@ -33,23 +67,32 @@ export class GuestStrings {
     }
   }
 
-  length(address: number, width: number, limit?: number): number {
-    let n = 0;
-    for (const c of this.units(address, width, limit)) {
-      if (!c) break;
-      n++;
+  length(address: number, width: number, limit = Infinity): number {
+    if (width === Width.Narrow && this.cpu.stringLength) {
+      const size = Math.min(limit, ADDRESS_SPACE - address),
+        found = this.cpu.stringLength(address, size);
+      if (found >= 0) return found;
+      if (size < limit) throw new Error("Unterminated guest string");
+      return limit;
     }
+    const reader = new UnitReader(this.cpu, address, width);
+    let n = 0;
+    while (n < limit && reader.next()) n++;
     return n;
   }
 
-  compare(left: number, right: number, width: number, limit: number | undefined, fold: boolean) {
-    const other = this.units(right, width, limit);
-    for (const c of this.units(left, width, limit)) {
-      let d = other.next().value ?? 0;
-      const near = fold ? asciiLower(c) : c;
-      if (fold) d = asciiLower(d);
-      if (near !== d) return near < d ? -1 : 1;
-      if (!c) break;
+  compare(left: number, right: number, width: number, limit = Infinity, fold = false): number {
+    const near = new UnitReader(this.cpu, left, width),
+      far = new UnitReader(this.cpu, right, width);
+    for (let count = 0; count < limit; count++) {
+      let a = near.next(),
+        b = far.next();
+      if (fold) {
+        a = asciiLower(a);
+        b = asciiLower(b);
+      }
+      if (a !== b) return a < b ? -1 : 1;
+      if (!a) break;
     }
     return 0;
   }
@@ -73,43 +116,39 @@ export class GuestStrings {
   }
 
   findChar(address: number, value: number, width: number, last = false, limit?: number): number {
-    let previous = 0,
-      at = address;
-    for (const c of this.units(address, width, limit)) {
+    const reader = new UnitReader(this.cpu, address, width);
+    let previous = 0;
+    for (let count = 0; limit === undefined || count < limit; count++) {
+      const { at } = reader,
+        c = reader.next();
       if (c === value) {
         previous = at;
         if (!last) return at;
       }
       if (!c && limit === undefined) break;
-      at += width;
     }
     return previous;
   }
 
   members(address: number, width: number): Set<number> {
-    const set = new Set<number>();
-    for (const c of this.units(address, width)) {
-      if (!c) break;
-      set.add(c);
-    }
+    const set = new Set<number>(),
+      reader = new UnitReader(this.cpu, address, width);
+    for (let c = reader.next(); c; c = reader.next()) set.add(c);
     return set;
   }
 
   scan(address: number, width: number, set: Set<number>): Scanned {
-    let n = 0;
-    for (const c of this.units(address, width)) {
+    const reader = new UnitReader(this.cpu, address, width);
+    for (let n = 0; ; n++) {
+      const c = reader.next();
       if (!c || set.has(c)) return { n, found: c !== 0 };
-      n++;
     }
-    return { n, found: false };
   }
 
-  substring(haystack: number, needle: number, width: number, limit?: number): number {
-    const pattern: number[] = [];
-    for (const c of this.units(needle, width)) {
-      if (!c) break;
-      pattern.push(c);
-    }
+  substring(haystack: number, needle: number, width: number, limit = Infinity): number {
+    const pattern: number[] = [],
+      wanted = new UnitReader(this.cpu, needle, width);
+    for (let c = wanted.next(); c; c = wanted.next()) pattern.push(c);
     if (!pattern.length) return haystack;
     // KMP also handles repeated prefixes without rescanning the guest memory.
     const prefix = new Uint32Array(pattern.length);
@@ -118,13 +157,13 @@ export class GuestStrings {
       if (pattern[i] === pattern[j]) j++;
       prefix[i] = j;
     }
-    let j = 0,
-      at = haystack;
-    for (const c of this.units(haystack, width, limit)) {
+    const reader = new UnitReader(this.cpu, haystack, width);
+    let j = 0;
+    for (let count = 0; count < limit; count++) {
+      const c = reader.next();
       if (!c) break;
       while (j && c !== pattern[j]) j = prefix[j - 1] ?? 0;
-      if (c === pattern[j] && ++j === pattern.length) return at - (j - 1) * width;
-      at += width;
+      if (c === pattern[j] && ++j === pattern.length) return reader.at - j * width;
     }
     return 0;
   }

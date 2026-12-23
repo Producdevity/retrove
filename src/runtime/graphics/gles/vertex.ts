@@ -1,13 +1,14 @@
-import { WORD_BYTES } from "../../ios/abi/scalars";
 import { hasBlit } from "../gl-parameters";
-import { float, signed, words2, words3, words4, words5, words6 } from "./arguments";
+import { float, Position, signed } from "./arguments";
 import { Gles } from "./constants";
 import type { GlesContext } from "./context";
 import { Size, TYPE_BYTES } from "./vertex-state";
-import { sourceBuffer, sourceBytes } from "./data";
+import { uploadBytes, wordReader } from "./data";
 import type { VertexState } from "./vertex-state";
 
 const HEX_RADIX = 16;
+const BYTE_BITS = 8;
+const Components = { Two: 2, Three: 3, Four: 4 } as const;
 
 function indexWidth(host: GlesContext, type: number): number {
   if (type === Gles.UnsignedByte) return Size.Byte;
@@ -19,15 +20,11 @@ function indexWidth(host: GlesContext, type: number): number {
 }
 
 function maxIndex(indices: Uint8Array, width: number, count: number): number {
-  const view = new DataView(indices.buffer, indices.byteOffset, indices.byteLength);
   let max = 0;
   for (let index = 0; index < count; index++) {
-    const value =
-      width === Size.Byte
-        ? (indices[index] ?? 0)
-        : width === Size.Short
-          ? view.getUint16(index * Size.Short, true)
-          : view.getUint32(index * Size.Word, true);
+    let value = 0;
+    for (let byte = width - 1; byte >= 0; byte--)
+      value = value * (1 << BYTE_BITS) + (indices[index * width + byte] ?? 0);
     if (value > max) max = value;
   }
   return max;
@@ -35,27 +32,34 @@ function maxIndex(indices: Uint8Array, width: number, count: number): number {
 
 function installAttributeValues(host: GlesContext): void {
   host.bind("VertexAttrib1f", (a) => {
-    const [index, x] = words2(a);
-    host.gl().vertexAttrib1f(index, float(x));
+    host.gl().vertexAttrib1f(a(0), float(a(1)));
   });
   host.bind("VertexAttrib2f", (a) => {
-    const [index, x, y] = words3(a);
-    host.gl().vertexAttrib2f(index, float(x), float(y));
+    host.gl().vertexAttrib2f(a(0), float(a(1)), float(a(Position.Third)));
   });
   host.bind("VertexAttrib3f", (a) => {
-    const [index, x, y, z] = words4(a);
-    host.gl().vertexAttrib3f(index, float(x), float(y), float(z));
+    host
+      .gl()
+      .vertexAttrib3f(a(0), float(a(1)), float(a(Position.Third)), float(a(Position.Fourth)));
   });
   host.bind("VertexAttrib4f", (a) => {
-    const [index, x, y, z, w] = words5(a);
-    host.gl().vertexAttrib4f(index, float(x), float(y), float(z), float(w));
+    host
+      .gl()
+      .vertexAttrib4f(
+        a(0),
+        float(a(1)),
+        float(a(Position.Third)),
+        float(a(Position.Fourth)),
+        float(a(Position.Fifth)),
+      );
   });
-  const vector = (a: (n: number) => number, components: number) =>
-    sourceBuffer(host.cpu, a(1), components * WORD_BYTES, Float32Array);
-  host.bind("VertexAttrib1fv", (a) => host.gl().vertexAttrib1fv(a(0), vector(a, 1)));
-  host.bind("VertexAttrib2fv", (a) => host.gl().vertexAttrib2fv(a(0), vector(a, Size.Short)));
-  host.bind("VertexAttrib3fv", (a) => host.gl().vertexAttrib3fv(a(0), vector(a, Size.Short + 1)));
-  host.bind("VertexAttrib4fv", (a) => host.gl().vertexAttrib4fv(a(0), vector(a, Size.Word)));
+  const read = wordReader(host.cpu, Float32Array);
+  host.bind("VertexAttrib1fv", (a) => host.gl().vertexAttrib1fv(a(0), read(a(1), 1)));
+  host.bind("VertexAttrib2fv", (a) => host.gl().vertexAttrib2fv(a(0), read(a(1), Components.Two)));
+  host.bind("VertexAttrib3fv", (a) =>
+    host.gl().vertexAttrib3fv(a(0), read(a(1), Components.Three)),
+  );
+  host.bind("VertexAttrib4fv", (a) => host.gl().vertexAttrib4fv(a(0), read(a(1), Components.Four)));
 }
 
 function installArrays(host: GlesContext, state: VertexState): void {
@@ -68,18 +72,23 @@ function installArrays(host: GlesContext, state: VertexState): void {
     state.enabled.delete(a(0));
   });
   host.bind("VertexAttribPointer", (a) => {
-    const [index, size, guestType, normalized, stride, pointer] = words6(a);
+    const index = a(0),
+      size = a(1),
+      guestType = a(Position.Third),
+      normalized = Boolean(a(Position.Fourth)),
+      stride = a(Position.Fifth),
+      pointer = a(Position.Sixth);
     const type = guestType === Gles.HalfFloatOes && hasBlit(host.gl()) ? Gles.HalfFloat : guestType;
     if (host.array) {
       const old = state.clientArrays.get(index);
       if (old?.staging) host.gl().deleteBuffer(old.staging);
       state.clientArrays.delete(index);
-      host.gl().vertexAttribPointer(index, size, type, Boolean(normalized), stride, pointer);
+      host.gl().vertexAttribPointer(index, size, type, normalized, stride, pointer);
     } else {
       state.clientArrays.set(index, {
         size,
         type,
-        normalized: Boolean(normalized),
+        normalized,
         stride,
         pointer,
         staging: state.clientArrays.get(index)?.staging,
@@ -102,7 +111,7 @@ function stageAttributes(host: GlesContext, state: VertexState, lastIndex: numbe
     gl.bindBuffer(Gles.ArrayBuffer, attribute.staging);
     gl.bufferData(
       Gles.ArrayBuffer,
-      sourceBytes(host.cpu, attribute.pointer, length),
+      uploadBytes(host.cpu, attribute.pointer, length),
       Gles.StaticDraw,
     );
     gl.vertexAttribPointer(
@@ -126,7 +135,7 @@ function elementIndices(
   live: boolean,
 ): Uint8Array | undefined {
   if (!host.elements) {
-    const indices = sourceBytes(host.cpu, pointer, count * width);
+    const indices = uploadBytes(host.cpu, pointer, count * width);
     state.indexStaging ??= host.gl().createBuffer();
     host.gl().bindBuffer(Gles.ElementArrayBuffer, state.indexStaging);
     host.gl().bufferData(Gles.ElementArrayBuffer, indices, Gles.StaticDraw);
@@ -141,32 +150,37 @@ function elementIndices(
   return bytes.subarray(pointer, pointer + count * width);
 }
 
+/** Whether a draw reads an enabled attribute from guest memory. */
+function readsClientArrays(state: VertexState): boolean {
+  if (state.clientArrays.size)
+    for (const index of state.clientArrays.keys()) if (state.enabled.has(index)) return true;
+  return false;
+}
+
 function installDraws(host: GlesContext, state: VertexState): void {
   host.bind("DrawArrays", (a) => {
     host.flagDriverCheck();
-    const [mode, first, count] = words3(a);
-    if (state.clientArrays.size && count)
-      stageAttributes(host, state, signed(first) + signed(count) - 1);
+    const first = signed(a(1)),
+      count = signed(a(Position.Third));
+    if (state.clientArrays.size && count) stageAttributes(host, state, first + count - 1);
     host.images.refresh();
-    host.gl().drawArrays(mode, signed(first), signed(count));
+    host.gl().drawArrays(a(0), first, count);
   });
-  const drawElements = (a: (n: number) => number): void => {
+  const drawElements = (mode: number, count: number, type: number, pointer: number): void => {
     host.flagDriverCheck();
-    const [mode, count, type, pointer] = words4(a);
     const width = indexWidth(host, type);
     if (!width) throw new Error("Unsupported GLES index type 0x" + type.toString(HEX_RADIX));
-    const live = [...state.clientArrays.keys()].some((index) => state.enabled.has(index));
+    const live = readsClientArrays(state);
     const indices = elementIndices(host, state, pointer, count, width, live);
     if (live && count && indices) stageAttributes(host, state, maxIndex(indices, width, count));
     host.images.refresh();
     host.gl().drawElements(mode, count, type, host.elements ? pointer : 0);
     if (!host.elements) host.gl().bindBuffer(Gles.ElementArrayBuffer, null);
   };
-  host.bind("DrawElements", drawElements);
-  host.bind("DrawRangeElements", (a) => {
-    const [mode, , , count, type, pointer] = words6(a);
-    drawElements((index) => [mode, count, type, pointer][index] ?? 0);
-  });
+  host.bind("DrawElements", (a) => drawElements(a(0), a(1), a(Position.Third), a(Position.Fourth)));
+  host.bind("DrawRangeElements", (a) =>
+    drawElements(a(0), a(Position.Fourth), a(Position.Fifth), a(Position.Sixth)),
+  );
 }
 
 /** Vertex arrays, with client-memory arrays staged into driver buffers when a draw reads them. */

@@ -1,5 +1,5 @@
 import {crc32} from 'node:zlib';
-import {CODE_OFFSET, CONST_BYTES, IMPORTS, PAGE, TEXT, VARS_OFFSET} from './program.mjs';
+import {CODE_OFFSET, CONST_BYTES, IMPORTS, PAGE, TEXT} from './program.mjs';
 
 const encoder = new TextEncoder();
 function words(...values) {
@@ -25,12 +25,16 @@ function padded(kind, fixed, text) {
 }
 const dylib = path => padded(0xc, words(24, 2, 0x10000, 0x10000), path);
 
-/** An MH_EXECUTE image for `program()`: __TEXT, __DATA (import slots, an initializer, variables) and __LINKEDIT. */
+const uleb = value => (value < 0x80 ? [value] : [value & 0x7f | 0x80, ...uleb(value >> 7)]);
+
+/** An MH_EXECUTE image for `program()`: __TEXT, __DATA (import slots, an initializer, variables) and __LINKEDIT.
+ * `built` may bring its own `imports` and room for their slots, `constBytes`. */
 export function macho(built) {
-  const {code, textPages, dataPages, variables, init} = built;
+  const {code, textPages, dataPages, variables, init, imports = IMPORTS, constBytes = CONST_BYTES} = built;
+  const varsOffset = constBytes + 8;
   const data = TEXT + textPages * PAGE, link = data + dataPages * PAGE;
-  const rebase = Uint8Array.of(0x11, 0x22, CONST_BYTES, 0x51, 0);
-  const bind = concat(Uint8Array.of(0x51, 0x72, 0), ...IMPORTS.map(symbol => concat(Uint8Array.of(0x11, 0x40), encoder.encode(symbol + '\0'), Uint8Array.of(0x90))), Uint8Array.of(0));
+  const rebase = Uint8Array.of(0x11, 0x22, ...uleb(constBytes), 0x51, 0);
+  const bind = concat(Uint8Array.of(0x51, 0x72, 0), ...imports.map(symbol => concat(Uint8Array.of(0x11, 0x40), encoder.encode(symbol + '\0'), Uint8Array.of(0x90))), Uint8Array.of(0));
   const linkedit = concat(rebase, bind);
   const textOffset = 0, dataOffset = textPages * PAGE, linkOffset = dataOffset + dataPages * PAGE;
   const commands = [
@@ -38,9 +42,9 @@ export function macho(built) {
     segment('__TEXT', TEXT, textPages * PAGE, textOffset, textPages * PAGE, 5,
       section('__text', '__TEXT', TEXT + CODE_OFFSET, code.length, CODE_OFFSET, 0x80000400)),
     segment('__DATA', data, dataPages * PAGE, dataOffset, dataPages * PAGE, 3,
-      section('__const', '__DATA', data, CONST_BYTES, dataOffset, 0),
-      section('__mod_init_func', '__DATA', data + CONST_BYTES, 4, dataOffset + CONST_BYTES, 9),
-      section('__data', '__DATA', data + VARS_OFFSET, dataPages * PAGE - VARS_OFFSET, dataOffset + VARS_OFFSET, 0)),
+      section('__const', '__DATA', data, constBytes, dataOffset, 0),
+      section('__mod_init_func', '__DATA', data + constBytes, 4, dataOffset + constBytes, 9),
+      section('__data', '__DATA', data + varsOffset, dataPages * PAGE - varsOffset, dataOffset + varsOffset, 0)),
     segment('__LINKEDIT', link, PAGE * Math.ceil(linkedit.length / PAGE), linkOffset, linkedit.length, 1),
     padded(0xe, words(12), '/usr/lib/dyld'),
     dylib('/usr/lib/libSystem.B.dylib'),
@@ -54,8 +58,8 @@ export function macho(built) {
   if (headers.length > CODE_OFFSET) throw new Error('load commands overflow');
   image.set(headers, 0);
   image.set(code, CODE_OFFSET);
-  image.set(variables, dataOffset + VARS_OFFSET);
-  new DataView(image.buffer).setUint32(dataOffset + CONST_BYTES, init, true);
+  image.set(variables, dataOffset + varsOffset);
+  new DataView(image.buffer).setUint32(dataOffset + constBytes, init, true);
   image.set(linkedit, linkOffset);
   return image;
 }

@@ -186,7 +186,7 @@ function ownershipFunctions({ memory, registry, ownership, strings }: ObjcCore):
     _objc_retainAutoreleasedReturnValue: (a: GuestArguments) => ownership.retain(a(0)),
     _objc_autoreleaseReturnValue: (a: GuestArguments) => ownership.autorelease(a(0)),
     _objc_autoreleasePoolPush: () => ownership.poolPush(),
-    _objc_autoreleasePoolPop: (a: GuestArguments) => ownership.poolPop(a(0)),
+    _objc_autoreleasePoolPop: (a: GuestArguments) => ownership.poolDrain(a(0)),
     _NSClassFromString: (a: GuestArguments) => {
       const cls = a(0) && registry.names.get(text(a(0)));
       return cls && registry.classes.get(cls)?.supported ? cls : 0;
