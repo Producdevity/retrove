@@ -21,6 +21,7 @@ export function installAvFoundationServices(
   const { registry, late, ipa, options, strings, guest, ownership } = core;
   const files = guestFiles(guest.cpu, guest.heap, systemServices(options));
   const send = (self: number, selector: string) => service.send(self, selector);
+  const pathOf = async (url: number) => strings.text(pointerResult(await send(url, "path")));
   const locate = async (url: number): Promise<AssetLocation> => {
     if (!url) throw new Error("AVURLAsset needs a URL.");
     const text = async (selector: string) => strings.text(pointerResult(await send(url, selector)));
@@ -37,10 +38,18 @@ export function installAvFoundationServices(
     resume,
     archive: ipa,
     readFile: files.readFile,
+    files: {
+      exists: async (url) => files.exists(await pathOf(url)),
+      write: async (url, media) =>
+        files.writeFile(await pathOf(url), new Uint8Array(await media.arrayBuffer())),
+      remove: async (url) => files.remove(await pathOf(url)),
+    },
     createVideo: () => browserVideo(options.mediaHost),
     constant: (text) => constantString(core, text),
     locate,
-    enqueue: (queue, block, args) => late.dispatch().enqueue(queue, block, args),
+    enqueue: (queue, block, args, done) => late.dispatch().enqueue(queue, block, args, done),
+    retainQueue: (queue) => late.dispatch().retainQueue(queue),
+    releaseQueue: (queue) => late.dispatch().releaseQueue(queue),
     background: (block, args, done) => late.dispatch().enqueueGlobal(block, args, done),
     createImage: (width, height, rgba) =>
       initialized(ownership.coreGraphics, "coreGraphics").createImage(width, height, rgba),

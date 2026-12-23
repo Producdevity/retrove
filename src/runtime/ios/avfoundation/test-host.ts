@@ -185,6 +185,13 @@ export function setup(media: FakeMedia = { width: 640, height: 360, seconds: 10 
     },
     enqueue: async (queue, block, args) => void invoked.push({ queue, block, args }),
     sendStructure,
+    retainQueue: () => undefined,
+    releaseQueue: async () => undefined,
+    files: {
+      exists: async () => false,
+      write: async () => undefined,
+      remove: async () => undefined,
+    },
     media: () => {
       throw new Error("The tests of playback have no CoreMedia objects");
     },

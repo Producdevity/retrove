@@ -34,6 +34,7 @@ export const AvError = {
   InvalidSegmentSourceStart: -11826,
   InvalidSegmentSourceDuration: -11827,
   FileFormatNotRecognized: -11828,
+  FileFailedToParse: -11829,
   NoImageAtTime: -11832,
   DecoderNotFound: -11833,
   EncoderNotFound: -11834,

@@ -7,7 +7,7 @@ import type { Chunk, SampleRun } from "./sample-tables";
 
 /** How long the samples of one track stay together before those of another follow. */
 const CHUNK_SECONDS = 0.5;
-const ENABLED_IN_MOVIE = 3;
+const TrackFlag = { Enabled: 1, InMovie: 2 } as const;
 const SELF_CONTAINED = 1;
 const VIDEO_FLAGS = 1;
 const FULL_VOLUME = 0x100;
@@ -39,6 +39,10 @@ export interface TrackShape {
   readonly transform?: TrackTransform;
   readonly volume?: number;
   readonly language?: string | undefined;
+  /** Whether players use the track without being asked to. */
+  readonly enabled?: boolean;
+  /** Tracks with the same number stand in for one another; zero for none. */
+  readonly group?: number;
 }
 
 /** Collects the samples of one track in decoding order. */
@@ -106,14 +110,15 @@ function trackBox(
 ): Uint8Array {
   const { shape, descriptions, chunks, edits } = track,
     sound = shape.handler === "soun",
-    { width = 0, height = 0, transform = IDENTITY_TRANSFORM, volume = 1 } = shape;
+    { width = 0, height = 0, transform = IDENTITY_TRANSFORM, volume = 1 } = shape,
+    { enabled = true, group = 0 } = shape;
   return box(
     "trak",
     fullBox(
       "tkhd",
-      { flags: ENABLED_IN_MOVIE },
+      { flags: TrackFlag.InMovie | (enabled ? TrackFlag.Enabled : 0) },
       words(0, 0, id, 0, track.shown(timescale), 0, 0),
-      halves(0, Number(sound), sound ? Math.round(volume * FULL_VOLUME) : 0, 0),
+      halves(0, group || Number(sound), sound ? Math.round(volume * FULL_VOLUME) : 0, 0),
       matrix(transform),
       words(fixed(width), fixed(height)),
     ),
@@ -139,6 +144,16 @@ function trackBox(
   );
 }
 
+function placesFrom(start: number, chunks: readonly Chunk[]): Map<Chunk, number> {
+  const places = new Map<Chunk, number>();
+  let at = start;
+  for (const chunk of chunks) {
+    places.set(chunk, at);
+    at += chunk.bytes;
+  }
+  return places;
+}
+
 /** Puts tracks into a QuickTime or MPEG-4 file. */
 export class MovieFile {
   readonly tracks: TrackFile[] = [];
@@ -151,8 +166,8 @@ export class MovieFile {
     this.tracks.push(track);
     return track;
   }
-  /** The file, whose samples of all tracks take turns. */
-  finish(type: string): Blob {
+  /** The file, whose samples of all tracks take turns; `streamed` puts what describes them first. */
+  finish(type: string, streamed = false): Blob {
     const tracks = this.tracks.filter(({ chunks }) => chunks.length),
       [brand, version, compatible] = Brands[this.kind],
       header = box("ftyp", text(brand), words(version), text(compatible)),
@@ -162,13 +177,17 @@ export class MovieFile {
         )
         .sort((left, right) => left.time - right.time),
       size = ordered.reduce((total, { chunk }) => total + chunk.bytes, 0);
-    const places = new Map<Chunk, number>();
-    let at = header.length + HEADER_BYTES;
-    for (const { chunk } of ordered) {
-      places.set(chunk, at);
-      at += chunk.bytes;
-    }
-    const data = joinBytes([words(size + HEADER_BYTES), text("mdat")]);
+    const chunks = ordered.map(({ chunk }) => chunk),
+      describe = (at: number) => Uint8Array.from(this.#movieBox(tracks, placesFrom(at, chunks))),
+      data = Uint8Array.from(joinBytes([words(size + HEADER_BYTES), text("mdat")])),
+      start = header.length + HEADER_BYTES,
+      // The size of the description does not depend on the places in it.
+      movie = describe(streamed ? start + describe(0).length : start),
+      samples = chunks.flatMap(({ runs }) => runs.map((run) => run.data)),
+      parts = streamed ? [movie, data, ...samples] : [data, ...samples, movie];
+    return new Blob([Uint8Array.from(header), ...parts], { type });
+  }
+  #movieBox(tracks: readonly TrackFile[], places: ReadonlyMap<Chunk, number>): Uint8Array {
     const boxes = tracks.map((track, index) =>
       trackBox(
         track,
@@ -177,12 +196,6 @@ export class MovieFile {
         track.chunks.map((chunk) => places.get(chunk) ?? 0),
       ),
     );
-    const parts: BlobPart[] = [Uint8Array.from(header), Uint8Array.from(data)];
-    for (const { chunk } of ordered) for (const run of chunk.runs) parts.push(run.data);
-    parts.push(Uint8Array.from(this.#movieBox(tracks, boxes)));
-    return new Blob(parts, { type });
-  }
-  #movieBox(tracks: readonly TrackFile[], boxes: readonly Uint8Array[]): Uint8Array {
     const duration = Math.max(0, ...tracks.map((track) => track.shown(this.timescale)));
     return box(
       "moov",

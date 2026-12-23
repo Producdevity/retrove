@@ -1,5 +1,6 @@
 import { PlayingClasses } from "../outputs/classes";
 import { CompositingClasses } from "../compositing/classes";
+import { WritingClasses } from "../writing/classes";
 import type { DeferredClasses } from "../../objc/deferred";
 
 /** The classes that read and mix media, whose code loads when an app first uses one. */
@@ -40,6 +41,7 @@ export const ReadingClasses: DeferredClasses = {
   },
   ...CompositingClasses,
   ...PlayingClasses,
+  ...WritingClasses,
   AVAssetImageGenerator: {
     parent: "NSObject",
     class: "assetImageGeneratorWithAsset:",

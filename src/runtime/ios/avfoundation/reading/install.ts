@@ -7,11 +7,12 @@ import { installAudioMixes } from "../mixing/audio-mix";
 import { installLogs } from "../logs/item-log";
 import { installItemOutputs } from "../outputs/item-outputs";
 import { installSelections } from "../selection/selection";
+import { installWriters } from "../writing/writer";
 import type { AvRegistry } from "../state";
 import { readingContext } from "./context";
 import { installReaders } from "./reader";
 
-/** Registers the methods of the classes that read and mix media. */
+/** Registers the methods of the classes that read, mix and write media. */
 export const installReading =
   (host: AvHost, registry: AvRegistry): InstallMethods =>
   (sink) => {
@@ -25,4 +26,5 @@ export const installReading =
     installItemOutputs(registering);
     installSelections(registering);
     installLogs(registering);
+    installWriters(registering);
   };

@@ -17,6 +17,7 @@ import { pixelBufferFunctions } from "./pixels/buffer-functions";
 import { creationFunctions } from "./pixels/creation-functions";
 import { bufferFunctions, imageBufferFunctions } from "./pixels/image-functions";
 import { PixelBuffers } from "./pixels/pixel-buffers";
+import { BufferPools } from "./pixels/buffer-pools";
 import { poolFunctions } from "./pixels/pool-functions";
 import type { SampleParts } from "./samples/creation-functions";
 import type { ProcessingTaps } from "./taps/processing-taps";
@@ -29,19 +30,23 @@ import { timeObjectFunctions } from "./time/dictionaries";
 export interface MediaParts extends SampleParts {
   readonly host: MediaHost;
   readonly attachments: Attachments;
+  /** CVPixelBufferPool. */
+  readonly pools: BufferPools;
   /** CMClock and CMTimebase; loaded by the first use. */
   readonly clocks: Deferred<Clocks>;
   /** MTAudioProcessingTap; `peek()` finds nothing while the app has not made a tap. */
   readonly taps: Deferred<ProcessingTaps>;
 }
 export function mediaParts(host: MediaHost): MediaParts {
-  const attachments = new Attachments(host);
+  const attachments = new Attachments(host),
+    pixels = new PixelBuffers(host, attachments);
   return {
     host,
     attachments,
     blocks: new BlockBuffers(host, attachments),
     formats: new FormatDescriptions(host),
-    images: { attachments, pixels: new PixelBuffers(host, attachments) },
+    images: { attachments, pixels },
+    pools: new BufferPools(host, pixels),
     samples: new SampleBuffers(host, attachments),
     clocks: new Deferred(async () => new (await import("./clocks/clocks")).Clocks(host)),
     taps: new Deferred(
@@ -67,7 +72,7 @@ export function mediaFunctions(parts: MediaParts): Record<string, CoreFoundation
     ...imageBufferFunctions(host, attachments, pixels),
     ...creationFunctions(host, pixels),
     ...pixelBufferFunctions(host, pixels),
-    ...poolFunctions(host, pixels),
+    ...poolFunctions(host, parts.pools),
     ...textureFunctions(host, images),
     ...sampleBufferFunctions(host, parts),
     ...hostTimeFunctions,

@@ -59,7 +59,7 @@ interface Ignored {
 }
 const NOTHING_IGNORED: Ignored = { keys: [], atoms: [] };
 
-const codeText = (code: number): string =>
+export const fourCode = (code: number): string =>
   String.fromCharCode(
     ...CODE_BYTES.map(
       (index) => (code >>> ((CODE_BYTES.length - 1 - index) * BITS_PER_BYTE)) & BYTE,
@@ -91,7 +91,7 @@ export class FormatDescriptions {
         this.free(audio);
       },
       describe: ({ mediaType, subType }) =>
-        `CMFormatDescription mediaType:'${codeText(mediaType)}' mediaSubType:'${codeText(subType)}'`,
+        `CMFormatDescription mediaType:'${fourCode(mediaType)}' mediaSubType:'${fourCode(subType)}'`,
     });
     host.method("CMFormatDescription", false, "isEqual:", async (self, a) =>
       Number(await this.equal(self, a(0))),

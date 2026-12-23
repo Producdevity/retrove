@@ -1,0 +1,9 @@
+[
+  { "level": 30, "blocks": 1620, "rate": 40500 },
+  { "level": 31, "blocks": 3600, "rate": 108000 },
+  { "level": 32, "blocks": 5120, "rate": 216000 },
+  { "level": 40, "blocks": 8192, "rate": 245760 },
+  { "level": 42, "blocks": 8704, "rate": 522240 },
+  { "level": 50, "blocks": 22080, "rate": 589824 },
+  { "level": 51, "blocks": 36864, "rate": 983040 }
+]

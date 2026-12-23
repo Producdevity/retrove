@@ -5,6 +5,14 @@ import { pointerResult } from "../objc/runtime-types";
 import type { ServiceHost } from "../services/host";
 import type { AssetLocation, SourceHost } from "./asset-source";
 
+/** Files outside the bundle, by the NSURL that names them. */
+export interface MediaFiles {
+  exists(url: number): Promise<boolean>;
+  /** Rejects where the file cannot be written. */
+  write(url: number, media: Blob): Promise<void>;
+  remove(url: number): Promise<void>;
+}
+
 /** What the AVFoundation classes need from the runtime and the page. */
 export interface AvPlatform extends ServiceHost, SourceHost {
   readonly structure: StructureRegistrar;
@@ -13,8 +21,18 @@ export interface AvPlatform extends ServiceHost, SourceHost {
   constant(text: string): number;
   /** Where the media a file or network URL names comes from. */
   locate(url: number): Promise<AssetLocation>;
-  /** Runs a block on a dispatch queue, or on the main queue for zero. */
-  enqueue(queue: number, block: number, args: readonly number[]): Promise<void>;
+  /** The files that the app writes media to. */
+  readonly files: MediaFiles;
+  /** Runs a block on a dispatch queue, or on the main queue for zero; `done` follows it. */
+  enqueue(
+    queue: number,
+    block: number,
+    args: readonly number[],
+    done?: () => Promise<void>,
+  ): Promise<void>;
+  /** Keeps a dispatch queue while something is delivered to it. */
+  retainQueue(queue: number): void;
+  releaseQueue(queue: number): Promise<void>;
   /** Runs a block as iOS runs completion blocks: on a queue that is not the main one. */
   background(block: number, args: readonly number[], done?: () => Promise<void>): Promise<void>;
   /** A CGImage that the caller owns, from RGBA pixels. */

@@ -14,6 +14,8 @@ export interface GuestLibc {
 export interface GuestFiles {
   readonly readFile: (path: string) => Promise<Uint8Array | undefined>;
   readonly writeFile: (path: string, bytes: Uint8Array) => Promise<void>;
+  readonly exists: (path: string) => Promise<boolean>;
+  readonly remove: (path: string) => Promise<void>;
 }
 
 /** Whole-file reads and writes through the guest's libc, so paths resolve like the app's own. */
@@ -81,5 +83,10 @@ export function guestFiles(
       }
     });
   }
-  return { readFile, writeFile };
+  return {
+    readFile,
+    writeFile,
+    exists: (path) => withPath(path, async (pointer) => !(await call("_access", pointer, 0))),
+    remove: (path) => withPath(path, async (pointer) => void (await call("_unlink", pointer))),
+  };
 }
