@@ -32,6 +32,8 @@ export interface Column {
 }
 export interface Members {
   readonly source: Source;
+  /** The alias of the records whose members they are. */
+  readonly owner: string;
   /** `FROM … WHERE …` with the condition that ties the members to their owner. */
   readonly select: (what: string, condition: Fragment) => Fragment;
 }
@@ -101,8 +103,7 @@ export class SqlPaths {
         entity = before.at(-1)?.destination ?? source.entity;
       if (counted) {
         const members = this.members(source, before, last);
-        const count = members?.select("COUNT(*)", constant(true));
-        return count && { ...count, type: AttributeType.Integer64, entity };
+        return members && this.counted(members, constant(true), entity);
       }
       if (steps.some(isToMany)) return undefined;
       const alias = this.reach(source, before),
@@ -116,6 +117,14 @@ export class SqlPaths {
     const name = this.#table(entity).attributes.get(attribute.name)?.column;
     if (!alias || !name || attribute.externalStorage) return undefined;
     return { sql: `${alias}.${name}`, values: [], type: attribute.type, entity };
+  }
+  /** How many members meet a condition; no number at all where there is no owner to have any. */
+  counted({ owner, select }: Members, condition: Fragment, entity: EntityState): Column {
+    const { sql, values } = select("COUNT(*)", condition);
+    return {
+      sql: owner === ALIAS ? sql : `CASE WHEN ${owner}.${Reserved.Key} IS NOT NULL THEN ${sql} END`,
+      ...{ values, type: AttributeType.Integer64, entity },
+    };
   }
   #key(alias: string, entity: EntityState): Column {
     return { sql: `${alias}.${Reserved.Key}`, values: [], type: undefined, entity };
@@ -143,6 +152,7 @@ export class SqlPaths {
         : [`${table} ${member.alias}`, `${member.alias}.${link.column}`];
     return {
       source: member,
+      owner: alias,
       select: (what, { sql, values, exact }) => ({
         sql: `(SELECT ${what} FROM ${[from, ...member.joins].join(" ")} WHERE ${tie} = ${alias}.${Reserved.Key} AND ${sql})`,
         ...{ values, exact },

@@ -70,8 +70,7 @@ export class SqlComparisons {
       variables: new Map(scope.variables).set(variable, members.source),
     });
     if (!condition?.exact) return undefined;
-    const { sql, values } = members.select("COUNT(*)", condition);
-    return { sql, values, type: AttributeType.Integer64, entity: members.source.entity };
+    return this.paths.counted(members, condition, members.source.entity);
   }
   /** The members of an operand that is a to-many relationship. */
   #members(operand: Operand, scope: SqlScope) {
