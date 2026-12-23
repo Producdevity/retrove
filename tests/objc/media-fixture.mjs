@@ -4,7 +4,7 @@ import {guestValues} from './guest-values.mjs';
 /** A runtime fixture with scratch words and guest callbacks for the CoreMedia and CoreVideo tests. */
 export async function mediaFixture(t, options = {}, page = {}) {
   const handlers = new Map();
-  const x = await fixture(t, (pc, args) => handlers.get(pc)?.(...args), new Map(), options, page);
+  const x = await fixture(t, (pc, args) => handlers.get(pc)?.(...args), page.bundle ?? new Map(), options, page);
   const signed = value => value | 0;
   const callback = handler => {const at = 0x41000000 + handlers.size * 4; handlers.set(at, handler); return at;};
   const words = (...values) => {const at = x.heap.zero(Math.max(values.length, 1) * 4); values.forEach((v, i) => x.write(at + i * 4, v)); return at;};

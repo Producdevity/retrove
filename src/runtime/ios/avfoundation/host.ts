@@ -1,4 +1,5 @@
 import type { StructureRegistrar } from "../objc/registrars";
+import type { MediaParts } from "../media/media-functions";
 import type { ResumeRequests } from "../media/resume-requests";
 import { pointerResult } from "../objc/runtime-types";
 import type { ServiceHost } from "../services/host";
@@ -21,6 +22,8 @@ export interface AvPlatform extends ServiceHost, SourceHost {
     args: number[],
     words: number,
   ): Promise<readonly number[]>;
+  /** The CoreMedia and CoreVideo objects that the app's functions work with. */
+  media(): MediaParts;
   note(message: string, details?: unknown): void;
 }
 

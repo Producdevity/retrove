@@ -45,7 +45,7 @@ export function guestFiles(
       try {
         for (;;) {
           const count = (await call("_read", fd, buffer, CHUNK)) | 0;
-          if (count < 0) throw new Error(`Could not read SQLite database ${path}`);
+          if (count < 0) throw new Error(`Could not read ${path}`);
           if (!count) break;
           parts.push(cpu.read(buffer, count));
         }
@@ -65,14 +65,14 @@ export function guestFiles(
   async function writeFile(path: string, bytes: Uint8Array): Promise<void> {
     await withPath(path, async (pointer) => {
       const fd = (await call("_open", pointer, O_WRONLY | O_CREAT | O_TRUNC, FILE_MODE)) | 0;
-      if (fd < 0) throw new Error(`Could not write SQLite database ${path}`);
+      if (fd < 0) throw new Error(`Could not write ${path}`);
       const buffer = heap.alloc(CHUNK);
       try {
         for (let offset = 0; offset < bytes.length;) {
           const size = Math.min(CHUNK, bytes.length - offset);
           cpu.write(buffer, bytes.subarray(offset, offset + size));
           const written = (await call("_write", fd, buffer, size)) | 0;
-          if (written <= 0) throw new Error(`Could not write SQLite database ${path}`);
+          if (written <= 0) throw new Error(`Could not write ${path}`);
           offset += written;
         }
       } finally {

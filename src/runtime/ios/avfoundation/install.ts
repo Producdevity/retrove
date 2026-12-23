@@ -1,3 +1,4 @@
+import { deferClasses } from "../objc/deferred";
 import { installAssets } from "./asset";
 import { installAssetExtras } from "./asset-extras";
 import { installCapture } from "./capture";
@@ -7,6 +8,7 @@ import { installItems } from "./item";
 import { installLayers } from "./layer";
 import { installPlayers } from "./player";
 import { installQueuePlayers } from "./queue-player";
+import { ReadingClasses } from "./reading/classes";
 import { installRecorder } from "./recorder";
 import { AvRegistry } from "./state";
 
@@ -27,5 +29,9 @@ export function installAvFoundation(platform: AvPlatform): AvFoundation {
   const videoForLayer = installLayers(host, registry);
   installCapture(host);
   installRecorder(host);
+  deferClasses(host, ReadingClasses, async () => {
+    const { installReading } = await import("./reading/install");
+    return installReading(host, registry);
+  });
   return { videoForLayer };
 }

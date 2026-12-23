@@ -1,4 +1,4 @@
-import { readVideoBlob } from "../media/video-source";
+import { readVideoBlob, videoMime } from "../media/video-source";
 import type { VideoArchive } from "../media/video-source";
 import { readPicture, type MoviePicture } from "../media/movie-picture";
 import { pictureSize } from "../media/shown-picture";
@@ -14,20 +14,42 @@ export interface AssetInfo {
   readonly width: number;
   readonly height: number;
   readonly tracks: readonly TrackInfo[];
+  /** False for a file that can be read but that the browser does not play. */
+  readonly playable: boolean;
 }
 
-/** Where an asset's media comes from: a file in the app bundle or a network address. */
+/** Where an asset's media comes from: a file of the app or a network address. */
 export type AssetLocation =
   | { readonly kind: "bundle"; readonly path: string }
+  /** A file the app wrote or downloaded, by its path on the device. */
+  | { readonly kind: "file"; readonly path: string }
   | { readonly kind: "remote"; readonly href: string };
 
 export interface SourceHost {
   readonly archive: VideoArchive & { has(path: string): boolean };
   createVideo(): VideoNode;
+  /** The contents of a file outside the bundle. */
+  readFile(path: string): Promise<Uint8Array | undefined>;
+}
+
+/** The media behind an AVAsset: a file or network address, or what a composition puts together. */
+export interface MediaSource {
+  /** AVKeyValueStatus of the metadata. */
+  readonly status: number;
+  readonly failure: MediaFailure | undefined;
+  /** The address the browser plays the media from. */
+  href(): Promise<string>;
+  picture(): Promise<MoviePicture | undefined>;
+  load(): Promise<AssetInfo>;
+  /** The media file, or undefined for media from the network and for compositions. */
+  file(): Promise<Blob | undefined>;
+  /** Whether the media is on the device, where it can be read and not only played. */
+  isLocal(): Promise<boolean>;
+  close(): void;
 }
 
 /** The media of one AVURLAsset: its browser address, container tracks and loaded metadata. */
-export class AssetSource {
+export class AssetSource implements MediaSource {
   status: number = KeyStatus.Unknown;
   failure: MediaFailure | undefined;
   #location: Promise<AssetLocation> | undefined;
@@ -54,9 +76,9 @@ export class AssetSource {
     return this.#href;
   }
 
-  /** What a file in the bundle says about its picture. */
+  /** What the file says about its picture. */
   picture(): Promise<MoviePicture | undefined> {
-    this.#picture ??= this.#bundleBlob().then(
+    this.#picture ??= this.file().then(
       (blob) => blob && readPicture(blob),
       () => undefined,
     );
@@ -87,12 +109,19 @@ export class AssetSource {
     this.#objectURL = undefined;
   }
 
-  #bundleBlob(): Promise<Blob | undefined> {
+  async isLocal(): Promise<boolean> {
+    return (await this.#where()).kind !== "remote";
+  }
+
+  file(): Promise<Blob | undefined> {
     this.#blob ??= this.#where().then(async (location) => {
-      if (location.kind !== "bundle") return undefined;
-      if (!this.host.archive.has(location.path))
-        throw new MediaFailure(AvError.Unknown, `Missing media file ${location.path}`);
-      return readVideoBlob(this.host.archive, location.path);
+      if (location.kind === "remote") return undefined;
+      const { path } = location;
+      if (location.kind === "bundle" && this.host.archive.has(path))
+        return readVideoBlob(this.host.archive, path);
+      const bytes = location.kind === "file" ? await this.host.readFile(path) : undefined;
+      if (!bytes) throw new MediaFailure(AvError.Unknown, `Missing media file ${path}`);
+      return new Blob([Uint8Array.from(bytes)], { type: videoMime(path) });
     });
     return this.#blob;
   }
@@ -100,13 +129,26 @@ export class AssetSource {
   async #resolve(): Promise<string> {
     const location = await this.#where();
     if (location.kind === "remote") return location.href;
-    const blob = await this.#bundleBlob();
+    const blob = await this.file();
     if (!blob) throw new MediaFailure(AvError.Unknown, "Media is unavailable");
     this.#objectURL = URL.createObjectURL(blob);
     return this.#objectURL;
   }
 
   async #probe(): Promise<AssetInfo> {
+    try {
+      return await this.#played();
+    } catch (error) {
+      const blob = await this.file().catch(() => undefined);
+      if (!blob) throw error;
+      const { unplayableInfo } = await import("./sound/file-info"),
+        info = await unplayableInfo(blob);
+      if (!info) throw error;
+      return info;
+    }
+  }
+  /** The metadata as the browser's player sees it. */
+  async #played(): Promise<AssetInfo> {
     const href = await this.href();
     const video = this.host.createVideo();
     try {
@@ -121,13 +163,14 @@ export class AssetSource {
       });
       surface.src = href;
       await loaded;
-      const blob = await this.#bundleBlob();
+      const blob = await this.file();
       const container = blob ? await probeTracks(blob).catch(() => []) : [];
       const size = pictureSize(surface, await this.picture());
       return {
         duration: surface.duration,
         ...size,
         tracks: container.length > 0 ? container : elementTracks(size, surface.duration),
+        playable: true,
       };
     } finally {
       video.dispose();

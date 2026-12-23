@@ -3,11 +3,13 @@ import type { ResumeRequests } from "../media/resume-requests";
 import { browserVideo } from "../avfoundation/browser-video";
 import { installAvFoundation } from "../avfoundation/install";
 import type { ServiceHost } from "../services/host";
+import { guestFiles } from "../../sqlite/guest-files";
 import type { AssetLocation } from "../avfoundation/asset-source";
 import type { ObjcCore } from "./core";
 import { constantString } from "./exported-data";
-import { pointerResult } from "./runtime-types";
+import { initialized, pointerResult } from "./runtime-types";
 import { structureSender } from "./structure-send";
+import { systemServices } from "./system-services";
 
 /** AVFoundation playback, with the video drawn by the compositor through AVPlayerLayer. */
 export function installAvFoundationServices(
@@ -15,13 +17,17 @@ export function installAvFoundationServices(
   service: ServiceHost,
   resume: ResumeRequests,
 ): void {
-  const { registry, late, ipa, options, strings } = core;
+  const { registry, late, ipa, options, strings, guest } = core;
+  const files = guestFiles(guest.cpu, guest.heap, systemServices(options));
   const send = (self: number, selector: string) => service.send(self, selector);
   const locate = async (url: number): Promise<AssetLocation> => {
     if (!url) throw new Error("AVURLAsset needs a URL.");
     const text = async (selector: string) => strings.text(pointerResult(await send(url, selector)));
-    if (pointerResult(await send(url, "isFileURL")) & 1)
-      return { kind: "bundle", path: bundlePath(await text("path")) };
+    if (pointerResult(await send(url, "isFileURL")) & 1) {
+      const path = await text("path"),
+        bundled = bundlePath(path);
+      return ipa.has(bundled) ? { kind: "bundle", path: bundled } : { kind: "file", path };
+    }
     return { kind: "remote", href: await text("absoluteString") };
   };
   const avfoundation = installAvFoundation({
@@ -29,11 +35,13 @@ export function installAvFoundationServices(
     structure: registry.method,
     resume,
     archive: ipa,
+    readFile: files.readFile,
     createVideo: () => browserVideo(options.mediaHost),
     constant: (text) => constantString(core, text),
     locate,
     enqueue: (queue, block, args) => late.dispatch().enqueue(queue, block, args),
     sendStructure: structureSender(core),
+    media: () => initialized(late.bindings.coreFoundation, "coreFoundation").media,
     note: (message, details) => options.diagnostic("info", "avfoundation", message, details),
   });
   late.bindings.layerVideos = avfoundation.videoForLayer;

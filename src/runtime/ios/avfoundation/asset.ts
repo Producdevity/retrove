@@ -113,9 +113,14 @@ function installProperties(host: AvHost, registry: AvRegistry): void {
       writeSize(host, destination, info?.width ?? 0, info?.height ?? 0);
     }),
   );
-  method("isPlayable", async (self) => Number(!!(await loaded(registry.asset(self)))));
-  for (const flag of ["isExportable", "isReadable", "isComposable", "hasProtectedContent"])
-    method(flag, () => 0);
+  method("isPlayable", async (self) => Number(!!(await loaded(registry.asset(self)))?.playable));
+  // Only media on the device can be read; the rest is streamed.
+  for (const flag of ["isExportable", "isReadable", "isComposable"])
+    method(flag, async (self) => {
+      const { source } = registry.asset(self);
+      return Number((await source.isLocal()) && !!(await source.load().catch(() => undefined)));
+    });
+  method("hasProtectedContent", () => 0);
   method("providesPreciseDurationAndTiming", () => 0);
   method("preferredRate", () => floatBits(PREFERRED_RATE));
   method("preferredVolume", () => floatBits(PREFERRED_VOLUME));
@@ -126,8 +131,9 @@ function installProperties(host: AvHost, registry: AvRegistry): void {
     return host.array(all.filter((track) => registry.tracks.get(track)?.info.mediaType === type));
   });
   method("trackWithTrackID:", async (self, args) => {
-    const all = await trackObjects(host, registry, self);
-    return all.find((track) => registry.tracks.get(track)?.info.id === args(Argument.First)) ?? 0;
+    const id = args(Argument.First),
+      all = await trackObjects(host, registry, self);
+    return all.find((track) => registry.tracks.get(track)?.info.id === id) ?? 0;
   });
 }
 

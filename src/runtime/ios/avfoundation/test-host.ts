@@ -170,6 +170,7 @@ export function setup(media: FakeMedia = { width: 640, height: 360, seconds: 10 
     releaseBlock: async () => undefined,
     deallocAs: async (name, self) => void deallocated.push([name, self]),
     archive,
+    readFile: async (path) => files.get(path),
     createVideo: () => {
       const video = new FakeVideo(media);
       videos.push(video);
@@ -184,6 +185,9 @@ export function setup(media: FakeMedia = { width: 640, height: 360, seconds: 10 
     },
     enqueue: async (queue, block, args) => void invoked.push({ queue, block, args }),
     sendStructure,
+    media: () => {
+      throw new Error("The tests of playback have no CoreMedia objects");
+    },
     note: () => undefined,
   });
   const settle = async () => {

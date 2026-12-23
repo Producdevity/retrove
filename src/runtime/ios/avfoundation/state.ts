@@ -1,18 +1,21 @@
-import type { AssetSource } from "./asset-source";
+import type { MediaSource } from "./asset-source";
 import type { Time } from "./time";
+import type { TrackTimeline } from "./timeline/library";
 import type { TrackInfo } from "./track-probe";
 import type { ItemMedia } from "./item-media";
 import type { PlayerControl } from "./player-control";
 
 export interface AssetState {
   readonly url: number;
-  readonly source: AssetSource;
+  readonly source: MediaSource;
   /** AVAssetTrack objects, created when the metadata has loaded. */
   tracks: number[];
 }
 export interface TrackState {
   readonly asset: number;
   readonly info: TrackInfo;
+  /** What a composition put into its track; the track of a file is read from there. */
+  readonly timeline?: () => Promise<TrackTimeline | undefined>;
   /** AVAssetTrackSegment objects, created when first asked for. */
   readonly segments: number[];
 }
