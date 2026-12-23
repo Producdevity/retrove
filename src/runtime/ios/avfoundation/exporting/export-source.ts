@@ -1,3 +1,4 @@
+import type { Tag } from "../metadata/tags";
 import { secondsOfTime } from "../../media/core-media-time";
 import { ZERO_TIME } from "../../media/time/rational";
 import { maximum } from "../../media/time/arithmetic";
@@ -26,6 +27,8 @@ export interface ExportRequest {
   readonly composition: number;
   /** The most bytes the file should have, or zero. */
   readonly limit: number;
+  /** What the file says about itself. */
+  readonly tags?: readonly Tag[];
 }
 export interface ExportPictures {
   readonly layers: readonly VideoLayer[];

@@ -5,6 +5,7 @@ import { AvError, AV_ERROR_DOMAIN, MediaType } from "../constants";
 import { MovieFile } from "../container/writing/movie-file";
 import type { TrackShape } from "../container/writing/movie-file";
 import { MediaFailure } from "../element";
+import { tagBoxes } from "../metadata/write-tags";
 import type { ReadingContext } from "../reading/context";
 import { Instances, INTERNAL_INCONSISTENCY } from "../reading/instances";
 import { PacketSink, VIDEO_TIMESCALE } from "./packet-sink";
@@ -199,8 +200,9 @@ export class Writers {
     }
     return SoundSink.open(media, format, shape, drained);
   }
-  #file({ kind, start, end, timescale, streamed }: WriterState, inputs: readonly InputState[]) {
-    const [first] = inputs;
+  #file(state: WriterState, inputs: readonly InputState[]) {
+    const { kind, start, end, timescale, streamed } = state,
+      [first] = inputs;
     if (kind.container && first?.sink instanceof SoundSink) {
       const file = first.sink.file(kind.mime);
       if (file) return file;
@@ -213,6 +215,7 @@ export class Writers {
       track.finish({ start, end }, movie.timescale);
       movie.tracks.push(track.track);
     }
+    movie.extra = tagBoxes(this.context.metadata.tags(state.metadata), kind.movie);
     return movie.finish(kind.mime, streamed);
   }
   async #closeAll(state: WriterState): Promise<void> {

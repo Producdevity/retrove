@@ -1,3 +1,6 @@
+import { installMetadataFilters } from "../metadata/filters";
+import { installMetadataGroups } from "../metadata/groups";
+import { installMetadataItems } from "../metadata/items";
 import { installExportSessions } from "../exporting/session";
 import { installSettingsAssistant } from "../exporting/settings-assistant";
 import type { InstallMethods } from "../../objc/deferred";
@@ -28,6 +31,9 @@ export const installReading =
     installItemOutputs(registering);
     installSelections(registering);
     installLogs(registering);
+    installMetadataItems(registering);
+    installMetadataFilters(registering);
+    installMetadataGroups(registering);
     installWriters(registering);
     installExportSessions(registering);
     installSettingsAssistant(registering);

@@ -1,3 +1,6 @@
+import { assetTags } from "../metadata/asset-metadata";
+import { isPersonal } from "../metadata/tags";
+import type { Tag } from "../metadata/tags";
 import { AudioFileError } from "../../../audio/files/types";
 import { floatBits } from "../../abi/scalars";
 import { i64 } from "../../libc/float-words";
@@ -211,6 +214,17 @@ const codeOf = (error: unknown): number =>
       ? AvError.ExportFailed
       : AvError.Unknown;
 
+/** The metadata that the app set, or else what the file of the asset has. */
+async function sessionTags(
+  { metadata, registry }: ReadingContext,
+  { asset, objects }: SessionState,
+): Promise<readonly Tag[]> {
+  const list = objects.get("metadata") ?? 0,
+    tags = list ? metadata.tags(list) : await assetTags(registry, asset);
+  if (!objects.get("metadataItemFilter")) return tags;
+  return tags.filter(({ keySpace, key }) => !isPersonal(keySpace, key));
+}
+
 function installExport(context: ReadingContext, sessions: Sessions): void {
   const { host } = context;
   /** Makes the file and stores it, unless the app cancels the session first. */
@@ -225,7 +239,8 @@ function installExport(context: ReadingContext, sessions: Sessions): void {
       throw new MediaFailure(AvError.FileAlreadyExists, "There is a file at the URL");
     progress(0);
     state.status = Status.Exporting;
-    const file = await exportMovie(context, state, kind, { streamed: state.streamed, progress });
+    const request = { ...state, tags: await sessionTags(context, state) },
+      file = await exportMovie(context, request, kind, { streamed: state.streamed, progress });
     progress(1);
     await host.files.write(url, file);
     state.status = Status.Completed;

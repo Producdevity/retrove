@@ -157,6 +157,8 @@ function placesFrom(start: number, chunks: readonly Chunk[]): Map<Chunk, number>
 /** Puts tracks into a QuickTime or MPEG-4 file. */
 export class MovieFile {
   readonly tracks: TrackFile[] = [];
+  /** Boxes for the end of the movie box. */
+  extra: readonly Uint8Array[] = [];
   constructor(
     private readonly kind: MovieKind,
     readonly timescale: number,
@@ -210,6 +212,7 @@ export class MovieFile {
         words(tracks.length + 1),
       ),
       ...boxes,
+      ...this.extra,
     );
   }
 }

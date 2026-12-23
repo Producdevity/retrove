@@ -1,3 +1,4 @@
+import { MetadataClasses } from "../metadata/classes";
 import { ExportingClasses } from "../exporting/classes";
 import { PlayingClasses } from "../outputs/classes";
 import { CompositingClasses } from "../compositing/classes";
@@ -44,6 +45,7 @@ export const ReadingClasses: DeferredClasses = {
   ...PlayingClasses,
   ...WritingClasses,
   ...ExportingClasses,
+  ...MetadataClasses,
   AVAssetImageGenerator: {
     parent: "NSObject",
     class: "assetImageGeneratorWithAsset:",

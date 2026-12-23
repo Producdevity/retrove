@@ -4,6 +4,7 @@ import { AvError } from "../constants";
 import { MovieFile } from "../container/writing/movie-file";
 import type { TimedSamples } from "../container/writing/timed-samples";
 import { MediaFailure } from "../element";
+import { tagBoxes } from "../metadata/write-tags";
 import type { ReadingContext } from "../reading/context";
 import type { PictureSettings } from "../settings/picture-settings";
 import { clip, endOf } from "../timeline/timeline";
@@ -103,6 +104,7 @@ export async function exportMovie(
   }
   if (!movie.tracks.length)
     throw new MediaFailure(AvError.InvalidSourceMedia, "The asset has nothing for such a file");
+  movie.extra = tagBoxes(request.tags ?? [], kind.movie);
   progress(1);
   return movie.finish(kind.mime, options.streamed);
 }

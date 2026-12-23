@@ -7,6 +7,7 @@ import type { TrackTimeline } from "../timeline/library";
 import { VideoCompositions } from "../compositing/plans";
 import { PlaybackLogs } from "../logs/playback-logs";
 import { Selections } from "../selection/selection-state";
+import { MetadataItems } from "../metadata/item-state";
 import { SampleMaker } from "./make-samples";
 
 /** What the classes that read, compose and write media share. */
@@ -20,6 +21,7 @@ export interface ReadingContext {
   readonly compositions: VideoCompositions;
   readonly selections: Selections;
   readonly logs: PlaybackLogs;
+  readonly metadata: MetadataItems;
   /** What an AVAssetTrack shows; undefined when it cannot be read. */
   timeline(track: number): Promise<TrackTimeline | undefined>;
 }
@@ -42,6 +44,7 @@ export function readingContext(host: AvHost, registry: AvRegistry): ReadingConte
     compositions: new VideoCompositions(host),
     selections: new Selections({ host, registry, library }),
     logs: new PlaybackLogs(host),
+    metadata: new MetadataItems(host, () => host.media().host),
     async timeline(pointer) {
       const track = registry.tracks.get(pointer);
       if (!track) return undefined;

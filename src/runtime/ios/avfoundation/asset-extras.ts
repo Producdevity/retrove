@@ -11,15 +11,19 @@ import type { AvRegistry } from "./state";
 import { IDENTITY_TRANSFORM } from "./track-probe";
 
 const EMPTY_LISTS = [
-  "commonMetadata",
-  "availableMetadataFormats",
-  "metadataForFormat:",
   "availableChapterLocales",
   "chapterMetadataGroupsBestMatchingPreferredLanguages:",
   "chapterMetadataGroupsWithTitleLocale:containingItemsWithCommonKeys:",
   "trackGroups",
 ] as const;
-const ABSENT = ["creationDate", "lyrics"] as const;
+/** What the file says about itself. */
+const METADATA = [
+  "commonMetadata",
+  "availableMetadataFormats",
+  "metadataForFormat:",
+  "creationDate",
+  "lyrics",
+] as const;
 
 /** The media types the page's own elements can play, which is what assets are played with. */
 function playable(host: AvHost, pick: (type: (typeof MEDIA_TYPES)[number]) => string): number {
@@ -49,12 +53,18 @@ function installUrlAssets(host: AvHost): void {
     host.method(AvClass.UrlAsset, false, name, () => 0);
 }
 
-/** AVAsset properties for metadata, which assets here never have, and for media selection. */
+/** AVAsset properties for metadata and for media selection. */
 export function installAssetExtras(host: AvHost, registry: AvRegistry): void {
   const method = (selector: string, implementation: HostMethod) =>
     host.method(AvClass.Asset, false, selector, implementation);
   for (const name of EMPTY_LISTS) method(name, () => host.array([]));
-  for (const name of ABSENT) method(name, () => 0);
+  for (const name of METADATA)
+    method(name, async (self, args) => {
+      const pointer = name.endsWith(":") ? args(Argument.First) : 0,
+        format = pointer ? host.text(pointer) : "",
+        { assetMetadata } = await import("./metadata/asset-metadata");
+      return assetMetadata(host, registry, self, { name, format });
+    });
   for (const name of ["isCompatibleWithSavedPhotosAlbum", "referenceRestrictions"])
     method(name, () => 0);
   method("cancelLoading", () => undefined);
