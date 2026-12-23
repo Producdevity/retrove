@@ -110,7 +110,6 @@ export class OfflineStreams {
     if (!state || state.status !== StreamStatus.NotOpen) return 0;
     state.status = StreamStatus.Error;
     this.sources.signal(state.source);
-    for (const [loop] of state.scheduled.values()) this.sources.wake(loop);
     return 1;
   }
   close(pointer: number): void {

@@ -14,8 +14,9 @@ import type { RemoteGraphics } from "../../graphics/remote/remote-graphics";
 import { read32 } from "../../memory/guest-memory";
 import { guestSqlite } from "../../sqlite/sqlite";
 import { guestFiles } from "../../sqlite/guest-files";
+import { vdspFunctions } from "../accelerate/vdsp";
+import { vImageFunctions } from "../accelerate/vimage";
 import { commonCrypto } from "../crypto/commoncrypto";
-import { pushParserImports } from "../foundation/xml/push-parser";
 import { compressionImports } from "../libc/compression";
 import { objcImports } from "../objc/objc";
 import type { GuestArguments } from "../objc/host";
@@ -64,6 +65,7 @@ function quartzHost(objc: ObjcRuntime): CoreGraphicsObjc {
     stringText: objc.stringText,
     imageIo: objc.imageIo,
     coreText: objc.coreText,
+    fonts: objc.installedFonts,
   };
 }
 
@@ -201,7 +203,8 @@ export function collectFunctions(
     audioStreams,
     commonCrypto(cpu, heap),
     compressionImports(cpu, heap, options.signal),
-    pushParserImports(cpu, heap, runner.nested),
+    vdspFunctions(cpu),
+    vImageFunctions(cpu),
     guestSqlite(cpu, heap, sys, runner.nested, runner.nestedSync, options.diagnostic),
     remoteGraphics
       ? remoteGraphics.imports(cpu, state)

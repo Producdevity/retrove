@@ -28,6 +28,7 @@ export function socketFunctions(
     _CFSocketSetAddress: () => FAILED,
     _CFSocketConnectToAddress: () => FAILED,
     _CFSocketSetSocketFlags: () => undefined,
+    _CFSocketIsValid: () => 0,
     _CFSocketInvalidate: () => undefined,
     _CFStreamCreatePairWithSocket: (a) => streamPair(a(Argument.Third), a(Argument.Fourth)),
     _CFStreamCreatePairWithSocketToHost: (a) =>

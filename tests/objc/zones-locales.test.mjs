@@ -9,7 +9,7 @@ const setup = async t => {const x = await fixture(t); return {x, ...guestValues(
 
 test('time zones report daylight saving, transitions, names and the default zone', async t => {
   const {x, str, text, texts} = await setup(t);
-  const zoneClass = x.cls('NSTimeZone'), zone = name => str(name).then(value => x.send(zoneClass, 'timeZoneWithName:', value));
+  const zoneClass = x.cls('NSTimeZone'), zone = async name => x.send(zoneClass, 'timeZoneWithName:', await str(name));
   const date = iso => x.send(x.cls('NSDate'), 'dateWithTimeIntervalSince1970:', ...words(Date.parse(iso) / 1000));
   const angeles = await zone('America/Los_Angeles'), summer = await date('2026-07-01T12:00:00Z'), winter = await date('2026-01-15T12:00:00Z');
   assert.deepEqual([await x.send(angeles, 'isDaylightSavingTimeForDate:', summer), await x.send(angeles, 'isDaylightSavingTimeForDate:', winter)], [1, 0]);
@@ -36,7 +36,7 @@ test('time zones report daylight saving, transitions, names and the default zone
 
 test('locales list ISO codes, split identifiers and name their components', async t => {
   const {x, str, text, texts} = await setup(t);
-  const localeClass = x.cls('NSLocale'), locale = id => str(id).then(value => x.send(localeClass, 'localeWithLocaleIdentifier:', value));
+  const localeClass = x.cls('NSLocale'), locale = async id => x.send(localeClass, 'localeWithLocaleIdentifier:', await str(id));
   const countries = await texts(await x.send(localeClass, 'ISOCountryCodes'));
   assert.ok(countries.length > 200 && countries.includes('NL') && countries.includes('US') && !countries.includes('ZZ'));
   assert.ok((await texts(await x.send(localeClass, 'ISOLanguageCodes'))).includes('fr'));
@@ -52,11 +52,11 @@ test('locales list ISO codes, split identifiers and name their components', asyn
   assert.equal(await text(await x.send(localeClass, 'localeIdentifierFromComponents:', dictionary)), 'pt_BR');
   assert.deepEqual([await x.send(localeClass, 'characterDirectionForLanguage:', await str('ar')), await x.send(localeClass, 'characterDirectionForLanguage:', await str('en-US')), await x.send(localeClass, 'lineDirectionForLanguage:', await str('en'))], [2, 1, 3]);
   const english = await locale('en_US'), dutch = await locale('nl_NL'), german = await locale('de_DE');
-  const name = (key, value) => str(key).then(async k => text(await x.send(english, 'displayNameForKey:value:', k, await str(value))));
+  const name = async (key, value) => text(await x.send(english, 'displayNameForKey:value:', await str(key), await str(value)));
   assert.equal(await name('kCFLocaleIdentifierKey', 'fr_FR'), 'French (France)');
   assert.equal(await name('kCFLocaleCountryCodeKey', 'NL'), 'Netherlands');
   assert.equal(await x.send(english, 'displayNameForKey:value:', await str('kCFLocaleCountryCodeKey'), 0), 0);
-  const value = (self, key) => str(key).then(async k => text(await x.send(self, 'objectForKey:', k)));
+  const value = async (self, key) => text(await x.send(self, 'objectForKey:', await str(key)));
   assert.deepEqual([await value(german, 'kCFLocaleDecimalSeparatorKey'), await value(german, 'kCFLocaleGroupingSeparatorKey'), await value(dutch, 'currency')], [',', '.', 'EUR']);
   assert.equal(await value(english, 'kCFLocaleCurrencySymbolKey'), '$');
   assert.equal(await value(english, 'kCFLocaleMeasurementSystemKey'), 'U.S.');

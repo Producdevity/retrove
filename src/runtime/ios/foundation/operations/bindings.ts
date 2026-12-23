@@ -17,6 +17,7 @@ export function installOperations(host: OperationHost) {
     main: () => queues.main(),
     pending: () => queues.pending(),
     pump: (main: boolean) => queues.pump(main),
+    hasMain: () => queues.hasMain(),
     changed: async (self: number) => {
       await operations.changed(self);
       await queues.pump(false);
@@ -89,6 +90,7 @@ function installOperationMethods(host: OperationHost, operations: Operations): v
 function installQueueMethods(host: OperationHost, queues: OperationQueues): void {
   const queue = OperationClass.Queue;
   host.method(queue, true, "mainQueue", () => queues.main());
+  host.method(queue, true, "currentQueue", () => queues.current());
   host.method(queue, false, "init", (self) => {
     queues.get(self);
     return self;

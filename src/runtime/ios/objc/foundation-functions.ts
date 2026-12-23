@@ -51,6 +51,8 @@ export function foundationFunctions(
     ...timeFunctions(memory.writeBytes, log),
     _NSLog: (a: GuestArguments) =>
       log(objects.formatted(a(Argument.First), (index) => a(index + 1))),
+    _CFShow: (a: GuestArguments) =>
+      log(a(Argument.First) ? objects.description(a(Argument.First)) : "(null)"),
     _CFRetain: (a: GuestArguments) => ownership.retain(a(Argument.First)),
     _CFRelease: (a: GuestArguments) => ownership.release(a(Argument.First)),
     _CFEqual: (a: GuestArguments) => frameworks.equalObjects(a(Argument.First), a(Argument.Second)),

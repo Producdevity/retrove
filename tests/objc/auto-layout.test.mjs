@@ -20,13 +20,12 @@ async function setup(t, call) {
     await x.f('_objc_msgSend_stret', at, pointer, x.sel('frame'));
     return [0, 4, 8, 12].map(offset => floatFromBits(x.read(at + offset)));
   };
-  const link = (item, attribute, relation, other, otherAttribute, multiplier, constant, priority) =>
-    x.send(x.cls('NSLayoutConstraint'), 'constraintWithItem:attribute:relatedBy:toItem:attribute:multiplier:constant:',
-      item, attribute, relation >>> 0, other, otherAttribute, floatBits(multiplier), floatBits(constant))
-      .then(async constraint => {
-        if (priority !== undefined) await x.send(constraint, 'setPriority:', floatBits(priority));
-        return constraint;
-      });
+  const link = async (item, attribute, relation, other, otherAttribute, multiplier, constant, priority) => {
+    const constraint = await x.send(x.cls('NSLayoutConstraint'), 'constraintWithItem:attribute:relatedBy:toItem:attribute:multiplier:constant:',
+      item, attribute, relation >>> 0, other, otherAttribute, floatBits(multiplier), floatBits(constant));
+    if (priority !== undefined) await x.send(constraint, 'setPriority:', floatBits(priority));
+    return constraint;
+  };
   const dictionary = async entries => {
     const result = await x.send(x.cls('NSMutableDictionary'), 'dictionary');
     for (const [key, value] of Object.entries(entries)) await x.send(result, 'setObject:forKey:', value, await v.str(key));

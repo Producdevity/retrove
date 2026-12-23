@@ -76,8 +76,9 @@ export class FieldEditors {
     }
   }
   async pump(): Promise<void> {
-    for (const event of this.events.splice(0)) {
-      if (!this.fields.fields.has(event.self)) continue;
+    for (let left = this.events.length; left > 0; left--) {
+      const event = this.events.shift();
+      if (!event || !this.fields.fields.has(event.self)) continue;
       const value = this.fields.get(event.self),
         node = this.nodes.get(event.self);
       if (event.kind === "change") {

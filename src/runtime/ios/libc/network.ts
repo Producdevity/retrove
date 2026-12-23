@@ -20,6 +20,7 @@ import { resolverImports } from "./network-resolver";
 import { interfaceImports } from "./network-interfaces";
 import { pollDescriptors } from "./network-poll";
 import { selectSockets } from "./network-select";
+import { messageImports } from "./network-messages";
 import { recvFrom, sendTo } from "./network-datagrams";
 import { getOption, IPPROTO_TCP, Option, setOption } from "./socket-options";
 
@@ -87,6 +88,7 @@ export function networkImports(
   return {
     ...resolverImports(cpu, heap, fail, setHostError),
     ...interfaceImports(cpu, network),
+    ...messageImports(cpu, heap, network),
     _socket: (a) => {
       const type = a(Socket.Type);
       if (a(Socket.Domain) !== AF_INET) return fail(Errno.AddressFamilyUnsupported);

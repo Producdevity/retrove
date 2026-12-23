@@ -64,6 +64,9 @@ export const QUARTZ_TYPES = [
   "CTLine",
   "CTFramesetter",
   "CTFrame",
+  "CTRun",
+  "CTTypesetter",
+  "CTParagraphStyle",
 ] as const;
 export type QuartzType = (typeof QUARTZ_TYPES)[number];
 

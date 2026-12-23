@@ -1,8 +1,8 @@
-"""Build the C++ libraries that armv7 iOS apps link against, as guest code Retrove can load.
+"""Build the C++ libraries, libxml2 and libbz2 that armv7 iOS apps link against, as guest code.
 
 Usage: python3 scripts/build-guest-cxx.py INPUTS
 
-INPUTS is a directory holding the files listed in guest_cxx/recipes.py (three .tbd export lists
+INPUTS is a directory holding the files listed in guest_cxx/recipes.py (five .tbd export lists
 and a PyPI wheel whose Darwin C headers the sources compile against). Missing ones are named
 with where to get them. The library sources are in web/vendor/source/.
 Requires Clang, llvm-link, opt, llvm-dis, llvm-nm and llvm-extract from one LLVM release

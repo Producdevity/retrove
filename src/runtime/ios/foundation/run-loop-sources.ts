@@ -1,27 +1,16 @@
-import { WORD_BYTES, doubleFromBits } from "../abi/scalars";
+import { WORD_BYTES } from "../abi/scalars";
 import { RunLoopMode } from "./ports";
 import { registrationKey as key } from "./run-loop-modes";
-import { RunLoopActivity } from "./run-loop-observers";
-import type { LoopState, Run, RunLoopSourceHost, Source } from "./run-loop-source-model";
+import type { RunLoopSourceHost, Source } from "./run-loop-source-model";
 
-/** CFRunLoopRunInMode results. */
-export const RunLoopResult = { Finished: 1, Stopped: 2, TimedOut: 3, HandledSource: 4 } as const;
 /** Word offsets in CFRunLoopSourceContext version 0. */
 const Context = { Version: 0, Info: 1, Retain: 2, Release: 3, Schedule: 7, Cancel: 8, Perform: 9 };
 const SOURCE_CONTEXT_WORDS = 10;
 const SOURCE_CLASS = "__CFRunLoopSource";
-/** CFRunLoopRunInMode registers: the double occupies r1:r2 under the iOS APCS ABI. */
-const RunArgument = { Mode: 0, SecondsLow: 1, SecondsHigh: 2, ReturnAfterSource: 3 } as const;
-const MILLISECONDS_PER_SECOND = 1000;
 
-type Arguments = (index: number) => number;
-type WaitResult = number | { again: true; wait(): number | undefined };
-
-/** CFRunLoopSource version 0 and the CFRunLoop run, stop and wake functions. */
+/** CFRunLoopSource version 0, and the loops and modes each one is registered in. */
 export class RunLoopSources {
   private readonly sources = new Map<number, Source>();
-  private readonly loops = new Map<number, LoopState>();
-  private readonly runs = new Map<number, Run>();
   private readonly klass: number;
   constructor(private readonly host: RunLoopSourceHost) {
     this.klass = host.hostClass(SOURCE_CLASS, "NSObject");
@@ -59,14 +48,6 @@ export class RunLoopSources {
   modeName(mode: number): string {
     return this.host.text(mode);
   }
-  private loop(pointer: number): LoopState {
-    let state = this.loops.get(pointer);
-    if (!state) {
-      state = { stopped: false, woken: false };
-      this.loops.set(pointer, state);
-    }
-    return state;
-  }
   async create(order: number, context: number): Promise<number> {
     if (!context) return 0;
     const word = (index: number): number => this.host.read(context + index * WORD_BYTES);
@@ -87,6 +68,7 @@ export class RunLoopSources {
       perform: word(Context.Perform),
       signaled: false,
       valid: true,
+      held: false,
       registrations: new Map(),
     });
     return pointer;
@@ -105,6 +87,7 @@ export class RunLoopSources {
       run,
       signaled: false,
       valid: true,
+      held: false,
       registrations: new Map(),
     });
     return pointer;
@@ -120,6 +103,8 @@ export class RunLoopSources {
       const entry = key(loop, name);
       if (source.registrations.has(entry)) continue;
       source.registrations.set(entry, mode);
+      if (!source.held) this.host.retain(pointer);
+      source.held = true;
       if (source.schedule) await this.host.callGuest(source.schedule, [source.info, loop, mode]);
     }
   }
@@ -129,6 +114,25 @@ export class RunLoopSources {
     for (const name of this.host.commonModes.expand(loop, this.host.text(mode))) {
       if (!source.registrations.delete(key(loop, name))) continue;
       if (source.cancel) await this.host.callGuest(source.cancel, [source.info, loop, mode]);
+    }
+    await this.letGo(pointer, source);
+  }
+  /** Gives up the run loops' reference once the source is on none of them. */
+  private async letGo(pointer: number, source: Source): Promise<void> {
+    if (!source.held || source.registrations.size) return;
+    source.held = false;
+    await this.host.release(pointer);
+  }
+  /** Takes every source off the run loop of a thread that has ended. */
+  async forget(loop: number): Promise<void> {
+    const prefix = `${loop}:`;
+    for (const [pointer, source] of [...this.sources]) {
+      const modes = [...source.registrations].filter(([entry]) => entry.startsWith(prefix));
+      for (const [entry, mode] of modes) {
+        source.registrations.delete(entry);
+        if (source.cancel) await this.host.callGuest(source.cancel, [source.info, loop, mode]);
+      }
+      if (modes.length) await this.letGo(pointer, source);
     }
   }
   async invalidate(pointer: number): Promise<void> {
@@ -144,6 +148,7 @@ export class RunLoopSources {
           Number(entry.slice(0, entry.indexOf(":"))),
           mode,
         ]);
+    await this.letGo(pointer, source);
   }
   signal(pointer: number): void {
     const source = this.sources.get(pointer);
@@ -152,42 +157,11 @@ export class RunLoopSources {
   isSignaled(pointer: number): number {
     return Number(this.sources.get(pointer)?.signaled ?? false);
   }
-  stop(loop: number): void {
-    this.loop(loop).stopped = true;
-  }
-  wake(loop: number): void {
-    this.loop(loop).woken = true;
-  }
-  private registered(loop: number, mode: string): Source[] {
+  private registered(loop: number, mode: string): [number, Source][] {
     const entry = key(loop, mode);
-    return [...this.sources.values()]
-      .filter((source) => source.valid && source.registrations.has(entry))
-      .toSorted((left, right) => left.order - right.order);
-  }
-  private ready(run: Run): boolean {
-    const state = this.loop(run.loop);
-    return (
-      state.stopped ||
-      state.woken ||
-      Date.now() >= run.deadline ||
-      this.host.pending(run.loop, run.mode) ||
-      this.registered(run.loop, run.mode).some((source) => source.signaled)
-    );
-  }
-  private async service(run: Run): Promise<boolean> {
-    const { observers } = this.host;
-    await observers.notify(run.loop, run.mode, RunLoopActivity.BeforeTimers);
-    let handled = await this.host.poll(run.loop, run.mode);
-    await observers.notify(run.loop, run.mode, RunLoopActivity.BeforeSources);
-    if (await observers.performBlocks(run.loop, run.mode)) handled = true;
-    for (const source of this.registered(run.loop, run.mode)) {
-      if (!source.signaled) continue;
-      source.signaled = false;
-      await this.fire(source);
-      handled = true;
-      if (run.once) break;
-    }
-    return handled;
+    return [...this.sources]
+      .filter(([, source]) => source.valid && source.registrations.has(entry))
+      .toSorted(([, left], [, right]) => left.order - right.order);
   }
   /** The modes the run loop has: the default mode and every mode a source is registered in. */
   modes(loop: number): string[] {
@@ -208,90 +182,29 @@ export class RunLoopSources {
         .every((name) => source?.registrations.has(key(loop, name)))
     );
   }
-  /** Whether a valid source is registered; used by -[NSRunLoop runMode:beforeDate:]. */
+  /** Whether a valid source is registered. */
   has(loop: number, mode: string): boolean {
     return this.registered(loop, mode).length > 0;
   }
   signaled(loop: number, mode: string): boolean {
-    return this.registered(loop, mode).some((source) => source.signaled);
+    return this.registered(loop, mode).some(([, source]) => source.signaled);
   }
-  /** One turn for -[NSRunLoop runMode:beforeDate:]: observers around `deliver` and the signaled sources. */
-  async turn(loop: number, mode: string, deliver: () => Promise<boolean>): Promise<boolean> {
-    const { observers } = this.host;
-    await observers.notify(loop, mode, RunLoopActivity.BeforeTimers);
-    const delivered = await deliver();
-    await observers.notify(loop, mode, RunLoopActivity.BeforeSources);
-    const blocks = await observers.performBlocks(loop, mode);
-    return (await this.perform(loop, mode)) || delivered || blocks;
-  }
-  async perform(loop: number, mode: string): Promise<boolean> {
+  /** Performs the signaled sources of the mode, or the first of them; true when there was one. */
+  async perform(loop: number, mode: string, first = false): Promise<boolean> {
     let handled = false;
-    for (const source of this.registered(loop, mode)) {
-      if (!source.signaled) continue;
+    for (const [pointer, source] of this.registered(loop, mode)) {
+      // The callbacks before may have taken it off the loop.
+      if (!source.signaled || !source.registrations.has(key(loop, mode))) continue;
       source.signaled = false;
-      await this.fire(source);
+      this.host.retain(pointer);
+      try {
+        await this.fire(source);
+      } finally {
+        await this.host.release(pointer);
+      }
       handled = true;
+      if (first) break;
     }
     return handled;
-  }
-  private alive(run: Run): boolean {
-    return this.registered(run.loop, run.mode).length > 0 || this.host.hasPort(run.loop, run.mode);
-  }
-  /** Runs one turn; waits re-enter through the import gate with r0 restored to `resume`. */
-  async run(
-    thread: number,
-    resume: number,
-    start: () => Omit<Run, "resuming">,
-  ): Promise<WaitResult> {
-    const previous = this.runs.get(thread),
-      resuming = Boolean(previous?.resuming),
-      run = previous?.resuming ? previous : { ...start(), resuming: false },
-      { observers } = this.host;
-    this.runs.set(thread, run);
-    run.resuming = false;
-    const state = this.loop(run.loop);
-    state.woken = false;
-    const finish = async (result: number): Promise<number> => {
-      this.runs.delete(thread);
-      await observers.exit(run.loop, run.mode);
-      return result;
-    };
-    if (resuming) await observers.afterWaiting(run.loop, run.mode);
-    else await observers.entry(run.loop, run.mode);
-    if (state.stopped) {
-      state.stopped = false;
-      return finish(RunLoopResult.Stopped);
-    }
-    const handled = await this.service(run);
-    if (handled && run.once) return finish(RunLoopResult.HandledSource);
-    if (!this.alive(run)) return finish(RunLoopResult.Finished);
-    if (Date.now() >= run.deadline) return finish(RunLoopResult.TimedOut);
-    run.resuming = true;
-    this.runs.set(thread, run);
-    await observers.beforeWaiting(run.loop, run.mode);
-    return { again: true, wait: () => (this.ready(run) ? resume : undefined) };
-  }
-  runInMode(thread: number, args: Arguments): Promise<WaitResult> {
-    return this.run(thread, args(RunArgument.Mode), () => {
-      const duration =
-        doubleFromBits(args(RunArgument.SecondsLow), args(RunArgument.SecondsHigh)) *
-        MILLISECONDS_PER_SECOND;
-      return {
-        loop: this.host.currentLoop(),
-        mode: this.host.text(args(RunArgument.Mode)),
-        deadline: Date.now() + (Number.isFinite(duration) ? Math.max(0, duration) : Infinity),
-        once: Boolean(args(RunArgument.ReturnAfterSource)),
-      };
-    });
-  }
-  /** CFRunLoopRun repeats default-mode turns until the loop stops or has nothing to run. */
-  async runDefault(thread: number): Promise<number | { again: true; wait(): number | undefined }> {
-    const result = await this.run(thread, 0, () => ({
-      loop: this.host.currentLoop(),
-      mode: RunLoopMode.Default,
-      deadline: Infinity,
-      once: false,
-    }));
-    return typeof result === "number" ? 0 : result;
   }
 }

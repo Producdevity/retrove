@@ -70,16 +70,22 @@ function createDispatch(
     ...source.data,
     ...dataObjects.data,
   ]);
+  /** Queues the delayed blocks and source handlers that are due, on whatever queue they are for. */
+  const pollDelayed = async (): Promise<void> => {
+    await submissions.fireDelayed();
+    source.sources.poll();
+  };
+  const hasDelayed = (): boolean => submissions.delayed.isDue() || source.sources.isDue();
   return {
     funcs,
     data,
-    pollMain: async (): Promise<void> => {
-      await submissions.fireDelayed();
-      source.sources.poll();
-      await scheduler.pollMain();
+    pollDelayed,
+    hasDelayed,
+    pollMain: async (): Promise<boolean> => {
+      await pollDelayed();
+      return scheduler.pollMain();
     },
-    hasPendingMain: (): boolean =>
-      scheduler.hasPendingMain() || submissions.delayed.isDue() || source.sources.isDue(),
+    hasPendingMain: (): boolean => scheduler.hasPendingMain() || hasDelayed(),
     /** Runs `block(...args)` on the queue, or the main queue for handle 0. */
     enqueue: async (
       handle: number,

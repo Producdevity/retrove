@@ -1,8 +1,4 @@
-import {
-  DISPLAY_INTERVAL_MS,
-  nextDisplayRefresh,
-  workerSliceMs,
-} from "../uikit/application/display-refresh";
+import { nextDisplayRefresh, workerSliceMs } from "../uikit/application/display-refresh";
 import type { ApplicationClosing } from "../uikit/application/closing";
 import { launchApplication } from "../uikit/application/launch";
 import type { Application } from "./application";
@@ -17,9 +13,6 @@ import { RunLoopActivity } from "../foundation/run-loop-observers";
 import { MAIN_THREAD } from "./object-ownership";
 import type { RunLoopServices } from "./run-loop-services";
 
-/** Display links fire up to half a millisecond before their deadline. */
-const FIRE_TOLERANCE_MS = 0.5;
-const NESTED_UI_REFRESHES = 0.5;
 const LOOP_TOKEN_BYTES = 4;
 const MainArgument = { Principal: 2, Delegate: 3 } as const;
 export interface MainLoopParts {
@@ -29,44 +22,18 @@ export interface MainLoopParts {
   readonly displays: DisplayLinks;
   readonly runLoop: RunLoopServices;
 }
-/**
- * Games that run their own loop with CFRunLoopRunInMode still get timers, delayed performs,
- * touches and UIKit drawing on the main thread: all are sources in the default and common modes.
- */
-export function nestedUIPump(core: ObjcCore, application: Application): () => Promise<void> {
-  let nestedUIAt = -Infinity,
-    nestedUIBusy = false;
-  return async () => {
-    const now = performance.now();
-    if (
-      nestedUIBusy ||
-      !application.lifecycle.active ||
-      now - nestedUIAt < DISPLAY_INTERVAL_MS * NESTED_UI_REFRESHES
-    )
-      return;
-    nestedUIAt = now;
-    nestedUIBusy = true;
-    try {
-      await core.late.scheduler().pump();
-      await core.late.input().pumpAlerts();
-      await core.late.input().pump();
-      await core.late.bindings.controllers?.pumpNested();
-    } finally {
-      nestedUIBusy = false;
-    }
-  };
-}
 function hasEventSource({ core, frameworks, displays, runLoop }: MainLoopParts): boolean {
   const { input, foundation: objects } = frameworks;
   return (
     input.hasWindow() ||
     input.hasAlerts() ||
     !!core.guest.threads?.running?.() ||
-    !!core.late.bindings.dispatch?.hasPendingMain?.() ||
+    runLoop.mainQueue.pending() ||
     !!runLoop.scheduler.pending() ||
     !!objects.pending() ||
     runLoop.audioPlayers.pending() ||
-    [...displays.displays.values()].some((display) => display.scheduled)
+    runLoop.runLoopSources.has(displays.getRunLoop(MAIN_THREAD), RunLoopMode.Default) ||
+    displays.hasLinks()
   );
 }
 /** One turn of the UIKit event loop at the display refresh `time`. */
@@ -78,11 +45,13 @@ async function loopTurn(parts: MainLoopParts, time: number): Promise<void> {
   const loop = displays.getRunLoop(MAIN_THREAD);
   if (observers.isWaiting(loop)) await observers.afterWaiting(loop, RunLoopMode.Default);
   await lifecycle.pump();
-  await frameworks.foundation.pollMain();
+  await runLoop.mainQueue.drainOperations();
+  await frameworks.foundation.loopSources.pump(loop, RunLoopMode.Default);
   await observers.notify(loop, RunLoopMode.Default, RunLoopActivity.BeforeTimers);
   await runLoop.scheduler.pump();
   await observers.notify(loop, RunLoopMode.Default, RunLoopActivity.BeforeSources);
   await observers.performBlocks(loop, RunLoopMode.Default);
+  await runLoop.runLoopSources.perform(loop, RunLoopMode.Default);
   if (lifecycle.active) await application.notifications.pump();
   await runLoop.audioPlayers.pump();
   await input.pumpAlerts();
@@ -90,19 +59,7 @@ async function loopTurn(parts: MainLoopParts, time: number): Promise<void> {
   await runLoop.accelerometer.pump(lifecycle.active);
   await runLoop.deviceOrientation.pump(lifecycle.active);
   await core.late.bindings.controllers?.pump(lifecycle.active);
-  for (const [pointer, display] of [...displays.displays]) {
-    if (
-      !lifecycle.active ||
-      !display.scheduled ||
-      display.paused ||
-      time + FIRE_TOLERANCE_MS < display.next
-    )
-      continue;
-    const period = display.interval * DISPLAY_INTERVAL_MS;
-    display.next += (Math.floor((time + FIRE_TOLERANCE_MS - display.next) / period) + 1) * period;
-    display.timestamp = time;
-    await core.messenger.send(display.target, display.action, [pointer]);
-  }
+  if (lifecycle.active) await displays.fireLinks(time, RunLoopMode.Default);
   await observers.beforeWaiting(loop, RunLoopMode.Default);
   await core.platform.service(workerSliceMs(time, performance.now()), true);
 }
@@ -168,15 +125,18 @@ export function applicationMain(parts: MainLoopParts): (args: GuestArguments) =>
         ? strings.text(args(MainArgument.Principal))
         : null,
       delegate = args(MainArgument.Delegate) ? strings.text(args(MainArgument.Delegate)) : null;
-    let loopToken = 0;
+    let loopToken = 0,
+      ended = () => {};
     try {
+      application.awake.start();
       core.late.bindings.controllers?.start();
       await launch(parts, visibility, principal, delegate);
       // The loop turns many times per frame; one guest token serves every turn's pool.
       loopToken = memory.zero(LOOP_TOKEN_BYTES);
       options.closing?.listen();
-      const { runLoopObservers: observers } = parts.runLoop;
+      const { runLoopObservers: observers, runs } = parts.runLoop;
       const loop = parts.displays.getRunLoop(MAIN_THREAD);
+      ended = runs.application(loop, MAIN_THREAD);
       await observers.entry(loop, RunLoopMode.Default);
       while (hasEventSource(parts)) {
         if (options.closing?.requested) await leave(parts, options.closing, loopToken);
@@ -192,7 +152,9 @@ export function applicationMain(parts: MainLoopParts): (args: GuestArguments) =>
       }
       await observers.exit(loop, RunLoopMode.Default);
     } finally {
+      ended();
       guest.heap.free(loopToken);
+      application.awake.close();
       application.lifecycle.close();
       frameworks.input.disconnect();
       core.late.bindings.controllers?.close();

@@ -4,7 +4,7 @@ import { words8, words9 } from "./arguments";
 import { Gles, PVRTC_FORMATS } from "./constants";
 import type { GlesContext } from "./context";
 import { pvrtcSupported } from "./extensions";
-import { sourceBytes } from "./data";
+import { sourceBytes, uploadBytes } from "./data";
 
 const HEX_RADIX = 16;
 const UNPACK_BYTE_ALIGNMENT = 1;
@@ -21,8 +21,10 @@ function nativeSupport(host: GlesContext, format: number): boolean {
 async function compressedImage(host: GlesContext, a: (n: number) => number): Promise<void> {
   const [target, level, format, width, height, border, size, pointer] = words8(a);
   // A null pointer allocates an uninitialized complete compressed mip.
-  const data = pointer ? sourceBytes(host.cpu, pointer, size) : new Uint8Array(size);
-  if (nativeSupport(host, format)) {
+  const native = nativeSupport(host, format),
+    read = native ? uploadBytes : sourceBytes,
+    data = pointer ? read(host.cpu, pointer, size) : new Uint8Array(size);
+  if (native) {
     host.gl().compressedTexImage2D(target, level, format, width, height, border, data);
     host.textureLevel(target, level, data.byteLength);
     return;
@@ -51,8 +53,9 @@ async function compressedImage(host: GlesContext, a: (n: number) => number): Pro
 
 async function compressedSub(host: GlesContext, a: (n: number) => number): Promise<void> {
   const [target, level, xOffset, yOffset, width, height, format, size, pointer] = words9(a);
-  const data = sourceBytes(host.cpu, pointer, size);
-  if (nativeSupport(host, format)) {
+  const native = nativeSupport(host, format),
+    data = (native ? uploadBytes : sourceBytes)(host.cpu, pointer, size);
+  if (native) {
     host.gl().compressedTexSubImage2D(target, level, xOffset, yOffset, width, height, format, data);
     return;
   }

@@ -36,3 +36,22 @@ test("empty frames contribute to averages and invalid durations are ignored", ()
     operations: [{ name: "draw", callsPerFrame: 0.5, millisecondsPerFrame: 4 }],
   });
 });
+
+test("an operation that is no longer drawn leaves the report after its last frame expires", () => {
+  const metrics = new GraphicsMetrics();
+  metrics.record("draw", 2);
+  metrics.present();
+  for (let frame = 1; frame < FrameMetricLimit.Samples; frame++) metrics.present();
+  expect(metrics.snapshot().operations).toEqual([
+    {
+      name: "draw",
+      callsPerFrame: 1 / FrameMetricLimit.Samples,
+      millisecondsPerFrame: 2 / FrameMetricLimit.Samples,
+    },
+  ]);
+  metrics.present();
+  expect(metrics.snapshot()).toEqual({ frames: FrameMetricLimit.Samples, operations: [] });
+  metrics.record("draw", 4);
+  metrics.present();
+  expect(metrics.snapshot().operations).toHaveLength(1);
+});

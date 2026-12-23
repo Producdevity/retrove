@@ -1,4 +1,6 @@
 import { mutedUntilTap } from "../media/autoplay-gate";
+import type { MoviePicture } from "../media/movie-picture";
+import { ShownPicture } from "../media/shown-picture";
 import { MediaReadyState } from "../media/movie-loading";
 import { MoviePlayback } from "../media/movie-playback";
 import { AvError, ItemStatus } from "./constants";
@@ -48,6 +50,8 @@ export interface MediaOptions {
   readonly video: VideoNode;
   /** The browser address of the media, once it is known. */
   readonly source: Promise<string>;
+  /** What the file says about its picture. */
+  readonly picture: Promise<MoviePicture | undefined>;
   /** Whether a blocked play request waits for a tap. */
   readonly resume: (needed: boolean) => void;
   readonly diagnostic: (message: string, details?: unknown) => void;
@@ -62,6 +66,7 @@ export class ItemMedia {
   bufferFull = false;
   readonly #listeners = new Set<Listener>();
   readonly #playback: MoviePlayback;
+  #picture: ShownPicture;
   #opened = false;
   #closed = false;
   #wantsPlay = false;
@@ -74,6 +79,7 @@ export class ItemMedia {
   constructor(private readonly options: MediaOptions) {
     const { video, diagnostic } = options;
     const { surface } = video;
+    this.#picture = new ShownPicture(surface, undefined);
     this.#playback = new MoviePlayback(surface, video.document, {
       needsResume: mutedUntilTap({
         video: surface,
@@ -94,7 +100,7 @@ export class ItemMedia {
     surface.addEventListener("playing", () => this.#emit("playing"));
     surface.addEventListener("pause", () => this.#emit("paused"));
     surface.addEventListener("waiting", () => this.#emit("stalled"));
-    options.source.then(this.#open, (error: unknown) =>
+    Promise.all([options.source, options.picture]).then(this.#open, (error: unknown) =>
       this.fail(
         error instanceof MediaFailure ? error : new MediaFailure(AvError.Unknown, String(error)),
       ),
@@ -106,6 +112,15 @@ export class ItemMedia {
   }
   get node(): HTMLElement | undefined {
     return this.options.video.node;
+  }
+  /** Shows the picture as `fit`, an object-fit. */
+  show(fit: string): void {
+    this.surface.style.objectFit = fit;
+    this.#picture.update();
+  }
+  /** The size of the picture once the media has loaded. */
+  get size() {
+    return this.#picture.size;
   }
   get atEnd(): boolean {
     return this.surface.ended || this.#limited;
@@ -215,9 +230,10 @@ export class ItemMedia {
     this.#emit("ended");
   };
 
-  readonly #open = (href: string): void => {
+  readonly #open = ([href, picture]: readonly [string, MoviePicture | undefined]): void => {
     if (this.#closed) return;
     this.#opened = true;
+    this.#picture = new ShownPicture(this.surface, picture);
     this.surface.src = href;
     if (this.#start > 0) this.surface.currentTime = this.#start;
     if (this.#wantsPlay) this.#playback.play();

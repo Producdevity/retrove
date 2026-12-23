@@ -1,5 +1,6 @@
 import { bit, field, flag } from "./bits";
 import { ArmBit, ArmField, vfpRegister } from "./decode-fields";
+import { decodeCoprocessorBarrier } from "./decode-status";
 import { AccessBytes, Register, unsupported, type Instruction } from "./instruction";
 
 const Encoding = {
@@ -30,6 +31,8 @@ export function decodeVfpMove(w: number, cond: number): Instruction {
   const rt = field(w, ArmField.Rd);
   if ((w & Encoding.ThreadPointerMask) === Encoding.ThreadPointer && rt !== Register.PC)
     return { cond, kind: "tls", rd: rt };
+  const barrier = decodeCoprocessorBarrier(w, cond);
+  if (barrier) return barrier;
   if ((w & Encoding.CoreMask) === Encoding.Core) {
     const s = (field(w, ArmField.Rn) << CoreRegisterShift) | bit(w, ArmBit.N);
     return { cond, kind: "vmovcore", toCore: flag(w, ArmBit.Load), rt, s };

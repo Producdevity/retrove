@@ -1,4 +1,5 @@
 import type { HostHeap } from "./guest-pages";
+import type { ReclaimTuning } from "./reclaim-tuning";
 import type { TranslationProfile } from "./translation-profile";
 import type { TranslationJob } from "./translation-job";
 import type { FunctionRange } from "./translation-types";
@@ -20,6 +21,8 @@ export interface PlannedCode {
   readonly pc: number;
   /** The function the job translates; undefined for a page of code outside the executable. */
   readonly range: FunctionRange | undefined;
+  /** Whether the range is a window; see `CodeWindows`. */
+  readonly window: boolean;
   readonly job: TranslationJob;
   /** The tier's epoch when planned; a flush or code write since makes the plan stale. */
   readonly epoch: number;
@@ -39,6 +42,8 @@ export interface TierOptions {
   readonly cache?: string | undefined;
   /** Live translated code before a flush; set from the device budget. */
   readonly codeBudget?: number | undefined;
+  /** Past the code budget, drops the code that ran longest ago instead of all of it, spread so. */
+  readonly reclaim?: ReclaimTuning | undefined;
   /** Prepares ahead-of-time chunks in the background; off for callers that never load them. */
   readonly ahead?: boolean | undefined;
   /** Keeps installed modules for execution workers; only set when guest threads may run on them. */

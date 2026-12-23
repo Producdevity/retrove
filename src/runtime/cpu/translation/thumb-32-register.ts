@@ -113,7 +113,6 @@ function singleMemory(h1: number, h2: number, cond: number): Instruction {
       u = flag(h2, Bit.Add),
       wb = flag(h2, Bit.Writeback);
     if (!p && !wb) return unsupported(cond);
-    if (p && u && !wb) return unsupported(cond);
     return transfer(cond, load, size, signed, rn, rt, field(h2, Field.Imm8), u, p, wb);
   }
   if (field(h2, Field.Reserved) !== 0) return unsupported(cond);

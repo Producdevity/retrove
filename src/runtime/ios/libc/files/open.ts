@@ -25,41 +25,46 @@ function openBundle(fs: FileSystem, file: OpenFile, bundle: string, flags: numbe
 }
 
 function openHome(fs: FileSystem, home: string, flags: number, mode: number): Promise<number> {
-  return fs.run("readwrite", async ({ paths, inodes, chunks }) => {
-    const entry = await paths.get(home);
-    if (entry && flags & Open.Create && flags & Open.Exclusive) raise(Errno.Exists);
-    if (entry?.dir) raise(Errno.IsDirectory);
-    if (!entry) {
-      if (!(flags & Open.Create)) raise(Errno.NoEntry);
-      await fs.requireParent(paths, home);
-      const now = Date.now();
-      const inode = await inodes.add({
-        size: 0,
-        refs: 1,
-        linked: true,
-        created: now,
-        modified: now,
-      });
-      await paths.put(home, { inode });
-      return inode;
-    }
-    const id = entryInode(entry);
-    const node = await storedInode(inodes, id);
-    const permissions = node.permissions ?? Mode.FileDefault;
-    if (
-      (mode !== Open.WriteOnly && !(permissions & Mode.OwnerRead)) ||
-      (mode !== Open.ReadOnly && !(permissions & Mode.OwnerWrite))
-    )
-      raise(Errno.Access);
-    node.refs++;
-    if (flags & Open.Truncate) {
-      node.size = 0;
-      node.modified = Date.now();
-      await chunks.deleteInode(id);
-    }
-    await inodes.put(id, node);
-    return id;
-  });
+  const countsOnly = !(flags & (Open.Create | Open.Truncate));
+  return fs.run(
+    "readwrite",
+    async ({ paths, inodes, chunks }) => {
+      const entry = await paths.get(home);
+      if (entry && flags & Open.Create && flags & Open.Exclusive) raise(Errno.Exists);
+      if (entry?.dir) raise(Errno.IsDirectory);
+      if (!entry) {
+        if (!(flags & Open.Create)) raise(Errno.NoEntry);
+        await fs.requireParent(paths, home);
+        const now = Date.now();
+        const inode = await inodes.add({
+          size: 0,
+          refs: 1,
+          linked: true,
+          created: now,
+          modified: now,
+        });
+        await paths.put(home, { inode });
+        return inode;
+      }
+      const id = entryInode(entry);
+      const node = await storedInode(inodes, id);
+      const permissions = node.permissions ?? Mode.FileDefault;
+      if (
+        (mode !== Open.WriteOnly && !(permissions & Mode.OwnerRead)) ||
+        (mode !== Open.ReadOnly && !(permissions & Mode.OwnerWrite))
+      )
+        raise(Errno.Access);
+      node.refs++;
+      if (flags & Open.Truncate) {
+        node.size = 0;
+        node.modified = Date.now();
+        await chunks.deleteInode(id);
+      }
+      await inodes.put(id, node);
+      return id;
+    },
+    countsOnly ? "relaxed" : "strict",
+  );
 }
 
 function openRandom(fs: FileSystem, mode: number): number {

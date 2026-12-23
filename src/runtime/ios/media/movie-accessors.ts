@@ -20,7 +20,10 @@ function applyField(player: PlayerState, field: NumericField): void {
   const { video } = player;
   if (!video) return;
   if (field === "repeat") video.loop = !!player.repeat;
-  if (field === "scaling") video.style.objectFit = objectFit(player.scaling);
+  if (field === "scaling") {
+    video.style.objectFit = objectFit(player.scaling);
+    player.picture?.update();
+  }
   if (field === "fullscreen") showFullscreen(player);
 }
 

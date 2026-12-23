@@ -10,7 +10,7 @@ test('strings trim, split, pad and standardize paths',async t=>{
  assert.equal(await text(await x.send(await str(' \n'),'stringByTrimmingCharactersInSet:',white)),'');
  const parts=await x.send(await str('a,b;;c'),'componentsSeparatedByCharactersInSet:',await x.send(sets,'characterSetWithCharactersInString:',await str(',;')));
  assert.equal(await x.send(parts,'count'),4);assert.equal(await text(await x.send(parts,'objectAtIndex:',2)),'');
- const pad=(s,n,p,i)=>str(s).then(async v=>text(await x.send(v,'stringByPaddingToLength:withString:startingAtIndex:',n,await str(p),i)));
+ const pad=async(s,n,p,i)=>text(await x.send(await str(s),'stringByPaddingToLength:withString:startingAtIndex:',n,await str(p),i));
  assert.equal(await pad('abc',9,'.',0),'abc......');assert.equal(await pad('abc',2,'.',0),'ab');assert.equal(await pad('abc',9,'. ',1),'abc . . .');
  assert.equal(await text(await x.send(await str('/a//b/../c/./d/'),'stringByStandardizingPath')),'/a/c/d');
 });

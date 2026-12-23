@@ -167,4 +167,25 @@ describe("iconv", () => {
     expect(env.call("_iconv_close", handle)).toBe(-1);
     expect(env.convert(handle, [0x61], 4).errno).toBe(EINVAL);
   });
+
+  test("Shift_JIS reads across a split character and keeps the JIS yen sign", () => {
+    const env = setup();
+    const decode = env.open("UTF-8", "SJIS");
+    const first = env.convert(decode, [0x5c, 0x93, 0xfa, 0x96], 16);
+    expect([first.result, first.errno, first.consumed]).toEqual([-1, EINVAL, 3]);
+    expect(first.output).toEqual(utf8("¥日"));
+    expect(env.convert(decode, [0x96, 0x7b], 16).output).toEqual(utf8("本"));
+    const encode = env.open("CP932", "UTF-8");
+    expect(env.convert(encode, utf8("\\日"), 16).output).toEqual([0x5c, 0x93, 0xfa]);
+    expect(env.convert(encode, utf8("한"), 16)).toMatchObject({ result: -1, errno: EILSEQ });
+  });
+
+  test.each(["EUC-JP", "GBK", "GB2312", "GB18030", "BIG5", "EUC-KR", "UHC", "KOI8-R", "LATIN-9"])(
+    "%s opens",
+    (name) => {
+      const env = setup();
+      expect(env.open("UTF-8", name)).not.toBe(-1);
+      expect(env.open(`${name}//IGNORE`, "UTF-8")).not.toBe(-1);
+    },
+  );
 });

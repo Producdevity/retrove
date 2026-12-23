@@ -1,6 +1,7 @@
 import { doubleBits } from "../../abi/scalars";
 import { decodeText } from "../text/encoding";
 import { CFEncoding, nsEncodingFor } from "../string-encodings";
+import { LEGACY_ENCODINGS } from "../text/legacy-encodings";
 import { encoded } from "./encoding";
 import { compareStrings } from "./mutable-strings";
 import { findText } from "./string-search";
@@ -27,8 +28,10 @@ export const SUPPORTED_ENCODINGS: readonly number[] = [
   CFEncoding.Unicode,
   CFEncoding.UTF16BE,
   CFEncoding.UTF16LE,
-  CFEncoding.MacRoman,
-  CFEncoding.WindowsLatin1,
+  CFEncoding.UTF32,
+  CFEncoding.UTF32BE,
+  CFEncoding.UTF32LE,
+  ...LEGACY_ENCODINGS.map(({ cf }) => cf),
 ];
 type Arguments = (index: number) => number;
 

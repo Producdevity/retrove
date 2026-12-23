@@ -13,6 +13,7 @@ import { GlassIntensity } from "../../ui/glass/intensity";
 import { browserLibrary } from "../browser";
 import { connectCompatibility } from "./api/compatibility";
 import { ApiExplorer } from "./api/explorer";
+import { AppLibraries } from "./app-libraries";
 import { appDetails } from "./details";
 import { Dock } from "./dock";
 import { Drawer } from "./drawer";
@@ -88,18 +89,24 @@ connectInstall(() => {
   navigate(Page.Settings);
   element("install-card", HTMLDivElement).scrollIntoView({ block: "center" });
 }, failure);
-const added = async (app: InstalledApplication): Promise<void> => {
-  await compatibility.added(app);
-  try {
+const libraries = new AppLibraries({
+  build: BUILD_ID,
+  marker: () => localStorage,
+  keep: async (app) => {
     const { keepLibraries } = await import("../../runtime/ios/coverage/catalog");
     await keepLibraries(await library.open(app));
-  } catch (cause) {
-    // The app's first start downloads what is still missing.
-    libraryJournal.record(DiagnosticOperation.Offline, { app: app.id }, cause);
-  }
+  },
+  failed: (app, cause) =>
+    libraryJournal.record(DiagnosticOperation.Offline, { app: app.id }, cause),
+});
+const added = async (app: InstalledApplication): Promise<void> => {
+  await compatibility.added(app);
+  await libraries.added(app);
 };
 connectImport(library, refresh, added, failure, (milliseconds) => dock.wake(milliseconds));
-void refresh().catch(failure);
+void refresh()
+  .then(() => (import.meta.env.PROD ? libraries.updated(() => library.list()) : undefined))
+  .catch(failure);
 void connectCrashNotice(offers).catch(failure);
 
 connectUpdates((cause) => libraryJournal.record(DiagnosticOperation.Offline, {}, cause));

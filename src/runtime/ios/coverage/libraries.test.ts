@@ -48,6 +48,23 @@ test("flat lookups go by the mangled name", async () => {
   });
 });
 
+test("C functions count when the C library a game links has them", async () => {
+  const xml = "/usr/lib/libxml2.2.dylib";
+  expect(
+    await implemented(
+      ["_xmlReadMemory", xml],
+      ["_xmlEscapeFormatString", xml],
+      ["_BZ2_bzDecompress", "/usr/lib/libbz2.1.0.dylib"],
+      ["_xmlFreeDoc", null],
+    ),
+  ).toEqual({
+    _xmlReadMemory: true,
+    _xmlEscapeFormatString: false,
+    _BZ2_bzDecompress: true,
+    _xmlFreeDoc: false,
+  });
+});
+
 test("a symbol no library exports, or only the other one does, stays missing", async () => {
   expect(await implemented([ABSENT, GNU], ["__ZN4Game4playEv", GNU], [MUTEX_LOCK, GNU])).toEqual({
     [ABSENT]: false,

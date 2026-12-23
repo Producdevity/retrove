@@ -67,7 +67,8 @@ function translationJob(value: unknown): value is TranslationJob {
     record(value.layout) &&
     integer(value.stopPC) &&
     Array.isArray(value.pages) &&
-    typeof value.shared === "boolean"
+    typeof value.shared === "boolean" &&
+    typeof value.simd === "boolean"
   );
 }
 function translatedFunction(value: unknown): value is TranslatedFunction {
@@ -77,7 +78,9 @@ function translatedFunction(value: unknown): value is TranslatedFunction {
     integer(value.end) &&
     typeof value.exportName === "string" &&
     integer(value.labelAddress) &&
-    value.labels instanceof Int32Array
+    value.labels instanceof Int32Array &&
+    Array.isArray(value.exits) &&
+    value.exits.every(integer)
   );
 }
 function workerModule(value: unknown): value is WorkerModule {

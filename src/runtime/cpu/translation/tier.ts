@@ -1,50 +1,45 @@
-import { MaxCodeBytes, PageBytes, stateLayout, type StateLayout } from "./layout";
+import { MaxCodeBytes, PageBytes, type StateLayout } from "./layout";
 import { runJob, type TranslationJob } from "./translation-job";
 import { Translator } from "./translator";
-import { ModuleInstaller, type ForeignModule } from "./module-installer";
-import { demandAt } from "./code-range";
+import { ModuleInstaller, type ForeignModule, type InstalledModule } from "./module-installer";
+import { demandAt, windowDemand } from "./code-range";
+import { CodeWindows } from "./code-windows";
 import { GuestPages } from "./guest-pages";
-import { ForeignPages, ForeignQueue, FOREIGN_SLOTS, PageEntries } from "./foreign-pages";
+import { ForeignQueue, PageEntries, tierForeign, tierLayout } from "./foreign-pages";
 import { discoverExecutable, functionAt, type Executable } from "./executable";
 import { emptyStatistics, recordError, type TierStatistics } from "./tier-statistics";
 import { collectBatch } from "./collect";
 import { HotFunctions } from "./hot-functions";
-import { CodeBudget } from "./code-budget";
-import { FunctionIndex } from "./function-index";
 import { ProfileRecorder } from "./translation-profile";
-import { Batch, Coalesce, PROFILE_SAVE_MS, replayLimits } from "./tier-options";
+import { Batch, Coalesce, PROFILE_SAVE_MS } from "./tier-options";
 import { LabelAreas } from "./label-areas";
 import { AheadOfTime, AOT_HOT_ENTRIES, translationAheadEnabled } from "./aot";
 import { TierJobs } from "./tier-jobs";
 import { invalidateCode, unchanged } from "./invalidation";
+import { CodeSpace, pageOf } from "./code-space";
 import type { PlannedCode, TierModule, TierOptions } from "./tier-options";
 
 export type { PlannedCode, TierModule, TierOptions } from "./tier-options";
 
 const WORD_BYTES = 4;
-const pageOf = (address: number): number => Math.floor(address / PageBytes);
 export class TranslatedTier {
   readonly table = new WebAssembly.Table({ element: "anyfunc", initial: 0 });
   readonly pages: GuestPages;
   readonly statistics: TierStatistics = emptyStatistics();
   /** Guest PCs that must stay on the interpreter (host traps). */
   excluded: (pc: number) => boolean = () => false;
+  /** Whether translated frames are on the stack (a host call running guest code): no code is dropped then. */
+  codeOnStack: () => boolean = () => false;
   /** State block, tables and index addresses that translated code and the runner use. */
   layout: StateLayout;
-  readonly #foreign: ForeignPages;
   readonly #labels: LabelAreas;
   readonly #jobs: TierJobs;
   #aot: AheadOfTime | undefined;
   readonly #modules: ModuleInstaller;
-  readonly #translated = new Set<number>();
   readonly #queued = new Set<number>();
   readonly #hot = new HotFunctions();
   readonly #aotHot = new HotFunctions(AOT_HOT_ENTRIES);
-  readonly #budget: CodeBudget;
-  readonly #index = new FunctionIndex(
-    () => this.pages.view,
-    () => this.layout.index,
-  );
+  readonly #code: CodeSpace;
   /** Profiled functions whose replay job is built but not installed yet. */
   readonly #planned = new Set<number>();
   readonly #replay: TranslationJob[] = [];
@@ -52,7 +47,9 @@ export class TranslatedTier {
   readonly #options: TierOptions;
   readonly #foreignQueue = new ForeignQueue();
   /** Entries seen on each code page outside the executable, for pages translated on demand. */
-  readonly #foreignEntries = new PageEntries((start, end) => this.pages.snapshots(start, end));
+  readonly #pageEntries = new PageEntries((start, end) => this.pages.snapshots(start, end));
+  /** Windows into code that no listed function of a usual size covers. */
+  readonly windows = new CodeWindows((pc) => this.entry(pc));
   #executable: Executable | undefined;
   #discovered = false;
   #working = false;
@@ -66,11 +63,19 @@ export class TranslatedTier {
     this.#options = options;
     this.#profile = new ProfileRecorder(options.profile);
     const memory = module.getTciMemory();
-    this.#budget = new CodeBudget(options.codeBudget);
     this.pages = new GuestPages(module, memory);
-    const { arena, region } = this.pages,
-      foreign = arena + region.foreign;
-    this.#labels = new LabelAreas(arena, region);
+    this.layout = tierLayout(this.pages);
+    this.#labels = new LabelAreas(this.pages.arena, this.pages.region);
+    this.#code = new CodeSpace({
+      table: this.table,
+      view: () => this.pages.view,
+      layout: () => this.layout,
+      foreign: tierForeign(this.pages),
+      labels: this.#labels,
+      statistics: this.statistics,
+      codeBudget: options.codeBudget,
+      reclaim: options.reclaim && { trap: () => this.#modules.missing, tuning: options.reclaim },
+    });
     this.#jobs = new TierJobs(
       () => this.layout,
       () => this.#executable,
@@ -80,24 +85,13 @@ export class TranslatedTier {
       memory,
       table: this.table,
       pages: this.pages,
-      state: this.pages.mainState,
       layout: () => this.layout,
       labels: this.#labels,
-      budget: this.#budget,
+      budget: this.#code.budget,
       statistics: this.statistics,
       translator: this.#translator,
       options,
     });
-    this.#foreign = new ForeignPages(foreign, () => this.pages.view);
-    this.layout = {
-      ...stateLayout(this.pages.mainState, this.pages, {
-        base: arena + region.index,
-        start: 0,
-        end: 0,
-      }),
-      foreign: { base: foreign, slots: FOREIGN_SLOTS },
-    };
-    this.statistics.translator = this.#translator.kind;
   }
   #discover(): void {
     this.#discovered = true;
@@ -113,30 +107,29 @@ export class TranslatedTier {
       this.#startAot(executable, cache);
     const profile = this.#options.profile;
     if (!profile) return;
-    const limits = replayLimits(this.#budget.limit);
-    for (const job of this.#jobs.replay(profile, this.#profile, executable, limits, cache)) {
+    const limit = this.#code.budget.limit;
+    for (const job of this.#jobs.replay(profile, this.#profile, executable, limit, cache)) {
       this.#replay.push(job);
       for (const range of job.functions) this.#planned.add(range.start);
     }
     this.statistics.replayModules = this.#replay.length;
     this.#schedule();
   }
-  readonly #handled = (start: number) => this.#translated.has(start) || this.#planned.has(start);
+  readonly #handled = (start: number) =>
+    this.#code.translated.has(start) || this.#planned.has(start);
   /** Function table slot + 1 for a guest PC, 0 when not translated. */
-  entry(pc: number): number {
-    const inside = this.#index.get(pc);
-    if (inside !== undefined) return inside;
-    if (pc & (WORD_BYTES - 1)) return 0;
-    return this.#foreign.entry(pageOf(pc));
-  }
-  /** Like `entry`, for code the main thread is about to run: instantiates a module deferred for workers. */
-  readonly enter = (pc: number): number => this.#modules.materialize(this.entry(pc));
+  readonly entry = (pc: number): number => this.#code.entry(pc);
+  /**
+   * Like `entry`, for code the main thread is about to run: puts back an armed module and
+   * instantiates a module deferred for workers.
+   */
+  readonly enter = (pc: number): number =>
+    this.#modules.materialize(this.#code.touch(this.entry(pc)));
   /** Retranslates the function containing `pc` with `pc` as an extra entry label. */
   discoveredEntry(pc: number): void {
     const range = functionAt(this.#executable, pc);
-    if (!range) return;
-    if (!this.#profile.addEntry(range.start, pc)) return;
-    this.#translated.delete(range.start);
+    if (!range || !this.#profile.addEntry(range.start, pc)) return;
+    this.#code.translated.delete(range.start);
     this.#planned.delete(range.start);
     this.#queued.add(range.start);
     this.statistics.retranslations++;
@@ -198,28 +191,29 @@ export class TranslatedTier {
         this.#jobs.build([{ start, end: start + PageBytes }], entries, pages),
       );
       if (this.#closed) return;
-      const slot = compiled?.slots.length === 1 ? compiled.slots[0] : undefined;
-      if (slot !== undefined && this.#foreign.set(page, slot)) this.statistics.foreignPages++;
+      if (compiled) this.#code.placePage(page, compiled);
     }
   }
   /** Drops every module so the engine can free its code; hot functions translate again. */
   #flush(): void {
     this.#epoch++;
-    this.#index.clear();
-    this.#translated.clear();
+    this.#code.clear();
     this.#replay.length = 0;
     this.#planned.clear();
-    this.#foreign.clear();
     this.#modules.reset();
     this.#aot?.suspend();
     this.#foreignQueue.clear();
-    this.#foreignEntries.clear();
-    for (let slot = 0; slot < this.table.length; slot++) this.table.set(slot, null);
-    this.#budget.release();
+    this.#pageEntries.clear();
     this.statistics.flushes++;
   }
+  /** Flushes, or with a reclaimer drops the code that ran longest ago; never with translated frames live. */
+  #makeRoom(): void {
+    if (this.codeOnStack()) return;
+    if (this.#labels.crowded || this.#code.mustFlush) this.#flush();
+    else this.#code.reclaim();
+  }
   async #batch(): Promise<void> {
-    if (this.#budget.exceeded || this.#labels.crowded) this.#flush();
+    this.#makeRoom();
     if (this.#foreignQueue.size) await this.#foreignBatch();
     const replay = this.#replay.shift();
     if (replay) return this.#install(replay, true);
@@ -251,14 +245,14 @@ export class TranslatedTier {
           this.#queued.add(range.start);
       return;
     }
-    compiled.translation.functions.forEach((translated, offset) => {
-      if (replay && !this.#planned.delete(translated.start)) return;
-      this.#index.set(translated, (compiled.slots[offset] ?? -1) + 1);
-      this.#translated.add(translated.start);
-      if (record) this.#profile.record(translated.start);
-    });
+    // A function translated on demand meanwhile, perhaps with an entry this job did not know, stays.
+    const placed = this.#code.placeBatch(
+      compiled,
+      (start) => (!replay || this.#planned.delete(start)) && !this.#code.translated.has(start),
+    );
+    if (record) for (const start of placed) this.#profile.record(start);
     this.statistics.batches++;
-    this.statistics.translatedFunctions = this.#translated.size;
+    this.statistics.translatedFunctions = this.#code.translated.size;
     this.#profile.scheduleSave(this.#options.onProfile, PROFILE_SAVE_MS);
   }
   /**
@@ -267,11 +261,9 @@ export class TranslatedTier {
    */
   planCode(pc: number): PlannedCode | undefined {
     if (!this.#discovered) this.#discover();
-    if (this.#budget.exceeded || this.#labels.crowded) this.#flush();
-    const demand = demandAt(pc, this.#executable, this.#profile, this.#foreignEntries);
-    if (!demand) return undefined;
-    const job = this.#jobs.build([demand.function], demand.entries, demand.pages);
-    return { pc, range: demand.range, job, epoch: this.#epoch };
+    this.#makeRoom();
+    const demand = demandAt(pc, this.#executable, this.#profile, this.#pageEntries, this.windows);
+    return demand && this.#jobs.plan(pc, demand, this.#epoch);
   }
   /**
    * Installs a worker's module for `planned`; false when a flush, a write to the executable or to
@@ -281,37 +273,56 @@ export class TranslatedTier {
   adopt(planned: PlannedCode, foreign: ForeignModule): boolean {
     if (planned.epoch !== this.#epoch || this.#closed || this.entry(planned.pc)) return false;
     if (!unchanged(this.pages, planned.job.pages)) return false;
-    return this.#place(planned, this.#modules.adopt(foreign).slots[0]);
+    return this.#place(planned, this.#modules.adopt(foreign));
   }
   /**
    * Translates and installs the code at `pc` on the calling thread, for an engine with no
-   * interpreter to run it meanwhile. False when nothing was installed for `pc`. With `forWorker`
-   * the main thread keeps no instance of the module until it enters the code itself.
+   * interpreter to run it meanwhile. False when nothing was installed for `pc`. `lostIn` is the start
+   * of the function that just left at `pc` because it does not translate the instruction, or 0. With
+   * `forWorker` the main thread keeps no instance of the module until it enters the code itself.
    */
-  translateNow(pc: number, forWorker = false): boolean {
+  translateNow(pc: number, lostIn = 0, forWorker = false): boolean {
+    // Timed from the call, after planning, to the end of compiling.
+    const now = (planned: PlannedCode, started = performance.now()): boolean =>
+      this.#place(planned, this.#modules.now(planned.job, forWorker), performance.now() - started);
+    // Before making room, which can drop the window just left:
+    const left = this.windows.recover(pc, lostIn),
+      lostWindow = this.windows.has(lostIn);
+    this.#makeRoom();
+    if (left) now(this.#jobs.plan(pc, windowDemand(left, this.windows), this.#epoch));
+    if (lostIn && !lostWindow) this.discoveredEntry(pc);
+    if (this.windows.runs(pc)) return true;
     const planned = this.planCode(pc);
-    return !!planned && this.#place(planned, this.#modules.now(planned.job, forWorker).slots[0]);
+    if (!planned || !now(planned)) return false;
+    // Other instructions known to run can overlap the one at `pc`; planned again, its window leaves them out.
+    const again = planned.window && !this.windows.runs(pc) ? this.planCode(pc) : undefined;
+    return !again || now(again);
   }
-  #place({ pc, range }: PlannedCode, slot: number | undefined): boolean {
+  #place(planned: PlannedCode, installed: InstalledModule, milliseconds = 0): boolean {
+    const { pc, range, window, job } = planned,
+      slot = installed.slots[0];
     if (slot === undefined) return false;
-    if (!range) return this.#foreign.set(pageOf(pc), slot);
-    this.#index.set(range, slot + 1);
-    this.#translated.add(range.start);
+    if (!range) return this.#code.placePage(pageOf(pc), installed);
+    const [translated] = installed.translation.functions;
+    const area = window ? this.windows.record(range, job.entries, slot + 1, translated) : range;
+    this.#code.placeFunction(area, slot, milliseconds);
+    this.#code.track(installed, [{ slot, range: area }]);
     this.#profile.record(range.start);
-    this.statistics.translatedFunctions = this.#translated.size;
+    this.statistics.translatedFunctions = this.#code.translated.size;
     this.#profile.scheduleSave(this.#options.onProfile, PROFILE_SAVE_MS);
     return true;
   }
   /** Drops translations covering written guest memory; later entries retranslate from new bytes. */
   invalidate(address: number, length: number): void {
     const parts = {
-      foreign: this.#foreign,
+      foreign: this.#code.foreign,
       foreignQueue: this.#foreignQueue,
       executable: this.#executable,
       pages: this.pages,
       translator: this.#translator,
-      index: this.#index,
-      translated: this.#translated,
+      index: this.#code.index,
+      translated: this.#code.translated,
+      windows: this.windows,
       statistics: this.statistics,
     };
     if (invalidateCode(parts, address, length)) this.#epoch++;
@@ -321,6 +332,6 @@ export class TranslatedTier {
     this.#profile.flush(this.#options.onProfile);
     this.#translator.close();
     this.pages.close();
-    this.#budget.release();
+    this.#code.budget.release();
   }
 }

@@ -2,6 +2,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { floatBits, floatFromBits } from "../../ios/abi/scalars";
 import { fontMetrics, fontName, glyphAdvances, glyphBoxes } from "./font-metrics";
 import { fontImports } from "./font-imports";
+import { installedFace } from "../core-text/faces";
 import { quartzKit } from "./quartz-test-kit";
 
 const DIRECTORY = 12;
@@ -113,9 +114,14 @@ describe("TrueType font metrics", () => {
 describe("CGFont metric imports", () => {
   test("return the metrics through the guest ABI and 0 for other pointers", () => {
     const kit = quartzKit();
-    const bytes = font();
+    const bytes = font(),
+      metrics = fontMetrics(bytes);
+    if (!metrics) throw new Error("The font has no metrics");
+    const face = installedFace("guest", bytes, metrics);
     const imports = fontImports({
-      fontBytes: (pointer) => (pointer === 0x40 ? bytes : undefined),
+      face: (pointer) => (pointer === 0x40 ? face : undefined),
+      measure: { width: () => 0, ink: () => [0, 0, 0, 0] },
+      createData: () => 0,
       readBytes: (pointer, length) => kit.cpu.read(pointer, length),
       write: (address, data) => kit.cpu.write(address, data),
       storeFloats: (destination, values) => {

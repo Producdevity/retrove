@@ -2,11 +2,14 @@ import { expect, test } from "vite-plus/test";
 import { Alerts } from "./model";
 import { AlertCallback } from "./types";
 import type { AlertLifecycleHost } from "./types";
+/** The message of the second alert. */
+const OTHER = "other";
 function fixture(cancelHandler = false) {
   const events: [string, number[], boolean][] = [];
   let references = 1,
     closed = 0,
-    selections: ((index: number | undefined) => void) | undefined;
+    clicked = async (_pointer: number): Promise<void> => {};
+  const selections = new Map<number, (index: number | undefined) => void>();
   const host: AlertLifecycleHost = {
     retain: (pointer) => {
       references++;
@@ -19,10 +22,11 @@ function fixture(cancelHandler = false) {
     responds: (_pointer, selector) => cancelHandler && selector === AlertCallback.Cancel,
     send: async (_pointer, selector, args = []) => {
       events.push([selector, args, alerts.visible(10)]);
+      if (selector === AlertCallback.Click) await clicked(args[0] ?? 0);
     },
   };
-  const alerts = new Alerts(host, (_content, select) => {
-    selections = select;
+  const alerts = new Alerts(host, (content, select) => {
+    selections.set(content.message === OTHER ? 11 : 10, select);
     return {
       update: () => {},
       close: () => {
@@ -38,7 +42,10 @@ function fixture(cancelHandler = false) {
     events,
     refs: () => references,
     closed: () => closed,
-    select: (index: number | undefined) => selections?.(index),
+    select: (index: number | undefined, pointer = 10) => selections.get(pointer)?.(index),
+    onClick: (work: typeof clicked) => {
+      clicked = work;
+    },
   };
 }
 test("alerts queue actual button choices, retain presentation, and deliver ordered main-pump callbacks once", async () => {
@@ -99,4 +106,30 @@ test("closing the runtime removes visible dialogs and discards stale browser cho
   expect(x.closed()).toBe(1);
   expect(x.events).toHaveLength(2);
   expect(x.alerts.pending()).toBe(false);
+});
+
+test("a callback that runs the main loop leaves only what was not handled there", async () => {
+  const x = fixture();
+  Object.assign(x.alerts.get(11), {
+    ...{ delegate: 20, message: OTHER, cancel: 0 },
+    buttons: ["No", "Yes"],
+  });
+  await x.alerts.show(10);
+  await x.alerts.show(11);
+  x.select(1);
+  x.select(1, 11);
+  x.onClick(async (pointer) => {
+    if (pointer !== 10) return;
+    await x.alerts.pump();
+    // The other alert comes back, and gets another answer.
+    await x.alerts.show(11);
+    x.select(0, 11);
+  });
+  await x.alerts.pump();
+  const clicks = x.events.filter(([selector]) => selector === AlertCallback.Click);
+  expect(clicks.map(([, args]) => args)).toEqual([
+    [10, 1],
+    [11, 1],
+    [11, 0],
+  ]);
 });

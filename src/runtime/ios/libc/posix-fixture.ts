@@ -4,6 +4,7 @@ import { ExecutionBudget } from "../../cpu/execution-budget";
 import { Heap, read32 } from "../../memory/guest-memory";
 import { darwinAlgorithms } from "./darwin-algorithms";
 import { darwinSystem } from "./darwin-system";
+import { anonymousMappings, virtualMemoryImports } from "./vm";
 import { posixImports } from "./system/posix-imports";
 
 const MAIN_THREAD = 1;
@@ -36,6 +37,7 @@ export async function fixture() {
         threadExists: (id) => id === MAIN_THREAD,
         descriptorExists: (fd) => fd < STANDARD_DESCRIPTORS,
         programName: "Game",
+        mappings: anonymousMappings(virtualMemoryImports(cpu, errno)),
       }),
     }),
   );

@@ -10,6 +10,7 @@ type FileLoopServices = Pick<
   FileManagerHost,
   | "currentLoop"
   | "addLoopSource"
+  | "inMode"
   | "blocks"
   | "threads"
   | "hostGate"
@@ -27,6 +28,7 @@ export function fileLoopServices(
   const { late, guest, memory, options, ownership } = core;
   return {
     currentLoop: () => displays.getRunLoop(),
+    inMode: (loop, registered, mode) => displays.commonModes.covers(loop, registered, mode),
     addLoopSource: (source) => objects.loopSources.add(source),
     blocks: late.dispatch,
     threads: guest.threads,

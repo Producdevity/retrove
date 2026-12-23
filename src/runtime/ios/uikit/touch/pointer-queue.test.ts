@@ -13,9 +13,9 @@ test("queued bursts preserve press, last movement and release on separate guest 
     queue.push({ id: 1, type, point: [x, 0], time: x });
   expect(queue.length).toBe(3);
   expect(queue.coalesced).toBe(1);
-  expect(queue.takeTurn().map((event) => event.type)).toEqual([PointerPhase.Down]);
-  expect(queue.takeTurn().map((event) => event.point)).toEqual([[20, 0]]);
-  expect(queue.takeTurn().map((event) => event.type)).toEqual([PointerPhase.Up]);
+  expect([...queue.takeTurn()].map((event) => event.type)).toEqual([PointerPhase.Down]);
+  expect([...queue.takeTurn()].map((event) => event.point)).toEqual([[20, 0]]);
+  expect([...queue.takeTurn()].map((event) => event.type)).toEqual([PointerPhase.Up]);
   expect(queue.length).toBe(0);
 });
 class Canvas extends EventTarget {
@@ -131,4 +131,20 @@ test("backgrounding cancels held touches and discards their pending movements", 
     await harness.stop();
     vi.unstubAllGlobals();
   }
+});
+
+test("samples that a handler takes in a run of its own come before the rest of its turn", () => {
+  const queue = new PointerQueue(),
+    seen: string[] = [];
+  const sample = (id: number, type: PointerPhase) =>
+    queue.push({ id, type, point: [0, 0], time: 0 });
+  sample(1, PointerPhase.Down);
+  sample(2, PointerPhase.Down);
+  for (const outer of queue.takeTurn()) {
+    seen.push(`outer ${outer.id} ${outer.type}`);
+    sample(2, PointerPhase.Up);
+    for (let turn = 0; turn < 2; turn++)
+      for (const inner of queue.takeTurn()) seen.push(`inner ${inner.id} ${inner.type}`);
+  }
+  expect(seen).toEqual(["outer 1 pointerdown", "inner 2 pointerdown", "inner 2 pointerup"]);
 });

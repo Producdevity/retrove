@@ -1,4 +1,6 @@
 import type { CodeSnapshot } from "./translation-job";
+import type { GuestPages } from "./guest-pages";
+import { stateLayout, type StateLayout } from "./layout";
 import { ForeignProbes } from "./translate";
 
 export const FOREIGN_SLOTS = 1024;
@@ -17,15 +19,17 @@ export class ForeignPages {
     this.#base = base;
     this.#view = view;
   }
+  /** The page's position, or with `insert` the first free one (empty or removed) when it has none. */
   #slot(page: number, insert: boolean): number {
     const view = this.#view();
+    let free = -1;
     for (let probe = 0; probe < ForeignProbes; probe++) {
       const slot = (page + 1 + probe) & (FOREIGN_SLOTS - 1),
         key = view.getUint32(this.#base + slot * SLOT_BYTES, true);
       if (key === page + 1) return slot;
-      if (insert && key === 0) return slot;
+      if (insert && free < 0 && (key === 0 || key === TOMBSTONE)) free = slot;
     }
-    return -1;
+    return free;
   }
   /** Function table slot + 1 for a page, or 0. */
   entry(page: number): number {
@@ -108,4 +112,11 @@ export class PageEntries {
   clear(): void {
     this.#pages.clear();
   }
+}
+export const tierForeign = ({ arena, region }: GuestPages): number => arena + region.foreign;
+/** The layout before an executable is found: its code index is empty. */
+export function tierLayout(pages: GuestPages): StateLayout {
+  const index = { base: pages.arena + pages.region.index, start: 0, end: 0 },
+    foreign = { base: tierForeign(pages), slots: FOREIGN_SLOTS };
+  return { ...stateLayout(pages.mainState, pages, index), foreign };
 }

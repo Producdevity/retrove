@@ -4,6 +4,7 @@ import { Errno } from "./bsd-errno";
 import { PAGE_BYTES, type Failure, type MappedMemory } from "./darwin-memory";
 import type { GuestHeap, GuestImport } from "./guest-imports";
 import { Environment, environmentImports } from "./system/environment";
+import { programImports } from "./system/program-imports";
 import { ResourceLimits, rlimitImports } from "./rlimits";
 import { sysctlImports } from "./sysctl";
 import { unameImports } from "./uname";
@@ -28,8 +29,10 @@ export function darwinSystem(
   cpu: MappedMemory,
   heap: GuestHeap,
   errno: number,
+  executablePath = "",
 ): Record<string, GuestImport> {
-  const limits = new ResourceLimits();
+  const limits = new ResourceLimits(),
+    environment = new Environment(heap);
   const failure: Failure = (code) => {
     write32(cpu, errno, code);
     return -1;
@@ -60,7 +63,8 @@ export function darwinSystem(
     ...sysctlImports(cpu, failure),
     ...rlimitImports(cpu, limits, failure),
     _getdtablesize: () => limits.openFiles(),
-    ...environmentImports(cpu, new Environment(heap), failure),
+    ...environmentImports(cpu, environment, failure),
+    ...programImports(cpu, heap, environment, executablePath),
     _getdomainname: (a) => {
       const bytes = encoder.encode(DOMAIN_NAME + "\0");
       if (!a(0)) return failure(Errno.BadAddress);

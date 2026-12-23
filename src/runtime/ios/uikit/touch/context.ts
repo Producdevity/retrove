@@ -114,6 +114,8 @@ export interface TouchRecord {
   /** A recognizer took the touch, so its view no longer receives it. */
   claimed?: boolean;
   phase: number;
+  /** Its last sample is being handled. */
+  ending: boolean;
   previous: PointLike;
   time: number;
   /** The gesture recognizers that received the touch when it began. */

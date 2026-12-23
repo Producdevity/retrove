@@ -1,8 +1,16 @@
 import { read32, readString, type GuestMemory } from "../../memory/guest-memory";
 import { WORD_BYTES } from "../abi/scalars";
 
-const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS = [
+export const WEEKDAYS = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
+export const MONTHS = [
   "January",
   "February",
   "March",
@@ -31,7 +39,7 @@ const Tm = {
 const TM_YEAR_BASE = 1900;
 const DEFAULT_WIDTH = 2;
 const DAY_OF_YEAR_WIDTH = 3;
-const ABBREVIATION_LENGTH = 3;
+export const ABBREVIATION_LENGTH = 3;
 const CENTURY = 100;
 const HALF_DAY = 12;
 const DAYS_PER_WEEK = 7;

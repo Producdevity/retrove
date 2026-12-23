@@ -95,16 +95,34 @@ function callLoop(a, label, table, count) {
   a.li(7, table).li(8, count).label(label).ldrPost(12, 7).mov(0, 8).blx(12).add(11, 11, 0).subsImm(8, 8, 1).b(label, Cond.NE);
 }
 
+/** Scratch words of a workload that hold its place between rounds. */
+const Round = {Next: 96, Left: 100};
+
+/**
+ * `rounds` > 0: every round calls the shared slice (the code in use all along) and then the next part
+ * of this workload's own slice (new code), as a game that keeps running while it loads levels.
+ */
+function rounds(a, table, {perThread, shared, workers, rounds: count}) {
+  const perRound = Math.ceil(perThread / count);
+  a.li(12, perThread * 4).mul(7, 6, 12).add(7, 7, 9).str(7, 10, Round.Next).li(8, count).str(8, 10, Round.Left);
+  a.label('round');
+  callLoop(a, 'hot', table + 4 * perThread * (workers + 1), shared);
+  a.ldr(7, 10, Round.Next).li(8, perRound).label('fresh').ldrPost(12, 7).mov(0, 8).blx(12).add(11, 11, 0)
+    .subsImm(8, 8, 1).b('fresh', Cond.NE).str(7, 10, Round.Next);
+  a.ldr(8, 10, Round.Left).subsImm(8, 8, 1).str(8, 10, Round.Left).b('round', Cond.NE);
+}
+
 /** r0 = workload index: its own slice of heads, the shared slice, then frames. */
 function workload(a, layout, options) {
   const {vars, slots, table} = layout, {perThread, shared, workers, frames} = options;
   a.label('workload').push(4, 5, 6, 7, 8, 9, 10, 11, 14).mov(6, 0).li(4, vars).li(5, slots).li(9, table)
     .li(10, vars + Vars.Scratch).add(10, 10, 6, SCRATCH_SHIFT).movImm(11, 0);
-  if (perThread) {
+  if (options.rounds) rounds(a, table, options);
+  else if (perThread) {
     a.li(12, perThread * 4).mul(7, 6, 12).add(7, 7, 9).li(8, perThread).label('own').ldrPost(12, 7).mov(0, 8).blx(12)
       .add(11, 11, 0).subsImm(8, 8, 1).b('own', Cond.NE);
   }
-  callLoop(a, 'shared', table + 4 * perThread * (workers + 1), shared);
+  if (!options.rounds) callLoop(a, 'shared', table + 4 * perThread * (workers + 1), shared);
   a.li(12, vars + Vars.Results).strIndex(11, 12, 6);
   if (frames) a.li(8, frames).label('frames').bl('frame').subsImm(8, 8, 1).b('frames', Cond.NE);
   a.movImm(0, 0).pop(4, 5, 6, 7, 8, 9, 10, 11, 15);
@@ -146,9 +164,10 @@ function main(a, layout, workers, mainWork, mainFrames) {
  * every workload calls, `chain` functions per chain, `size` instructions per function on average.
  */
 export function program({workers = 3, perThread = 200, shared = 100, chain = 3, size = 40, coldShare = 0.3, frames = 0,
-  mainWork = 'load', mainFrames = 0, seed = 7} = {}) {
+  mainWork = 'load', mainFrames = 0, rounds = 0, seed = 7} = {}) {
   const next = random(seed), heads = perThread * (workers + 1) + shared;
-  const options = {perThread, shared, workers, frames};
+  const options = {perThread, shared, workers, frames, rounds};
+  if (rounds && perThread % rounds) throw new Error('perThread must split evenly into rounds');
   const sizes = Array.from({length: heads * chain}, () => Math.max(6, Math.round(size * (0.25 + 1.5 * (next() % 1000) / 1000))));
   const codeEstimate = CODE_OFFSET + 4 * (sizes.reduce((sum, n) => sum + n + 24, 0) * (1 + coldShare) + 2048);
   const textPages = Math.ceil(codeEstimate / PAGE) + 1, data = TEXT + textPages * PAGE;

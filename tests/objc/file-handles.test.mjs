@@ -116,7 +116,8 @@ test('a background read notifies once, on its run loop and in its modes, with th
   assert.equal(waiting.wait(), undefined);
   await x.send(writing, 'writeData:', await x.data('news'));
   assert.equal(await x.run(), 0);
-  assert.equal(waiting.wait(), 1);
+  assert.equal(waiting.again, true);
+  assert.notEqual(waiting.wait(), undefined);
   assert.equal(await x.run('Custom'), 1);
   assert.equal(x.seen.length, 1);
   assert.equal(x.seen[0].object, reading);

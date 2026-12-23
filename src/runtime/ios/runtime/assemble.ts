@@ -1,6 +1,6 @@
 import { createCPU, type GuestCPU } from "../../cpu/cpu";
 import { ExecutionBudget } from "../../cpu/execution-budget";
-import { loadLibrary, selectLibraries } from "../../cxx/library/select";
+import { loadLibrary, selectLibraries, type NamedLibrary } from "../../cxx/library/select";
 import { ownCpuEnabled } from "../../cpu/translation/settings";
 import { translationAppKey } from "../../cpu/translation/translation-data";
 import { Heap } from "../../memory/guest-memory";
@@ -86,6 +86,26 @@ export async function openExecutable(
   return { prepared, image, cpu };
 }
 
+/** The guest libraries of the app; without a C library it starts, and fails at a call into it. */
+function guestLibraries(
+  image: Executable["image"],
+  hosted: (name: string) => boolean,
+  { diagnostic, signal }: ResolvedOptions,
+): Promise<readonly NamedLibrary[]> {
+  return selectLibraries(
+    image,
+    hosted,
+    (name) => {
+      diagnostic("info", "guest", `Loading ${name}`);
+      return loadLibrary(name, signal);
+    },
+    (name, cause) => {
+      signal?.throwIfAborted();
+      diagnostic("warn", "guest", `Starting without ${name}, whose functions fail`, String(cause));
+    },
+  );
+}
+
 /** Builds every host import over a fresh heap and links the executable against them. */
 export async function assemble(
   ipa: IpaArchive,
@@ -115,21 +135,18 @@ export async function assemble(
   const frameworks = frameworkLayer(context, system, remoteGraphics);
   const { funcs, words } = collectFunctions(context, system, frameworks, remoteGraphics);
   let load: LoadedImage | undefined;
-  funcs.set("_longjmp", system.jumps.longjmp);
+  for (const name of ["_longjmp", "__longjmp", "_siglongjmp"])
+    funcs.set(name, system.jumps.longjmp);
   funcs.set(
     "dyld_stub_binder",
     lazyBinder(context, () => load),
   );
   const hosted = (name: string) =>
     funcs.has(name) || system.cxx.data.has(name) || system.sys.data.has(name);
-  const libraries = await selectLibraries(image, hosted, (name) => {
-    options.diagnostic("info", "guest", `Loading ${name}`);
-    return loadLibrary(name, options.signal);
-  });
+  const libraries = await guestLibraries(image, hosted, options);
   const linked = linkGuest(context, { system, frameworks, funcs, words, calls, libraries });
   load = linked.load;
   runner.mainLoop = {
-    dispatch: frameworks.dispatch,
     sounds: frameworks.sounds,
     queues: system.queues,
   };
@@ -140,22 +157,28 @@ export async function assemble(
   };
 }
 
+/** Closes everything the run holds, whatever fails on the way, and then reports the first failure. */
 export async function release(state: RunState, resources: Resources): Promise<void> {
   const { al, objc, audio, threads, cpu } = state.parts;
-  try {
-    resources.closeGraphics?.();
-    al?.close();
-    objc?.close();
-    resources.sounds?.close();
-    resources.queues?.close();
-    audio?.close();
-    await resources.closeAudioFiles?.();
-    await resources.closeFiles?.();
-  } finally {
+  const steps: readonly (() => unknown)[] = [
+    () => resources.closeGraphics?.(),
+    () => al?.close(),
+    () => objc?.close(),
+    () => resources.sounds?.close(),
+    () => resources.queues?.close(),
+    () => audio?.close(),
+    () => resources.closeAudioFiles?.(),
+    () => resources.closeFiles?.(),
+    () => threads?.close(),
+    () => cpu?.close(),
+  ];
+  const failures: unknown[] = [];
+  for (const step of steps)
     try {
-      threads?.close();
-    } finally {
-      cpu?.close();
+      const closing = step();
+      if (closing instanceof Promise) await closing;
+    } catch (error) {
+      failures.push(error);
     }
-  }
+  if (failures.length) throw failures[0];
 }

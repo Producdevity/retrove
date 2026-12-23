@@ -18,9 +18,11 @@ export interface WorkerCpu {
   /** View over the shared guest memory, state blocks included. */
   readonly view: DataView;
   /** Makes sure translated code exists for `pc` (as the CPU's own run loop would); returns its table slot. */
-  prepareCode(pc: number, tries: number, missing: boolean): number;
+  prepareCode(pc: number, tries: number, missing: boolean, lostIn: number): number;
   /** Whether translated code for `pc` already exists on the main thread. */
   hasCode(pc: number): boolean;
+  /** Whether that code is known to run the instruction at `pc`, so a thread that is back there made progress. */
+  runsCode(pc: number): boolean;
   /** The job for the worker to translate the code at `pc` itself; undefined when `prepareCode` must. */
   planCode(pc: number): PlannedCode | undefined;
   /** Installs the worker's module for `planned`; its table slot, or undefined when the plan went stale. */
@@ -59,6 +61,8 @@ export class RemoteThread {
   #translated: TranslatedMessage | undefined;
   #entered = 0;
   #preemption: Preemption | undefined;
+  /** Times in a row that the code at one PC did not run; the worker cannot tell those from a loop's turns. */
+  #failures = 0;
   constructor(
     private readonly cpu: WorkerCpu,
     private readonly registry: ModuleRegistry,
@@ -107,7 +111,7 @@ export class RemoteThread {
   #code(request: ChannelRequest): void {
     const started = performance.now();
     this.codeRequests++;
-    if (request.tries > 0 || request.missing) this.retranslationCodeRequests++;
+    if (request.tries > 0 || request.missing || this.#lostIn) this.retranslationCodeRequests++;
     else if (this.cpu.hasCode(request.pc)) this.compiledCodeRequests++;
     else if (this.translates) {
       const planned = this.cpu.planCode(request.pc);
@@ -135,7 +139,15 @@ export class RemoteThread {
     this.#send(slot, started);
   }
   #prepare(request: ChannelRequest, started: number): void {
-    this.#send(this.cpu.prepareCode(request.pc, request.tries, request.missing), started);
+    const { pc, tries, missing } = request;
+    if (tries <= 1) this.#failures = 0;
+    this.#failures = tries > 0 && !this.cpu.runsCode(pc) ? this.#failures + 1 : 0;
+    this.#send(this.cpu.prepareCode(pc, this.#failures, missing, this.#lostIn), started);
+  }
+  /** The function the waiting worker left at an instruction it does not translate, or 0; see `StateLayout`. */
+  get #lostIn(): number {
+    const { view, layout } = this.cpu;
+    return view.getUint32(stateLayout(this.base, layout, layout.index).lostIn, true);
   }
   #send(slot: number, started: number): void {
     const compiled = this.registry.at(slot);

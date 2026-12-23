@@ -97,7 +97,7 @@ function wide(view: DataView, at: number): number {
   return view.getUint32(at) * WIDE_RADIX + view.getUint32(at + WORD_BYTES);
 }
 
-function parseTransform(view: DataView, at: number): TrackTransform {
+export function parseTransform(view: DataView, at: number): TrackTransform {
   const entry = (offset: number) => view.getInt32(at + offset) / FIXED_POINT_ONE;
   const transform = {
     a: entry(Matrix.A),
@@ -111,9 +111,9 @@ function parseTransform(view: DataView, at: number): TrackTransform {
   return empty ? IDENTITY_TRANSFORM : transform;
 }
 
-function parseHeader(
+export function parseHeader(
   view: DataView,
-  box: Box,
+  box: Pick<Box, "start" | "end">,
 ): Pick<TrackInfo, "id" | "enabled" | "width" | "height" | "transform"> {
   const layout = TKHD[view.getUint8(box.start) === 1 ? 1 : 0];
   const flags = view.getUint32(box.start) & Offset.FlagsMask;

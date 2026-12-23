@@ -29,6 +29,27 @@ export class BundleBlocks {
   get bytes(): number {
     return this.#bytes;
   }
+  /** Like `read`, but only when every block is in memory; undefined otherwise. */
+  cached(
+    path: string,
+    size: number,
+    offset: number,
+    count: number,
+    write: (done: number, bytes: Uint8Array) => void,
+  ): number | undefined {
+    const end = Math.min(size, offset + count);
+    for (let index = Math.floor(offset / this.blockBytes); index * this.blockBytes < end; index++)
+      if (!this.#blocks.has(this.#key(path, index))) return undefined;
+    for (let at = offset; at < end;) {
+      const index = Math.floor(at / this.blockBytes),
+        from = at - index * this.blockBytes,
+        bytes = this.#take(path, index)?.subarray(from, from + end - at);
+      if (!bytes?.length) return undefined;
+      write(at - offset, bytes);
+      at += bytes.length;
+    }
+    return Math.max(0, end - offset);
+  }
   /** Copies `count` bytes from `offset` through `write`; returns how many the source holds. */
   async read(
     path: string,

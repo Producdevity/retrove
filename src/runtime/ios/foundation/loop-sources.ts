@@ -6,6 +6,8 @@ export interface LoopSource {
   waiting(loop: number, mode: string): boolean;
   ready(loop: number, mode: string): boolean;
   pending(): number;
+  /** Lets go of what is left for the run loop of a thread that has ended. */
+  forget?(loop: number): Promise<void>;
 }
 
 export class LoopSources implements LoopSource {
@@ -27,5 +29,8 @@ export class LoopSources implements LoopSource {
   }
   pending(): number {
     return this.sources.reduce((total, source) => total + source.pending(), 0);
+  }
+  async forget(loop: number): Promise<void> {
+    for (const source of this.sources) await source.forget?.(loop);
   }
 }

@@ -44,6 +44,24 @@ export function sub(bytes: Uint8Array, at: number, size: number, what: string): 
   return bytes.subarray(at, at + size);
 }
 
+/** The contents of an executable's file, or the parts of it that were kept. */
+export interface FileParts {
+  readonly length: number;
+  read(at: number, size: number, what: string): Uint8Array;
+}
+export function wholeFile(bytes: Uint8Array): FileParts {
+  return { length: bytes.length, read: (at, size, what) => sub(bytes, at, size, what) };
+}
+/** Requires a range of the file, whether or not that part was kept. */
+export function requireRange(
+  file: Pick<FileParts, "length">,
+  at: number,
+  size: number,
+  what: string,
+): void {
+  requireFormat(at <= file.length && size <= file.length - at, `invalid ${what} range`);
+}
+
 export function view(bytes: Uint8Array): DataView {
   return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }

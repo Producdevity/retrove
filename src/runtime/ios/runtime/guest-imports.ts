@@ -52,7 +52,9 @@ export function systemLayer(context: ImportContext) {
     { hostGate } = gates,
     { nested } = runner;
   const jumps = nonlocalJumps(cpu, heap, threads);
-  threads.nativeFunctions.set("_setjmp", jumps.save);
+  // Every jump buffer records an empty signal mask, so the variants that skip it are the same.
+  for (const name of ["_setjmp", "__setjmp", "_sigsetjmp"])
+    threads.nativeFunctions.set(name, jumps.save);
   const sys = systemImports(
     cpu,
     heap,

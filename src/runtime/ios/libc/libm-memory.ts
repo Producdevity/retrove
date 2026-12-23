@@ -38,5 +38,18 @@ export function libmMemoryImports(
   funcs["_lgamma"] = lgammaDouble;
   funcs["_lgammal"] = lgammaDouble;
   funcs["_lgammaf"] = gamma((a) => f32(a, 0), floatWord);
+  // The reentrant forms store the sign through their last argument instead.
+  const lgammaInto: MemoryMath = (a) => {
+    const { value, sign } = lgamma(f64(a, 0));
+    write32(cpu, a(Word.Third), sign);
+    return doubleWide(value);
+  };
+  funcs["_lgamma_r"] = lgammaInto;
+  funcs["_lgammal_r"] = lgammaInto;
+  funcs["_lgammaf_r"] = (a) => {
+    const { value, sign } = lgamma(f32(a, 0));
+    write32(cpu, a(Word.Second), sign);
+    return floatWord(value);
+  };
   return { funcs, data: new Map([["_signgam", signgam]]) };
 }

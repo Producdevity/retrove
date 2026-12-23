@@ -25,13 +25,15 @@ export interface InstalledModule {
   readonly translation: Pick<Translation, "functions">;
   /** Function table slot of each translated function, in order. */
   readonly slots: readonly number[];
+  /** Wasm bytes counted against the budget, and the label block with its requested size. */
+  readonly bytes: number;
+  readonly labels: number;
+  readonly labelBytes: number;
 }
 interface InstallerParts {
   readonly memory: WebAssembly.Memory;
   readonly table: WebAssembly.Table;
   readonly pages: GuestPages;
-  /** Host address of the state block that instances installed here run on. */
-  readonly state: number;
   readonly layout: () => StateLayout;
   readonly labels: LabelAreas;
   readonly budget: CodeBudget;
@@ -61,7 +63,8 @@ export class ModuleInstaller {
   #missing: WebAssembly.ExportValue | undefined;
   constructor(private readonly parts: InstallerParts) {
     this.#arena = i32Global(parts.pages.arena);
-    this.#state = i32Global(parts.state);
+    this.#state = i32Global(parts.pages.mainState);
+    parts.statistics.translator = parts.translator.kind;
   }
   #env(labels: number): TranslationImports {
     const { memory, table } = this.parts;
@@ -76,16 +79,23 @@ export class ModuleInstaller {
   }
   #imports(translation: Pick<Translation, "functions">): {
     block: number;
+    labelBytes: number;
     imports: TranslationImports;
   } {
-    const block = this.parts.labels.allocate(labelBlockBytes(translation));
+    const labelBytes = labelBlockBytes(translation),
+      block = this.parts.labels.allocate(labelBytes);
     if (block === undefined) throw new Error("Translated label area is full.");
-    return { block, imports: this.#env(block) };
+    return { block, labelBytes, imports: this.#env(block) };
   }
-  #install(translation: Translation, compiled: Instantiated, block: number): InstalledModule {
+  #install(
+    translation: Translation,
+    compiled: Instantiated,
+    { block, labelBytes }: { block: number; labelBytes: number },
+  ): InstalledModule {
     const { table, pages, budget } = this.parts,
-      modules = this.parts.options.modules;
-    budget.add(translation.wasm.length);
+      modules = this.parts.options.modules,
+      bytes = translation.wasm.length;
+    budget.add(bytes);
     const slots = installTranslation(table, pages.bytes, compiled.exports, translation, block);
     modules?.record({
       module: compiled.module,
@@ -93,13 +103,20 @@ export class ModuleInstaller {
       slots,
       exports: translation.functions.map((translated) => translated.exportName),
     });
-    return { translation, slots };
+    return { translation, slots, bytes, labels: block, labelBytes };
   }
-  /** Frees every label block; other threads first stop running modules that use them. */
+  /** The function an unfilled or armed table slot holds; see `missingFunction`. */
+  get missing(): WebAssembly.ExportValue {
+    this.#missing ??= missingFunction(this.#env(0), this.parts.layout(), this.parts.pages.shared);
+    return this.#missing;
+  }
+  /** Frees every table entry and label block; other threads first stop running modules that use them. */
   reset(): void {
     this.#deferred.clear();
     this.parts.options.modules?.flush();
-    this.parts.labels.reset();
+    const { table, labels } = this.parts;
+    for (let slot = 0; slot < table.length; slot++) table.set(slot, null);
+    labels.reset();
   }
   /** Translates on the worker and compiles off the main thread; undefined when `current` turns false. */
   async compile(job: TranslationJob, current: () => boolean): Promise<InstalledModule | undefined> {
@@ -108,9 +125,13 @@ export class ModuleInstaller {
     statistics.translateMs += elapsedMs;
     if (cached) statistics.cachedModules++;
     statistics.unsupported += translation.statistics.unsupported;
-    const { block, imports } = this.#imports(translation);
-    const compiled = await instantiateTranslation(translation, imports, statistics);
-    return current() ? this.#install(translation, compiled, block) : undefined;
+    const { labels } = this.parts,
+      resets = labels.resets,
+      label = this.#imports(translation);
+    const compiled = await instantiateTranslation(translation, label.imports, statistics);
+    if (current()) return this.#install(translation, compiled, label);
+    if (labels.resets === resets) labels.free(label.block, label.labelBytes);
+    return undefined;
   }
   /**
    * Translates and compiles on the calling thread. With `forWorker` and execution workers on, the
@@ -122,18 +143,18 @@ export class ModuleInstaller {
       { translation, elapsedMs } = runJob(job, (address) => this.parts.pages.word(address));
     statistics.translateMs += elapsedMs;
     statistics.unsupported += translation.statistics.unsupported;
-    const { block, imports } = this.#imports(translation);
+    const label = this.#imports(translation);
     if (forWorker && this.parts.options.modules)
       return this.#defer(
         translation,
         translation.wasm.length,
         compileTranslation(translation, statistics),
-        block,
+        label,
       );
     return this.#install(
       translation,
-      instantiateTranslationNow(translation, imports, statistics),
-      block,
+      instantiateTranslationNow(translation, label.imports, statistics),
+      label,
     );
   }
   /** Records a module an execution worker compiled; like `now` for workers, without the work. */
@@ -144,19 +165,17 @@ export class ModuleInstaller {
     statistics.unsupported += foreign.unsupported;
     statistics.wasmBytes += foreign.wasmBytes;
     countCompiled(foreign.wasmBytes);
-    const { block } = this.#imports(foreign);
-    return this.#defer(foreign, foreign.wasmBytes, foreign.module, block);
+    return this.#defer(foreign, foreign.wasmBytes, foreign.module, this.#imports(foreign));
   }
   #defer(
     translation: Pick<Translation, "functions">,
     bytes: number,
     module: WebAssembly.Module,
-    block: number,
+    { block, labelBytes }: { block: number; labelBytes: number },
   ): InstalledModule {
     const { table, pages, budget, statistics } = this.parts;
-    this.#missing ??= missingFunction(this.#env(0), this.parts.layout());
     budget.add(bytes);
-    const slots = reserveTranslation(table, pages.bytes, translation, block, this.#missing);
+    const slots = reserveTranslation(table, pages.bytes, translation, block, this.missing);
     const compiled = {
       module,
       labels: block,
@@ -166,7 +185,7 @@ export class ModuleInstaller {
     for (const slot of slots) this.#deferred.set(slot, compiled);
     this.parts.options.modules?.record(compiled);
     statistics.deferredModules++;
-    return { translation, slots };
+    return { translation, slots, bytes, labels: block, labelBytes };
   }
   /** Instantiates the deferred module owning table slot `entry - 1` on this thread; returns `entry`. */
   materialize(entry: number): number {

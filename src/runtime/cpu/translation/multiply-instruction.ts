@@ -28,6 +28,7 @@ export type MultiplyInstruction =
       readonly kind: "mull";
       readonly signed: boolean;
       readonly accumulate: boolean;
+      readonly s: boolean;
       readonly lo: number;
       readonly hi: number;
       readonly rn: number;

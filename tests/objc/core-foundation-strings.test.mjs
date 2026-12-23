@@ -102,5 +102,6 @@ test('CFString numbers and encoding queries', async t => {
   assert.equal(await x.f('_CFStringGetFastestEncoding', await x.str('café')), UNICODE);
   assert.equal(await x.f('_CFStringIsEncodingAvailable', UTF8), 1);
   assert.equal(await x.f('_CFStringIsEncodingAvailable', 0x0600), 1);
-  assert.equal(await x.f('_CFStringIsEncodingAvailable', 0x0632), 0);
+  assert.equal(await x.f('_CFStringIsEncodingAvailable', 0x0632), 1);
+  assert.equal(await x.f('_CFStringIsEncodingAvailable', 0x0bff), 0);
 });

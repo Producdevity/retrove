@@ -1,6 +1,7 @@
 import { DiagnosticOperation, observed } from "../diagnostics/operations";
 import { ArchiveKind, type ArchiveReference } from "../domain/application";
 import type { ArchiveRepository } from "../library/contracts";
+import { fileWriter, type FileWriter } from "./files/file-writer";
 import type { LibraryDatabase } from "./library-database";
 
 import type { ArchiveInventory } from "./archive-maintenance";
@@ -9,6 +10,7 @@ export class BrowserArchives implements ArchiveRepository, ArchiveInventory {
   constructor(
     private readonly db: LibraryDatabase,
     private readonly storage: StorageManager = navigator.storage,
+    private readonly files: Pick<FileWriter, "open"> = fileWriter,
   ) {}
 
   private async directory(): Promise<FileSystemDirectoryHandle | undefined> {
@@ -32,29 +34,19 @@ export class BrowserArchives implements ArchiveRepository, ArchiveInventory {
       progress(file.size);
       return reference;
     }
-    let completed = 0;
     try {
       const handle = await observed(DiagnosticOperation.CreateArchive, () =>
         directory.getFileHandle(key, { create: true }),
       );
-      const destination = await observed(DiagnosticOperation.WritableArchive, () =>
-        handle.createWritable(),
+      const destination = await observed(DiagnosticOperation.WritableArchive, async () => {
+        const sink = await this.files.open([ARCHIVE_DIRECTORY, key], handle);
+        if (!sink) throw new Error("This browser cannot write files to its storage.");
+        return sink;
+      });
+      const stored = await observed(DiagnosticOperation.WriteArchive, () =>
+        destination.write(file, { progress, signal }),
       );
-      await observed(DiagnosticOperation.WriteArchive, () =>
-        file
-          .stream()
-          .pipeThrough(
-            new TransformStream<Uint8Array, Uint8Array>({
-              transform(chunk, controller) {
-                completed += chunk.byteLength;
-                progress(completed);
-                controller.enqueue(chunk);
-              },
-            }),
-          )
-          .pipeTo(destination, { signal }),
-      );
-      if (completed !== file.size) throw new Error("The imported archive was incomplete.");
+      if (stored !== file.size) throw new Error("The imported archive was incomplete.");
       return { kind: ArchiveKind.FileSystem, key };
     } catch (error) {
       try {

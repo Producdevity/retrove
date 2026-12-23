@@ -17,9 +17,18 @@ export interface RuntimeExports {
   readonly install: ImageLoader["install"];
   readonly start: ImageLoader["start"];
 }
+function closeRuntime({ graphics, frameworks, runLoop, services, application }: Runtime): void {
+  graphics.pacing.close();
+  application.awake.close();
+  application.lifecycle.close();
+  runLoop.accelerometer.close();
+  services.movies.close();
+  runLoop.audioPlayers.close();
+  frameworks.input.close();
+}
 /** What the host page and the other guest runtimes call on the Objective-C runtime. */
 export function runtimeApi(runtime: Runtime, exports: RuntimeExports) {
-  const { core, graphics, frameworks, runLoop, services, application } = runtime;
+  const { core, graphics, frameworks, runLoop, services } = runtime;
   const { registry, ownership, strings, messenger, late } = core;
   const { input, foundation: objects } = frameworks;
   const send = async (receiver: number, selector: string, args?: number[]) =>
@@ -27,10 +36,10 @@ export function runtimeApi(runtime: Runtime, exports: RuntimeExports) {
   return {
     ...exports,
     coverage: registry.coverage,
-    hostClasses: registry.hostClasses,
-    stringText: strings.text,
+    ...{ hostClasses: registry.hostClasses, stringText: strings.text },
     imageIo: imageIoHost(runtime),
     coreText: coreTextHost(runtime),
+    installedFonts: input.fonts.installed,
     graphicsAPI: graphics.contexts.graphicsAPI,
     graphicsContext: graphics.contexts.currentContext,
     isKindOf: (object: number, name: string) => isKind(core, object, name),
@@ -42,6 +51,7 @@ export function runtimeApi(runtime: Runtime, exports: RuntimeExports) {
     blockClasses: core.root.blockClasses,
     retainObject: ownership.retain,
     releaseObject: ownership.releaseFromHost,
+    pumpMainQueue: () => runLoop.mainQueue.drainDispatch(),
     pumpMovies: () => services.movies.pump(),
     pumpAlerts: input.pumpAlerts,
     pumpAudioPlayers: () => runLoop.audioPlayers.pump(),
@@ -83,14 +93,7 @@ export function runtimeApi(runtime: Runtime, exports: RuntimeExports) {
         ? strings.text(await send(url, "path"))
         : null;
     },
-    close() {
-      graphics.pacing.close();
-      application.lifecycle.close();
-      runLoop.accelerometer.close();
-      services.movies.close();
-      runLoop.audioPlayers.close();
-      input.close();
-    },
+    close: () => closeRuntime(runtime),
     inputSnapshot: () => input.snapshot(),
     get lastSelector() {
       return messenger.lastSelector(ownership.threadId());

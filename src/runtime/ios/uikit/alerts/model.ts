@@ -92,7 +92,10 @@ export class Alerts {
     }
   }
   async pump(): Promise<void> {
-    for (const [pointer, selection] of [...this.selections]) {
+    for (const pointer of [...this.selections.keys()]) {
+      // A callback before may have run the main loop, which then took this one.
+      if (!this.selections.has(pointer)) continue;
+      const selection = this.selections.get(pointer);
       this.selections.delete(pointer);
       const state = this.states.get(pointer);
       if (!state || state.phase !== "visible") continue;

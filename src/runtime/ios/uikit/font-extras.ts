@@ -20,17 +20,31 @@ export function installFontExtras(host: UIKitHost, fonts: Fonts): void {
   metric("leading", (font) =>
     Math.max(0, fontLineHeight(font) - fontAscender(font) + fontDescender(font)),
   );
-  host.method(FONT, false, "familyName", (self) => host.string(familyOfName(fonts.get(self).name)));
+  host.method(FONT, false, "familyName", (self) => {
+    const { name } = fonts.get(self);
+    return host.string(fonts.installed.find(name)?.face.family ?? familyOfName(name));
+  });
   const strings = async (values: readonly string[]): Promise<number> => {
     const array = objectResult(await host.send(host.hostClass(ARRAY, "NSObject"), "array"));
     for (const value of values) await host.send(array, "addObject:", [host.string(value)]);
     return array;
   };
-  host.method(FONT, true, "familyNames", () => strings(FONT_FAMILIES.map((family) => family.name)));
-  host.method(FONT, true, "fontNamesForFamilyName:", (_klass, args) => {
+  const installedFaces = async () => {
+    await fonts.installed.ready();
+    return fonts.installed.all().map((font) => font.face);
+  };
+  host.method(FONT, true, "familyNames", async () => {
+    const own = (await installedFaces()).map((face) => face.family);
+    return strings([...new Set([...FONT_FAMILIES.map((family) => family.name), ...own])]);
+  });
+  host.method(FONT, true, "fontNamesForFamilyName:", async (_klass, args) => {
     const wanted = host.text(args(Argument.First)).toLowerCase();
     const family = FONT_FAMILIES.find((each) => each.name.toLowerCase() === wanted);
-    return strings(family ? family.faces.map((face) => face.name) : []);
+    const own = (await installedFaces()).filter((face) => face.family.toLowerCase() === wanted);
+    return strings([
+      ...(family?.faces ?? []).map((face) => face.name),
+      ...own.map((face) => face.postScript),
+    ]);
   });
   installFontDescriptors(host, fonts);
 }

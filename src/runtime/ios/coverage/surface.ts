@@ -15,7 +15,7 @@ export interface RuntimeSurface {
   readonly symbols: readonly string[];
   readonly classes: readonly HostClass[];
 }
-/** What each compiled C++ library exports, read from the files the site ships. */
+/** What each compiled guest library exports, read from the files the site ships. */
 export async function libraryExports(): Promise<ReadonlyMap<LibraryName, readonly string[]>> {
   const entries = LIBRARY_NAMES.map(async (name) => {
     const { exports } = await loadLibrary(name);

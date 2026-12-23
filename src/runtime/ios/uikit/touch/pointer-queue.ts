@@ -37,14 +37,16 @@ export class PointerQueue {
     this.#pending.length = 0;
     return count;
   }
-  takeTurn(): PointerSample[] {
+  /**
+   * Takes one sample of each pointer, up to the first that has a second one. What a handler that
+   * runs the main loop leaves queued goes to that run first, so the order stays.
+   */
+  *takeTurn(): Generator<PointerSample, void> {
     const pointers = new Set<number>();
-    let count = 0;
-    for (const sample of this.#pending) {
-      if (pointers.has(sample.id)) break;
-      pointers.add(sample.id);
-      count++;
+    for (let next = this.#pending[0]; next && !pointers.has(next.id); next = this.#pending[0]) {
+      pointers.add(next.id);
+      this.#pending.shift();
+      yield next;
     }
-    return this.#pending.splice(0, count);
   }
 }

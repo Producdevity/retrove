@@ -3,10 +3,21 @@ import { WORD_BYTES } from "../abi/scalars";
 import type { GuestImport } from "./guest-imports";
 import type { CallGuest } from "./system/types";
 
+type LoaderHeap = Pick<Heap, "string" | "zero">;
 const THUMB_BIT = 1;
 const NO_SLIDE = 0;
 /** Dl_info: file name, file base, symbol name and symbol address. */
 const DL_INFO_WORDS = 4;
+
+/** NXArchInfo: name, CPU type and subtype, byte order and description. */
+const LOCAL_ARCHITECTURE = {
+  Name: "armv7s",
+  CpuType: 12,
+  CpuSubtype: 11,
+  LittleEndian: 1,
+  Description: "arm v7s",
+} as const;
+const ARCH_INFO_WORDS = 5;
 
 export interface LoaderImage {
   readonly segments: readonly {
@@ -18,14 +29,23 @@ export interface LoaderImage {
   symbolAt(address: number): { readonly name: string; readonly offset: number } | undefined;
 }
 
+function architecture(cpu: GuestMemory, heap: LoaderHeap): number {
+  const info = heap.zero(ARCH_INFO_WORDS * WORD_BYTES);
+  const { Name, CpuType, CpuSubtype, LittleEndian, Description } = LOCAL_ARCHITECTURE;
+  const words = [heap.string(Name), CpuType, CpuSubtype, LittleEndian, heap.string(Description)];
+  words.forEach((word, index) => write32(cpu, info + index * WORD_BYTES, word));
+  return info;
+}
+
 /** dladdr and dyld's image list. The app executable is the only guest image, at index 0. */
 export function dynamicLoaderImports(
   cpu: GuestMemory,
-  heap: Pick<Heap, "string">,
+  heap: LoaderHeap,
   callGuest: CallGuest,
   image: LoaderImage | undefined,
   executablePath: string,
 ): Record<string, GuestImport> {
+  let localArchitecture = 0;
   const strings = new Map<string, number>();
   const string = (text: string): number => {
     let pointer = strings.get(text);
@@ -62,6 +82,10 @@ export function dynamicLoaderImports(
     __dyld_image_count: () => Number(header !== undefined),
     __dyld_get_image_header: (a) => (isApp(a(0)) ? (header ?? 0) : 0),
     __dyld_get_image_name: (a) => (isApp(a(0)) ? string(executablePath) : 0),
+    // The app is never unloaded, so the callback is never due.
+    __dyld_register_func_for_remove_image: () => undefined,
+    _NXGetLocalArchInfo: () => (localArchitecture ||= architecture(cpu, heap)),
+    __dyld_get_image_vmaddr_slide: () => NO_SLIDE,
     __dyld_register_func_for_add_image: async (a) => {
       if (header !== undefined) await callGuest(a(0), [header, NO_SLIDE]);
     },

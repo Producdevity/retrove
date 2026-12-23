@@ -1,6 +1,7 @@
 import { OperationClass, type OperationHost } from "./host";
 const DEFAULT_CONCURRENCY = -1;
 const WORKER_LIMIT = 4;
+const MAIN_THREAD = 1;
 interface Queue {
   readonly pending: number[];
   readonly active: Set<number>;
@@ -12,7 +13,11 @@ interface Queue {
 export class OperationQueues {
   private readonly queues = new Map<number, Queue>();
   private readonly queued = new Set<number>();
+  /** The queue whose operation each worker thread runs. */
+  private readonly running = new Map<number, number>();
   private pumping = false;
+  /** Whether something changed since the main queue's operations were last looked at. */
+  private mainChanged = false;
   private mainPointer = 0;
   constructor(
     private readonly host: OperationHost,
@@ -31,6 +36,20 @@ export class OperationQueues {
       });
     }
     return this.mainPointer;
+  }
+  /** The queue that started the running operation; on the main thread always the main queue. */
+  current(): number {
+    const thread = this.host.currentThread();
+    return thread === MAIN_THREAD ? this.main() : (this.running.get(thread) ?? 0);
+  }
+  private async start(queue: number, operation: number): Promise<void> {
+    const thread = this.host.currentThread();
+    this.running.set(thread, queue);
+    try {
+      await this.host.send(operation, "start");
+    } finally {
+      this.running.delete(thread);
+    }
   }
   get(self: number): Queue {
     let state = this.queues.get(self);
@@ -59,43 +78,64 @@ export class OperationQueues {
     this.get(self).pending.push(this.host.retain(operation));
     await this.pump(false);
   }
-  async pump(main: boolean): Promise<void> {
-    if (this.pumping) return;
-    this.pumping = true;
-    try {
-      for (const state of this.queues.values()) {
-        for (const operation of [...state.active])
-          if (await this.host.send(operation, "isFinished")) await this.finished(state, operation);
-        const maximum = state.main
-          ? 1
-          : state.maximum === DEFAULT_CONCURRENCY
-            ? WORKER_LIMIT
-            : state.maximum;
-        if (state.suspended || (state.main && !main)) continue;
-        for (const operation of await this.byPriority(state.pending)) {
-          if (state.active.size >= maximum) break;
-          if (!(await this.host.send(operation, "isReady"))) continue;
-          state.pending.splice(state.pending.indexOf(operation), 1);
-          state.active.add(operation);
-          if (state.main) {
-            await this.host.send(operation, "start");
-            if (await this.host.send(operation, "isFinished"))
-              await this.finished(state, operation);
-          } else
-            this.host.worker(
-              operation,
-              async () => {
-                await this.host.send(operation, "start");
-              },
-              async () => {
-                await this.pump(false);
-              },
-            );
-        }
+  /**
+   * Starts what is ready on worker threads, and with `main` runs the operations of the main queue,
+   * which may themselves run the main loop; true when there was one.
+   */
+  async pump(main: boolean): Promise<boolean> {
+    this.mainChanged = !main;
+    if (!this.pumping) {
+      this.pumping = true;
+      try {
+        for (const [queue, state] of this.queues)
+          if (!state.main) await this.startWorkers(queue, state);
+      } finally {
+        this.pumping = false;
       }
-    } finally {
-      this.pumping = false;
     }
+    const state = this.queues.get(this.mainPointer);
+    return main && state ? this.runMain(state) : false;
+  }
+  /** Whether the main queue has an operation and something changed since it was last looked at. */
+  hasMain(): boolean {
+    const state = this.queues.get(this.mainPointer);
+    return this.mainChanged && !!state && !state.suspended && state.pending.length > 0;
+  }
+  private async collect(state: Queue): Promise<void> {
+    for (const operation of [...state.active])
+      if (await this.host.send(operation, "isFinished")) await this.finished(state, operation);
+  }
+  /** Takes the operations that are ready one by one, as long as fewer than `maximum` run. */
+  private async *ready(state: Queue, maximum: number): AsyncGenerator<number> {
+    for (const operation of await this.byPriority(state.pending)) {
+      if (state.suspended || state.active.size >= maximum) return;
+      if (!(await this.host.send(operation, "isReady"))) continue;
+      state.pending.splice(state.pending.indexOf(operation), 1);
+      state.active.add(operation);
+      yield operation;
+    }
+  }
+  private async startWorkers(queue: number, state: Queue): Promise<void> {
+    await this.collect(state);
+    const maximum = state.maximum === DEFAULT_CONCURRENCY ? WORKER_LIMIT : state.maximum;
+    for await (const operation of this.ready(state, maximum))
+      this.host.worker(
+        operation,
+        () => this.start(queue, operation),
+        async () => {
+          await this.pump(false);
+        },
+      );
+  }
+  private async runMain(state: Queue): Promise<boolean> {
+    await this.collect(state);
+    let ran = false;
+    for await (const operation of this.ready(state, 1)) {
+      ran = true;
+      await this.host.send(operation, "start");
+      if (await this.host.send(operation, "isFinished")) await this.finished(state, operation);
+    }
+    return ran;
   }
   /** Highest queuePriority first; equal priorities keep the order they were added in. */
   private async byPriority(pending: readonly number[]): Promise<number[]> {

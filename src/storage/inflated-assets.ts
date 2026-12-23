@@ -1,3 +1,6 @@
+import { fileWriter, type FileWriter, type WritableFile } from "./files/file-writer";
+import { isLocked } from "./files/lock";
+
 export const ARCHIVE_DIRECTORY = "retrove-archives";
 export const OWNED_ARCHIVE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -12,9 +15,8 @@ export interface ArchiveEntry {
   readonly crc: number;
 }
 /** The parts of the origin private file system this cache uses. */
-export interface AssetFile {
+export interface AssetFile extends WritableFile {
   getFile(): Promise<File>;
-  createWritable?(): Promise<WritableStream<Uint8Array>>;
 }
 export interface AssetDirectory {
   getDirectoryHandle(name: string, options?: { create?: boolean }): Promise<AssetDirectory>;
@@ -24,6 +26,9 @@ export interface AssetDirectory {
 interface StorageRoot {
   getDirectory(): Promise<AssetDirectory>;
 }
+type AssetFiles = Pick<FileWriter, "open">;
+type AssetLocks = Pick<LockManager, "request">;
+const ASSET_LOCK_PREFIX = "retrove.asset:";
 
 export function assetDirectoryName(archiveKey: string): string {
   return archiveKey + ASSETS_SUFFIX;
@@ -36,6 +41,26 @@ export function inflatedAssetName(entry: ArchiveEntry): string {
   return [entry.crc >>> 0, entry.size, hash].map((value) => value.toString(HEX)).join("-");
 }
 
+interface NewAsset {
+  readonly name: string;
+  readonly size: number;
+  readonly inflate: () => Promise<ReadableStream<Uint8Array>>;
+  readonly onStore: (() => void) | undefined;
+}
+async function complete(
+  directory: AssetDirectory,
+  name: string,
+  size: number,
+): Promise<File | undefined> {
+  try {
+    const existing = await (await directory.getFileHandle(name)).getFile();
+    return existing.size === size ? existing : undefined;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "NotFoundError") return undefined;
+    throw error;
+  }
+}
+
 /**
  * Keeps inflated copies of large compressed IPA members on disk beside their archive, so the
  * runtime reads them through file-backed Blobs instead of holding them in memory.
@@ -45,15 +70,21 @@ export class InflatedAssets {
   private constructor(
     private readonly storage: StorageRoot,
     private readonly archiveKey: string,
+    private readonly files: AssetFiles,
+    private readonly locks: AssetLocks | undefined,
   ) {}
   /** Only archives imported into the origin private file system have a place for inflated copies. */
   static for(
     archive: Blob,
     storage: Partial<StorageRoot> | undefined = globalThis.navigator?.storage,
+    files: AssetFiles = fileWriter,
+    locks: AssetLocks | undefined = globalThis.navigator?.locks,
   ) {
     if (!(archive instanceof File) || !OWNED_ARCHIVE.test(archive.name)) return undefined;
     const getDirectory = storage?.getDirectory?.bind(storage);
-    return getDirectory ? new InflatedAssets({ getDirectory }, archive.name) : undefined;
+    return getDirectory
+      ? new InflatedAssets({ getDirectory }, archive.name, files, locks)
+      : undefined;
   }
   private async directory(): Promise<AssetDirectory> {
     const root = await this.storage.getDirectory();
@@ -83,19 +114,35 @@ export class InflatedAssets {
     onStore?: () => void,
   ): Promise<Blob | undefined> {
     const directory = await this.directory();
-    try {
-      const existing = await (await directory.getFileHandle(name)).getFile();
-      if (existing.size === size) return existing;
-    } catch (error) {
-      if (!(error instanceof DOMException) || error.name !== "NotFoundError") throw error;
-    }
+    const store = async (): Promise<Blob | undefined> =>
+      (await complete(directory, name, size)) ??
+      this.store(directory, { name, size, inflate, onStore });
+    const existing = await complete(directory, name, size);
+    if (existing) return existing;
+    // Another tab can be writing the same file, and rewriting it would break the copy it reads.
+    const lock = `${ASSET_LOCK_PREFIX}${this.archiveKey}/${name}`;
+    return this.locks ? this.locks.request(lock, store) : store();
+  }
+  private async store(
+    directory: AssetDirectory,
+    { name, size, inflate, onStore }: NewAsset,
+  ): Promise<Blob | undefined> {
     const handle = await directory.getFileHandle(name, { create: true });
-    if (typeof handle.createWritable !== "function") return undefined;
-    onStore?.();
+    const path = [ARCHIVE_DIRECTORY, assetDirectoryName(this.archiveKey), name];
     try {
-      await (await inflate()).pipeTo(await handle.createWritable());
+      const file = await this.files.open(path, handle);
+      if (!file) return undefined;
+      onStore?.();
+      let source: ReadableStream<Uint8Array>;
+      try {
+        source = await inflate();
+      } catch (error) {
+        await file.discard();
+        throw error;
+      }
+      await file.write(source);
     } catch (error) {
-      await directory.removeEntry(name).catch(() => undefined);
+      if (!isLocked(error)) await directory.removeEntry(name).catch(() => undefined);
       if (error instanceof DOMException && error.name === "QuotaExceededError") return undefined;
       throw error;
     }

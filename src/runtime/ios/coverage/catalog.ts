@@ -1,8 +1,9 @@
 import { keptFile } from "../../../pwa/kept-files";
-import { isCxxSymbol } from "../../cxx/library/names";
+import { isLibrarySymbol } from "../../cxx/library/names";
 import { selectLibraries } from "../../cxx/library/select";
 import { openIPA } from "../package/ipa";
 import type { MachOImage } from "../macho/image";
+import { readLinkTables } from "../macho/link-tables";
 import { parseMachO } from "../macho/macho";
 import { parseReference, parseSurface, type ApiReference, type ApiSurface } from "./api";
 import { compatibility, type Compatibility } from "./compatibility";
@@ -51,10 +52,15 @@ export async function ipaCompatibility(archive: Blob): Promise<Compatibility> {
   const [{ reference, surface }, image] = await Promise.all([catalog(), executable(archive)]);
   return compatibility(reference, surface, apiUsage(image));
 }
-/** Downloads the C++ libraries an app will need, so that even its first start can be offline. */
+/**
+ * Downloads the guest libraries an app will need, so that even its first start can be offline.
+ * An update does this for every installed app, so it does not read whole executables into memory.
+ */
 export async function keepLibraries(archive: Blob): Promise<void> {
-  const image = await executable(archive);
-  if (!image.imports.some(({ name }) => isCxxSymbol(name))) return;
+  const { entries, executablePath, stream } = await openIPA(archive);
+  const size = entries.get(executablePath)?.size ?? 0,
+    image = await readLinkTables(await stream(executablePath), size);
+  if (!image.imports.some(isLibrarySymbol)) return;
   const { symbols } = await implemented();
   await selectLibraries(image, (name) => symbols.has(name));
 }

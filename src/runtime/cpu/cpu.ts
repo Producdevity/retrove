@@ -27,6 +27,8 @@ export interface GuestCPU {
   readonly workers?: WorkerThreads | undefined;
   /** Host imports translated code runs in place; only the own CPU takes one. */
   hostHandler?: HostHandler | undefined;
+  /** Makes the running slice end at its next loop head or function entry; only the own CPU does. */
+  endSlice?(): void;
   set threadPointer(address: number);
   map(address: number, size: number, permissions?: number): void;
   unmap(address: number, size: number): void;

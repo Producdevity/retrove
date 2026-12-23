@@ -4,17 +4,7 @@ import { inspectAudioFile } from "../../audio/files/audio-file";
 import { installCFNetwork } from "../cfnetwork/bindings";
 import { bundleFunctions } from "../foundation/cf-bundle";
 import { DataField } from "../foundation/data";
-import { RunLoopMode } from "../foundation/ports";
-import {
-  runLoopSourceFunctions,
-  type RunLoopQueries,
-} from "../foundation/run-loop-source-functions";
-import { allocatorDenied } from "../foundation/core-foundation/allocator";
-import { RunLoopModes } from "../foundation/run-loop-modes";
-import { runLoopObserverFunctions } from "../foundation/run-loop-observer-functions";
-import { RunLoopObservers } from "../foundation/run-loop-observers";
-import { RunLoopSources } from "../foundation/run-loop-sources";
-import { RunLoopTimerModes } from "../foundation/run-loop-timer-modes";
+import type { RunLoopSources } from "../foundation/run-loop-sources";
 import { foundationRunLoop, type RunLoop } from "../foundation/runloop";
 import { installAudioPlayers } from "../media/audio-player";
 import { installMusicPlayer } from "../media/music-player";
@@ -25,20 +15,18 @@ import { isKind, standardHost } from "./core";
 import type { DisplayLinks } from "./display-links";
 import type { FoundationFrameworks } from "./foundation-frameworks";
 import { installFileDescriptors } from "./file-descriptors";
-import { MAIN_THREAD } from "./object-ownership";
+import type { NestedUI } from "./nested-ui";
+import { installRunLoops, type RunLoops } from "./run-loops";
 import { pointerResult } from "./runtime-types";
 
-const UI_MODES = new Set<string>([RunLoopMode.Default, RunLoopMode.Common]);
 export type AudioPlayers = ReturnType<typeof installAudioPlayers>;
 export type Accelerometer = ReturnType<typeof installAccelerometer>;
 export type DeviceOrientations = ReturnType<typeof installDeviceOrientation>;
-export interface RunLoopServices {
+export interface RunLoopServices extends RunLoops {
   readonly audioPlayers: AudioPlayers;
   readonly accelerometer: Accelerometer;
   readonly deviceOrientation: DeviceOrientations;
   readonly scheduler: RunLoop;
-  readonly runLoopSources: RunLoopSources;
-  readonly runLoopObservers: RunLoopObservers;
   /** CFNetwork's exported integer constants. */
   readonly networkData: (name: string) => number | undefined;
 }
@@ -84,86 +72,6 @@ function installMedia(
     classPointer: (name) => core.registry.names.get(name) ?? 0,
   });
   return { audioPlayers, accelerometer, deviceOrientation };
-}
-/** CFRunLoopSource and the run loop functions CoreFoundation exports. */
-function installSources(
-  core: ObjcCore,
-  frameworks: FoundationFrameworks,
-  displays: DisplayLinks,
-  scheduler: RunLoop,
-  pumpNestedUI: () => Promise<void>,
-): { sources: RunLoopSources; observers: RunLoopObservers } {
-  const { memory, ownership, messenger, guest, late, strings, registry } = core;
-  const commonModes = new RunLoopModes();
-  const observers = new RunLoopObservers(
-    {
-      ...standardHost(core),
-      read: memory.read,
-      callGuest: guest.callGuest,
-      blocks: () => late.dispatch(),
-      modeNames: (modes) =>
-        isKind(core, modes, "NSArray")
-          ? frameworks.input.items(modes).map(strings.text)
-          : [strings.text(modes)],
-    },
-    commonModes,
-  );
-  const sources = (late.bindings.runLoopSources = new RunLoopSources({
-    ...standardHost(core),
-    observers,
-    commonModes,
-    read: memory.read,
-    callGuest: guest.callGuest,
-    currentLoop: () => displays.getRunLoop(),
-    poll: async (loop, mode) => {
-      const thread = ownership.threadId(),
-        delivered = await scheduler.pollThread(thread, mode);
-      if (thread === MAIN_THREAD && UI_MODES.has(mode)) await pumpNestedUI();
-      return (await frameworks.foundation.loopSources.pump(loop, mode)) || delivered;
-    },
-    pending: (loop, mode) =>
-      scheduler.hasThreadSource(ownership.threadId(), mode) ||
-      frameworks.foundation.loopSources.ready(loop, mode),
-    hasPort: (loop, mode) =>
-      frameworks.ports.hasPort(loop, mode) || frameworks.foundation.loopSources.waiting(loop, mode),
-  }));
-  const timers = new RunLoopTimerModes({
-    commonModes,
-    timerDue: (timer) => scheduler.timerDue(timer),
-    scheduledTimers: () => scheduler.scheduledTimers(),
-    addTimer: async (loop, timer, mode) => {
-      await messenger.send(loop, "addTimer:forMode:", [timer, mode]);
-    },
-    removeTimer: (timer) => scheduler.unscheduleTimer(timer),
-    text: strings.text,
-  });
-  const queries: RunLoopQueries = {
-    copyModes: async (names) => {
-      const list = await messenger.send(registry.names.get("NSMutableArray") ?? 0, "array");
-      if (typeof list !== "number") return 0;
-      for (const name of names) await messenger.send(list, "addObject:", [strings.string(name)]);
-      return ownership.retain(list);
-    },
-    copyCurrentMode: async (loop) => {
-      const mode = await messenger.send(loop, "currentMode");
-      return typeof mode === "number" && mode ? ownership.retain(mode) : 0;
-    },
-  };
-  Object.assign(
-    frameworks.cf.funcs,
-    runLoopSourceFunctions(sources, observers, ownership.threadId, queries, memory.write),
-    runLoopObserverFunctions({
-      sources,
-      observers,
-      timers,
-      commonModes,
-      write: memory.write,
-      denied: (allocator) =>
-        allocatorDenied({ isKind: (pointer, name) => isKind(core, pointer, name) }, allocator),
-    }),
-    { _CFRunLoopGetMain: () => displays.getRunLoop(MAIN_THREAD) },
-  );
-  return { sources, observers };
 }
 /** CFNetwork's HTTP messages and streams, then CFBundle, on top of CoreFoundation. */
 function installNetwork(
@@ -248,9 +156,9 @@ export function installRunLoopServices(
   core: ObjcCore,
   frameworks: FoundationFrameworks,
   displays: DisplayLinks,
-  pumpNestedUI: () => Promise<void>,
+  nestedUI: NestedUI,
 ): RunLoopServices {
-  const { registry, messenger, memory, guest, late } = core;
+  const { registry, messenger, memory, guest, late, strings } = core;
   const { audioPlayers, accelerometer, deviceOrientation } = installMedia(core, frameworks);
   const scheduler = (late.bindings.scheduler = foundationRunLoop({
     ...standardHost(core),
@@ -263,14 +171,28 @@ export function installRunLoopServices(
     withAnimation: frameworks.input.withAnimation,
     threadIdentity: frameworks.foundation.threadIdentity,
     getDispatch: late.dispatch,
+    runLoop: displays.getRunLoop,
+    commonModes: displays.commonModes,
+    text: strings.text,
+    modeNames: (array) => (array ? frameworks.input.items(array).map(strings.text) : []),
   }));
-  const { sources: runLoopSources, observers: runLoopObservers } = installSources(
-    core,
-    frameworks,
-    displays,
-    scheduler,
-    pumpNestedUI,
-  );
+  guest.threads?.onExit?.(async (thread) => {
+    const loop = displays.knownRunLoop(thread);
+    await scheduler.forget(thread, loop);
+    if (loop !== undefined) await forgetLoop(loop);
+    messenger.forgetThread(thread);
+  });
+  const loops = installRunLoops(core, frameworks, displays, scheduler, nestedUI),
+    { runLoopSources } = loops;
+  /** Lets go of what is left on the run loop of a thread that has ended. */
+  const forgetLoop = async (loop: number): Promise<void> => {
+    loops.runs.forget(loop);
+    await runLoopSources.forget(loop);
+    await loops.runLoopObservers.forget(loop);
+    await frameworks.ports.forget(loop);
+    await frameworks.foundation.loopSources.forget(loop);
+    displays.commonModes.forget(loop);
+  };
   installFileDescriptors(core, frameworks, runLoopSources);
   const networkData = installNetwork(core, frameworks, runLoopSources);
   return {
@@ -278,8 +200,7 @@ export function installRunLoopServices(
     accelerometer,
     deviceOrientation,
     scheduler,
-    runLoopSources,
-    runLoopObservers,
+    ...loops,
     networkData,
   };
 }

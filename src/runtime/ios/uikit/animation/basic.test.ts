@@ -29,6 +29,8 @@ const setup = () => {
       alpha: 1,
       transform: [1, 0, 0, 1, 0, 0],
     };
+  /** What the delegate does when it hears of an end. */
+  const delegate: { stopped?: (() => Promise<void>) | undefined } = {};
   let now = 0,
     next = 100;
   const count = (pointer: number, change: number) =>
@@ -49,6 +51,7 @@ const setup = () => {
     string: () => 0,
     send: async (receiver, selector, args = []) => {
       sent.push([receiver, selector, args]);
+      if (selector === "animationDidStop:finished:") await delegate.stopped?.();
       return selector === "floatValue" ? floatBits(numbers.get(receiver) ?? 0) : 0;
     },
     responds: (receiver) => receiver === DELEGATE,
@@ -69,7 +72,7 @@ const setup = () => {
     now += ms;
     await animations.pump();
   };
-  return { animations, call, create, sent, layer, pass, references };
+  return { animations, call, create, sent, layer, pass, references, delegate };
 };
 
 test("a forward-filled animation shows its end state until it is removed", async () => {
@@ -166,4 +169,27 @@ test("attached keys identify an animation", async () => {
   expect(await call("-[CAAnimation valueForKey:]", animation, 51)).toBe(77);
   await call("-[CAAnimation dealloc]", animation);
   expect(references.get(77)).toBe(0);
+});
+
+test("a delegate that runs the main loop hears there of the animations that ended with it", async () => {
+  const { call, create, sent, pass, references, delegate } = setup();
+  const stopped = () =>
+    sent
+      .filter(([, selector]) => selector === "animationDidStop:finished:")
+      .map(([, , [who]]) => who);
+  const animations = [await create(50), await create(53)];
+  for (const animation of animations) {
+    await call("-[CAAnimation setDuration:]", animation, 0, 0x3fe00000);
+    await call("-[CAAnimation setToValue:]", animation, 60);
+    await call("-[CAAnimation setDelegate:]", animation, DELEGATE);
+    await call("-[CALayer addAnimation:forKey:]", LAYER, animation, 0);
+  }
+  delegate.stopped = async () => {
+    delegate.stopped = undefined;
+    await pass(0);
+    expect(stopped()).toEqual(animations);
+  };
+  await pass(500);
+  expect(stopped()).toEqual(animations);
+  expect(animations.map((animation) => references.get(animation))).toEqual([0, 0]);
 });

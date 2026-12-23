@@ -1,7 +1,7 @@
 import type { GuestArguments } from "../../ios/objc/host";
 import { floatFromBits } from "../../ios/abi/scalars";
 
-const Position = {
+export const Position = {
   First: 0,
   Second: 1,
   Third: 2,
@@ -22,13 +22,62 @@ export type Words8 = [number, number, number, number, number, number, number, nu
 export type Words9 = [number, number, number, number, number, number, number, number, number];
 
 export const words2 = (a: GuestArguments): Words2 => [a(Position.First), a(Position.Second)];
-export const words3 = (a: GuestArguments): Words3 => [...words2(a), a(Position.Third)];
-export const words4 = (a: GuestArguments): Words4 => [...words3(a), a(Position.Fourth)];
-export const words5 = (a: GuestArguments): Words5 => [...words4(a), a(Position.Fifth)];
-export const words6 = (a: GuestArguments): Words6 => [...words5(a), a(Position.Sixth)];
-export const words7 = (a: GuestArguments): Words7 => [...words6(a), a(Position.Seventh)];
-export const words8 = (a: GuestArguments): Words8 => [...words7(a), a(Position.Eighth)];
-export const words9 = (a: GuestArguments): Words9 => [...words8(a), a(Position.Ninth)];
+export const words3 = (a: GuestArguments): Words3 => [
+  a(Position.First),
+  a(Position.Second),
+  a(Position.Third),
+];
+export const words4 = (a: GuestArguments): Words4 => [
+  a(Position.First),
+  a(Position.Second),
+  a(Position.Third),
+  a(Position.Fourth),
+];
+export const words5 = (a: GuestArguments): Words5 => [
+  a(Position.First),
+  a(Position.Second),
+  a(Position.Third),
+  a(Position.Fourth),
+  a(Position.Fifth),
+];
+export const words6 = (a: GuestArguments): Words6 => [
+  a(Position.First),
+  a(Position.Second),
+  a(Position.Third),
+  a(Position.Fourth),
+  a(Position.Fifth),
+  a(Position.Sixth),
+];
+export const words7 = (a: GuestArguments): Words7 => [
+  a(Position.First),
+  a(Position.Second),
+  a(Position.Third),
+  a(Position.Fourth),
+  a(Position.Fifth),
+  a(Position.Sixth),
+  a(Position.Seventh),
+];
+export const words8 = (a: GuestArguments): Words8 => [
+  a(Position.First),
+  a(Position.Second),
+  a(Position.Third),
+  a(Position.Fourth),
+  a(Position.Fifth),
+  a(Position.Sixth),
+  a(Position.Seventh),
+  a(Position.Eighth),
+];
+export const words9 = (a: GuestArguments): Words9 => [
+  a(Position.First),
+  a(Position.Second),
+  a(Position.Third),
+  a(Position.Fourth),
+  a(Position.Fifth),
+  a(Position.Sixth),
+  a(Position.Seventh),
+  a(Position.Eighth),
+  a(Position.Ninth),
+];
 
 /** A guest word as the signed 32-bit integer C passes for a GLint or GLsizei. */
 export const signed = (value: number): number => value | 0;

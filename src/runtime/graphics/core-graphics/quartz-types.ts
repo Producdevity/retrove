@@ -3,6 +3,7 @@ import type { GuestArguments } from "../../ios/objc/host";
 import type { AffineTransform } from "./affine";
 import type { BitmapContext, RasterContext } from "./bitmap-context";
 import type { CoreTextHost } from "../core-text/host";
+import type { InstalledFonts } from "../fonts/installed";
 import type { ImageIoHost } from "./image-io/host";
 import type { ImageMetadata } from "./image-metadata";
 import type { Segment } from "./paths";
@@ -27,6 +28,8 @@ export interface CoreGraphicsObjc {
   /** Dictionaries, data and strings for ImageIO; absent when the host has none. */
   readonly imageIo?: ImageIoHost;
   readonly coreText?: CoreTextHost;
+  /** The fonts the app declared or registered; none when the host has no such list. */
+  readonly fonts?: InstalledFonts;
 }
 /** Reference-counted tables the object table consults before its own entries. */
 export interface HandleTable {

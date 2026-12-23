@@ -1,12 +1,13 @@
-import { readCStringBytes, write32, type GuestMemory } from "../../memory/guest-memory";
+import { write32, type GuestMemory } from "../../memory/guest-memory";
 import { Errno } from "./bsd-errno";
 import { floatWord } from "./float-words";
 import { asciiLower } from "./rune-locale";
+import { UnitReader } from "./string-units";
 
 const ZERO = 0n;
 const ONE = 1n;
 const BINARY = 2;
-const BYTE_MAX = 0xff;
+const ASCII_MAX = 0x7f;
 const HEX_DIGITS_PER_BYTE = 4;
 const SIGNIFICANT_HEX_DIGITS = 16;
 const HEX_PREFIX_LENGTH = 2;
@@ -34,6 +35,7 @@ const Radix = { Min: 2, Octal: 8, Decimal: 10, Hex: 16, Max: 36 } as const;
 const MAX_HEX_DIGIT = 15;
 const REAL_TOKEN =
   /^[\t-\r ]*([+-]?)(inf(?:inity)?|nan(?:\([a-z0-9_]*\))?|0x(?:[a-f\d]+(?:\.[a-f\d]*)?|\.[a-f\d]+)(?:p[+-]?\d+)?|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)/i;
+const REAL_CHARACTER = /[\w+\-.()]/;
 const NONZERO_DIGIT = /[1-9a-f]/;
 
 // Round the significand to binary64 before applying the power of two, including
@@ -63,30 +65,31 @@ function hexFloat(source: string): number {
   return Number(rounded) * BINARY ** unit;
 }
 
+const isSpace = (code: number): boolean =>
+  code === Char.Space || (code >= Char.Tab && code <= Char.CarriageReturn);
+
 function digit(code: number): number {
   if (code >= Char.Zero && code <= Char.Nine) return code - Char.Zero;
   const lower = asciiLower(code);
   return lower >= Char.LowerA && lower <= Char.LowerZ ? lower - Char.LetterBase : -1;
 }
 
-type Units = (address: number, width: number) => Generator<number, void>;
-
 class Reader {
   at: number;
   c: number;
-  private readonly stream: Generator<number, void>;
+  readonly #units: UnitReader;
   constructor(
-    units: Units,
+    cpu: GuestMemory,
     start: number,
     private readonly width: number,
   ) {
-    this.stream = units(start, width);
+    this.#units = new UnitReader(cpu, start, width);
     this.at = start;
-    this.c = this.stream.next().value ?? 0;
+    this.c = this.#units.next();
   }
   advance(): void {
     this.at += this.width;
-    this.c = this.stream.next().value ?? 0;
+    this.c = this.#units.next();
   }
 }
 
@@ -118,12 +121,10 @@ function readPrefix(reader: Reader, base: number, start: number): Prefix {
 
 export class StringNumbers {
   private readonly bits = new DataView(new ArrayBuffer(Float64Array.BYTES_PER_ELEMENT));
-  private readonly latin = new TextDecoder("latin1");
 
   constructor(
     private readonly cpu: GuestMemory,
     private readonly errno: number,
-    private readonly units: Units,
   ) {}
 
   /** strtol and strtoul: values out of range clamp to the limit and set ERANGE. */
@@ -140,9 +141,8 @@ export class StringNumbers {
       if (end) write32(this.cpu, end, start);
       return ZERO;
     }
-    const reader = new Reader(this.units, start, width);
-    while (reader.c === Char.Space || (reader.c >= Char.Tab && reader.c <= Char.CarriageReturn))
-      reader.advance();
+    const reader = new Reader(this.cpu, start, width);
+    while (isSpace(reader.c)) reader.advance();
     const negative = reader.c === Char.Minus;
     if (negative || reader.c === Char.Plus) reader.advance();
     const prefix = readPrefix(reader, base, start);
@@ -185,15 +185,20 @@ export class StringNumbers {
     return negative ? BigInt.asUintN(bits, -value) : value;
   }
 
-  /** The characters of a number's text; no wide character past a byte can be part of one. */
+  /** Leading white space and the characters after it that a number's text can hold. */
   private text(source: number, width: number): string {
-    if (width === 1) return this.latin.decode(readCStringBytes(this.cpu, source));
-    let text = "";
-    for (const character of this.units(source, width)) {
-      if (character <= 0 || character > BYTE_MAX) break;
-      text += String.fromCharCode(character);
+    const reader = new UnitReader(this.cpu, source, width);
+    let text = "",
+      started = false;
+    for (;;) {
+      const code = reader.next();
+      if (code <= 0 || code > ASCII_MAX) return text;
+      const character = String.fromCharCode(code),
+        space = isSpace(code);
+      if (space ? started : !REAL_CHARACTER.test(character)) return text;
+      started ||= !space;
+      text += character;
     }
-    return text;
   }
 
   real(source: number, end: number, width = 1): bigint {

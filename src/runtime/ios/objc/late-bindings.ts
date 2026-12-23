@@ -1,9 +1,9 @@
 import type { Controllers } from "../gamecontroller/controllers";
+import type { ScreenAwake } from "../uikit/application/screen-awake";
 import type { TouchUIKit } from "../uikit/touch/touch";
 import type { CoreFoundation } from "../foundation/corefoundation";
 import type { foundation } from "../foundation/foundation";
 import type { FileObjects } from "../foundation/foundation-files";
-import type { RunLoopSources } from "../foundation/run-loop-sources";
 import type { RunLoop } from "../foundation/runloop";
 import type { moviePlayers } from "../media/movie";
 import type { NibLoader } from "../uikit/nib/instantiate";
@@ -21,7 +21,6 @@ export interface LateBindings {
   nibs?: NibLoader;
   files?: FileObjects;
   scheduler?: FoundationRunLoop;
-  runLoopSources?: RunLoopSources;
   coreFoundation?: CoreFoundation;
   dispatch?: DispatchService;
   movies?: MoviePlayers;
@@ -30,6 +29,8 @@ export interface LateBindings {
   /** The canvas a view draws into by itself, set once an app uses such a view. */
   viewSurfaces?: (view: number) => HTMLElement | undefined;
   graphics?: GlInvoke;
+  /** Keeps the screen on for the app and for a player with a controller. */
+  awake?: Pick<ScreenAwake, "controllerUsed">;
   /** The game controllers the main run loop reads. */
   controllers?: Pick<Controllers, "start" | "pump" | "pumpNested" | "close">;
 }

@@ -8,11 +8,15 @@ import { regexImports } from "./regex-imports";
 import { timeExtraImports } from "./time-extras";
 import { wideClassImports } from "./wide-classes";
 import { wideStringImports } from "./wide-strings";
+import { langinfoImports } from "./langinfo";
+import { systemLogImports, type LogSink } from "./system-log";
+import { semaphoreImports } from "./system-semaphores";
 import { textImports } from "./string-text-imports";
 
 export interface ExtraServices {
   readonly data: ReadonlyMap<string, number>;
   readonly programName: () => string;
+  readonly log: LogSink;
   readonly writeBytes: (fd: number, bytes: Uint8Array) => Promise<number>;
 }
 
@@ -32,6 +36,9 @@ export function extraLibcImports(
     ...timeExtraImports(cpu, heap, services.data),
     ...regexImports(cpu),
     ...iconvImports(cpu, heap, errno),
+    ...langinfoImports(heap),
+    ...semaphoreImports(cpu, heap, errno),
+    ...systemLogImports(cpu, heap, errno, services),
     ...getoptImports(cpu, services.data, services.programName, services.writeBytes),
   };
 }

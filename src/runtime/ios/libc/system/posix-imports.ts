@@ -11,6 +11,10 @@ import { identityImports } from "./identity-imports";
 import { mallocImports } from "./malloc-zones";
 import { memoryProtectionImports, type ProtectableMemory } from "./memory-protection";
 import { signalImports } from "./signal-imports";
+import { signalStackImports } from "./signal-stack";
+import { credentialImports } from "./credential-imports";
+import { terminalImports } from "./terminal-imports";
+import type { Mappings } from "../mach/memory";
 import { spawnImports } from "./spawn-imports";
 import type { CallGuest, SystemCpu, SystemImport } from "./types";
 
@@ -23,6 +27,7 @@ export interface PosixServices {
   readonly threadExists: (id: number) => boolean;
   readonly descriptorExists: (fd: number) => boolean;
   readonly programName: string;
+  readonly mappings: Mappings;
 }
 
 /** Process, signal, memory-zone, Mach, math and search calls that need no outside services. */
@@ -38,12 +43,15 @@ export function posixImports(services: PosixServices): Record<string, SystemImpo
       programName: services.programName,
       residentBytes: () => cpu.mappedBytes,
     }),
+    ...signalStackImports(cpu, errno, services.threadID),
+    ...credentialImports(cpu, errno),
+    ...terminalImports(cpu, errno, services.descriptorExists),
     ...accountImports(cpu, heap, errno),
     ...numberTextImports(cpu, heap),
     ...spawnImports(cpu, errno),
     ...memoryProtectionImports(cpu, errno),
     ...mallocImports(cpu, heap),
-    ...machImports(cpu, heap, services.threadID),
+    ...machImports(services),
     ...besselImports(),
     ...complexImports(),
     ...sortImports(cpu, errno, callGuest),

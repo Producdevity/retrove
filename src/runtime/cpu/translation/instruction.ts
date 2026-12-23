@@ -144,7 +144,14 @@ type BitInstruction =
       readonly rd: number;
       readonly rm: number;
     }
-  | { readonly kind: "tls"; readonly rd: number };
+  | { readonly kind: "tls"; readonly rd: number }
+  | { readonly kind: "mrs"; readonly rd: number }
+  | {
+      readonly kind: "msr";
+      readonly flags: boolean;
+      readonly ge: boolean;
+      readonly operand: Operand;
+    };
 type MemoryInstruction =
   | {
       readonly kind: "mem";
@@ -189,6 +196,14 @@ type MemoryInstruction =
       /** Status register of a store. */
       readonly rd: number;
       readonly offset: number;
+    }
+  | {
+      /** SWP and SWPB: rd = [rn], [rn] = rm. */
+      readonly kind: "swap";
+      readonly size: TransferSize;
+      readonly rn: number;
+      readonly rd: number;
+      readonly rm: number;
     }
   | {
       /** DMB, DSB and ISB; `clear` marks CLREX, which clears the exclusive monitor instead. */

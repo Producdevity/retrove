@@ -6,6 +6,7 @@ import { FIRST_FILE_DESCRIPTOR, Open } from "./constants";
 import { closeDirectory, directoryImports } from "./directory-imports";
 import { descriptorImports } from "./descriptor-imports";
 import { duplicateImports } from "./duplicate-imports";
+import { SavesInUse } from "../../../storage/saves-in-use";
 import { FileError } from "./errno";
 import { FileSystem } from "./file-system";
 import { setMetadata, storedProtection } from "./namespace";
@@ -45,6 +46,8 @@ export interface FileServices {
   protection(path: string): Promise<string | undefined>;
   writeBytes(fd: number, bytes: Uint8Array): Promise<number>;
   descriptors: DescriptorTable;
+  /** Opens the saves before the guest needs them; fails while another tab keeps them. */
+  openFiles(): Promise<void>;
   closeFiles(): Promise<void>;
 }
 export type FileImports = Record<string, GuestImport> & FileServices;
@@ -94,11 +97,19 @@ function services(fs: FileSystem): FileServices {
         return fd;
       },
     },
+    async openFiles() {
+      try {
+        await fs.storage.database();
+      } catch (error) {
+        // Any other failure stays an input/output error of the calls that meet it.
+        if (error instanceof SavesInUse) throw error;
+      }
+    },
     async closeFiles() {
       try {
         for (const fd of [...fs.fds.keys()]) if (fs.fds.has(fd)) await closeDescriptor(fs, fd);
-      } finally {
         for (const handle of fs.directoryStreams.keys()) closeDirectory(fs, handle);
+      } finally {
         await fs.storage.close();
       }
     },

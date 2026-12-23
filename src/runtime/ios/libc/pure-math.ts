@@ -1,5 +1,7 @@
 import { doubleWide, f32, f64, floatWord, i64, u64, type Argument } from "./float-words";
 import { roundAway, saturate } from "./float-rounding";
+import { floatClassImports } from "./float-classes";
+import { integerHelperImports } from "./integer-helpers";
 import { libmImports } from "./libm";
 
 export { doubleWide, f32, floatWord, type Argument };
@@ -52,7 +54,8 @@ const UNARY: readonly (readonly [string, (x: number) => number])[] = [
 ];
 const BINARY: readonly (readonly [string, (x: number, y: number) => number])[] = [
   ["atan2", Math.atan2],
-  ["pow", Math.pow],
+  // C answers 1 for these two bases even with an exponent that is infinite or not a number.
+  ["pow", (x, y) => (x === 1 || (x === -1 && Math.abs(y) === Infinity) ? 1 : x ** y)],
   ["fmod", (x, y) => x % y],
   ["fmax", (x, y) => (Number.isNaN(x) ? y : Number.isNaN(y) ? x : Math.max(x, y))],
   ["fmin", (x, y) => (Number.isNaN(x) ? y : Number.isNaN(y) ? x : Math.min(x, y))],
@@ -86,6 +89,8 @@ export function pureMathImports(): Record<string, PureImport> {
     ___fixunsdfdi: (a) => saturate(f64(a, 0), false),
     ___fixunssfdi: (a) => saturate(f32(a, 0), false),
     ...libmImports(),
+    ...floatClassImports(),
+    ...integerHelperImports(),
   };
   for (const [name, op] of UNARY) {
     const double: PureImport = (a) => doubleWide(op(f64(a, 0)));

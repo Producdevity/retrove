@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { DownloadError } from "../pwa/kept-files";
 import { UnsupportedExecutable } from "../runtime/ios/macho/format";
+import { SavesInUse } from "../runtime/storage/saves-in-use";
 import { gameFailure, GameFailure, isCrash } from "./failure";
 
 const CRASHES = [
@@ -21,6 +22,7 @@ const OUTSIDE: readonly (readonly [string, Error])[] = [
     new TypeError("Failed to fetch dynamically imported module: https://example.com/a.js"),
   ],
   ["a download with its own error", new DownloadError("Could not download the C++ library.")],
+  ["saves that another window keeps", new SavesInUse()],
   ["a browser without WebGL", new Error("WebGL is unavailable")],
 ];
 

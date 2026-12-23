@@ -44,11 +44,11 @@ export function installLayers(
     false,
     "videoRect",
     structureMethod(async (self, _args, destination) => {
-      const surface = layers.media(self)?.surface;
+      const size = layers.media(self)?.size;
       const words = await host.sendStructure(self, "bounds", [], Object.keys(Bounds).length);
       const at = (index: number) => floatFromBits(words[index] ?? 0);
       const bounds: Box = [at(Bounds.X), at(Bounds.Y), at(Bounds.Width), at(Bounds.Height)];
-      const picture = [surface?.videoWidth ?? 0, surface?.videoHeight ?? 0] as const;
+      const picture = [size?.width ?? 0, size?.height ?? 0] as const;
       videoRect(bounds, picture, layers.state(self).gravity).forEach((value, index) =>
         host.write(destination + index * WORD_BYTES, floatBits(value)),
       );

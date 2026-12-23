@@ -61,6 +61,8 @@ export interface AnimationHost extends Pick<
 export class LayerAnimations {
   readonly #states = new Map<number, AnimationState>();
   readonly #running: Running[] = [];
+  /** Animations whose delegates are still to hear of their end, and whether they stay shown. */
+  readonly #ended: { readonly item: Running; readonly stays: boolean }[] = [];
   #shown = new Map<PresentedLayer, Presented>();
   /** Runs when an animation object is destroyed, to let go of what other modules attached. */
   readonly onDestroy: ((pointer: number) => Promise<void>)[] = [];
@@ -226,7 +228,7 @@ export class LayerAnimations {
     return this.#running.find((item) => item.layer === layer && item.key === key)?.animation ?? 0;
   }
   async pump(): Promise<void> {
-    if (!this.#running.length) return;
+    if (!this.#running.length) return this.#settle();
     const now = this.host.now();
     const ended = this.#running.filter(
       (item) =>
@@ -240,13 +242,19 @@ export class LayerAnimations {
       if (!state.removedOnCompletion && FILLS_FORWARD.has(state.fillMode)) stays.add(item);
       else this.#drop(item);
     }
+    this.#ended.push(...ended.map((item) => ({ item, stays: stays.has(item) })));
     this.#present();
-    for (const item of ended) {
+    await this.#settle();
+  }
+  /** Tells the delegates of ended animations; one that runs the main loop has the rest told there. */
+  async #settle(): Promise<void> {
+    for (let next = this.#ended.shift(); next; next = this.#ended.shift()) {
+      const { item, stays } = next;
       try {
         await this.#stopped(item, true);
       } finally {
-        if (!stays.has(item)) await this.#release(item);
-        else await this.#releaseLayer(item);
+        if (stays) await this.#releaseLayer(item);
+        else await this.#release(item);
       }
     }
   }

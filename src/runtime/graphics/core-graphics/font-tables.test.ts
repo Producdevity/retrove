@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
-import { glyphCharacters } from "./font-tables";
-import { glyphText } from "./text";
+import { installedGlyphs, glyphText } from "../fonts/glyphs";
+import { characterGlyphs, glyphCharacters, tableContents } from "./font-tables";
 
 /** A font with only a Windows BMP format 4 cmap: 'A'..'C' map to glyphs 36..38. */
 function font(): Uint8Array {
@@ -33,6 +33,19 @@ test("cmap tables map glyph IDs back to the characters that select them", () => 
     [37, 66],
     [38, 67],
   ]);
-  expect(glyphText(characters, [38, 36, 99])).toBe("CA�");
+  expect(glyphText(installedGlyphs(font()), [38, 36, 99])).toBe("CA�");
+  expect([...characterGlyphs(font())]).toEqual([
+    [65, 36],
+    [66, 37],
+    [67, 38],
+  ]);
   expect(() => glyphCharacters(new Uint8Array(12))).toThrow("no cmap");
+});
+
+test("a table is found by its four-character code and copied whole", () => {
+  const bytes = font(),
+    cmap = 0x636d6170;
+  new DataView(bytes.buffer).setUint32(24, 68);
+  expect(tableContents(bytes, cmap)).toEqual(bytes.slice(28));
+  expect(tableContents(bytes, 0x6e616d65)).toBeUndefined();
 });

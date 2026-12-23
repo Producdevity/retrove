@@ -1,11 +1,13 @@
 import { floatBits, floatFromBits, WORD_BYTES } from "../../ios/abi/scalars";
 import type { GuestArguments } from "../../ios/objc/host";
 import { createFont, cssFont } from "../core-text/fonts";
+import type { InstalledFonts } from "../fonts/installed";
 import { drawText, type TextCanvas, type TextState } from "./text-draw";
 
 export interface TextShowHost {
   readString(pointer: number): string;
   readBytes(pointer: number, length: number): Uint8Array;
+  readonly fonts: InstalledFonts;
   paint(context: number, draw: (canvas: TextCanvas) => void): boolean;
 }
 const Select = { Context: 0, Name: 1, Size: 2 } as const;
@@ -33,11 +35,15 @@ export function textShowImports(host: TextShowHost, state: (context: number) => 
     _CGContextSelectFont: (a: GuestArguments) => {
       const text = state(a(Select.Context));
       const size = floatFromBits(a(Select.Size));
-      const font = a(Select.Name) ? createFont(host.readString(a(Select.Name)), size) : undefined;
-      if (!font) return;
-      text.selected = font;
-      text.size = size;
-      text.font = 0;
+      if (!a(Select.Name)) return;
+      const name = host.readString(a(Select.Name));
+      return host.fonts.withFont(name, (installed) => {
+        const font = createFont(name, size, installed?.face);
+        if (!font) return;
+        text.selected = font;
+        text.size = size;
+        text.font = 0;
+      });
     },
     _CGContextSetCharacterSpacing: (a: GuestArguments) => {
       state(a(0)).spacing = floatFromBits(a(1));

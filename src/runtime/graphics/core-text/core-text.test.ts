@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import { doubleBits, floatBits, floatFromBits } from "../../ios/abi/scalars";
 import { createFont } from "./fonts";
+import { QuartzTable } from "../core-graphics/quartz-table";
+import { InstalledFonts } from "../fonts/installed";
 import type { TextCanvas } from "../core-graphics/text";
 import type { CoreTextHost, CoreTextPlatform, HostAttributed } from "./host";
 import { coreText } from "./index";
@@ -68,6 +70,7 @@ function platform(attributed: HostAttributed, box: readonly [number, number, num
     text: () => "Helvetica",
     string: () => 1,
     array: (pointers) => pointers.length + 100,
+    fontError: async () => 1,
     release: () => {},
   };
   const state = {
@@ -102,10 +105,15 @@ function platform(attributed: HostAttributed, box: readonly [number, number, num
   };
   const fake: CoreTextPlatform = {
     host,
-    measure,
+    measurer: { width: (_css, text) => measure(undefined, text), ink: () => [0, 0, 0, 0] },
+    installed: new InstalledFonts(),
+    graphicsFonts: new QuartzTable({ allocate: () => 0, free: () => {} }),
+    readFile: async () => undefined,
+    urlPath: async () => null,
     memory: {
       allocate: () => (next += 16),
       free: () => {},
+      read: (pointer, length) => memory.slice(pointer, pointer + length),
       write: (pointer, bytes) => memory.set(bytes, pointer),
     },
     color: () => undefined,
@@ -126,7 +134,7 @@ const args =
 describe("CoreText imports", () => {
   const attributed: HostAttributed = {
     text: "Hello world foo bar baz",
-    runs: [{ start: 0, length: 23, font: 0, color: 0 }],
+    runs: [{ start: 0, length: 23, font: 0, color: 0, paragraph: 0, attributes: 0 }],
   };
   it("measures, frames and draws a paragraph", async () => {
     const { fake, view, drawn, state } = platform(attributed, [0, 0, 100, 1000]);

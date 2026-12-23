@@ -11,8 +11,16 @@ const BYTE_BITS = 8;
 const DWORD_ALIGNMENT = DWORD_BYTES - 1;
 const HEX = 16;
 const hex = (address: number): string => "0x" + (address >>> 0).toString(HEX);
+/** Guest memory changed and read in place, without buffers in between; each faults as a copy would. */
+export interface GuestInPlace {
+  write32(address: number, value: number): void;
+  fill(address: number, value: number, size: number): void;
+  move(target: number, source: number, size: number): void;
+  stringLength(address: number, limit: number): number;
+  peek(address: number, size: number): Uint8Array;
+}
 /** Atomic guest word operations; values are unsigned 32-bit and `old` values are returned. */
-export interface GuestAtomics {
+export interface GuestAtomics extends GuestInPlace {
   compareExchange32(address: number, expected: number, replacement: number): number;
   add32(address: number, delta: number): number;
   store32(address: number, value: number): void;
@@ -51,12 +59,29 @@ export class GuestMappings implements GuestAtomics {
       Math.ceil((address + size) / PAGE_BYTES),
     );
   }
-  #dataOnly(address: number, size: number): boolean {
-    const pages = this.#dataPages.subarray(
-      Math.floor(address / PAGE_BYTES),
-      Math.ceil((address + size) / PAGE_BYTES),
-    );
-    return size > 0 && pages.every((flag) => flag === 1);
+  /** Drops the translations of written bytes, unless their pages hold only data. */
+  #written(address: number, size: number): void {
+    const end = Math.ceil((address + size) / PAGE_BYTES);
+    let dataOnly = size > 0;
+    for (let page = Math.floor(address / PAGE_BYTES); dataOnly && page < end; page++)
+      dataOnly = this.#dataPages[page] === 1;
+    if (!dataOnly) this.tier.invalidate(address, size);
+  }
+  #readable(address: number, size: number): number {
+    const host = this.tier.pages.range(guestRange(address, size), size);
+    if (host < 0)
+      throw new Error(
+        `Guest memory read failed: Invalid memory read (unmapped) at ${hex(address)}`,
+      );
+    return host;
+  }
+  #writable(address: number, size: number): number {
+    const host = this.tier.pages.range(guestRange(address, size), size);
+    if (host < 0)
+      throw new Error(
+        `Guest memory write failed: Invalid memory write (unmapped) at ${hex(address)}`,
+      );
+    return host;
   }
   map(address: number, size: number, permissions = ALL_PERMISSIONS): void {
     guestRange(address, size, true);
@@ -77,42 +102,80 @@ export class GuestMappings implements GuestAtomics {
     this.#mark(address, size, permissions);
   }
   write(address: number, bytes: Uint8Array): void {
-    guestRange(address, bytes.length);
-    if (!this.tier.pages.write(address, bytes))
-      throw new Error(
-        `Guest memory write failed: Invalid memory write (unmapped) at ${hex(address)}`,
-      );
-    if (!this.#dataOnly(address, bytes.length)) this.tier.invalidate(address, bytes.length);
+    this.tier.pages.bytes.set(bytes, this.#writable(address, bytes.length));
+    this.#written(address, bytes.length);
   }
   read(address: number, length: number): Uint8Array {
-    guestRange(address, length);
-    const bytes = new Uint8Array(length);
-    if (!this.tier.pages.read(address, bytes))
+    const host = this.#readable(address, length);
+    return this.tier.pages.bytes.slice(host, host + length);
+  }
+  /** Guest bytes to read before anything else runs: a view of guest memory, or a copy of shared memory. */
+  peek(address: number, size: number): Uint8Array {
+    if (this.tier.pages.shared) return this.read(address, size);
+    const host = this.#readable(address, size);
+    return this.tier.pages.bytes.subarray(host, host + size);
+  }
+  read32(address: number): number {
+    const word = this.tier.pages.word(guestRange(address, WORD_BYTES));
+    if (word === undefined)
       throw new Error(
         `Guest memory read failed: Invalid memory read (unmapped) at ${hex(address)}`,
       );
-    return bytes;
+    return word >>> 0;
   }
-  /** Runs an `Atomics` operation on an aligned guest word, so it holds against other guest threads. */
-  #atomic(address: number, operation: (words: Int32Array, index: number) => number): number {
+  write32(address: number, value: number): void {
+    this.tier.pages.view.setUint32(this.#writable(address, WORD_BYTES), value, true);
+    this.#written(address, WORD_BYTES);
+  }
+  fill(address: number, value: number, size: number): void {
+    const host = this.#writable(address, size);
+    this.tier.pages.bytes.fill(value, host, host + size);
+    this.#written(address, size);
+  }
+  /** Copies between ranges that may overlap. */
+  move(target: number, source: number, size: number): void {
+    const from = this.#readable(source, size),
+      to = this.#writable(target, size);
+    this.tier.pages.bytes.copyWithin(to, from, from + size);
+    this.#written(target, size);
+  }
+  /** Bytes before the first NUL, or -1 without one in `limit` bytes; reads no page past the NUL. */
+  stringLength(address: number, limit: number): number {
+    const { bytes } = this.tier.pages;
+    for (let length = 0; length < limit;) {
+      const at = address + length,
+        size = Math.min(PAGE_BYTES - (at % PAGE_BYTES), limit - length),
+        host = this.#readable(at, size);
+      for (let index = 0; index < size; index++)
+        if (bytes[host + index] === 0) return length + index;
+      length += size;
+    }
+    return -1;
+  }
+  /** Host address of an aligned guest word, for an `Atomics` operation that holds against other threads. */
+  #atomic(address: number): number {
     guestRange(address, WORD_BYTES);
     if (address & WORD_ALIGNMENT) throw new RangeError("Atomic guest words must be aligned");
     const host = this.tier.pages.host(address);
     if (host < 0) throw new Error("Guest memory write failed: Invalid memory write (unmapped)");
-    const old = operation(this.tier.pages.words, host / WORD_BYTES) >>> 0;
-    if (!this.#dataOnly(address, WORD_BYTES)) this.tier.invalidate(address, WORD_BYTES);
-    return old;
+    return host / WORD_BYTES;
   }
   compareExchange32(address: number, expected: number, replacement: number): number {
-    return this.#atomic(address, (words, index) =>
-      Atomics.compareExchange(words, index, expected | 0, replacement | 0),
-    );
+    const index = this.#atomic(address),
+      { words } = this.tier.pages,
+      old = Atomics.compareExchange(words, index, expected | 0, replacement | 0);
+    this.#written(address, WORD_BYTES);
+    return old >>> 0;
   }
   add32(address: number, delta: number): number {
-    return this.#atomic(address, (words, index) => Atomics.add(words, index, delta | 0));
+    const index = this.#atomic(address),
+      old = Atomics.add(this.tier.pages.words, index, delta | 0);
+    this.#written(address, WORD_BYTES);
+    return old >>> 0;
   }
   store32(address: number, value: number): void {
-    this.#atomic(address, (words, index) => Atomics.store(words, index, value | 0));
+    Atomics.store(this.tier.pages.words, this.#atomic(address), value | 0);
+    this.#written(address, WORD_BYTES);
   }
   compareExchange64(address: number, expected: bigint, replacement: bigint): bigint {
     guestRange(address, DWORD_BYTES);
@@ -125,15 +188,7 @@ export class GuestMappings implements GuestAtomics {
       expected,
       replacement,
     );
-    if (!this.#dataOnly(address, DWORD_BYTES)) this.tier.invalidate(address, DWORD_BYTES);
+    this.#written(address, DWORD_BYTES);
     return BigInt.asUintN(DWORD_BYTES * BYTE_BITS, old);
-  }
-  read32(address: number): number {
-    const word = this.tier.pages.word(guestRange(address, WORD_BYTES));
-    if (word === undefined)
-      throw new Error(
-        `Guest memory read failed: Invalid memory read (unmapped) at ${hex(address)}`,
-      );
-    return word >>> 0;
   }
 }

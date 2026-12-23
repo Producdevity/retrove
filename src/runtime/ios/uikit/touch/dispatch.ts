@@ -158,7 +158,9 @@ function createStarter(ctx: UiContext, hit: HitTest) {
   const { state, kit, services, alloc, names, retain, className } = ctx;
   return async (event: PointerSample): Promise<TouchRecord | undefined> => {
     const { inputMetrics } = state;
-    if (state.active.has(event.id)) {
+    // The handler of a touch that ends can run the main loop, which has the touches after it.
+    const before = state.active.get(event.id);
+    if (before && !before.ending) {
       inputMetrics.drop(DropReason.Duplicate);
       return undefined;
     }
@@ -175,7 +177,7 @@ function createStarter(ctx: UiContext, hit: HitTest) {
     const conflict = touchConflict(
       kit.data,
       target,
-      [...state.active.values()].map((touch) => touch.target),
+      [...state.active.values()].filter((touch) => !touch.ending).map((touch) => touch.target),
     );
     if (conflict) {
       inputMetrics.drop(conflict);
@@ -193,6 +195,7 @@ function createStarter(ctx: UiContext, hit: HitTest) {
         .get()
         .interaction.begin(event.id, target, toPoint(event.point), event.time),
       phase: TouchPhase.Began,
+      ending: false,
       previous: event.point,
       time: event.time,
       recognizers: [],
@@ -212,7 +215,7 @@ function createFinisher(ctx: UiContext) {
       const point: PointLike = touch.point;
       state.previousTap = { target: touch.target, taps: touch.taps, time: touch.time, point };
     }
-    state.active.delete(event.id);
+    if (state.active.get(event.id) === touch) state.active.delete(event.id);
     await releaseFromHost(touch.ptr);
     await releaseFromHost(touch.target);
   };
@@ -266,6 +269,7 @@ export function createDispatcher(ctx: UiContext, hit: HitTest, layout: Layout) {
         continue;
       }
       const [phase] = POINTER_PHASES[event.type];
+      touch.ending = phase >= TouchPhase.Ended;
       try {
         const claimed = await services.gestures.get().handle(touch, event);
         if (!touch.claimed) {

@@ -2,6 +2,7 @@ import { WordBytes, type InstructionSize } from "./bits";
 import type { Instruction } from "./instruction";
 import type { StateLayout } from "./layout";
 import type { FunctionRange, TranslationInput } from "./translation-types";
+import { ScalarCode } from "./scalar-code";
 import { Code } from "./wasm-code";
 import { Type } from "./wasm-opcodes";
 import { CachedRegisters } from "./state-helpers";
@@ -36,7 +37,7 @@ const NoLabel = -1;
 
 /** Per-function emission state: the Wasm locals that cache guest state and the control-flow bookkeeping. */
 export class Emitter {
-  readonly c = new Code(Parameters);
+  readonly c: Code;
   readonly registers: readonly number[];
   readonly flags: FlagLocals;
   readonly fpFlags: FlagLocals;
@@ -53,6 +54,10 @@ export class Emitter {
   readonly laneTemps: readonly number[];
   readonly lanes = new Map<number, number>();
   readonly scratchLanes = new Map<number, number>();
+  /** 128-bit locals exist only in functions with NEON element operations. */
+  readonly vectors: number[] = [];
+  /** Extra f64 locals exist only in functions with fused multiply-adds. */
+  readonly doubles: number[] = [];
   readonly labels: Int32Array;
   readonly leaders = new Map<number, number>();
   readonly budgetPoints = new Set<number>();
@@ -62,6 +67,8 @@ export class Emitter {
   readonly at = new Map<number, Decoded>();
   readonly thumb: boolean;
   readonly base: number;
+  /** The function writes FPSCR, so its VFP operations may work on short vectors. */
+  shortVectors = false;
   unsupported = 0;
   size: InstructionSize = WordBytes;
   itStart: number | undefined;
@@ -74,6 +81,7 @@ export class Emitter {
     readonly input: TranslationInput,
     readonly functionIndex: (address: number) => number | undefined,
   ) {
+    this.c = input.simd === false ? new ScalarCode(Parameters) : new Code(Parameters);
     const i32 = () => this.c.local(Type.I32);
     const flags = (): FlagLocals => ({ n: i32(), z: i32(), c: i32(), v: i32() });
     this.registers = Array.from({ length: Locals.Registers }, i32);
@@ -116,6 +124,16 @@ export class Emitter {
     return local;
   }
 
+  /** 128-bit temporary `k`. */
+  vector(k: number): number {
+    return (this.vectors[k] ??= this.c.local(Type.V128));
+  }
+
+  /** Extra f64 temporary `k`. */
+  double(k: number): number {
+    return (this.doubles[k] ??= this.c.local(Type.F64));
+  }
+
   /** Guest PC value for `address` in this function's instruction set. */
   mode(address: number): number {
     return this.thumb ? (address | Mode.ThumbBit) >>> 0 : address;
@@ -146,13 +164,13 @@ export class Emitter {
   }
 
   inside(address: number): boolean {
+    return this.covers(address) && this.at.has(address);
+  }
+
+  /** Whether an instruction could start at `address`, even if decoding placed it inside another one. */
+  covers(address: number): boolean {
     const alignment = this.thumb ? Mode.ThumbBit : Mode.ArmAlignment;
-    return (
-      address >= this.base &&
-      address < this.range.end &&
-      (address & alignment) === 0 &&
-      this.at.has(address)
-    );
+    return address >= this.base && address < this.range.end && (address & alignment) === 0;
   }
 
   /** Label table slot of `address`. */

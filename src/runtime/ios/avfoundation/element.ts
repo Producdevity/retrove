@@ -1,4 +1,5 @@
 import type { MovieElement } from "../media/movie-playback";
+import type { PictureElement } from "../media/shown-picture";
 import type { VisibilitySource } from "../uikit/application/display-refresh";
 
 interface Ranges {
@@ -20,7 +21,7 @@ export interface VideoSurface extends MovieElement {
   volume: number;
   muted: boolean;
   playbackRate: number;
-  readonly style: { objectFit: string; display: string };
+  readonly style: PictureElement["style"] & { objectFit: string; display: string };
   canPlayType(type: string): string;
 }
 

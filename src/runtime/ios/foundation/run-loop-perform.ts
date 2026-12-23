@@ -1,8 +1,9 @@
 import { readString } from "../../memory/guest-memory";
 import { doubleFromBits } from "../abi/scalars";
-import type { GuestArguments, HostResult } from "../objc/host";
+import type { GuestArguments, HostMethod, HostResult } from "../objc/host";
+import { RunLoopMode } from "./ports";
 import type { QueuedCall, RunLoopHost, SelectorCall } from "./run-loop-host";
-import { ThreadDeliveries } from "./thread-delivery";
+import { ThreadDeliveries, type Message } from "./thread-delivery";
 
 const MS_PER_SECOND = 1000;
 const MAIN_THREAD = 1;
@@ -12,11 +13,14 @@ const PERFORM_SELECTORS = [
   { name: "performSelector:withObject:withObject:", count: 2 },
 ];
 const Perform = { Selector: 0, Object: 1 } as const;
-const Delay = { Selector: 0, Object: 1, DelayLow: 2, DelayHigh: 3 } as const;
-const OnThread = { Selector: 0, Thread: 1, Object: 2, Wait: 3 } as const;
-const Ordered = { Selector: 0, Target: 1, Argument: 2 } as const;
-const MainThread = { Selector: 0, Object: 1, Wait: 2 } as const;
+const Delay = { Selector: 0, Object: 1, DelayLow: 2, DelayHigh: 3, Modes: 4 } as const;
+const OnThread = { Selector: 0, Thread: 1, Object: 2, Wait: 3, Modes: 4 } as const;
+const Ordered = { Selector: 0, Target: 1, Argument: 2, Modes: 4 } as const;
+const MainThread = { Selector: 0, Object: 1, Wait: 2, Modes: 3 } as const;
 const Cancel = { Target: 0, Selector: 1, Object: 2 } as const;
+
+const DEFAULT_MODE: ReadonlySet<string> = new Set([RunLoopMode.Default]);
+const COMMON_MODES: ReadonlySet<string> = new Set([RunLoopMode.Common]);
 
 const isSelectorCall = (call: QueuedCall): call is SelectorCall => "target" in call;
 
@@ -29,6 +33,7 @@ export class SelectorQueue {
       release: host.release,
       send: host.send,
       currentThread: () => this.currentThread(),
+      covers: (loop, modes, mode) => host.commonModes.covers(loop, modes, mode),
     });
     this.install();
   }
@@ -37,42 +42,64 @@ export class SelectorQueue {
     return this.host.threads?.funcs._pthread_self() ?? MAIN_THREAD;
   }
 
+  /** The modes an NSArray argument names. */
+  private modes(array: number): ReadonlySet<string> {
+    return new Set(this.host.modeNames(array));
+  }
+
+  /** Has the main thread send a message; without a mode there is nothing to do. */
   private deliver(
-    target: number,
-    selector: number,
-    arg: number,
+    { target, selector, argument, modes }: Message,
     wait: number,
   ): Promise<HostResult> | { wait(): number | undefined } | undefined {
     const { host } = this;
-    const name = readString(host.cpu, selector);
-    if (wait && this.currentThread() === MAIN_THREAD) return host.send(target, name, [arg]);
+    if (!modes.size) return undefined;
+    if (wait && this.currentThread() === MAIN_THREAD)
+      return host.send(target, selector, [argument]);
     const call: SelectorCall = {
       target: host.retain(target),
-      name,
-      arg: host.retain(arg),
+      name: selector,
+      arg: host.retain(argument),
       at: 0,
+      modes,
       done: false,
     };
     this.calls.push(call);
     return wait ? { wait: () => (call.done ? 0 : undefined) } : undefined;
   }
 
-  private async cancelDelayed(
+  private async sameCall(call: SelectorCall, selector: number, arg: number): Promise<boolean> {
+    if (call.name !== readString(this.host.cpu, selector)) return false;
+    if (call.arg === arg) return true;
+    return !!call.arg && !!arg && !!(await this.host.send(call.arg, "isEqual:", [arg]));
+  }
+
+  private async cancelCalls(
     target: number,
-    matches: (call: SelectorCall) => Promise<boolean> | boolean,
+    matches: (call: SelectorCall) => Promise<boolean> | boolean | undefined,
   ): Promise<void> {
     for (const call of this.calls.slice()) {
-      if (
-        !isSelectorCall(call) ||
-        !call.delayed ||
-        call.target !== target ||
-        !(await matches(call))
-      )
-        continue;
-      this.calls.splice(this.calls.indexOf(call), 1);
-      await this.host.release(call.target);
-      await this.host.release(call.arg);
+      if (!isSelectorCall(call) || call.target !== target || !(await matches(call))) continue;
+      if (this.take(call)) await this.finish(call);
     }
+  }
+  /** Takes the call out of the queue; false when a nested run or a cancel has done so already. */
+  private take(call: QueuedCall): boolean {
+    const index = this.calls.indexOf(call);
+    if (index >= 0) this.calls.splice(index, 1);
+    return index >= 0;
+  }
+  private async finish(call: SelectorCall): Promise<void> {
+    call.done = true;
+    await this.host.release(call.target);
+    await this.host.release(call.arg);
+  }
+  /** Drops the calls left for a thread that has ended and its run loop, if it had one. */
+  async forget(thread: number, loop: number | undefined): Promise<void> {
+    await this.deliveries.forget(thread);
+    if (loop === undefined) return;
+    for (const call of this.calls.slice())
+      if (isSelectorCall(call) && call.loop === loop && this.take(call)) await this.finish(call);
   }
 
   private install(): void {
@@ -86,112 +113,160 @@ export class SelectorQueue {
             Array.from({ length: count }, (_, index) => a(index + Perform.Object)),
           ),
         );
-      // Queued calls run in every mode the loop is pumped in, so mode lists add no restriction.
       for (const modes of ["", "inModes:"])
         host.method(
           "NSObject",
           isMeta,
           `performSelector:withObject:afterDelay:${modes}`,
-          (self, a) => this.delay(self, a),
+          (self, a) => this.delay(self, a, modes ? this.modes(a(Delay.Modes)) : DEFAULT_MODE),
         );
-      for (const modes of ["", "modes:"])
+      for (const modes of ["", "modes:"]) {
         host.method(
           "NSObject",
           isMeta,
           `performSelectorOnMainThread:withObject:waitUntilDone:${modes}`,
           (self, a) =>
-            this.deliver(self, a(MainThread.Selector), a(MainThread.Object), a(MainThread.Wait)),
+            this.deliver(
+              {
+                target: self,
+                selector: readString(host.cpu, a(MainThread.Selector)),
+                argument: a(MainThread.Object),
+                modes: modes ? this.modes(a(MainThread.Modes)) : COMMON_MODES,
+              },
+              a(MainThread.Wait),
+            ),
         );
-      for (const modes of ["", "modes:"])
         host.method(
           "NSObject",
           isMeta,
           `performSelector:onThread:withObject:waitUntilDone:${modes}`,
-          (self, a) => this.performOnThread(self, a),
+          (self, a) =>
+            this.performOnThread(self, a, modes ? this.modes(a(OnThread.Modes)) : COMMON_MODES),
         );
+      }
     }
-    host.method("NSRunLoop", false, "performSelector:target:argument:order:modes:", (_, a) => {
+    this.installOrdered();
+    this.installCancelling();
+  }
+
+  private installOrdered(): void {
+    const { host } = this,
+      loopMethod = (selector: string, run: HostMethod) =>
+        host.method("NSRunLoop", false, selector, run);
+    loopMethod("performSelector:target:argument:order:modes:", (self, a) => {
       this.calls.push({
         target: host.retain(a(Ordered.Target)),
         name: readString(host.cpu, a(Ordered.Selector)),
         arg: host.retain(a(Ordered.Argument)),
         at: 0,
+        modes: this.modes(a(Ordered.Modes)),
+        ordered: true,
+        loop: self,
       });
     });
+    loopMethod("cancelPerformSelector:target:argument:", (self, a) =>
+      this.cancelCalls(
+        a(Ordered.Target),
+        (call) =>
+          call.ordered &&
+          call.loop === self &&
+          this.sameCall(call, a(Ordered.Selector), a(Ordered.Argument)),
+      ),
+    );
+    loopMethod("cancelPerformSelectorsWithTarget:", (self, a) =>
+      this.cancelCalls(a(Cancel.Target), (call) => call.ordered && call.loop === self),
+    );
+  }
+
+  private installCancelling(): void {
+    const { host } = this;
     host.method("NSObject", true, "cancelPreviousPerformRequestsWithTarget:", (_, a) =>
-      this.cancelDelayed(a(Cancel.Target), () => true),
+      this.cancelCalls(a(Cancel.Target), (call) => call.delayed),
     );
     host.method(
       "NSObject",
       true,
       "cancelPreviousPerformRequestsWithTarget:selector:object:",
-      (_, a) => {
-        const name = readString(host.cpu, a(Cancel.Selector)),
-          arg = a(Cancel.Object);
-        return this.cancelDelayed(
+      (_, a) =>
+        this.cancelCalls(
           a(Cancel.Target),
-          async (call) =>
-            call.name === name &&
-            (call.arg === arg ||
-              (!!call.arg && !!arg && !!(await host.send(call.arg, "isEqual:", [arg])))),
-        );
-      },
+          (call) => call.delayed && this.sameCall(call, a(Cancel.Selector), a(Cancel.Object)),
+        ),
     );
   }
 
-  private delay(self: number, a: GuestArguments): void {
+  private delay(self: number, a: GuestArguments, modes: ReadonlySet<string>): void {
     const { host } = this;
+    if (!modes.size) return;
     this.calls.push({
       target: host.retain(self),
       name: readString(host.cpu, a(Delay.Selector)),
       arg: host.retain(a(Delay.Object)),
       at: performance.now() + MS_PER_SECOND * doubleFromBits(a(Delay.DelayLow), a(Delay.DelayHigh)),
+      modes,
       delayed: true,
+      loop: host.runLoop(),
     });
   }
 
-  private async performOnThread(self: number, a: GuestArguments): Promise<HostResult> {
+  private async performOnThread(
+    self: number,
+    a: GuestArguments,
+    modes: ReadonlySet<string>,
+  ): Promise<HostResult> {
     const { host } = this;
-    const [selector, thread, arg, wait] = [
-      a(OnThread.Selector),
-      a(OnThread.Thread),
-      a(OnThread.Object),
-      a(OnThread.Wait),
-    ];
-    if (await host.send(thread, "isMainThread")) return this.deliver(self, selector, arg, wait);
-    return this.deliveries.deliver(
-      host.threadIdentity(thread),
-      self,
-      readString(host.cpu, selector),
-      arg,
-      Boolean(wait),
-    );
+    const [thread, wait] = [a(OnThread.Thread), a(OnThread.Wait)];
+    const message = {
+      target: self,
+      selector: readString(host.cpu, a(OnThread.Selector)),
+      argument: a(OnThread.Object),
+      modes,
+    };
+    if (await host.send(thread, "isMainThread")) return this.deliver(message, wait);
+    if (!modes.size) return undefined;
+    return this.deliveries.deliver(host.threadIdentity(thread), message, Boolean(wait));
   }
 
-  pollThread(id: number, mode: string): Promise<boolean> {
-    return this.deliveries.pump(id, mode);
+  pollThread(id: number, loop: number, mode: string): Promise<boolean> {
+    return this.deliveries.pump(id, loop, mode);
   }
 
-  hasThreadSource(id: number, mode: string): boolean {
-    return this.deliveries.pending(id, mode);
+  hasThreadSource(id: number, loop: number, mode: string): boolean {
+    return this.deliveries.pending(id, loop, mode);
   }
 
-  async pumpDue(now: number): Promise<void> {
-    const { host } = this;
-    for (const call of this.calls.slice()) {
-      if (call.at > now) continue;
-      this.calls.splice(this.calls.indexOf(call), 1);
+  private inMode(loop: number, mode: string): QueuedCall[] {
+    const { host } = this,
+      main = host.runLoop(MAIN_THREAD);
+    return this.calls.filter((call) => {
+      const [own = main, modes] = isSelectorCall(call)
+        ? [call.loop, call.modes]
+        : [main, COMMON_MODES];
+      return own === loop && host.commonModes.covers(loop, modes, mode);
+    });
+  }
+
+  /** The performance.now() time the next call of the mode is due; Infinity without one. */
+  nextDue(loop: number, mode: string): number {
+    return Math.min(...this.inMode(loop, mode).map(({ at }) => at));
+  }
+
+  /** Makes the calls that are due and tells whether one was a source, as delayed ones are not. */
+  async pumpDue(now: number, loop: number, mode: string): Promise<boolean> {
+    let delivered = false;
+    for (const call of this.inMode(loop, mode)) {
+      if (call.at > now || !this.take(call)) continue;
       if (!isSelectorCall(call)) {
         await call.run();
         continue;
       }
+      if (!call.delayed && !call.ordered) delivered = true;
       try {
-        await host.send(call.target, call.name, [call.arg]);
+        await this.host.send(call.target, call.name, [call.arg]);
       } finally {
-        await host.release(call.target);
-        await host.release(call.arg);
-        call.done = true;
+        await this.finish(call);
       }
     }
+    return delivered;
   }
 }

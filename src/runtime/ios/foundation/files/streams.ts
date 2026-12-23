@@ -1,22 +1,16 @@
 import { Open, Whence } from "../../libc/files/constants";
-import { Argument } from "../../objc/host";
 import { DataField } from "../data";
 import { StreamProperty } from "../foundation-symbols";
-import { ErrorDomain } from "../host/constants";
+import type { LoopSource } from "../loop-sources";
 import type { HostFiles } from "./host-files";
-import { installStreamFactories } from "./stream-factories";
 import type { Sink } from "./stream-sinks";
 
-const STREAM = "NSStream";
-export const INPUT = "NSInputStream";
-export const OUTPUT = "NSOutputStream";
-const DELIVER = "retrove_deliverStreamEvent";
 const FAILED = -1;
 const WORD_BITS = 32;
 const FILE_PERMISSIONS = 0o644;
 const OUT_OF_MEMORY = 12;
 /** NSStreamStatus. */
-const Status = { NotOpen: 0, Open: 2, AtEnd: 5, Closed: 6, Error: 7 } as const;
+export const Status = { NotOpen: 0, Open: 2, AtEnd: 5, Closed: 6, Error: 7 } as const;
 /** NSStreamEvent. */
 const Event = { Opened: 1, HasBytes: 2, HasSpace: 4, Error: 8, End: 16 } as const;
 
@@ -32,14 +26,15 @@ interface StreamState {
   errno: number;
   delegate: number;
   announced: boolean;
-  scheduled: boolean;
+  /** The modes the stream is scheduled in, by run loop. */
+  readonly schedules: Map<number, Set<string>>;
+  /** Whether the delegate has an event to come; the stream is retained until then. */
   queued: boolean;
 }
 
 /** NSInputStream and NSOutputStream over files, and input streams over NSData. */
-export class Streams {
+export class Streams implements LoopSource {
   readonly #states = new Map<number, StreamState>();
-  #deliver = 0;
   constructor(private readonly files: HostFiles) {}
 
   get(self: number): StreamState {
@@ -64,7 +59,7 @@ export class Streams {
       errno: 0,
       delegate: 0,
       announced: false,
-      scheduled: false,
+      schedules: new Map(),
       queued: false,
     });
     return self;
@@ -78,7 +73,7 @@ export class Streams {
       state.descriptor = await this.files.invoke("_open", path, state.flags, FILE_PERMISSIONS);
       if (state.descriptor < 0) this.fail(state);
     }
-    await this.queue(self);
+    this.queue(self);
   }
   private fail(state: StreamState): number {
     state.errno = this.files.errno();
@@ -90,6 +85,7 @@ export class Streams {
     if (state.descriptor >= 0) await this.files.invoke("_close", state.descriptor);
     state.descriptor = FAILED;
     state.status = Status.Closed;
+    await this.drop(self, state);
   }
   async read(self: number, buffer: number, length: number): Promise<number> {
     const state = this.get(self);
@@ -100,7 +96,7 @@ export class Streams {
       : this.copy(state, buffer, length);
     if (count < 0) return this.fail(state);
     if (!count && length) state.status = Status.AtEnd;
-    await this.queue(self);
+    this.queue(self);
     return count;
   }
   private copy(state: StreamState, buffer: number, length: number): number {
@@ -116,14 +112,14 @@ export class Streams {
     if (state.status !== Status.Open || !state.writes) return FAILED;
     if (!length) {
       state.status = Status.AtEnd;
-      await this.queue(self);
+      this.queue(self);
       return 0;
     }
     const count = state.sink
       ? this.store(state, state.sink, buffer, length)
       : await this.files.invoke("_write", state.descriptor, buffer, length);
     if (count < 0) return state.sink ? FAILED : this.fail(state);
-    await this.queue(self);
+    this.queue(self);
     return count;
   }
   private store(state: StreamState, sink: Sink, buffer: number, length: number): number {
@@ -179,32 +175,80 @@ export class Streams {
     if (!url || !(await host.send(url, "isFileURL"))) return 0;
     return this.files.sendNumber(url, "path");
   }
-  setScheduled(self: number, scheduled: boolean): Promise<void> {
-    this.get(self).scheduled = scheduled;
-    return this.queue(self);
+  setDelegate(self: number, delegate: number): void {
+    this.get(self).delegate = delegate;
+    this.queue(self);
   }
-  /** Asks the run loop for the next delegate event of an open, scheduled stream. */
-  private async queue(self: number): Promise<void> {
+  schedule(self: number, loop: number, mode: string): void {
+    const { schedules } = this.get(self);
+    schedules.set(loop, (schedules.get(loop) ?? new Set()).add(mode));
+    this.queue(self);
+  }
+  async unschedule(self: number, loop: number, mode: string): Promise<void> {
+    const state = this.get(self),
+      modes = state.schedules.get(loop);
+    modes?.delete(mode);
+    if (!modes?.size) await this.leave(self, state, loop);
+  }
+  private async leave(self: number, state: StreamState, loop: number): Promise<void> {
+    if (state.schedules.delete(loop) && !state.schedules.size) await this.drop(self, state);
+  }
+  /** Has a run loop of an open stream give the delegate its next event. */
+  private queue(self: number): void {
     const state = this.get(self);
-    if (!state.scheduled || !state.delegate || state.queued || state.status === Status.NotOpen)
+    if (
+      !state.schedules.size ||
+      !state.delegate ||
+      state.queued ||
+      state.status === Status.NotOpen ||
+      state.status === Status.Closed
+    )
       return;
     state.queued = true;
-    this.#deliver ||= this.files.host.heap.string(DELIVER);
-    await this.files.host.send(self, "performSelector:withObject:afterDelay:", [
-      this.#deliver,
-      0,
-      0,
-      0,
-    ]);
+    this.files.host.retain(self);
   }
-  async deliver(self: number): Promise<void> {
-    const state = this.get(self);
+  private async drop(self: number, state: StreamState): Promise<void> {
+    if (!state.queued) return;
     state.queued = false;
-    if (!state.scheduled || !state.delegate || state.status === Status.Closed) return;
+    await this.files.host.release(self);
+  }
+  private scheduled(loop: number, mode: string): [number, StreamState][] {
+    return [...this.#states].filter(([, state]) => {
+      const modes = state.schedules.get(loop);
+      return modes !== undefined && this.files.host.inMode(loop, modes, mode);
+    });
+  }
+  async pump(loop: number, mode: string): Promise<boolean> {
+    let handled = false;
+    for (const [self, state] of this.scheduled(loop, mode)) {
+      if (!state.queued) continue;
+      handled = true;
+      state.queued = false;
+      try {
+        await this.deliver(self, state);
+      } finally {
+        await this.files.host.release(self);
+      }
+    }
+    return handled;
+  }
+  waiting(loop: number, mode: string): boolean {
+    return this.scheduled(loop, mode).some(([, state]) => state.status !== Status.Closed);
+  }
+  ready(loop: number, mode: string): boolean {
+    return this.scheduled(loop, mode).some(([, state]) => state.queued);
+  }
+  pending(): number {
+    return [...this.#states.values()].filter((state) => state.queued).length;
+  }
+  async forget(loop: number): Promise<void> {
+    for (const [self, state] of [...this.#states]) await this.leave(self, state, loop);
+  }
+  private async deliver(self: number, state: StreamState): Promise<void> {
+    if (!state.delegate) return;
     const event = this.nextEvent(state);
-    const opened = event === Event.Opened;
     await this.files.host.send(state.delegate, "stream:handleEvent:", [self, event]);
-    if (opened && this.#states.has(self)) await this.queue(self);
+    if (event === Event.Opened) this.queue(self);
   }
   private nextEvent(state: StreamState): number {
     if (state.status === Status.Error) return Event.Error;
@@ -225,55 +269,4 @@ export class Streams {
     }
     this.files.host.destroy(self);
   }
-}
-
-export function installFileStreams(files: HostFiles): void {
-  const { host } = files;
-  const { method } = host;
-  const streams = new Streams(files);
-  host.hostClass(STREAM, "NSObject");
-  host.hostClass(INPUT, STREAM);
-  host.hostClass(OUTPUT, STREAM);
-  installStreamLifecycle(files, streams);
-  installStreamFactories(files, streams);
-  method(INPUT, false, "read:maxLength:", (self, args) =>
-    streams.read(self, args(Argument.First), args(Argument.Second)),
-  );
-  // Streams are read through a private copy, so no internal buffer can be lent out.
-  method(INPUT, false, "getBuffer:length:", (_self, args) => {
-    if (args(Argument.Second)) host.write(args(Argument.Second), 0);
-    return 0;
-  });
-  method(OUTPUT, false, "write:maxLength:", (self, args) =>
-    streams.write(self, args(Argument.First), args(Argument.Second)),
-  );
-  method(INPUT, false, "hasBytesAvailable", (self) =>
-    Number(streams.get(self).status === Status.Open),
-  );
-  method(OUTPUT, false, "hasSpaceAvailable", (self) => Number(streams.hasSpace(self)));
-}
-
-function installStreamLifecycle(files: HostFiles, streams: Streams): void {
-  const { method } = files.host;
-  method(STREAM, false, "open", (self) => streams.open(self));
-  method(STREAM, false, "close", (self) => streams.close(self));
-  method(STREAM, false, "streamStatus", (self) => streams.get(self).status);
-  method(STREAM, false, "streamError", (self) => {
-    const { status, errno } = streams.get(self);
-    return status === Status.Error ? files.makeError(errno, ErrorDomain.POSIX) : 0;
-  });
-  method(STREAM, false, "delegate", (self) => streams.get(self).delegate);
-  method(STREAM, false, "setDelegate:", (self, args) => {
-    streams.get(self).delegate = args(Argument.First);
-  });
-  method(STREAM, false, "scheduleInRunLoop:forMode:", (self) => streams.setScheduled(self, true));
-  method(STREAM, false, "removeFromRunLoop:forMode:", (self) => streams.setScheduled(self, false));
-  method(STREAM, false, "propertyForKey:", (self, args) =>
-    streams.property(self, args(Argument.First)),
-  );
-  method(STREAM, false, "setProperty:forKey:", (self, args) =>
-    streams.setProperty(self, args(Argument.First), args(Argument.Second)),
-  );
-  method(STREAM, false, DELIVER, (self) => streams.deliver(self));
-  method(STREAM, false, "dealloc", (self) => streams.destroy(self));
 }

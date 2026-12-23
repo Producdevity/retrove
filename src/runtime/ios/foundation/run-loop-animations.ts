@@ -184,8 +184,10 @@ export class ViewAnimations {
   async pumpDue(now: number): Promise<void> {
     const { host } = this;
     for (const completion of this.completions.slice()) {
-      if (completion.at > now) continue;
-      this.completions.splice(this.completions.indexOf(completion), 1);
+      const index = this.completions.indexOf(completion);
+      // A completion that runs the loop makes the ones after it there.
+      if (completion.at > now || index < 0) continue;
+      this.completions.splice(index, 1);
       try {
         await host.callGuest(host.read(completion.block + BlockField.Invoke), [
           completion.block,

@@ -1,8 +1,8 @@
 import { write32 } from "../../memory/guest-memory";
-import { words2, words3, words4 } from "./arguments";
+import { Position, words2, words3, words4 } from "./arguments";
 import { Gles, JS_COPY } from "./constants";
 import type { GlesContext } from "./context";
-import { sourceBytes } from "./data";
+import { sourceBytes, uploadBytes } from "./data";
 import type { BufferBacking } from "./context";
 import { MapAccess } from "./map-access";
 
@@ -24,8 +24,9 @@ function installUploads(host: GlesContext): void {
     host.memory.Buffer.set(name, JS_COPY, bytes ? size : 0);
   });
   host.bind("BufferSubData", (a) => {
-    const [target, offset, size, pointer] = words4(a);
-    const bytes = sourceBytes(host.cpu, pointer, size);
+    const target = a(0),
+      offset = a(1),
+      bytes = uploadBytes(host.cpu, a(Position.Fourth), a(Position.Third));
     host.gl().bufferSubData(target, offset, bytes);
     const backing = host.bufferData.get(target === Gles.ArrayBuffer ? host.array : host.elements);
     if (!backing || offset + bytes.length > backing.size) return;
@@ -114,7 +115,7 @@ function commitMapping(
   }
   const start = range?.offset ?? 0,
     length = range?.length ?? backing.size;
-  const bytes = sourceBytes(host.cpu, (backing.block?.pointer ?? pointer) + start, length);
+  const bytes = uploadBytes(host.cpu, (backing.block?.pointer ?? pointer) + start, length);
   host.gl().bufferSubData(target, start, bytes);
   backing.bytes ??= new Uint8Array(backing.size);
   backing.bytes.set(bytes, start);

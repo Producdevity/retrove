@@ -152,3 +152,17 @@ export function formatDarwinWide(
 ): string {
   return new Printf(cpu, word, undefined, true).run(wideCharacters(cpu, template));
 }
+
+/** A syslog message as text: printf, plus %m for the description of the current error. */
+export function formatLogMessage(
+  cpu: GuestMemory,
+  template: number,
+  word: (index: number) => number,
+  error: string,
+): string {
+  const directives = narrow(cpu, template).replace(/%[%m]/g, (directive) =>
+    directive === "%m" ? error.replaceAll("%", "%%") : directive,
+  );
+  const message = new Printf(cpu, word, undefined).run(directives);
+  return new TextDecoder().decode(Uint8Array.from(message, (byte) => byte.charCodeAt(0)));
+}

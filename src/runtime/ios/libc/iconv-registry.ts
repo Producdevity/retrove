@@ -1,4 +1,5 @@
 import { ByteDecoder, byteEncoder, charsetAvailable, type Charset } from "./iconv-legacy";
+import { LEGACY_NAMES } from "./iconv-names";
 import type { Decoder, Encoder } from "./iconv-types";
 import {
   UnitDecoder,
@@ -44,8 +45,7 @@ alias(
   "CP819",
   "IBM819",
 );
-alias({ kind: "byte", charset: "windows-1252" }, "WINDOWS-1252", "CP1252", "MS-ANSI");
-alias({ kind: "byte", charset: "macintosh" }, "MACROMAN", "MACINTOSH", "MAC", "CSMACINTOSH");
+for (const [charset, names] of LEGACY_NAMES) alias({ kind: "byte", charset }, ...names.split(" "));
 alias({ kind: "unit", options: unit(NARROW, true, undefined, true) }, "UTF-16", "UTF16");
 alias({ kind: "unit", options: unit(NARROW, true, "little", false) }, "UTF-16LE", "UTF16LE");
 alias({ kind: "unit", options: unit(NARROW, true, "big", false) }, "UTF-16BE", "UTF16BE");

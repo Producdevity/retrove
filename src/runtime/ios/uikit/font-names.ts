@@ -8,7 +8,19 @@ const Sfnt = {
 } as const;
 const Name = { Header: 6, Count: 2, Storage: 4, Record: 12, Id: 6, Length: 8, Offset: 10 } as const;
 const FontName = { Family: 1, Full: 4, PostScript: 6 } as const;
+/** What the name IDs that find a font stand for. */
+const KINDS: ReadonlyMap<number, keyof FontNames> = new Map([
+  [FontName.Family, "family"],
+  [FontName.Full, "full"],
+  [FontName.PostScript, "postScript"],
+]);
 const Platform = { Unicode: 0, Macintosh: 1, Windows: 3 } as const;
+/** The names a font file has in its languages, by kind. */
+export interface FontNames {
+  readonly postScript: readonly string[];
+  readonly full: readonly string[];
+  readonly family: readonly string[];
+}
 const ENCODING_OFFSET = 2;
 const WindowsEncoding = { Symbol: 0, Bmp: 1, Full: 10 } as const;
 const WINDOWS_UNICODE = new Set<number>(Object.values(WindowsEncoding));
@@ -32,31 +44,45 @@ function nameTable(bytes: Uint8Array): Uint8Array | undefined {
   }
   return undefined;
 }
-export function fontNames(bytes: Uint8Array): string[] {
-  const table = nameTable(bytes);
-  if (!table) return [];
-  const header = view(region(table, 0, Name.Header));
-  const count = header.getUint16(Name.Count),
-    start = header.getUint16(Name.Storage);
-  const names = new Set<string>();
-  for (let index = 0; index < count; index++) {
-    const record = view(region(table, Name.Header + index * Name.Record, Name.Record));
-    const id = record.getUint16(Name.Id),
-      platform = record.getUint16(0),
-      encoding = record.getUint16(ENCODING_OFFSET);
-    if (id !== FontName.Full && id !== FontName.PostScript && id !== FontName.Family) continue;
-    const decoder =
-      platform === Platform.Unicode ||
-      (platform === Platform.Windows && WINDOWS_UNICODE.has(encoding))
-        ? utf16
-        : platform === Platform.Macintosh && encoding === 0
-          ? macintosh
-          : undefined;
-    if (!decoder) continue;
-    const name = decoder
-      .decode(region(table, start + record.getUint16(Name.Offset), record.getUint16(Name.Length)))
-      .trim();
-    if (name) names.add(name);
+function nameDecoder(platform: number, encoding: number): TextDecoder | undefined {
+  if (
+    platform === Platform.Unicode ||
+    (platform === Platform.Windows && WINDOWS_UNICODE.has(encoding))
+  )
+    return utf16;
+  return platform === Platform.Macintosh && encoding === 0 ? macintosh : undefined;
+}
+/** Undefined when `read` runs into bytes that are not there or not text. */
+function readable<T>(read: () => T): T | undefined {
+  try {
+    return read();
+  } catch {
+    return undefined;
   }
-  return [...names];
+}
+/** The names of a font; those that cannot be read are left out, as a font draws without them. */
+export function fontNames(bytes: Uint8Array): FontNames {
+  const names = {
+    postScript: new Set<string>(),
+    full: new Set<string>(),
+    family: new Set<string>(),
+  };
+  const table = readable(() => nameTable(bytes)),
+    header = table && readable(() => view(region(table, 0, Name.Header)));
+  const count = header?.getUint16(Name.Count) ?? 0,
+    start = header?.getUint16(Name.Storage) ?? 0;
+  for (let index = 0; table && index < count; index++) {
+    const record = readable(() =>
+      view(region(table, Name.Header + index * Name.Record, Name.Record)),
+    );
+    if (!record) break;
+    const kind = KINDS.get(record.getUint16(Name.Id)),
+      decoder = nameDecoder(record.getUint16(0), record.getUint16(ENCODING_OFFSET));
+    if (!kind || !decoder) continue;
+    const at = start + record.getUint16(Name.Offset),
+      length = record.getUint16(Name.Length);
+    const name = readable(() => decoder.decode(region(table, at, length)).trim());
+    if (name) names[kind].add(name);
+  }
+  return { postScript: [...names.postScript], full: [...names.full], family: [...names.family] };
 }

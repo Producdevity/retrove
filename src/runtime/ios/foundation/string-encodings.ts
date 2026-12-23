@@ -1,3 +1,5 @@
+import { LEGACY_ENCODINGS } from "./text/legacy-encodings";
+
 /** CFStringEncoding values with their NSStringEncoding and IANA names. */
 export const CFEncoding = {
   MacRoman: 0,
@@ -8,6 +10,9 @@ export const CFEncoding = {
   UTF8: 0x08000100,
   UTF16BE: 0x10000100,
   UTF16LE: 0x14000100,
+  UTF32: 0x0c000100,
+  UTF32BE: 0x18000100,
+  UTF32LE: 0x1c000100,
   Invalid: 0xffffffff,
 } as const;
 /** NSStringEncoding values for the encodings above. */
@@ -16,22 +21,23 @@ const NSEncoding = {
   UTF8: 4,
   ISOLatin1: 5,
   Unicode: 10,
-  WindowsCP1252: 12,
-  MacRoman: 30,
   UTF16BE: 0x90000100,
   UTF16LE: 0x94000100,
 } as const;
 /** NSStringEncoding values outside this table are the CF value with the high bit set. */
 const NS_FOREIGN_FLAG = 0x80000000;
+const foreign = (cf: number): number => (cf | NS_FOREIGN_FLAG) >>> 0;
 const KNOWN: readonly { cf: number; ns: number; iana: string }[] = [
   { cf: CFEncoding.ASCII, ns: NSEncoding.ASCII, iana: "us-ascii" },
   { cf: CFEncoding.UTF8, ns: NSEncoding.UTF8, iana: "utf-8" },
   { cf: CFEncoding.ISOLatin1, ns: NSEncoding.ISOLatin1, iana: "iso-8859-1" },
   { cf: CFEncoding.Unicode, ns: NSEncoding.Unicode, iana: "utf-16" },
-  { cf: CFEncoding.WindowsLatin1, ns: NSEncoding.WindowsCP1252, iana: "windows-1252" },
-  { cf: CFEncoding.MacRoman, ns: NSEncoding.MacRoman, iana: "macintosh" },
   { cf: CFEncoding.UTF16BE, ns: NSEncoding.UTF16BE, iana: "utf-16be" },
   { cf: CFEncoding.UTF16LE, ns: NSEncoding.UTF16LE, iana: "utf-16le" },
+  { cf: CFEncoding.UTF32, ns: foreign(CFEncoding.UTF32), iana: "utf-32" },
+  { cf: CFEncoding.UTF32BE, ns: foreign(CFEncoding.UTF32BE), iana: "utf-32be" },
+  { cf: CFEncoding.UTF32LE, ns: foreign(CFEncoding.UTF32LE), iana: "utf-32le" },
+  ...LEGACY_ENCODINGS.map(({ cf, ns, iana }) => ({ cf, ns: ns ?? foreign(cf), iana })),
 ];
 const ALIASES: Readonly<Record<string, number>> = {
   ascii: CFEncoding.ASCII,
@@ -40,10 +46,15 @@ const ALIASES: Readonly<Record<string, number>> = {
   "iso-latin-1": CFEncoding.ISOLatin1,
   "x-mac-roman": CFEncoding.MacRoman,
   cp1252: CFEncoding.WindowsLatin1,
+  sjis: 0x0a01,
+  "shift-jis": 0x0a01,
+  "x-sjis": 0x0a01,
+  "windows-31j": 0x0420,
+  "euc-cn": 0x0930,
 };
 
 export function nsEncodingFor(cf: number): number {
-  return KNOWN.find((entry) => entry.cf === cf)?.ns ?? (cf | NS_FOREIGN_FLAG) >>> 0;
+  return KNOWN.find((entry) => entry.cf === cf)?.ns ?? foreign(cf);
 }
 export function cfEncodingFor(ns: number): number {
   const known = KNOWN.find((entry) => entry.ns === ns);

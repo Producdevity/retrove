@@ -21,6 +21,7 @@ export function spawnImports(cpu: GuestMemory, errno: number): Record<string, Sy
     return -1;
   };
   const denied: SystemImport = () => fail(Errno.NotPermitted);
+  const childless: SystemImport = () => fail(Errno.NoChild);
   const exec = Object.fromEntries(EXEC_NAMES.map((name) => [name, denied]));
   return {
     ...exec,
@@ -33,5 +34,11 @@ export function spawnImports(cpu: GuestMemory, errno: number): Record<string, Sy
       return 0;
     },
     _pclose: () => fail(Errno.NoChild),
+    // With no child to wait for, every wait ends at once.
+    _wait: childless,
+    _wait3: childless,
+    _wait4: childless,
+    _waitpid: childless,
+    _waitid: childless,
   };
 }

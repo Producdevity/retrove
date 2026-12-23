@@ -1,3 +1,5 @@
+import { abortOpen, pageWrites } from "./page-writes";
+
 export function requestResult<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
@@ -5,17 +7,33 @@ export function requestResult<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
+export interface TransactionOptions {
+  readonly durability?: IDBTransactionDurability;
+  /** The page visit that a write belongs to; the present one unless given. */
+  readonly visit?: number;
+  /** Called as the transaction ends, before anything that waits for it goes on. */
+  readonly ended?: (committed: boolean) => void;
+}
 export async function transaction<T>(
   db: IDBDatabase,
   stores: string[],
   mode: IDBTransactionMode,
   operation: (transaction: IDBTransaction) => Promise<T>,
+  { durability = "strict", visit, ended }: TransactionOptions = {},
 ): Promise<T> {
-  const tx = db.transaction(stores, mode, { durability: "strict" });
+  const tx =
+    mode === "readwrite"
+      ? pageWrites.begin(db, stores, durability, visit)
+      : db.transaction(stores, mode, { durability });
   const finished = new Promise<void>((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = tx.onabort = () =>
+    tx.oncomplete = () => {
+      ended?.(true);
+      resolve();
+    };
+    tx.onerror = tx.onabort = () => {
+      ended?.(false);
       reject(tx.error ?? new Error("The storage transaction was interrupted."));
+    };
   });
   const completion = finished.then(
     () => ({ ok: true as const }),
@@ -27,13 +45,8 @@ export async function transaction<T>(
     if (!outcome.ok) throw outcome.error;
     return result;
   } catch (error) {
-    try {
-      tx.abort();
-    } catch (abortError) {
-      if (!(abortError instanceof DOMException) || abortError.name !== "InvalidStateError")
-        throw abortError;
-    }
+    abortOpen(tx);
     await completion;
-    throw error;
+    throw pageWrites.interruption(tx) ?? error;
   }
 }

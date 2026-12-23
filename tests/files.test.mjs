@@ -59,8 +59,8 @@ test("BioShock installs writable INIs once and preserves saved edits on relaunch
 test("Darwin chdir affects relative guest paths and getcwd reports the current directory", async () => {
   const x = fixture("cwd", memoryStorage());
   const scratch = x.heap.zero(200);
-  function current() {
-    return x.call("_getcwd", scratch, 200).then(p => new TextDecoder().decode(x.cpu.read(p, 200)).split("\0")[0]);
+  async function current() {
+    return new TextDecoder().decode(x.cpu.read(await x.call("_getcwd", scratch, 200), 200)).split("\0")[0];
   }
   assert.equal(await current(), "/Payload/Test.app");
   assert.equal(await x.call("_chdir", x.heap.string("/Documents/SaveGames")), 0);

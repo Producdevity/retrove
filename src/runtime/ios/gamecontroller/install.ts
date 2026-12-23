@@ -18,7 +18,9 @@ export function installGameController(core: ObjcCore, host: ServiceHost): void {
   const page = options.mediaHost?.ownerDocument.defaultView ?? globalThis.window;
   const objects = new ControllerObjects(host),
     pads = new BrowserPads(page, options.mediaHost?.ownerDocument ?? globalThis.document),
-    controllers = new Controllers(host, objects, pads, options.diagnostic);
+    controllers = new Controllers(host, objects, pads, options.diagnostic, () =>
+      late.bindings.awake?.controllerUsed(),
+    );
   new ControllerBindings(host, objects, controllers, snapshotBytes(core)).install();
   late.bindings.controllers = controllers;
 }

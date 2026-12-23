@@ -1,7 +1,10 @@
 import { readString } from "../../memory/guest-memory";
 import { doubleBits, doubleFromBigInt, doubleFromBits, doubleWords } from "../abi/scalars";
 import type { GuestArguments, HostResult } from "../objc/host";
+import { REFERENCE_DATE_UNIX_SECONDS } from "./dates";
+import { RunLoopMode } from "./ports";
 import type { RunLoopHost } from "./run-loop-host";
+import { modeName } from "./run-loop-modes";
 
 const MIN_INTERVAL_MS = 0.1;
 const MS_PER_SECOND = 1000;
@@ -27,6 +30,12 @@ interface Timer {
   readonly interval: number;
   at: number;
   valid: boolean;
+  /** The run loop that fires the timer once it is scheduled. */
+  loop: number;
+  /** The modes the timer is scheduled in, with the common modes listed one by one as well. */
+  readonly modes: Set<string>;
+  /** Whether its method runs now; a run of the loop made there passes the timer over. */
+  firing: boolean;
 }
 
 interface TimerOptions {
@@ -42,7 +51,7 @@ interface TimerOptions {
 
 export class RunLoopTimers {
   private readonly timers = new Map<number, Timer>();
-  readonly scheduled = new Map<number, Timer>();
+  private readonly scheduled = new Map<number, Timer>();
   constructor(private readonly host: RunLoopHost) {
     host.hostClass(TIMER_CLASS, "NSObject");
     this.install();
@@ -71,9 +80,12 @@ export class RunLoopTimers {
       interval,
       at: options.at ?? performance.now() + interval,
       valid: true,
+      loop: 0,
+      modes: new Set(),
+      firing: false,
     };
     this.timers.set(pointer, timer);
-    if (options.schedule) this.scheduled.set(host.retain(pointer), timer);
+    if (options.schedule) this.add(host.runLoop(), pointer, RunLoopMode.Default);
     return pointer;
   }
   /** An NSDate as a performance.now() time. */
@@ -82,11 +94,74 @@ export class RunLoopTimers {
     if (typeof bits !== "bigint") throw new Error("Invalid NSTimer fire date");
     return performance.now() + doubleFromBigInt(bits) * MS_PER_SECOND;
   }
+  get pending(): number {
+    return this.scheduled.size;
+  }
+  /** Schedules a timer in a mode; a timer that is on another run loop already stays there. */
+  add(loop: number, pointer: number, mode: string): void {
+    const timer = this.timers.get(pointer),
+      isNew = !this.scheduled.has(pointer);
+    if (!timer?.valid || (!isNew && timer.loop !== loop)) return;
+    if (isNew) {
+      timer.loop = loop;
+      timer.modes.clear();
+      this.scheduled.set(this.host.retain(pointer), timer);
+    }
+    for (const name of [mode, ...this.host.commonModes.expand(loop, mode)]) timer.modes.add(name);
+  }
+  /** Takes a timer out of a mode, and off the run loop once no mode is left. */
+  async remove(loop: number, pointer: number, mode: string): Promise<void> {
+    const timer = this.scheduled.get(pointer);
+    if (timer?.loop !== loop) return;
+    for (const name of [mode, ...this.host.commonModes.expand(loop, mode)])
+      timer.modes.delete(name);
+    if ([...timer.modes].every((name) => name === RunLoopMode.Common))
+      await this.unschedule(pointer);
+  }
+  /** Puts the timers of the common modes in the mode just made common. */
+  registerCommonMode(loop: number, mode: string): void {
+    for (const timer of this.scheduled.values())
+      if (timer.loop === loop && timer.modes.has(RunLoopMode.Common)) timer.modes.add(mode);
+  }
+  contains(loop: number, pointer: number, mode: string): boolean {
+    const timer = this.scheduled.get(pointer);
+    return (
+      timer?.loop === loop &&
+      this.host.commonModes.expand(loop, mode).every((name) => timer.modes.has(name))
+    );
+  }
+  private inMode(loop: number, mode: string): Timer[] {
+    const names = this.host.commonModes.expand(loop, mode);
+    return [...this.scheduled.values()].filter(
+      (timer) => timer.loop === loop && names.some((name) => timer.modes.has(name)),
+    );
+  }
+  /** Whether a timer, one that fires now included, keeps the loop alive in this mode. */
+  has(loop: number, mode: string): boolean {
+    return this.inMode(loop, mode).length > 0;
+  }
+  /** The performance.now() time the next timer of the mode fires; Infinity without one. */
+  nextDue(loop: number, mode: string): number {
+    const waiting = this.inMode(loop, mode).filter((timer) => !timer.firing);
+    return Math.min(...waiting.map((timer) => timer.at));
+  }
+  /** The CFAbsoluteTime the next timer of the mode fires at, or 0 without one. */
+  nextFireDate(loop: number, mode: string): number {
+    const next = this.nextDue(loop, mode);
+    if (!Number.isFinite(next)) return 0;
+    const wait = (next - performance.now()) / MS_PER_SECOND;
+    return Date.now() / MS_PER_SECOND - REFERENCE_DATE_UNIX_SECONDS + wait;
+  }
+  /** Takes every timer off the run loop of a thread that has ended. */
+  async forget(loop: number): Promise<void> {
+    for (const [pointer, timer] of [...this.scheduled])
+      if (timer.loop === loop) await this.unschedule(pointer);
+  }
   /** The earliest scheduled fire time, or the distant future when no timer is scheduled. */
-  private limitDate(): Promise<HostResult> {
+  private limitDate(loop: number, mode: string): Promise<HostResult> {
     const { host } = this;
     const dates = host.names.get("NSDate") ?? 0;
-    const next = Math.min(...[...this.scheduled.values()].map(({ at }) => at));
+    const next = this.nextDue(loop, mode);
     if (!Number.isFinite(next)) return host.send(dates, "distantFuture");
     const seconds = (next - performance.now()) / MS_PER_SECOND;
     return host.send(dates, "dateWithTimeIntervalSinceNow:", doubleWords(seconds));
@@ -109,28 +184,41 @@ export class RunLoopTimers {
     if (this.scheduled.delete(pointer)) await this.host.release(pointer);
   }
 
-  async fire(pointer: number): Promise<void> {
+  /** Calls the timer's method; `fire` does so without a change to the schedule. */
+  private async fire(pointer: number): Promise<void> {
     const timer = this.timers.get(pointer);
     if (!timer?.valid) return;
-    timer.at = performance.now() + timer.interval;
+    const { firing } = timer;
+    timer.firing = true;
     try {
       await this.host.send(timer.target, timer.name, [pointer]);
     } finally {
+      timer.firing = firing;
       if (!timer.repeats) await this.invalidate(pointer);
     }
   }
 
-  async unschedule(pointer: number): Promise<void> {
+  private async unschedule(pointer: number): Promise<void> {
     if (this.scheduled.delete(pointer)) await this.host.release(pointer);
   }
 
-  async fireDue(now: number): Promise<void> {
-    for (const [pointer, timer] of [...this.scheduled])
-      if (timer.valid && timer.at <= now) await this.fire(pointer);
+  /**
+   * Fires each due timer once. The next time counts from the one that was due, not from `now`, so
+   * that a loop which turns with the display keeps the timer's rate. Times that passed are skipped,
+   * but not one that has only just passed: a timer due right at a refresh would lose every other turn.
+   */
+  async fireDue(now: number, loop: number, mode: string): Promise<void> {
+    const timers = new Set(this.inMode(loop, mode));
+    for (const [pointer, timer] of [...this.scheduled]) {
+      if (!timers.has(timer) || !this.scheduled.has(pointer) || timer.firing || timer.at > now)
+        continue;
+      timer.at += Math.max(1, Math.round((now - timer.at) / timer.interval)) * timer.interval;
+      await this.fire(pointer);
+    }
   }
 
   private install(): void {
-    const { method, retain, destroy } = this.host;
+    const { method, destroy } = this.host;
     method(
       TIMER_CLASS,
       true,
@@ -153,11 +241,9 @@ export class RunLoopTimers {
       this.timers.delete(self);
       destroy(self);
     });
-    method(RUN_LOOP_CLASS, false, "addTimer:forMode:", (_, a) => {
-      const pointer = a(0),
-        timer = this.timers.get(pointer);
-      if (timer?.valid && !this.scheduled.has(pointer)) this.scheduled.set(retain(pointer), timer);
-    });
+    method(RUN_LOOP_CLASS, false, "addTimer:forMode:", (self, a) =>
+      this.add(self, a(0), modeName(this.host, a(1))),
+    );
   }
   private installVariants(): void {
     const { method, cpu, autorelease, alloc } = this.host;
@@ -206,7 +292,9 @@ export class RunLoopTimers {
         doubleWords(seconds),
       );
     });
-    method(RUN_LOOP_CLASS, false, "limitDateForMode:", () => this.limitDate());
+    method(RUN_LOOP_CLASS, false, "limitDateForMode:", (self, a) =>
+      this.limitDate(self, modeName(this.host, a(0))),
+    );
     method(RUN_LOOP_CLASS, false, "getCFRunLoop", (self) => self);
   }
 }

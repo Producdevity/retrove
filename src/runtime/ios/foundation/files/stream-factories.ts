@@ -2,7 +2,8 @@ import { Open } from "../../libc/files/constants";
 import { Argument } from "../../objc/host";
 import type { HostFiles } from "./host-files";
 import { BufferSink, MemorySink } from "./stream-sinks";
-import { INPUT, OUTPUT, type Streams } from "./streams";
+import { INPUT, OUTPUT } from "./stream-methods";
+import type { Streams } from "./streams";
 
 const APPEND = Open.WriteOnly | Open.Create | Open.Append;
 const TRUNCATE = Open.WriteOnly | Open.Create | Open.Truncate;

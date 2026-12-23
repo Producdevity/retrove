@@ -53,7 +53,6 @@ import { installUrlSessions } from "./url-session/bindings";
 import { installCookies } from "./networking/cookies";
 import { installCredentials } from "./networking/credentials";
 import { installNetServices } from "./networking/net-services";
-import { RunLoopMode } from "./ports";
 import { installPredicates } from "./predicates/bindings";
 import { installRegularExpressions } from "./text/regular-expression-host";
 
@@ -145,6 +144,8 @@ export function foundation(params: FoundationParams) {
   const { h, state } = ctx;
   const loopSources = new LoopSources();
   loopSources.add(connections);
+  /** Callbacks taken from the queue that a nested run of the main loop is to go on with. */
+  const requests: (() => Promise<void>)[] = [];
   const dates = ctx.late.dates.get();
   return {
     threadIdentity,
@@ -169,11 +170,19 @@ export function foundation(params: FoundationParams) {
     uuidString: h.uuidString,
     loopSources,
     operationsChanged: (self: number) => operations.changed(self),
-    pending: () => state.mainRequests.length + loopSources.pending() + operations.pending(),
-    async pollMain(): Promise<void> {
-      await operations.pump(true);
-      await loopSources.pump(ctx.getRunLoop(1), RunLoopMode.Default);
-      for (const request of state.mainRequests.splice(0)) await request();
+    pending: () =>
+      state.mainRequests.length + requests.length + loopSources.pending() + operations.pending(),
+    /** Runs the operations of the main queue that are ready; true when there was one. */
+    pumpOperations: () => operations.pump(true),
+    /** Whether the main queue has an operation that was not looked at yet. */
+    hasMainOperation: () => operations.hasMain(),
+    /** Makes the callbacks queued so far, those a nested run of the loop interrupted first. */
+    async pumpRequests(): Promise<boolean> {
+      requests.push(...state.mainRequests.splice(0));
+      const count = requests.length;
+      for (let left = count; left > 0; left--) await requests.shift()?.();
+      return count > 0;
     },
+    hasRequest: () => state.mainRequests.length + requests.length > 0,
   };
 }

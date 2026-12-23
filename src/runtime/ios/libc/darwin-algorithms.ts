@@ -122,6 +122,9 @@ export function darwinAlgorithms(
     _srand: (a) => {
       seed = a(0);
     },
+    _sranddev: () => {
+      seed = crypto.getRandomValues(new Uint32Array(1))[0] ?? 0;
+    },
     _rand: () => {
       seed = ((seed || ZERO_SEED_REPLACEMENT) * MULTIPLIER) % MODULUS;
       return seed;

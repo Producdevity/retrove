@@ -5,22 +5,16 @@ import { PAGE_BYTES, PHYSICAL_MEMORY, type MappedMemory } from "./darwin-memory"
 import type { GuestHeap } from "./guest-imports";
 import type { SystemImport } from "./system/types";
 import { machErrorText } from "./mach-errors";
+import { HOST_PORT as HOST, Kern, TASK_PORT as TASK, THREAD_PORT_BASE } from "./mach/constants";
+import { exceptionPortImports } from "./mach/exception-ports";
+import { machMemoryImports, type Mappings } from "./mach/memory";
+import { portImports } from "./mach/port-imports";
+import { threadInfoImports } from "./mach/thread-info";
+import type { ProtectableMemory } from "./system/memory-protection";
 
-export const HOST = 1;
-export const TASK = 2;
-const THREAD_PORT_BASE = 0x1000;
 const MACH_PORT_NULL = 0;
 const MACH_PORT_DEAD = 0xffff_ffff;
 const SEND_RIGHT = 0;
-const Kern = {
-  InvalidArgument: 4,
-  Failure: 5,
-  InvalidName: 15,
-  InvalidRight: 17,
-  InvalidValue: 18,
-  NotSupported: 46,
-  SendInvalidDest: 0x1000_0003,
-} as const;
 const Flavor = {
   HostBasic: 1,
   VmInfo: 2,
@@ -114,12 +108,28 @@ function hostImports(cpu: MappedMemory): Record<string, SystemImport> {
   };
 }
 
+export interface MachServices {
+  readonly cpu: MappedMemory & ProtectableMemory;
+  readonly heap: GuestHeap;
+  readonly threadID: () => number;
+  readonly threadExists: (id: number) => boolean;
+  readonly mappings: Mappings;
+}
+
 /** Mach host, task and port calls over the one emulated host, task and thread. */
-export function machImports(
-  cpu: MappedMemory,
-  heap: GuestHeap,
-  threadID: () => number,
-): Record<string, SystemImport> {
+export function machImports({
+  cpu,
+  heap,
+  threadID,
+  threadExists,
+  mappings,
+}: MachServices): Record<string, SystemImport> {
+  const { ports, imports } = portImports(cpu);
+  /** Threads go by their mach_thread_self port or by the pthread_mach_thread_np name. */
+  const threadOf = (port: number): number | undefined => {
+    const id = port > THREAD_PORT_BASE ? port - THREAD_PORT_BASE : port;
+    return threadExists(id) ? id : undefined;
+  };
   const references = new Map<number, number>([
     [HOST, 1],
     [TASK, 1],
@@ -135,16 +145,23 @@ export function machImports(
   };
   return {
     ...hostImports(cpu),
+    ...imports,
+    ...exceptionPortImports(cpu, ports, threadOf),
+    ...threadInfoImports(cpu, threadOf),
+    ...machMemoryImports(cpu, mappings),
     _mach_host_self: () => retain(HOST),
     _mach_thread_self: () => retain(THREAD_PORT_BASE + threadID()),
     _mach_port_deallocate: (a) => {
       const name = a(Ports.Name);
       if (name === MACH_PORT_NULL || name === MACH_PORT_DEAD) return 0;
+      if (a(Ports.Task) === TASK && ports.get(name)) return ports.deallocate(name);
       const status = known(a);
       if (!status) references.set(name, Math.max(1, (references.get(name) ?? 1) - 1));
       return status;
     },
     _mach_port_mod_refs: (a) => {
+      if (a(Ports.Task) === TASK && ports.get(a(Ports.Name)))
+        return ports.modify(a(Ports.Name), a(Ports.Right), a(Ports.Delta) | 0);
       const status = known(a);
       if (status) return status;
       if (a(Ports.Right) !== SEND_RIGHT) return Kern.InvalidRight;

@@ -1,6 +1,8 @@
 import { MOVIE_OFFSCREEN_EVENT, MOVIE_ONSCREEN_EVENT, MoviePlayback } from "./movie-playback";
 import { mutedUntilTap } from "./autoplay-gate";
 import { autoplay, playElement, showFullscreen } from "./movie-presentation";
+import { readPicture } from "./movie-picture";
+import { ShownPicture } from "./shown-picture";
 import { bundlePath, readVideoBlob } from "./video-source";
 import { FINISH_ENDED, FINISH_ERROR, FINISH_USER_EXITED, objectFit } from "./movie-state";
 import type { MovieContext, PlayerState } from "./movie-state";
@@ -84,8 +86,10 @@ async function openAsset(
 ): Promise<void> {
   const { ipa, diagnostic } = context.host;
   try {
-    const blob = await readVideoBlob(ipa, path);
+    const blob = await readVideoBlob(ipa, path),
+      picture = await readPicture(blob);
     if (player.video !== video) return;
+    player.picture = new ShownPicture(video, picture);
     player.blobURL = URL.createObjectURL(blob);
     video.src = player.blobURL;
     if (player.initialTime > 0) video.currentTime = player.initialTime;

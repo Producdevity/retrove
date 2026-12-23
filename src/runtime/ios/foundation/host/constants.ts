@@ -29,16 +29,7 @@ export const StringCompare = {
   Numeric: 64,
   DiacriticInsensitive: 128,
 } as const;
-export const StringEncoding = {
-  ASCII: 1,
-  UTF8: 4,
-  Latin1: 5,
-  UTF16: 10,
-  UTF16BigEndian: 0x9000_0100,
-  UTF16LittleEndian: 0x9400_0100,
-} as const;
 export const UTF16_FAMILY_START = 0x9000_0000;
-export const MAX_BYTE = 255;
 export const UTF16_UNIT_BYTES = 2;
 export const SortDirection = { Descending: 0 } as const;
 export const HttpStatusText: Record<number, string> = {
