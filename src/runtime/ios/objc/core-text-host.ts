@@ -79,7 +79,7 @@ export function coreTextHost({ core }: Pick<Runtime, "core">): CoreTextHost {
       return ownership.retain(error);
     },
     retain: (pointer) => ownership.retain(pointer),
-    release: (pointer) => void ownership.releaseFromHost(pointer),
+    release: ownership.releaseNow,
     font(pointer) {
       const { fonts } = late.input();
       if (!pointer || !fonts.has(pointer)) return undefined;

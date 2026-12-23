@@ -22,8 +22,8 @@ export function destinationImports(
 ): { imports: Imports; destinations: QuartzTable<DestinationState> } {
   const { host } = platform;
   const destinations = new QuartzTable<DestinationState>(platform.memory, (destination) => {
-    if (destination.target.kind === "data") host.release(destination.target.pointer);
-    else if (destination.target.kind === "consumer")
+    if (destination.target.kind === "data") return host.release(destination.target.pointer);
+    if (destination.target.kind === "consumer")
       return platform.consumers?.release(destination.target.pointer);
     return undefined;
   });

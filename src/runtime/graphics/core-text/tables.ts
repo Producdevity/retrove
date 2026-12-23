@@ -1,3 +1,4 @@
+import { after } from "../../ios/libc/files/eventually";
 import { QuartzTable } from "../core-graphics/quartz-table";
 import { systemFamily } from "./faces";
 import { createFont, cssFont, FontTrait, scaledFont, type CtFont } from "./fonts";
@@ -5,7 +6,7 @@ import type { FrameObject } from "./frame-imports";
 import type { CoreTextPlatform } from "./host";
 import type { AttributedInput, DelegateMetrics, LinePiece, Measure, TextLine } from "./layout";
 import { Specifier, type ParagraphStyle } from "./paragraph";
-import type { Shared } from "./shared";
+import { releaseEach, type Shared } from "./shared";
 
 /** A laid out line with the offset of its text inside the original string. */
 export interface LineObject {
@@ -68,33 +69,30 @@ export interface CoreTextTables {
 
 export function coreTextTables(platform: CoreTextPlatform): CoreTextTables {
   const { memory, host, measurer } = platform;
-  const releaseArray = (array: number) => {
-    if (array) host.release(array);
-  };
-  const lines = new QuartzTable<LineObject>(memory, (line) => {
-    releaseArray(line.runs);
-    line.hold?.release();
-  });
+  const lines = new QuartzTable<LineObject>(memory, (line) =>
+    after(releaseEach([line.runs], host.release), () => line.hold?.release()),
+  );
   const typesetters = new QuartzTable<AttributedInput>(memory, (text) => text.hold?.release()),
     setterTypesetters = new Map<AttributedInput, number>();
   return {
     fonts: new FontTable(platform),
     styles: new QuartzTable<ParagraphStyle>(memory, (style) =>
-      releaseArray(style.get(Specifier.TabStops) ?? 0),
+      releaseEach([style.get(Specifier.TabStops) ?? 0], host.release),
     ),
     delegates: new QuartzTable<RunDelegate>(memory, (delegate) => delegate.dispose()),
     lines,
     runs: new QuartzTable<RunObject>(memory, (run) => run.hold?.release()),
     setters: new QuartzTable<AttributedInput>(memory, (text) => {
-      void typesetters.release(setterTypesetters.get(text) ?? 0);
+      const typesetter = setterTypesetters.get(text) ?? 0;
       setterTypesetters.delete(text);
-      text.hold?.release();
+      return after(typesetters.release(typesetter), () => text.hold?.release());
     }),
     ...{ typesetters, setterTypesetters },
-    frames: new QuartzTable<FrameObject>(memory, (frame) => {
-      for (const held of [frame.array, frame.path, frame.attributes]) releaseArray(held);
-      frame.hold?.release();
-    }),
+    frames: new QuartzTable<FrameObject>(memory, (frame) =>
+      after(releaseEach([frame.array, frame.path, frame.attributes], host.release), () =>
+        frame.hold?.release(),
+      ),
+    ),
     measure: ({ font, delegate, kern = 0 }, text) => {
       const count = Array.from(text).length;
       return delegate ? delegate.width * count : measurer.width(cssFont(font), text) + kern * count;

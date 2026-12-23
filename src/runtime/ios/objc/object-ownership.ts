@@ -39,6 +39,8 @@ export interface ObjectOwnership {
   readonly destroy: (self: number) => void;
   readonly release: (self: number) => HostResult | Promise<HostResult>;
   readonly releaseFromHost: (self: number) => Promise<void>;
+  /** `releaseFromHost` that makes a promise only when a dealloc runs guest code or waits. */
+  readonly releaseNow: (self: number) => Promise<void> | undefined;
   readonly autorelease: (self: number) => number;
   readonly poolPush: (token?: number) => number;
   /** A kept token stays allocated for the caller's next push; nested pools above it are still freed. */
@@ -123,6 +125,7 @@ export function objectOwnership(
     async releaseFromHost(self) {
       await releaseNow(self);
     },
+    releaseNow: (self) => releaseNow(self)?.then(() => undefined),
     ...pools,
   };
   return ownership;

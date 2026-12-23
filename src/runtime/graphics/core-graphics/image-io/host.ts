@@ -1,3 +1,4 @@
+import type { Eventually } from "../../../ios/libc/files/eventually";
 import type { Raster } from "../../../formats/image/types";
 import type { TableMemory } from "../quartz-table";
 import type { DataConsumerSink } from "../quartz-types";
@@ -13,7 +14,8 @@ export interface ImageIoHost {
   /** Appends to an NSMutableData; false when `pointer` is not one. */
   appendData(pointer: number, bytes: Uint8Array): boolean;
   retain(pointer: number): void;
-  release(pointer: number): void;
+  /** Comes later when the object's dealloc waits. */
+  release(pointer: number): Eventually<void>;
   /** An owned property list (+1) built from plain values. */
   create(value: unknown): number;
   /** An NSString constant that lives as long as the guest. */

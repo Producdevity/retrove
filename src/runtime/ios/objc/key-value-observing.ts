@@ -73,10 +73,14 @@ export function keyValueObserving(core: ObjcCore): KeyValueObserving {
     }
   };
   const notify = keyValueNotifications(core, index, delivery, link);
+  // Destroying an object cannot wait for the deallocs of these values, but emptying a pool can. Pools
+  // hold no Core Graphics objects.
   ownership.onDestroy((object) => {
     for (const registration of index.drop(object))
       for (const { old, added } of registration.pending.splice(0))
-        for (const held of [old, added]) if (held) void ownership.releaseFromHost(held);
+        for (const held of [old, added])
+          if (ownership.owned.has(held)) ownership.autorelease(held);
+          else if (held) void ownership.releaseFromHost(held);
   });
   return {
     ...notify,
