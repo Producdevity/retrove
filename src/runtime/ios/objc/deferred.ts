@@ -15,7 +15,7 @@ export function savedArguments(args: GuestArguments, count = CALL_WORDS): GuestA
   return (index) => words[index] ?? args(index);
 }
 
-/** Loads something once. A failed download is tried again by the next use. */
+/** Loads something once. The next use tries a failed download again. */
 export class Deferred<T> {
   #value: T | undefined;
   #loading: Promise<T> | undefined;
@@ -90,41 +90,46 @@ export function deferClasses(
   const loaded = new Deferred(async () => {
     const install = await load(),
       methods = new Map<string, MethodImplementation>();
-    install({
-      method: (name, classMethod, selector, implementation) => {
-        methods.set(methodKey(name, classMethod, selector), implementation);
-        host.method(name, classMethod, selector, implementation);
-      },
-      structure: (name, classMethod, selector, implementation) => {
-        methods.set(methodKey(name, classMethod, selector), implementation);
-        host.structure(name, classMethod, selector, implementation);
-      },
-    });
+    const add: MethodSink["method"] & MethodSink["structure"] = (name, meta, selector, run) =>
+      void methods.set(methodKey(name, meta, selector), run);
+    install({ method: add, structure: add });
     return methods;
   });
-  const find = async (key: string): Promise<MethodImplementation> => {
-    const found = (await loaded.get()).get(key);
+  const find = (methods: ReadonlyMap<string, MethodImplementation>, key: string) => {
+    const found = methods.get(key);
     if (!found) throw new Error(`${key} is listed but not implemented.`);
     return found;
   };
-  const method =
-    (key: string): HostMethod =>
-    async (self, args) => {
-      const saved = savedArguments(args),
-        found = await find(key);
+  // The registered methods stay, as the app may have put its own in their place or swapped them.
+  const method = (key: string): HostMethod => {
+    const run = (methods: ReadonlyMap<string, MethodImplementation>): HostMethod => {
+      const found = find(methods, key);
       if (isStructure(found)) throw new Error(`${key} returns a structure.`);
-      return found(self, saved);
+      return found;
     };
-  const structure = (key: string): StructureMethod =>
-    Object.assign(
-      async (self: number, args: GuestArguments, destination: number) => {
-        const saved = savedArguments(args),
-          found = await find(key);
-        if (!isStructure(found)) throw new Error(`${key} returns no structure.`);
-        await found(self, saved, destination);
+    return (self, args) => {
+      const ready = loaded.peek();
+      if (ready) return run(ready)(self, args);
+      const saved = savedArguments(args);
+      return loaded.get().then((methods) => run(methods)(self, saved));
+    };
+  };
+  const structure = (key: string): StructureMethod => {
+    const run = (methods: ReadonlyMap<string, MethodImplementation>): StructureMethod => {
+      const found = find(methods, key);
+      if (!isStructure(found)) throw new Error(`${key} returns no structure.`);
+      return found;
+    };
+    return Object.assign(
+      (self: number, args: GuestArguments, destination: number) => {
+        const ready = loaded.peek();
+        if (ready) return run(ready)(self, args, destination);
+        const saved = savedArguments(args);
+        return loaded.get().then((methods) => run(methods)(self, saved, destination));
       },
       { stret: true as const },
     );
+  };
   for (const [name, entry] of Object.entries(classes)) {
     if (entry.parent) host.hostClass(name, entry.parent);
     for (const selector of words(entry.class))

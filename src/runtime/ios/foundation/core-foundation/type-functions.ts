@@ -7,7 +7,7 @@ import {
 } from "../../abi/type-ids";
 import type { CoreFoundationFunction, CoreFoundationHost } from "./types";
 
-/** Classes that decide a CFTypeID, most specific first; a subclass must precede its parent. */
+/** Classes that decide a CFTypeID: a subclass before its parent, else common classes first. */
 const CLASS_TYPES: readonly (readonly [string, CoreFoundationType])[] = [
   ["CFAllocator", "CFAllocator"],
   ["CFBitVector", "CFBitVector"],
@@ -22,12 +22,6 @@ const CLASS_TYPES: readonly (readonly [string, CoreFoundationType])[] = [
   ["CVPixelBufferPool", "CVPixelBufferPool"],
   ["CVOpenGLESTexture", "CVOpenGLESTexture"],
   ["CVOpenGLESTextureCache", "CVOpenGLESTextureCache"],
-  ["CMBufferQueue", "CMBufferQueue"],
-  ["CMSimpleQueue", "CMSimpleQueue"],
-  ["CMClock", "CMClock"],
-  ["CMTimebase", "CMTimebase"],
-  ["CMMemoryPool", "CMMemoryPool"],
-  ["MTAudioProcessingTap", "MTAudioProcessingTap"],
   ["CFUUID", "CFUUID"],
   ["NSString", "CFString"],
   ["NSArray", "CFArray"],
@@ -55,6 +49,12 @@ const CLASS_TYPES: readonly (readonly [string, CoreFoundationType])[] = [
   ["NSNotificationCenter", "CFNotificationCenter"],
   ["CFFileDescriptor", "CFFileDescriptor"],
   ["__CFDarwinNotificationCenter", "CFNotificationCenter"],
+  ["CMBufferQueue", "CMBufferQueue"],
+  ["CMSimpleQueue", "CMSimpleQueue"],
+  ["CMClock", "CMClock"],
+  ["CMTimebase", "CMTimebase"],
+  ["CMMemoryPool", "CMMemoryPool"],
+  ["MTAudioProcessingTap", "MTAudioProcessingTap"],
 ];
 const NUMBER_CLASS = "NSNumber";
 

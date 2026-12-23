@@ -37,7 +37,7 @@ test("a failed download is tried again by the next call", async () => {
   expect(await functions["_One"]?.(() => 0)).toBe(1);
 });
 
-test("a class answers through its code once loaded, and replaces the waiting methods", async () => {
+test("a class answers through its code once loaded", async () => {
   const methods = new Map<string, MethodImplementation>();
   const set = (name: string, meta: boolean, selector: string, value: MethodImplementation) =>
     void methods.set(methodKey(name, meta, selector), value);
@@ -60,7 +60,11 @@ test("a class answers through its code once loaded, and replaces the waiting met
   deferClasses({ hostClass: () => 0, method: set, structure: set }, table, async () => install);
   const waiting = methods.get("-[Thing size:]");
   expect(await waiting?.(SELF, () => 4, 0)).toBe(8);
-  expect(methods.get("-[Thing size:]")).not.toBe(waiting);
+  const own: MethodImplementation = () => 1;
+  methods.set("-[Thing size:]", own);
+  await methods.get("+[Thing make]")?.(SELF, () => 0, 0);
+  expect(methods.get("-[Thing size:]")).toBe(own);
+  expect(waiting?.(SELF, () => 5, 0)).toBe(10);
   await methods.get("-[Thing frame]")?.(SELF, () => 0, RESULT);
   expect(written).toEqual([RESULT]);
   expect(installedMethods(install).sort()).toEqual(listedMethods(table).sort());
