@@ -87,6 +87,7 @@ function installNetwork(
       read: memory.read,
       zero: memory.zero,
       readBytes: memory.bytes,
+      writeBytes: memory.writeBytes,
       callGuest: guest.callGuest,
       dataBytes: (pointer) => dataBytes(core, pointer),
       ownedData: (bytes) => data.archivedData(bytes),

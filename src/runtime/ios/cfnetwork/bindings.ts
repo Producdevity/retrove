@@ -3,6 +3,7 @@ import { Argument } from "../objc/host";
 import type { RunLoopSources } from "../foundation/run-loop-sources";
 import { authenticationFunctions } from "./authentication";
 import type { CFNetworkHost } from "./host";
+import { hostFunctions } from "./hosts";
 import { HttpMessage } from "./http-message";
 import { netServiceFunctions } from "./net-services";
 import { socketFunctions } from "./socket-functions";
@@ -63,6 +64,8 @@ function messageFunctions(host: CFNetworkHost, messages: Messages): Functions {
         ),
       ),
     _CFHTTPMessageCreateEmpty: (a) => messages.create(new HttpMessage(Boolean(a(Argument.Second)))),
+    _CFHTTPMessageCreateCopy: (a) => messages.create(messages.get(a(Argument.Second)).copy()),
+    _CFHTTPMessageIsRequest: (a) => Number(message(a).request),
     _CFHTTPMessageSetHeaderFieldValue: (a) => {
       message(a).setHeader(host.text(a(Argument.Second)), messages.text(a(Argument.Third)));
     },
@@ -88,14 +91,16 @@ function messageFunctions(host: CFNetworkHost, messages: Messages): Functions {
       message(a).body = a(Argument.Second) ? host.dataBytes(a(Argument.Second)) : new Uint8Array();
     },
     _CFHTTPMessageCopyBody: (a) => host.ownedData(message(a).body),
-    _CFHTTPMessageApplyCredentialDictionary: () => 0,
   };
 }
-/** Streams to HTTP servers, which keep their request and fail to open. */
+/** Streams to HTTP and FTP servers, which keep their request or URL and fail to open. */
 function requestStreams(host: CFNetworkHost): Functions {
   const create = async (...kept: number[]): Promise<number> =>
     host.networkStream("read", kept.filter(Boolean));
   return {
+    _CFReadStreamCreateWithFTPURL: (a) => create(a(Argument.Second)),
+    _CFWriteStreamCreateWithFTPURL: (a) =>
+      host.networkStream("write", [a(Argument.Second)].filter(Boolean)),
     _CFReadStreamCreateForHTTPRequest: (a) => create(a(Argument.Second)),
     _CFReadStreamCreateForStreamedHTTPRequest: (a) => create(a(Argument.Second), a(Argument.Third)),
   };
@@ -130,6 +135,7 @@ export function installCFNetwork(
       ...authenticationFunctions(host, (pointer) => messages.get(pointer)),
       ...requestStreams(host),
       ...socketFunctions(host),
+      ...hostFunctions(host, sources),
       ...proxyFunctions(host),
       ...netServiceFunctions(host, sources),
     },

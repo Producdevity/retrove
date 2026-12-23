@@ -4,7 +4,7 @@ import type { LoopSource } from "../loop-sources";
 import { allocatorDenied } from "../core-foundation/allocator";
 import { Argument } from "../core-foundation/types";
 import type { ExtrasHost, Functions } from "./extras-host";
-import { GuestContext } from "./guest-context";
+import { GuestContext } from "../core-foundation/guest-context";
 
 const CLASS = "CFMachPort";
 const { First, Second, Third, Fourth, Fifth } = Argument;

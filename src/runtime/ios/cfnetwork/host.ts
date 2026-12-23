@@ -5,12 +5,14 @@ export interface CFNetworkHost extends FoundationHost {
   /** Zeroed guest memory that lives as long as the guest. */
   zero(bytes: number): number;
   readBytes(address: number, length: number): Uint8Array;
+  writeBytes(address: number, bytes: Uint8Array): void;
   callGuest(fn: number, args: number[]): Promise<number>;
   /** Contents of an NSData or CFData object. */
   dataBytes(data: number): Uint8Array;
   /** Each owned* helper returns a +1 reference, as CF Create and Copy functions do. */
   ownedData(bytes: Uint8Array): number;
-  ownedDictionary(entries: Readonly<Record<string, string>>): number;
+  /** The values are what a property list can hold. */
+  ownedDictionary(entries: Readonly<Record<string, unknown>>): number;
   ownedArray(items: readonly number[]): number;
   /** An NSDictionary of string keys to objects; the dictionary retains the objects. */
   ownedObjectDictionary(entries: readonly (readonly [string, number])[]): Promise<number>;

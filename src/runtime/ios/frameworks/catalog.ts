@@ -23,6 +23,11 @@ export const DEMANDED: readonly DemandedFramework[] = [
     /^CF(?:(?:MachPort|MessagePort|PlugIn|FileSecurity|URLEnumerator)(?!(?:Instance)?GetTypeID$)|BundleGetPlugIn$|Locale\w+(?:Windows|ScriptManager))/u,
     () => import("../foundation/core-foundation-extras/framework-core-foundation-extras"),
   ),
+  part(
+    "CFNetworkExtras",
+    /^CF(?:FTPCreate|NetDiagnostic|NetworkExecute)/u,
+    () => import("../cfnetwork/extras/framework-cfnetwork-extras"),
+  ),
   part("CoreBluetooth", /^CB[A-Z]/u, () => import("../bluetooth/framework-bluetooth")),
   part(
     "ExternalAccessory",

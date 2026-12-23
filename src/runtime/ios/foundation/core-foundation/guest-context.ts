@@ -1,16 +1,18 @@
 import { WORD_BYTES } from "../../abi/scalars";
-import type { CoreFoundationHost } from "../core-foundation/types";
+import type { CoreFoundationHost } from "./types";
 
 const Word = { Info: 1, Retain: 2, Release: 3 } as const;
 const CONTEXT_WORDS = 5;
 
-/** The context of a port: a version, info, and functions that retain, release and describe it. */
+type Host = Pick<CoreFoundationHost, "read" | "write" | "callGuest">;
+
+/** The context of a client: a version, info, and functions that retain, release and describe it. */
 export class GuestContext {
   private constructor(
-    private readonly host: CoreFoundationHost,
+    private readonly host: Host,
     private readonly words: number[],
   ) {}
-  static async copy(host: CoreFoundationHost, at: number): Promise<GuestContext> {
+  static async copy(host: Host, at: number): Promise<GuestContext> {
     const words = Array.from({ length: CONTEXT_WORDS }, (_, index) =>
       at ? host.read(at + index * WORD_BYTES) : 0,
     );

@@ -6,7 +6,7 @@ import type { DispatchService } from "../objc/runtime-types";
 import { SystemConfigurationErrors, SystemConfigurationStatus } from "./system-configuration";
 
 const LOOPBACK_V4 = /^127\.\d+\.\d+\.\d+$/;
-const REACHABLE_LOCAL_DIRECT = 0x30002;
+export const REACHABLE_LOCAL_DIRECT = 0x30002;
 const AF_INET = 2;
 const AF_INET6 = 30;
 const SOCKADDR_FAMILY = 1;

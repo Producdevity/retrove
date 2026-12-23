@@ -1,3 +1,4 @@
+import type { FrameworkHost } from "../../frameworks/framework";
 import type { RunLoopSources } from "../run-loop-sources";
 import type { DispatchService } from "../../objc/runtime-types";
 import type { CoreFoundationFunction, CoreFoundationHost } from "../core-foundation/types";
@@ -13,4 +14,18 @@ export interface ExtrasHost {
   readonly threadId: () => number;
   /** Calls a function of the system library, or returns undefined where it does not exist. */
   readonly system: (name: string, args: readonly number[]) => number | undefined;
+}
+
+export function extrasHost({ core, foundation: { cf } }: FrameworkHost): ExtrasHost {
+  return {
+    cf: cf.host,
+    functions: cf.funcs,
+    sources: core.late.runLoopSources(),
+    dispatch: core.late.dispatch,
+    threadId: core.ownership.threadId,
+    system: (name, args) => {
+      const result = core.options.sys?.funcs[name]?.((index) => args[index] ?? 0);
+      return typeof result === "number" ? result : undefined;
+    },
+  };
 }

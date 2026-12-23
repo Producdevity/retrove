@@ -1,7 +1,7 @@
 import { doubleFromBits, doubleWords } from "../../abi/scalars";
 import type { HostRepeat, HostResult } from "../../objc/host";
 import type { ExtrasHost } from "./extras-host";
-import { GuestContext } from "./guest-context";
+import { GuestContext } from "../core-foundation/guest-context";
 
 export const MESSAGE_PORT_CLASS = "CFMessagePort";
 /** CFMessagePortSendRequest results. */

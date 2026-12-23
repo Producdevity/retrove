@@ -53,6 +53,12 @@ const CLASS_TYPES: readonly (readonly [string, CoreFoundationType])[] = [
   ["CFFileSecurity", "CFFileSecurity"],
   ["CFURLEnumerator", "CFURLEnumerator"],
   ["CFPlugInInstance", "CFPlugInInstance"],
+  ["CFHost", "CFHost"],
+  ["__CFHTTPMessage", "CFHTTPMessage"],
+  ["_CFHTTPAuthentication", "CFHTTPAuthentication"],
+  ["__CFNetService", "CFNetService"],
+  ["__CFNetServiceBrowser", "CFNetServiceBrowser"],
+  ["__CFNetServiceMonitor", "CFNetServiceMonitor"],
   ["__CFDarwinNotificationCenter", "CFNotificationCenter"],
 ];
 const NUMBER_CLASS = "NSNumber";
