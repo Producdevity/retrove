@@ -7,11 +7,12 @@ const THUMB_BIT = 1;
 /** Main-executable halfword -> function table slot + 1, read by translated code; 0 runs on the interpreter. */
 export class FunctionIndex {
   /**
-   * Ranges that may hold entries, by start and then by identity: ranges with the same start can
-   * differ in length, and a flush must clear the longest. Index entries live in reserved pages;
-   * untouched ones cost nothing.
+   * Ranges that may hold entries, by start and then by identity, with the entry each was last set
+   * to: ranges with the same start can differ in length, and a flush must clear the longest; one
+   * range can be set again for a new module before the old one is released. Index entries live in
+   * reserved pages; untouched ones cost nothing.
    */
-  readonly #indexed = new Map<number, Set<FunctionRange>>();
+  readonly #indexed = new Map<number, Map<FunctionRange, number>>();
   constructor(
     private readonly view: () => DataView,
     private readonly region: () => StateLayout["index"],
@@ -32,13 +33,14 @@ export class FunctionIndex {
   }
   /** Sends every indexed function back to the interpreter, touching only their entries. */
   clear(): void {
-    const ranges = [...this.#indexed.values()].flatMap((listed) => [...listed]);
+    const ranges = [...this.#indexed.values()].flatMap((listed) => [...listed.keys()]);
     for (const range of ranges) this.set(range, 0);
   }
   /**
    * Sends back to 0 the halfwords of `range` that still hold `entry`, calling `cleared` for each.
    * Ranges can overlap (windows of large functions, code with no listed function), so halfwords
-   * another module took since stay as they are, and stay listed under that module's range.
+   * another module took since stay as they are, and stay listed under that module's range; so does
+   * `range` itself when it was set again for another module.
    */
   release(range: FunctionRange, entry: number, cleared: (address: number) => void): void {
     const view = this.view();
@@ -48,7 +50,7 @@ export class FunctionIndex {
       view.setUint32(address, 0, true);
       cleared(at);
     }
-    this.#forget(range);
+    if (this.#indexed.get(range.start)?.get(range) === entry) this.#forget(range);
   }
   /**
    * Points `range` at `entry`. Where a longer range with the same start still leads to the code that
@@ -58,15 +60,16 @@ export class FunctionIndex {
   set(range: FunctionRange, entry: number): void {
     const view = this.view(),
       replaced = this.get(range.start),
-      longer = [...(this.#indexed.get(range.start) ?? [])].filter((known) => known.end > range.end);
+      known = this.#indexed.get(range.start)?.keys() ?? [],
+      longer = [...known].filter((other) => other.end > range.end);
     for (let at = range.start & ~THUMB_BIT; at < range.end; at += HALFWORD_BYTES)
       view.setUint32(this.#address(at), entry, true);
     for (const known of longer)
       for (let at = range.end; at < known.end; at += HALFWORD_BYTES)
         if (this.get(at) === replaced) view.setUint32(this.#address(at), 0, true);
     if (!entry) return this.#forget(range);
-    const listed = this.#indexed.get(range.start) ?? new Set<FunctionRange>();
-    this.#indexed.set(range.start, listed.add(range));
+    const listed = this.#indexed.get(range.start) ?? new Map<FunctionRange, number>();
+    this.#indexed.set(range.start, listed.set(range, entry));
   }
   #forget(range: FunctionRange): void {
     const listed = this.#indexed.get(range.start);

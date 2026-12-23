@@ -125,8 +125,10 @@ function session(seed: number, tuning: string, budgetUnits: number) {
   };
   const step = (): void => {
     const roll = below(100);
-    if (roll < 25) install(someRange());
-    else if (roll < 35) install(sameStart());
+    if (roll < 20) install(someRange());
+    else if (roll < 30) install(sameStart());
+    // The same range object again, as `functionAt` gives a listed function each time.
+    else if (roll < 35) install(pick([...ranges.values()]) ?? someRange());
     else if (roll < 43) install(windowAt(), true);
     else if (roll < 48) install(windowAt(pick(windowStarts())), true);
     else if (roll < 52) install(armInLarge());

@@ -55,3 +55,14 @@ test("releasing a module whose range a shorter one replaced counts nothing it no
   expect(cleared).toHaveLength(3);
   expect(entries()).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
 });
+
+test("a range set again for a new module stays listed when the old module is released", () => {
+  const { functions, entries } = index(),
+    same = range(0, 4);
+  functions.set(same, 1);
+  functions.set(same, 2);
+  functions.release(same, 1, () => {});
+  expect(entries()).toEqual([2, 2, 2, 2, 0, 0, 0, 0]);
+  functions.clear();
+  expect(entries()).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+});
