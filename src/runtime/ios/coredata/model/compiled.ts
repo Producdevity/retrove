@@ -1,5 +1,5 @@
 import { decodedClass } from "../../foundation/archives/class-names";
-import { ArchiveReference } from "../../foundation/archives/graph";
+import { ArchiveFormatError, ArchiveReference } from "../../foundation/archives/graph";
 import type { Operand } from "../../foundation/predicates/nodes";
 import type { CdHost } from "../host";
 import { ArchiveReader, type ArchivedObject } from "./archive";
@@ -211,12 +211,13 @@ export class CompiledModel {
       const { names } = this.host.core.registry;
       for (const name of this.#reader.classNames(field))
         if (!names.has(decodedClass(name)))
-          throw new Error(`Compiled models with ${name} are not implemented`);
+          throw new ArchiveFormatError(`Compiled models with ${name} are not implemented`);
       const object = await this.#foundation(field);
       if (complete(object)) return object;
-      throw new Error("A compiled model refers to a missing predicate or expression");
+      throw new ArchiveFormatError("A compiled model refers to a missing predicate or expression");
     } catch (failure) {
-      if (failure instanceof Error) return failing(unusable(this.host, failure.message));
+      if (failure instanceof ArchiveFormatError)
+        return failing(unusable(this.host, failure.message));
       throw failure;
     }
   }

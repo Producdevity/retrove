@@ -4,6 +4,7 @@ import {FOLDER, Rule, Type} from './fixture.mjs';
 import {comparison, compileModel, decimalDefault, elementOf, request, strange} from './compiled-model.mjs';
 import {databaseFile} from './apple-store.mjs';
 import {library} from './library.mjs';
+import {GuestExit} from '../../../src/runtime/ios/runtime/fault.ts';
 
 const COMPILED = 'Payload/Test.app/Shop.mom';
 const shop = (t, spec, archive = {}, options = {}) => library(t, {
@@ -80,4 +81,8 @@ test('fails only where a stored predicate it cannot evaluate is used', async t =
   await x.save(context);
   await x.set(toy, 'code', await x.numberOf(3));
   await x.raises(x.save(context), /NSStrangeExpression are not implemented/);
+});
+for (const [name, failure] of [['the end of the app', new GuestExit(3)], ['an internal fault', new TypeError('no such thing')]]) test(`${name} while a predicate is read is not taken for a predicate`, async t => {
+  const odd = comparison(strange, 4, 1), classes = {NSStrangeExpression: ['NSObject', {'initWithCoder:': () => { throw failure; }}]};
+  await assert.rejects(shop(t, TOYS, {templates: {odd: request('Toy', odd)}}, {classes}), error => error === failure);
 });
