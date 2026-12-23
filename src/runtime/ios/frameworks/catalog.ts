@@ -17,6 +17,11 @@ function part(
 
 /** Frameworks and parts of them outside the main bundle; each `framework-*` module is a file. */
 export const DEMANDED: readonly DemandedFramework[] = [
+  part(
+    "AddressBook",
+    /^(?:AB|kAB)[A-Z]/u,
+    () => import("../services/address-book/framework-address-book"),
+  ),
   part("AssetsLibrary", /^AL(?:Asset|Error)/u, () => import("../photos/framework-photos")),
   part(
     "CoreFoundationExtras",

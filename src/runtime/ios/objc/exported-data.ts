@@ -2,7 +2,6 @@ import { WORD_BYTES } from "../abi/scalars";
 import type { CoreFoundation } from "../foundation/corefoundation";
 import { GameKitIntervals } from "../gamekit/constants";
 import { IOSPlatform } from "../platform";
-import { AddressBookProperties } from "../services/address-book";
 import { LocationAccuracy, LocationFilters, LocationLimits } from "../services/core-location";
 import { DOWNLOAD_TIME_REMAINING_UNKNOWN } from "../storekit/constants";
 import { CORE_MEDIA_CONSTANTS } from "../media/core-media-time";
@@ -41,7 +40,6 @@ const INTEGER_CONSTANTS = new Map<string, number>([
   ["_kSecRandomDefault", 0],
   ["_sqlite3_data_directory", 0],
   ["_sqlite3_temp_directory", 0],
-  ...Object.entries(AddressBookProperties),
 ]);
 /** Data symbols that hold an NSArray of NSString constants. */
 const ARRAY_DATA = new Map<string, readonly string[]>(Object.entries(PasteboardTypeLists));
