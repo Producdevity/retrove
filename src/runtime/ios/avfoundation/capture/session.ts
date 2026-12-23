@@ -13,6 +13,8 @@ import {
   Gravity,
 } from "../constants";
 import type { AvHost } from "../host";
+import { installEmptyAreas, POINT_WORDS } from "./empty-areas";
+import { RECT_WORDS } from "../reading/guest-values";
 
 const PRESETS: readonly string[] = CapturePreset;
 const GRAVITIES: readonly string[] = Object.values(Gravity);
@@ -22,11 +24,11 @@ const SESSION_FLAGS = {
   usesApplicationAudioSession: 1,
 } as const;
 /** Of the preview: there is no connection and so nothing to mirror or turn. */
+const PORTRAIT = 1;
 const PREVIEW_VALUES = [
   "connection",
   "isMirroringSupported",
   "isOrientationSupported",
-  "isMirrored",
   "transformedMetadataObjectForMetadataObject:",
 ] as const;
 
@@ -168,7 +170,17 @@ function installPreview(host: AvHost): void {
       throw new GuestRaise(ExceptionName.InvalidArgument, `Invalid video gravity ${gravity}`);
     gravities.set(self, gravity);
   });
-  method("dealloc", async (self) => {
+  installEmptyAreas(host, AvClass.CapturePreview, [
+    ["captureDevicePointOfInterestForPoint:", POINT_WORDS],
+    ["pointForCaptureDevicePointOfInterest:", POINT_WORDS],
+    ["metadataOutputRectOfInterestForRect:", RECT_WORDS],
+    ["rectForMetadataOutputRectOfInterest:", RECT_WORDS],
+  ]);
+  const properties = {
+    words: { orientation: PORTRAIT, automaticallyAdjustsMirroring: 1 },
+    flags: { mirrored: 0 },
+  };
+  installInstanceValues(host, AvClass.CapturePreview, properties, async (self) => {
     const session = sessions.get(self) ?? 0;
     sessions.delete(self);
     gravities.delete(self);

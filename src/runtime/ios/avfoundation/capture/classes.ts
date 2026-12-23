@@ -18,6 +18,7 @@ export const CaptureClasses: DeferredClasses = {
     parent: NSOBJECT,
     instance:
       "connections connectionWithMediaType: transformedMetadataObjectForMetadataObject:connection:",
+    structures: "metadataOutputRectOfInterestForRect: rectForMetadataOutputRectOfInterest:",
   },
   AVCaptureVideoDataOutput: {
     parent: "AVCaptureOutput",

@@ -11,6 +11,7 @@ import { PixelCode } from "../frames/pixels";
 import type { AvHost } from "../host";
 import { RECT_WORDS, timeArgument } from "../reading/guest-values";
 import { INVALID_ARGUMENT } from "../reading/instances";
+import { installEmptyAreas } from "./empty-areas";
 import { ticks } from "../timeline/timeline";
 import { writeTime } from "../time";
 
@@ -245,6 +246,10 @@ export const installCaptureOutputs =
       "transformedMetadataObjectForMetadataObject:connection:",
     ])
       outputs.method(Output.Any, name, () => 0);
+    installEmptyAreas(host, Output.Any, [
+      ["metadataOutputRectOfInterestForRect:", RECT_WORDS],
+      ["rectForMetadataOutputRectOfInterest:", RECT_WORDS],
+    ]);
     installDataOutputs(outputs);
     installStillOutput(outputs);
     installFileOutputs(outputs);

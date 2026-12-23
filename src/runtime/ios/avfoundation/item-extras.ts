@@ -7,11 +7,12 @@ import { readTime, timeSeconds, writeTime } from "./time";
 import type { AvRegistry, ItemState } from "./state";
 
 const MIX = "audioMix";
+const COMPOSITION = "videoComposition";
 const KEYS_PROPERTY = "automaticallyLoadedAssetKeys";
 /** Object properties an item only stores, by getter and setter. */
 const STORED = [
   [MIX, "setAudioMix:"],
-  ["videoComposition", "setVideoComposition:"],
+  [COMPOSITION, "setVideoComposition:"],
   ["textStyleRules", "setTextStyleRules:"],
   ["audioTimePitchAlgorithm", "setAudioTimePitchAlgorithm:"],
 ] as const;
@@ -168,6 +169,8 @@ export function installItemExtras(
     host.method(AvClass.Item, false, setter, async (self, args) => {
       const state = registry.item(self),
         changes = getter === MIX && args(Argument.First) !== (state.props.get(getter) ?? 0);
+      if (getter === COMPOSITION && args(Argument.First))
+        host.note("A video composition is read and exported, but not shown while an item plays");
       await store(host, state, getter, args(Argument.First));
       if (changes) await render(host, registry, state);
     });
