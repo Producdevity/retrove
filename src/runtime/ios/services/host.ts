@@ -65,10 +65,15 @@ export function endWhenShown(
   trailing: () => number[] = () => [],
 ): void {
   host.method(className, false, "viewDidAppear:", (self) => {
+    host.retain(self);
     host.later(async () => {
-      const target = delegate(self);
-      if (target) await host.send(target, selector, [self, ...trailing()], true);
-      else await host.send(self, "dismissModalViewControllerAnimated:", [1]);
+      try {
+        const target = delegate(self);
+        if (target) await host.send(target, selector, [self, ...trailing()], true);
+        else await host.send(self, "dismissModalViewControllerAnimated:", [1]);
+      } finally {
+        await host.release(self);
+      }
     });
   });
 }

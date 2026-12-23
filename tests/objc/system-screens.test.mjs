@@ -1,5 +1,6 @@
 import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
+import {endWhenShown} from '../../src/runtime/ios/services/host.ts';
 import {serviceApp} from './service-app.mjs';
 import {withFiles} from './file-system.mjs';
 import {constant, withFramework} from './framework.mjs';
@@ -129,4 +130,31 @@ test('choosing a contact is cancelled, and an app\'s own person can be shown', a
   assert.equal(await subviewText(x, screen), 'Ada\nMet in a match\n555 0100');
   await x.send(screen, '_closeSystemScreen:', 0);
   assert.deepEqual(x.calls.at(-1)[1].slice(2, 4), [screen, 0]);
+});
+
+test('a screen that is released right after it appeared lives until it has ended', async t => {
+  const x = await withFramework(await serviceApp(t, ['peoplePickerNavigationControllerDidCancel:']), 'AddressBook');
+  const heard = [];
+  x.hooks.set(x.selectorFor(0), async args => { heard.push(await x.send(args[2], 'isKindOfClass:', x.cls('ABPeoplePickerNavigationController'))); });
+  const listened = await x.make('ABPeoplePickerNavigationController'), alone = await x.make('ABPeoplePickerNavigationController');
+  await x.send(listened, 'setPeoplePickerDelegate:', x.state.observer);
+  for (const picker of [listened, alone]) {
+    await x.send(picker, 'viewDidAppear:', 0);
+    await x.send(picker, 'release');
+  }
+  await x.turn();
+  assert.deepEqual(heard, [1]);
+});
+
+test('a screen is let go of when its delegate throws', async () => {
+  const tasks = [], log = [];
+  let appeared;
+  endWhenShown({
+    method: (_class, _meta, _selector, body) => { appeared = body; }, later: task => tasks.push(task),
+    retain: self => (log.push(`retain ${self}`), self), release: async self => log.push(`release ${self}`),
+    send: async () => { throw new Error('broken'); },
+  }, 'Screen', () => 5, 'ended:');
+  appeared(1);
+  await assert.rejects(tasks[0](), /broken/);
+  assert.deepEqual(log, ['retain 1', 'release 1']);
 });
