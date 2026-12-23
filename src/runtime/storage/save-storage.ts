@@ -135,14 +135,22 @@ export class SaveStorage {
       options,
     );
   }
+  /**
+   * `durability` may be relaxed only for what recovery repairs after a crash: reference counts, and
+   * the removal of files that no path leads to.
+   */
   async run<T>(
     mode: IDBTransactionMode,
     operation: (stores: SaveStores) => Promise<T>,
+    durability: IDBTransactionDurability = "strict",
   ): Promise<T> {
-    if (mode === "readwrite") return this.write(operation);
+    if (mode === "readwrite") return this.write(operation, durability);
     return this.transact(await this.database(), mode, operation);
   }
-  private async write<T>(operation: (stores: SaveStores) => Promise<T>): Promise<T> {
+  private async write<T>(
+    operation: (stores: SaveStores) => Promise<T>,
+    durability: IDBTransactionDurability,
+  ): Promise<T> {
     let finish = (): void => undefined;
     const finished = new Promise<void>((resolve) => {
       finish = resolve;
@@ -152,12 +160,15 @@ export class SaveStorage {
       const db = await this.database(),
         cache = this.cache,
         changes: SaveChanges = new Map();
-      if (!cache) return await this.transact(db, "readwrite", operation);
+      if (!cache) return await this.transact(db, "readwrite", operation, { durability });
       return await this.transact(
         db,
         "readwrite",
         (stores) => operation(cache.record(stores, changes)),
-        { ended: (committed) => (committed ? cache.commit(changes) : cache.forget(changes)) },
+        {
+          durability,
+          ended: (committed) => (committed ? cache.commit(changes) : cache.forget(changes)),
+        },
       );
     } finally {
       this.writes.delete(finished);

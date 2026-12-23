@@ -207,14 +207,18 @@ export async function closeDescriptor(fs: FileSystem, fd: number): Promise<numbe
   if (file.data) gauges.add(Gauge.FileCacheBytes, -file.data.length);
   const id = file.inode;
   if (id !== undefined) {
-    await fs.run("readwrite", async ({ inodes, chunks }) => {
-      const node = await storedInode(inodes, id);
-      node.refs--;
-      if (!node.refs && !node.linked) {
-        await inodes.delete(id);
-        await chunks.deleteInode(id);
-      } else await inodes.put(id, node);
-    });
+    await fs.run(
+      "readwrite",
+      async ({ inodes, chunks }) => {
+        const node = await storedInode(inodes, id);
+        node.refs--;
+        if (!node.refs && !node.linked) {
+          await inodes.delete(id);
+          await chunks.deleteInode(id);
+        } else await inodes.put(id, node);
+      },
+      "relaxed",
+    );
   }
   fs.fds.delete(fd);
   if (fd < FIRST_FILE_DESCRIPTOR) fs.closedStandard.add(fd);

@@ -253,3 +253,27 @@ test("a file whose last block is short, as after restoring a backup, can grow", 
   expect(await guest.pwrite(fd, [6], 5)).toBe(1);
   expect(await guest.pread(fd, 10, 0)).toEqual(Uint8Array.of(1, 2, 3, 4, 0, 6));
 });
+
+test("only what a restart repairs may be lost to a power cut", async () => {
+  const guest = host(), count = countTransactions();
+  const relaxed = async (symbol, ...args) => {
+    const before = { ...count }, result = await guest.call(symbol, ...args);
+    expect(count.readwrite).toBeGreaterThan(before.readwrite);
+    return [result, count.relaxed - before.relaxed];
+  };
+  try {
+    const [created, none] = await relaxed("_open", FILE, New);
+    expect(none).toBe(0);
+    expect(await relaxed("_write", created, guest.buffer, 9)).toEqual([9, 0]);
+    expect(await relaxed("_ftruncate", created, 4, 0)).toEqual([0, 0]);
+    const [reader, counted] = await relaxed("_open", FILE, Flag.Both);
+    expect(counted).toBe(1);
+    expect((await relaxed("_open", FILE, Flag.Write | Flag.Truncate))[1]).toBe(0);
+    expect((await relaxed("_open", FILE, Flag.Write | Flag.Create))[1]).toBe(0);
+    expect(await relaxed("_rename", FILE, OTHER)).toEqual([0, 0]);
+    expect(await relaxed("_unlink", OTHER)).toEqual([0, 0]);
+    expect(await relaxed("_close", reader)).toEqual([0, 1]);
+  } finally {
+    count.stop();
+  }
+});

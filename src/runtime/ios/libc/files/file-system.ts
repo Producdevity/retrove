@@ -89,8 +89,9 @@ export class FileSystem {
   async run<Result>(
     mode: IDBTransactionMode,
     action: (stores: SaveStores) => Promise<Result>,
+    durability?: IDBTransactionDurability,
   ): Promise<Result> {
-    return recover(() => this.storage.run(mode, action), this.#storageFailed);
+    return recover(() => this.storage.run(mode, action, durability), this.#storageFailed);
   }
 
   /** Reads a saved file at an offset into guest memory and returns the count. */

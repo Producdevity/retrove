@@ -19,9 +19,10 @@ export function saveStorage(options = {}) {
 /** Counts the transactions of every fake database until `stop`. */
 export function countTransactions() {
   const original = IDBDatabase.prototype.transaction,
-    count = { readonly: 0, readwrite: 0, stop: () => (IDBDatabase.prototype.transaction = original) };
+    count = { readonly: 0, readwrite: 0, relaxed: 0, stop: () => (IDBDatabase.prototype.transaction = original) };
   IDBDatabase.prototype.transaction = function (stores, mode, options) {
     count[mode]++;
+    if (mode === "readwrite" && options.durability !== "strict") count.relaxed++;
     return original.call(this, stores, mode, options);
   };
   return count;
