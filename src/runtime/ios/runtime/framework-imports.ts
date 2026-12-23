@@ -7,6 +7,7 @@ import { extendedAudioFiles } from "../../audio/files/extended-file";
 import type { AudioFileIO } from "../../audio/files/source";
 import type { AudioFileRecord } from "../../audio/files/types";
 import { systemSounds } from "../../audio/system-sound";
+import { mainLoopSource } from "../objc/main-loop-source";
 import { audioToolbox } from "../../audio/toolbox/imports";
 import { coreGraphics } from "../../graphics/core-graphics/coregraphics";
 import { remoteDrawable } from "../../graphics/drawable";
@@ -97,6 +98,26 @@ function audioFileIO(
   };
 }
 
+/** Audio Services and the audio session, which call the app on its run loops. */
+function installSounds(
+  { cpu, ipa, options, runner, resources }: ImportContext,
+  audio: SystemLayer["audio"],
+  objc: ObjcRuntime,
+) {
+  const sounds = systemSounds(
+    cpu,
+    ipa,
+    options.audioContext,
+    (url) => objc.fileURLPath(url),
+    runner.nested,
+    { belongs: objc.loopPlace, text: objc.stringText },
+  );
+  resources.sounds = sounds;
+  const session = { ready: audio.sessionReady, pump: () => audio.pumpSession(objc) };
+  objc.addLoopSource(sounds.source);
+  objc.addLoopSource(mainLoopSource(session, objc.loopPlace));
+  return sounds;
+}
 /** The Objective-C runtime with the frameworks over it: Core Graphics, sounds, audio files and dispatch. */
 export function frameworkLayer(
   context: ImportContext,
@@ -140,8 +161,7 @@ export function frameworkLayer(
   });
   objc.attachCoreGraphics(cg);
   system.audio.bindSessionObjects(objc.audioSessionObjects);
-  const sounds = systemSounds(cpu, ipa, audioContext, (url) => objc.fileURLPath(url), nested);
-  resources.sounds = sounds;
+  const sounds = installSounds(context, audio, objc);
   const io = audioFileIO(context, sys.funcs, objc);
   const openFiles = new Map<number, AudioFileRecord>(),
     fileAudio = audioFiles(cpu, heap, nested, io, openFiles),

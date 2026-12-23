@@ -163,3 +163,19 @@ test('the completions of animations that end together arrive in a run that one o
   await animate(()=>{seen.push('second');});await x.refresh(60);await x.refresh(60);
   assert.deepEqual(seen,['first','second','end']);
 });
+
+test('a run a game makes tells it of accelerations and of the device orientation',async t=>{
+  const events=new EventTarget();vi.stubGlobal('window',events);vi.stubGlobal('navigator',{userAgent:'Android'});vi.stubGlobal('screen',{orientation:{type:'landscape-primary'}});
+  const x=await runningApp(t),seen=[];
+  const listener=x.instance('MotionListener',[['accelerometer:didAccelerate:',x.guest(()=>{seen.push('acceleration');})],['turned:',x.guest(()=>{seen.push('orientation');})]]);
+  x.install({'__objc_classlist':[listener]});
+  const delegate=await x.send(listener,'new'),center=await x.send(x.cls('NSNotificationCenter'),'defaultCenter');
+  await x.inApp(async()=>{
+    await x.send(center,'addObserver:selector:name:object:',delegate,x.sel('turned:'),await x.str('UIDeviceOrientationDidChangeNotification'),0);
+    await x.send(await x.send(x.cls('UIDevice'),'currentDevice'),'beginGeneratingDeviceOrientationNotifications');
+    await x.send(await x.send(x.cls('UIAccelerometer'),'sharedAccelerometer'),'setDelegate:',delegate);
+    events.dispatchEvent(Object.assign(new Event('devicemotion'),{accelerationIncludingGravity:{x:0,y:0,z:9.80665}}));
+    await x.run(0.1);assert.deepEqual(seen.toSorted(),['acceleration','orientation']);
+    await x.run(0.1);assert.equal(seen.length,2);
+  });
+});

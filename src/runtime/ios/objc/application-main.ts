@@ -33,7 +33,6 @@ function hasEventSource({ core, frameworks, displays, runLoop }: MainLoopParts):
     runLoop.mainQueue.pending() ||
     !!runLoop.scheduler.pending() ||
     !!objects.pending() ||
-    runLoop.audioPlayers.pending() ||
     runLoop.runLoopSources.has(displays.getRunLoop(MAIN_THREAD), RunLoopMode.Default) ||
     displays.hasLinks()
   );
@@ -57,11 +56,9 @@ function loopTurns(parts: MainLoopParts): (refresh: number) => Promise<void> | u
     () => observers.performBlocks(loop, mode),
     () => unsettled(runLoop.runLoopSources.perform(loop, mode)),
     () => (lifecycle.active ? application.notifications.pump() : undefined),
-    () => runLoop.audioPlayers.pump(),
     () => input.pumpAlerts(),
     () => (lifecycle.active ? input.pump() : undefined),
-    () => runLoop.accelerometer.pump(lifecycle.active),
-    () => runLoop.deviceOrientation.pump(lifecycle.active),
+    () => core.late.bindings.motion?.(lifecycle.active),
     () => core.late.bindings.controllers?.pump(lifecycle.active),
     (refresh) => (lifecycle.active ? unsettled(displays.fireLinks(refresh, mode)) : undefined),
     () => observers.beforeWaiting(loop, mode),

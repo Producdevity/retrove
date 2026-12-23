@@ -50,6 +50,8 @@ export interface LateBindings {
   classNamed?: (name: string) => number | Promise<number>;
   /** Keeps the screen on for the app and for a player with a controller. */
   awake?: Pick<ScreenAwake, "controllerUsed">;
+  /** Tells the app of a new acceleration and device orientation. */
+  motion?: (active: boolean) => Promise<void> | undefined;
   /** The game controllers the main run loop reads. */
   controllers?: Pick<Controllers, "start" | "pump" | "pumpNested" | "close">;
 }

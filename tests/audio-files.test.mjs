@@ -58,15 +58,17 @@ test('AudioQueue decodes Apple IMA4 nibbles and returns consumed guest buffers e
   assert.deepEqual(callbacks,[[42,33,q,input]]);assert.equal(f('Dispose',q,1),0);audio.close();
 });
 
+/** Run loops on which every callback belongs to the turn that is made. */
+const LOOPS={belongs:()=>true,text:String};
 test('AudioServices decodes the selected asset and schedules one completion after playback',async()=>{
   const {cpu,read}=memory(),data=Uint8Array.of(3,7,9);let node;const callbacks=[];
   const ctx={destination:{},decodeAudioData:async b=>{assert.deepEqual([...new Uint8Array(b)], [...data]);return {duration:.1};},
     createBufferSource:()=>node={connect(){},disconnect(){},start(){},stop(){}}};
-  const sounds=systemSounds(cpu,{has:n=>n==='Payload/app/s.wav',read:async()=>data},()=>ctx,async()=>'/Payload/app/s.wav',(pc,args)=>callbacks.push([pc,...args]));
+  const sounds=systemSounds(cpu,{has:n=>n==='Payload/app/s.wav',read:async()=>data},()=>ctx,async()=>'/Payload/app/s.wav',(pc,args)=>callbacks.push([pc,...args]),LOOPS),turn=()=>sounds.source.pump(1,'mode');
   assert.equal(await call(sounds.funcs,'AudioServicesCreateSystemSoundID',55,32),0);const id=read(32);
   assert.equal(call(sounds.funcs,'AudioServicesAddSystemSoundCompletion',id,0,0,123,456),0);
-  call(sounds.funcs,'AudioServicesPlaySystemSound',id);await sounds.pump();assert.deepEqual(callbacks,[]);
-  node.onended();await sounds.pump();await sounds.pump();assert.deepEqual(callbacks,[[123,id,456]]);
+  call(sounds.funcs,'AudioServicesPlaySystemSound',id);await turn();assert.deepEqual(callbacks,[]);
+  node.onended();await turn();await turn();assert.deepEqual(callbacks,[[123,id,456]]);
   assert.equal(call(sounds.funcs,'AudioServicesDisposeSystemSoundID',id),0);sounds.close();
 });
 
@@ -132,7 +134,7 @@ test('AudioServices keeps per-sound properties, validates specifiers and sizes, 
   const {cpu,read,write}=memory(),data=Uint8Array.of(3,7,9);let node,started=0;
   const ctx={destination:{},decodeAudioData:async()=>({duration:.1}),
     createBufferSource:()=>node={connect(){},disconnect(){},start(){started++;},stop(){}}};
-  const sounds=systemSounds(cpu,{has:()=>true,read:async()=>data},()=>ctx,async()=>'/s.wav',()=>0);
+  const sounds=systemSounds(cpu,{has:()=>true,read:async()=>data},()=>ctx,async()=>'/s.wav',()=>0,LOOPS);
   const f=(name,...args)=>call(sounds.funcs,'AudioServices'+name,...args),isui=tag('isui'),dies=tag('ifdi');
   assert.equal(await f('CreateSystemSoundID',55,32),0);const id=read(32);
   assert.equal(id,1);

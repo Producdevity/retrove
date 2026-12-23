@@ -9,7 +9,7 @@ export async function guest(stage, clip) {
   const ending = [], close = () => { for (const end of ending.splice(0)) end(); };
   const x = await avFixture({onTestFinished: end => ending.push(end)}, {'clip.mp4': clip}, {mediaHost: stage, cpu: 'own'}).catch(error => { close(); throw Error('The runtime cannot start: ' + (error?.message ?? error)); });
   const mode = await x.str('kCFRunLoopDefaultMode');
-  const turn = async () => { await x.f('_CFRunLoopRunInMode', mode, 0, 0, 0); await x.objc.pumpMovies(); await new Promise(resolve => setTimeout(resolve, 2)); };
+  const turn = async () => { await x.f('_CFRunLoopRunInMode', mode, 0, 0, 0); await new Promise(resolve => setTimeout(resolve, 2)); };
   const until = async (done, limit = 15000) => { const start = performance.now(); while (!(await done())) { if (performance.now() - start > limit) throw Error('It never happened'); await turn(); } return performance.now() - start; };
   const path = name => x.str('/Documents/' + name), fileURL = async name => x.send(x.cls('NSURL'), 'fileURLWithPath:', await path(name));
   const written = async name => x.send(x.cls('AVURLAsset'), 'URLAssetWithURL:options:', await fileURL(name), 0);

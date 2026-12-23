@@ -38,7 +38,6 @@ const YIELD_INTERVAL_MS = 16;
 
 /** The main run loop's per-turn work, once the frameworks behind it exist. */
 export interface MainLoop {
-  readonly sounds: { pump(): Promise<void> | undefined };
   readonly queues: { pump(): Promise<void> | undefined };
 }
 
@@ -61,12 +60,8 @@ export class GuestRunner {
   readonly #mainPumps: readonly Pump[] = [
     ...this.#pumps,
     () => unsettled(this.#objc.pumpMainQueue()),
-    () => this.#objc.pumpMovies(),
     () => this.#objc.pumpAlerts(),
-    () => this.#objc.pumpAudioPlayers(),
-    () => initialized(this.report.state.parts.audio, "audio").pumpSession(this.#objc),
-    () => initialized(this.mainLoop, "sounds").sounds.pump(),
-    () => initialized(this.mainLoop, "sounds").queues.pump(),
+    () => initialized(this.mainLoop, "queues").queues.pump(),
   ];
   readonly #waits: GuestWaits;
   readonly nested: RuntimeCall;

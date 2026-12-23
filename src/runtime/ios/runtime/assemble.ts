@@ -151,10 +151,7 @@ export async function assemble(
   const libraries = await guestLibraries(image, hosted, options);
   const linked = linkGuest(context, { system, frameworks, funcs, words, calls, libraries });
   load = linked.load;
-  runner.mainLoop = {
-    sounds: frameworks.sounds,
-    queues: system.queues,
-  };
+  runner.mainLoop = { queues: system.queues };
   return {
     ...{ context, system, frameworks, calls, load },
     ...{ startup: linked.startup, unresolved: linked.unsupported.length },

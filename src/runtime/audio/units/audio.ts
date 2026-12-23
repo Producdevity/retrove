@@ -140,6 +140,7 @@ export function audioImports(
       for (const task of runtime.tasks) await task();
       await pumpUnits(runtime);
     },
+    sessionReady: session.ready,
     pumpSession: (objc: Parameters<typeof session.pump>[0]) => session.pump(objc),
     close(): void {
       runtime.tasks.clear();

@@ -31,6 +31,7 @@ export function nestedUIPump(core: ObjcCore, application: Application): NestedUI
   const input: readonly Pump[] = [
     () => core.late.input().pumpAlerts(),
     () => core.late.input().pump(),
+    () => core.late.bindings.motion?.(true),
     () => core.late.bindings.controllers?.pumpNested(),
   ];
   const pumps: readonly Pump[] = [

@@ -163,6 +163,30 @@ async function reportFinished(
     if (players.get(self) === p && p.transport.takeCompletion() && p.delegate)
       await host.send(p.delegate, FINISHED_SELECTOR, [self, 1], true);
 }
+/** What the run loop and the page ask of the players. */
+function playerEvents(host: PlayerHost, players: Map<number, Player>) {
+  return {
+    ready(): boolean {
+      for (const p of players.values()) if (p.transport.completionPending) return true;
+      return false;
+    },
+    pump(): Promise<void> | undefined {
+      return this.ready() ? reportFinished(host, players) : undefined;
+    },
+    pending(): boolean {
+      for (const p of players.values()) if (p.transport.playing) return true;
+      return false;
+    },
+    snapshot: () => ({
+      players: players.size,
+      playing: [...players.values()].filter((p) => p.transport.playing).length,
+    }),
+    close(): void {
+      for (const p of players.values()) p.transport.close();
+      players.clear();
+    },
+  };
+}
 export function installAudioPlayers(host: PlayerHost) {
   const players = new Map<number, Player>();
   host.hostClass(PLAYER_CLASS, "NSObject");
@@ -225,21 +249,5 @@ export function installAudioPlayers(host: PlayerHost) {
       },
     );
   }
-  return {
-    pump(): Promise<void> | undefined {
-      for (const p of players.values())
-        if (p.transport.completionPending) return reportFinished(host, players);
-      return undefined;
-    },
-    pending: () =>
-      [...players.values()].some((p) => p.transport.playing || p.transport.completionPending),
-    snapshot: () => ({
-      players: players.size,
-      playing: [...players.values()].filter((p) => p.transport.playing).length,
-    }),
-    close(): void {
-      for (const p of players.values()) p.transport.close();
-      players.clear();
-    },
-  };
+  return playerEvents(host, players);
 }

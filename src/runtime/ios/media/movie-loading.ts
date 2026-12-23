@@ -24,10 +24,16 @@ export class MovieLoading {
       this.notifications.add(MovieNotification.ContentPreloaded);
     }
   }
-  take(): string[] {
-    const values = [...this.notifications];
-    this.notifications.clear();
-    return values;
+  get changed(): boolean {
+    return this.notifications.size > 0;
+  }
+  /** Takes the oldest notification that is still to be posted. */
+  take(): string | undefined {
+    for (const name of this.notifications) {
+      this.notifications.delete(name);
+      return name;
+    }
+    return undefined;
   }
   reset(): void {
     this.state = MovieLoadState.Unknown;
