@@ -39,8 +39,9 @@ const first = (segment: Segment): Point => {
   }
 };
 
-class TrackedPath implements PathCanvas {
-  constructor(private readonly object: ContextObject) {}
+type Tracked = Pick<ContextObject, "canvas" | "path" | "clip">;
+export class TrackedPath implements PathCanvas {
+  constructor(private readonly object: Tracked) {}
   private get canvas(): RasterContext {
     return this.object.canvas;
   }

@@ -1,3 +1,4 @@
+import type { ErrnoAddress } from "./bsd-errno";
 import { read32, readString, type GuestMemory } from "../../memory/guest-memory";
 import type { GuestArguments } from "../objc/host";
 import { formatLogMessage } from "./format";
@@ -35,14 +36,14 @@ interface LogServices {
 export function systemLogImports(
   cpu: GuestMemory,
   heap: GuestHeap,
-  errno: number,
+  errno: ErrnoAddress,
   { programName, log }: LogServices,
 ): Record<string, GuestImport> {
   const clients = new SystemLogClients(heap);
   const optional = (pointer: number): string | undefined =>
     pointer ? readString(cpu, pointer) : undefined;
   const format = (template: number, words: VariadicWords): string =>
-    formatLogMessage(cpu, template, words, errorText(read32(cpu, errno)));
+    formatLogMessage(cpu, template, words, errorText(read32(cpu, errno())));
   const write = (sender: string | undefined, level: number, text: string): void =>
     log(`${sender ?? programName()} <${LEVELS[level & LEVEL_MASK]}>: ${text}`);
   const send = (client: number, message: LogMessage | undefined, level: number, text: string) => {

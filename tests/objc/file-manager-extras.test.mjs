@@ -7,7 +7,7 @@ import {memoryStorage} from '../memory-storage.mjs';
 
 const withFiles = (cpu, heap) => {
   const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {CFBundleIdentifier: 'com.test.fixture'}, has: () => false, entries: new Map()};
-  return {sys: {funcs: {...fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage()), ___error: () => errno}}};
+  return {sys: {funcs: {...fileImports(cpu, ipa, heap, () => errno, () => {}, memoryStorage()), ___error: () => errno}}};
 };
 async function setup(t) {
   const x = await fixture(t, undefined, undefined, withFiles), values = guestValues(x);

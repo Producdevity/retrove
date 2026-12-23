@@ -37,6 +37,7 @@ export const Slot = {
   Style: "barStyle",
   Tint: "barTintColor",
   PromptText: "prompt",
+  Display: "displayController",
 } as const;
 export const Action = {
   Cancel: "_cancelTapped:",
@@ -44,4 +45,12 @@ export const Action = {
   Results: "_resultsTapped:",
   Scope: "_scopeChanged:",
   Changed: "_textChanged:",
+} as const;
+/** How a bar tells the UISearchDisplayController it belongs to what happens in it. */
+export const SET_DISPLAY_CONTROLLER = "_setDisplayController:";
+export const DISPLAY_CONTROLLER_EVENTS = {
+  Began: "_searchBegan",
+  Text: "_searchTextChanged:",
+  Scope: "_searchScopeChanged:",
+  Cancelled: "_searchCancelled",
 } as const;

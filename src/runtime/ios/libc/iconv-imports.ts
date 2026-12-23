@@ -1,3 +1,4 @@
+import type { ErrnoAddress } from "./bsd-errno";
 import { read32, readString, write32, type GuestMemory } from "../../memory/guest-memory";
 import { Argument } from "../objc/host";
 import type { GuestImport, GuestHeap } from "./guest-imports";
@@ -69,11 +70,11 @@ function convert(
 export function iconvImports(
   cpu: GuestMemory,
   heap: GuestHeap,
-  errno: number,
+  errno: ErrnoAddress,
 ): Record<string, GuestImport> {
   const open = new Map<number, Conversion>();
   const fail = (code: number): number => {
-    write32(cpu, errno, code);
+    write32(cpu, errno(), code);
     return FAILED;
   };
   return {

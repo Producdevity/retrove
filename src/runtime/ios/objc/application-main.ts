@@ -1,5 +1,6 @@
 import { inOrder, unsettled, type Pump } from "../runtime/in-order";
 import { nextDisplayRefresh, workerSliceMs } from "../uikit/application/display-refresh";
+import { idleUntil } from "../uikit/application/idle-turns";
 import type { ApplicationClosing } from "../uikit/application/closing";
 import { launchApplication } from "../uikit/application/launch";
 import type { Application } from "./application";
@@ -144,12 +145,15 @@ export function applicationMain(parts: MainLoopParts): (args: GuestArguments) =>
       ended = runs.application(loop, MAIN_THREAD);
       await observers.entry(loop, RunLoopMode.Default);
       const turn = loopTurns(parts);
+      let time = performance.now();
       while (hasEventSource(parts)) {
         if (options.closing?.requested) await leave(parts, options.closing, loopToken);
         const changing = application.lifecycle.pump();
         if (changing) await changing;
-        const refresh = nextDisplayRefresh(platform.signal, visibility),
-          time = await (guest.threads?.remote ? guest.threads.idle(refresh) : refresh);
+        const refresh = nextDisplayRefresh(platform.signal, visibility);
+        time = await (guest.threads
+          ? idleUntil(refresh, time, guest.threads, (ms) => platform.service(ms, false))
+          : refresh);
         ownership.poolPush(loopToken);
         try {
           const turning = turn(time);

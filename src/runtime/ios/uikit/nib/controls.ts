@@ -163,10 +163,16 @@ export function installNibControls(host: NibControlHost, decodeView: DecodeView)
     decodeFont(host, self, new Coder(host, args(0))),
   );
   host.method("UIImage", false, "initWithCoder:", async (self, args) => {
-    const name = await new Coder(host, args(0)).object("UIResourceName"),
-      image = name
-        ? objectResult(await host.send(host.classNamed("UIImage"), "imageNamed:", [name]))
-        : 0;
+    const coder = new Coder(host, args(0)),
+      name = await coder.object("UIResourceName"),
+      data = await coder.object("UIImageData"),
+      images = host.classNamed("UIImage");
+    let image = 0;
+    if (name) image = objectResult(await host.send(images, "imageNamed:", [name]));
+    else if (data) {
+      const scale = floatBits((await coder.float("UIScale")) ?? 1);
+      image = objectResult(await host.send(images, "imageWithData:scale:", [data, scale]));
+    }
     host.destroy(self);
     return image ? host.retain(image) : 0;
   });

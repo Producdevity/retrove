@@ -17,6 +17,8 @@ export interface ArchiverHost extends FoundationHost {
   send(pointer: number, selector: string, args: number[]): Promise<number>;
   data(bytes: Uint8Array): number;
   replaceData(pointer: number, bytes: Uint8Array): void;
+  /** The property list a Foundation object stands for. */
+  propertyList(pointer: number): unknown;
   writeFile(path: number, bytes: Uint8Array): Promise<boolean>;
   responds(pointer: number, selector: string): boolean;
   /** The name of the class object at `classPointer`. */

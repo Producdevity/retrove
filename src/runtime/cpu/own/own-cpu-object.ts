@@ -1,8 +1,10 @@
 import type { ExecutionBudget } from "../execution-budget";
-import { OwnCpu, type OwnCpuOptions, type TrapHandler } from "./own-cpu";
+import { OwnCpu, type OwnCpuOptions } from "./own-cpu";
+import type { TrapHandler } from "./traps";
 import type { SavedState } from "./guest-state";
 import type { HostHandler } from "../translation/host-calls";
 
+type RunLimits = { until?: number; count?: number; translatingMs?: number };
 type Saved = { readonly translated: SavedState; readonly threadPointer: number };
 
 /**
@@ -73,15 +75,17 @@ export function ownCpuObject(budget: ExecutionBudget, options: OwnCpuOptions) {
       own.atomics.compareExchange64(address, expected, replacement),
     getReg: (register: number) => own.getReg(register),
     setReg: (register: number, value: number) => own.setReg(register, value),
+    readVfp: () => own.state.vfp,
+    writeVfp: (words: Uint32Array) => own.state.writeVfp(words),
+    leaveBlock: () => own.state.leaveBlock(),
     branch: (target: number) => own.branch(target),
     trap: (address: number, fn: TrapHandler) => own.trap(address, fn),
     trapRange: (first: number, last: number, fn: TrapHandler) => own.trapRange(first, last, fn),
-    run: (startPC?: number, limits?: { until?: number; count?: number; translatingMs?: number }) =>
-      own.run(startPC, limits),
+    run: (startPC?: number, limits?: RunLimits) => own.run(startPC, limits),
     endSlice: () => own.view.setInt32(own.layout.budget, 0, true),
     saveState: () => own.saveState(),
     restoreState: (saved: Saved) => own.restoreState(saved),
-    freeState: () => own.freeState(),
+    freeState: (saved: Saved) => own.freeState(saved),
     close: () => own.close(),
   };
   own.facade = cpu;

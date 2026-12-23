@@ -16,7 +16,7 @@ const NULL_SYMBOL = "_kCFAllocatorNull";
 const USE_CONTEXT = "_kCFAllocatorUseContext";
 const MAX_SIZE = 0x7fffffff;
 /** Offsets of the CFAllocatorContext callbacks that follow its version and info words. */
-const Context = {
+export const Context = {
   Version: 0,
   Info: 1,
   Retain: 2,
@@ -27,7 +27,7 @@ const Context = {
   Deallocate: 7,
   PreferredSize: 8,
 } as const;
-const CONTEXT_WORDS = 9;
+export const CONTEXT_WORDS = 9;
 const CONTEXT_SIZE = CONTEXT_WORDS * WORD_BYTES;
 
 /** Whether an allocator argument is kCFAllocatorNull, which can never allocate an object. */
@@ -111,6 +111,8 @@ export function installAllocators(host: CoreFoundationHost): {
   /** A block from an allocator, zero when it refuses. */
   readonly reserve: (allocator: number, size: number) => Promise<number>;
   readonly current: () => number;
+  /** A new allocator from the words of a CFAllocatorContext. */
+  readonly create: (context: readonly number[]) => number;
 } {
   host.hostClass(ALLOCATOR, "NSObject", CONTEXT_SIZE + WORD_BYTES);
   host.hostClass(NULL_ALLOCATOR, ALLOCATOR);
@@ -119,6 +121,11 @@ export function installAllocators(host: CoreFoundationHost): {
   const { callback, info, reserve, release, resize } = operations(host, contexts);
   let current = 0;
   const symbols = allocatorSymbols(host);
+  const create = (context: readonly number[]): number => {
+    const allocator = host.alloc(classPointer(host, CUSTOM_ALLOCATOR));
+    contexts.set(allocator, [...context]);
+    return allocator;
+  };
   const functions: Record<string, CoreFoundationFunction> = {
     _CFAllocatorGetDefault: () => current,
     _CFAllocatorSetDefault: (a) => {
@@ -139,12 +146,9 @@ export function installAllocators(host: CoreFoundationHost): {
     _CFAllocatorCreate: (a) => {
       const context = a(Argument.Second);
       if (!context) return 0;
-      const allocator = host.alloc(classPointer(host, CUSTOM_ALLOCATOR));
-      contexts.set(
-        allocator,
+      return create(
         Array.from({ length: CONTEXT_WORDS }, (_, i) => host.read(context + i * WORD_BYTES)),
       );
-      return allocator;
     },
     _CFAllocatorGetContext: (a) => {
       const words = contexts.get(a(0)) ?? [];
@@ -162,5 +166,6 @@ export function installAllocators(host: CoreFoundationHost): {
     release,
     reserve: (allocator, size) => reserve(allocator, size, 0),
     current: () => current,
+    create,
   };
 }

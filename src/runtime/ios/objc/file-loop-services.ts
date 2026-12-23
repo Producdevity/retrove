@@ -18,6 +18,7 @@ type FileLoopServices = Pick<
   | "onMainThread"
   | "responds"
   | "callBlock"
+  | "callGuest"
 >;
 /** What file handles need to work in the background: run loops, blocks and threads. */
 export function fileLoopServices(
@@ -36,6 +37,7 @@ export function fileLoopServices(
     threadId: ownership.threadId,
     onMainThread: () => ownership.threadId() === MAIN_THREAD,
     responds: (self, selector) => responds(core, self, selector),
+    callGuest: guest.callGuest,
     callBlock: (block, args) =>
       guest.callGuest(memory.read(block + BlockField.Invoke), [block, ...args]),
   };

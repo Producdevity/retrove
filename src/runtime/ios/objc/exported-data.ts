@@ -2,14 +2,19 @@ import { WORD_BYTES } from "../abi/scalars";
 import type { CoreFoundation } from "../foundation/corefoundation";
 import { GameKitIntervals } from "../gamekit/constants";
 import { IOSPlatform } from "../platform";
-import { AddressBookProperties } from "../services/address-book";
-import { LocationAccuracy, LocationFilters, LocationLimits } from "../services/core-location";
+import {
+  COORDINATE_CONSTANTS,
+  LocationAccuracy,
+  LocationFilters,
+  LocationLimits,
+} from "../services/core-location";
 import { DOWNLOAD_TIME_REMAINING_UNKNOWN } from "../storekit/constants";
 import { CORE_MEDIA_CONSTANTS } from "../media/core-media-time";
 import { PasteboardTypeLists } from "../uikit/pasteboard";
 import { UIKIT_TIME_INTERVALS } from "../uikit/exported-symbols";
 import type { ObjcCore } from "./core";
 import { LONG_CONSTANTS } from "../foundation/service-symbols";
+import { BEGIN_TIME_AT_ZERO } from "../avfoundation/symbols/exported";
 import { exportedStringNames } from "./exported-strings";
 import type { FoundationObjects } from "./late-bindings";
 import { SQLITE_VERSION } from "../../sqlite/engine";
@@ -31,9 +36,14 @@ const DOUBLE_CONSTANTS = new Map<string, number>([
   ...Object.entries(LocationLimits),
   ...Object.entries(UIKIT_TIME_INTERVALS),
   ...Object.entries(GameKitIntervals),
+  ["_AVCoreAnimationBeginTimeAtZero", BEGIN_TIME_AT_ZERO],
   ["_SKDownloadTimeRemainingUnknown", DOWNLOAD_TIME_REMAINING_UNKNOWN],
   ["_kCFCoreFoundationVersionNumber", IOSPlatform.CoreFoundationVersion],
   ["_NSFoundationVersionNumber", IOSPlatform.FoundationVersion],
+]);
+const STRUCTURE_CONSTANTS: ReadonlyMap<string, Uint8Array> = new Map([
+  ...CORE_MEDIA_CONSTANTS,
+  ...COORDINATE_CONSTANTS,
 ]);
 // UIBackgroundTaskInvalid is an exported integer; apps compare task identifiers against it.
 const INTEGER_CONSTANTS = new Map<string, number>([
@@ -41,7 +51,6 @@ const INTEGER_CONSTANTS = new Map<string, number>([
   ["_kSecRandomDefault", 0],
   ["_sqlite3_data_directory", 0],
   ["_sqlite3_temp_directory", 0],
-  ...Object.entries(AddressBookProperties),
 ]);
 /** Data symbols that hold an NSArray of NSString constants. */
 const ARRAY_DATA = new Map<string, readonly string[]>(Object.entries(PasteboardTypeLists));
@@ -58,7 +67,7 @@ export function dataSymbolNames(): string[] {
     ...LONG_CONSTANTS.keys(),
     ...TEXT_DATA.keys(),
     ...ARRAY_DATA.keys(),
-    ...CORE_MEDIA_CONSTANTS.keys(),
+    ...STRUCTURE_CONSTANTS.keys(),
     ...exportedStringNames().keys(),
     ...CALLBACK_SYMBOLS,
     ...BLOCK_KINDS.map((kind) => `__NSConcrete${kind}Block`),
@@ -92,7 +101,7 @@ function slots(core: ObjcCore) {
 }
 const internedStrings = new WeakMap<ObjcCore, (constant: string) => number>();
 /** The guest word holding each NSString constant, created once per text. */
-function internedSlots(core: ObjcCore): (constant: string) => number {
+export function internedSlots(core: ObjcCore): (constant: string) => number {
   const existing = internedStrings.get(core);
   if (existing) return existing;
   const { memory, registry, ownership, strings } = core,
@@ -155,7 +164,7 @@ function scalarData(core: ObjcCore, sources: DataSources) {
     const integer = INTEGER_CONSTANTS.get(name);
     if (integer !== undefined)
       return integers(name, WORD_BYTES, (slot) => memory.write(slot, integer));
-    const bytes = CORE_MEDIA_CONSTANTS.get(name);
+    const bytes = STRUCTURE_CONSTANTS.get(name);
     if (bytes !== undefined)
       return integers(name, bytes.length, (slot) => memory.writeBytes(slot, bytes));
     const strings = ARRAY_DATA.get(name);

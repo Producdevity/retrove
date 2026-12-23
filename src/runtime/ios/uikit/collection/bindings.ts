@@ -5,6 +5,7 @@ import { Argument, type HostMethod } from "../../objc/host";
 import { objectResult, type Rectangle } from "../host";
 import { CollectionClass, ElementCategory, Key } from "./names";
 import type { CollectionSelection } from "./selection";
+import { reloadedItems, reloadedSections, updateItems, type UpdateItems } from "./update-items";
 import { shiftSelection, type Update } from "./updates";
 import { integerResult, type CollectionViews } from "./views";
 import type { Path } from "./state";
@@ -26,6 +27,7 @@ export class CollectionBindings {
   constructor(
     private readonly views: CollectionViews,
     private readonly selection: CollectionSelection,
+    private readonly items: UpdateItems,
   ) {}
   private get host() {
     return this.views.host;
@@ -35,9 +37,17 @@ export class CollectionBindings {
   }
   /** Reloads now, or at the end of the outermost batch of updates. */
   async changed(self: number): Promise<void> {
-    if (this.views.get(self).updates > 0) return;
+    const state = this.views.get(self);
+    if (state.updates > 0) return;
+    const changes = state.changes.splice(0),
+      { layout } = state;
     await this.views.refresh(self);
+    if (changes.length && layout)
+      await this.host.send(layout, "prepareForCollectionViewUpdates:", [
+        this.host.array(changes.map((item) => this.items.create(item))),
+      ]);
     await this.views.tile(self);
+    if (changes.length && layout) await this.host.send(layout, "finalizeCollectionViewUpdates");
   }
   install(): void {
     this.initializers();
@@ -174,6 +184,7 @@ export class CollectionBindings {
   private async apply(self: number, update: Update): Promise<void> {
     const state = this.views.get(self);
     state.selected = shiftSelection(state.selected, update);
+    state.changes.push(...updateItems(update));
     await this.changed(self);
   }
   private async indexSet(set: number): Promise<number[]> {
@@ -225,8 +236,15 @@ export class CollectionBindings {
       this.method(selector, async (self, args) =>
         this.apply(self, { kind, sections: await this.indexSet(args(Argument.First)) }),
       );
-    for (const selector of ["reloadItemsAtIndexPaths:", "reloadSections:"])
-      this.method(selector, (self) => this.changed(self));
+    this.method("reloadItemsAtIndexPaths:", (self, args) => {
+      this.views.get(self).changes.push(...reloadedItems(this.paths(args(Argument.First))));
+      return this.changed(self);
+    });
+    this.method("reloadSections:", async (self, args) => {
+      const sections = await this.indexSet(args(Argument.First));
+      this.views.get(self).changes.push(...reloadedSections(sections));
+      await this.changed(self);
+    });
     this.method("moveItemAtIndexPath:toIndexPath:", (self, args) => {
       const from = this.views.path(args(Argument.First)),
         to = this.views.path(args(Argument.Second));

@@ -26,6 +26,26 @@ export interface NavigationHost extends UIKitHost {
   };
 }
 
+/** A presentation or dismissal that an app may animate itself. */
+export interface ModalChange {
+  readonly presenting: boolean;
+  readonly controller: number;
+  readonly presenter: number;
+  /** The view of the controller that comes or goes. */
+  readonly view: number;
+  /** Runs once the change is over; `completed` is false for one the player called off. */
+  readonly finish: (completed: boolean) => Promise<void>;
+  /** The app's block for the end of the change, or 0. */
+  readonly completion: number;
+}
+/** Transitions of controllers with a transitioning delegate, for apps that use them. */
+export interface ModalTransitions {
+  /** Whether the app animates `change` and so calls its `finish`. */
+  readonly start: (change: ModalChange) => Promise<boolean>;
+  /** Lets go of what a dismissed controller's presentation left in the window. */
+  readonly ended: (controller: number) => Promise<void>;
+}
+
 /** Which controller presented or contains which, for parentViewController and dismissal. */
 export class ControllerTree {
   /** Presented controller to its presenter. */
@@ -42,6 +62,7 @@ export class ControllerTree {
   readonly beingDismissed = new Set<number>();
   readonly movingToParent = new Set<number>();
   readonly movingFromParent = new Set<number>();
+  transitions: ModalTransitions | undefined;
   parent(controller: number): number {
     return (
       this.containers.get(controller) ??

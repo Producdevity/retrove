@@ -105,6 +105,7 @@ export function installViews(host: SkHost, parts: ViewParts): void {
     const node = store.of(args(0)),
       box = geometry.accumulatedFrame(node);
     if (box[POINT_WORDS] <= 0) return 0;
+    await host.core.late.bindings.filterNodes?.([node], surface);
     const pixels = await surface.capture(node, box);
     return textures.of(pixels, host.core.late.input().screenScale);
   });

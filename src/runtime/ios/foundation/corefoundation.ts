@@ -2,10 +2,14 @@ import { installAllocators } from "./core-foundation/allocator";
 import { timeFunctions } from "./core-foundation/time-functions";
 import { valueFunctions } from "./core-foundation/value-functions";
 import { bundleExtraFunctions } from "./core-foundation/bundle-extra-functions";
+import { bundleCodeFunctions } from "./core-foundation/bundle-code-functions";
 import { bundleQueries } from "./core-foundation/bundle-queries";
 import { localeFunctions } from "./core-foundation/locale-functions";
 import { preferencesFunctions } from "./core-foundation/preferences-functions";
 import { urlFunctions } from "./core-foundation/url-functions";
+import { urlAccessFunctions } from "./core-foundation/url-access-functions";
+import { urlBytesFunctions } from "./core-foundation/url-bytes-functions";
+import { urlResourceFunctions } from "./core-foundation/url-resource-functions";
 import { timerFunctions } from "./core-foundation/timer-functions";
 import { typeFunctions } from "./core-foundation/type-functions";
 import { bitVectorFunctions } from "./bit-vectors";
@@ -27,12 +31,15 @@ import { attributedStringFunctions } from "./core-foundation/attributed-string-f
 import { characterSetFunctions } from "./core-foundation/character-set-functions";
 import { percentFunctions } from "./core-foundation/percent";
 import { stringExtraFunctions } from "./core-foundation/string-extra-functions";
+import { stringFindFunctions } from "./core-foundation/string-find-functions";
+import { externalStringFunctions } from "./core-foundation/external-strings";
 import { stringEdits } from "./core-foundation/string-edits";
 import { stringTransforms } from "./core-foundation/string-transform-functions";
 import { stringQueries, stringSearches } from "./core-foundation/string-queries";
 import { stringFunctions } from "./core-foundation/strings";
+import { streamFunctions } from "./core-foundation/stream-functions";
 import { uuidFunctions } from "./core-foundation/uuid";
-import { mediaFunctions } from "../media/media-functions";
+import { mediaFunctions, mediaParts } from "../media/media-functions";
 import type { CoreFoundation, CoreFoundationHost } from "./core-foundation/types";
 
 export type { CoreFoundation, CoreFoundationHost } from "./core-foundation/types";
@@ -45,7 +52,18 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
   const symbols = dataSymbols(host);
   const allocators = installAllocators(host);
   const collections = new Collections(host);
+  const data = dataFunctions(host, allocators.release);
+  const media = mediaParts({
+    ...host,
+    pairs: (pointer) => collections.entries(pointer) ?? host.foundation.entries(pointer),
+    defaultAllocator: allocators.current,
+    allocate: allocators.reserve,
+    deallocate: allocators.release,
+    createAllocator: allocators.create,
+  });
   return {
+    host,
+    media,
     funcs: {
       ...bitVectorFunctions({
         ...host,
@@ -67,8 +85,12 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
       ...timerFunctions(host),
       ...valueFunctions(host),
       ...urlFunctions(host),
+      ...urlBytesFunctions(host),
+      ...urlResourceFunctions(host),
+      ...urlAccessFunctions(host),
       ...bundleQueries(host),
       ...bundleExtraFunctions(host),
+      ...bundleCodeFunctions(host),
       ...localeFunctions(host),
       ...preferencesFunctions(host),
       _CFNumberGetValue: numberValue(host.cpu, host.foundation),
@@ -82,19 +104,16 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
       ...stringEdits(host),
       ...stringTransforms(host),
       ...stringExtraFunctions(host, allocators.release),
-      ...dataFunctions(host, allocators.release),
+      ...stringFindFunctions(host, collections),
+      ...externalStringFunctions(host, allocators.release),
+      ...data,
+      ...streamFunctions(host, (a) => data["_CFDataCreateWithBytesNoCopy"]?.(a)),
       ...percentFunctions(host),
       ...uuidFunctions(host),
       ...propertyListFunctions(host),
       ...characterSetFunctions(host),
       ...attributedStringFunctions(host),
-      ...mediaFunctions({
-        ...host,
-        pairs: (pointer) => collections.entries(pointer) ?? host.foundation.entries(pointer),
-        defaultAllocator: allocators.current,
-        allocate: allocators.reserve,
-        deallocate: allocators.release,
-      }),
+      ...mediaFunctions(media),
     },
     resolveData: (name) => symbols.resolve(name) ?? allocators.data(name),
     dictionaryEntries: (pointer) => collections.entries(pointer),

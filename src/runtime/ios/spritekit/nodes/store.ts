@@ -8,6 +8,8 @@ const CONTENT_CLASSES: readonly (readonly [string, ContentKind])[] = [
   [SkClass.Effect, "effect"],
   [SkClass.Crop, "crop"],
   [SkClass.Sprite, "sprite"],
+  // A video is a sprite whose picture moves.
+  [SkClass.Video, "sprite"],
   [SkClass.Label, "label"],
   [SkClass.Shape, "shape"],
   [SkClass.Emitter, "emitter"],

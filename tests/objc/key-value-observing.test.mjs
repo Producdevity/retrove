@@ -4,7 +4,7 @@ import {fixture} from './fixture.mjs';
 import {readString} from '../../src/runtime/memory/guest-memory.ts';
 
 const GETTER=0x7001,SETTER=0x7002,OBSERVER=0x7101,OWNER_GETTER=0x7201,OWNER_SETTER=0x7202;
-async function setup(t){
+async function setup(t,options){
  const state={name:0,model:0,seen:[]};
  let x;
  const text=async p=>readString(x.cpu,await x.send(p,'UTF8String'));
@@ -12,7 +12,7 @@ async function setup(t){
  const same=async(p,s)=>p?x.send(p,'isEqualToString:',await str(s)):0;
  x=await fixture(t,async(pc,args)=>{
   if(pc===GETTER)return state.name;
-  if(pc===SETTER){state.name=args[2];return 0;}
+  if(pc===SETTER){state.name=args[2];await state.waiting?.();return 0;}
   if(pc===OWNER_GETTER)return state.model;
   if(pc===OWNER_SETTER){state.model=args[2];return 0;}
   if(pc===OBSERVER){
@@ -21,7 +21,7 @@ async function setup(t){
     prior:await get('notificationIsPrior'),newValue:await get('new'),oldValue:await get('old')});
   }
   return 0;
- });
+ },new Map(),options);
  const model=x.instance('Model',[['name',GETTER,'@8@0:4'],['setName:',SETTER,'v12@0:4@8']]);
  const owner=x.instance('Owner',[['model',OWNER_GETTER,'@8@0:4'],['setModel:',OWNER_SETTER,'v12@0:4@8']]);
  const watcher=x.instance('Watcher',[['observeValueForKeyPath:ofObject:change:context:',OBSERVER]]);
@@ -145,4 +145,15 @@ test('deprecated key-value names and coder hooks forward to their replacements',
  assert.equal(await x.send(object,'awakeAfterUsingCoder:',0),object);
  assert.equal(await x.send(k.model,'accessInstanceVariablesDirectly'),1);
  assert.equal(await x.send(await x.send(k.model,'keyPathsForValuesAffectingValueForKey:',key),'count'),0);
+});
+test('setters that overlap on two threads notify with the old value each replaced',async t=>{
+ const thread={id:1},k=await setup(t,{threads:{funcs:{_pthread_self:()=>thread.id}}}),{x,state,str,text}=k,ends=[];
+ const object=await k.make(k.model),watcher=await k.make(k.watcher),olds=[];
+ state.name=await str('a');
+ await x.send(object,'addObserver:forKeyPath:options:context:',watcher,await str('name'),NEW_OLD,0);
+ state.waiting=()=>new Promise(end=>ends.push(end));
+ const set=async(id,value)=>{const count=ends.length,name=await str(value);thread.id=id;const setting=x.send(object,'setName:',name);while(ends.length===count)await new Promise(resolve=>setImmediate(resolve));return ()=>{thread.id=id;ends[count]();return setting;};};
+ const first=await set(2,'b'),second=await set(3,'c');
+ for(const end of [first,second]){await end();olds.push(await text(state.seen.at(-1).oldValue));}
+ assert.deepEqual(olds,['a','b']);
 });

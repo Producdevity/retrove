@@ -35,8 +35,8 @@ export function createUrls(base: FoundationBase, core: Core): UrlHelpers {
     return error;
   };
   const uuids = new Map<number, string>();
-  const newUUID: Helpers["newUUID"] = (value) => {
-    const pointer = alloc(core.classPointer("NSUUID"));
+  const newUUID: Helpers["newUUID"] = (value, self) => {
+    const pointer = self ?? alloc(core.classPointer("NSUUID"));
     uuids.set(pointer, (value ?? crypto.randomUUID()).toUpperCase());
     return pointer;
   };

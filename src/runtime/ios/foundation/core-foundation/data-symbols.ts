@@ -1,3 +1,4 @@
+import { after } from "../../libc/files/eventually";
 import type { CoreFoundationHost } from "./types";
 import { Argument } from "./types";
 
@@ -60,7 +61,7 @@ export function dataSymbols(host: CoreFoundationHost): DataSymbols {
   const callbacks: [string, (a: (index: number) => number) => unknown][] = [
     ["retain", (a) => host.retain(a(Argument.Second))],
     ["release", (a) => host.release(a(Argument.Second))],
-    ["description", (a) => host.makeString(foundation.description(a(0)))],
+    ["description", (a) => after(foundation.described(a(0)), (value) => host.makeString(value))],
     ["equal", (a) => (host.equal ? host.equal(a(0), a(1)) : send(a(0), "isEqual:", [a(1)]))],
     ["hash", (a) => (host.hash ? host.hash(a(0)) : send(a(0), "hash"))],
   ];

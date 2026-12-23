@@ -1,6 +1,7 @@
 import { Argument } from "../../objc/host";
 import { floatFromBits } from "../../abi/scalars";
 import { archiveKey } from "./graph";
+import { PropertyListCoding } from "./property-list-coding";
 import {
   ARCHIVER,
   currentFields,
@@ -27,6 +28,9 @@ export function installKeyedValues(host: ArchiverHost, state: EncoderStates) {
       args(Argument.First),
     );
   });
+  host.method(ARCHIVER, false, PropertyListCoding.Encode, (self, args) =>
+    set(self, args(Argument.Second), host.propertyList(args(Argument.First))),
+  );
   host.method(ARCHIVER, false, "encodeBytes:length:forKey:", (self, args) =>
     set(
       self,

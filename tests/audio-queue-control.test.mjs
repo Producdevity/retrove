@@ -12,12 +12,12 @@ function memory(){
   return {b,cpu,heap,view,read:p=>read32(cpu,p),write:(p,n)=>write32(cpu,p,n)};
 }
 /** A mono 16-bit queue at 1000 Hz so frame counts equal milliseconds. */
-function fixture(){
-  const m=memory(),calls=[],starts=[],context={currentTime:0,state:'running',destination:{},
+function fixture(callback){
+  const m=memory(),calls=[],starts=[],nodes=[],context={currentTime:0,state:'running',destination:{},
     createBuffer:(channels,frames)=>({duration:frames/1000,getChannelData:()=>new Float32Array(frames)}),
     createGain:()=>({gain:{value:1},connect(){},disconnect(){}}),
-    createBufferSource:()=>{const node={connect(){},disconnect(){},stop(){},start(t){starts.push([node.buffer.duration,t]);}};return node;}};
-  const audio=audioQueues(m.cpu,m.heap,async(pc,args)=>{calls.push([pc,...args]);return 0;},()=>context);
+    createBufferSource:()=>{const node={connect(){},disconnect(){},stop(){},start(t){starts.push([node.buffer.duration,t]);}};nodes.push(node);return node;}};
+  const audio=audioQueues(m.cpu,m.heap,async(pc,args)=>{calls.push([pc,...args]);return callback?.(pc,args)??0;},()=>context);
   m.view.setFloat64(100,1000,true);[tag('lpcm'),12,2,1,2,1,16].forEach((v,i)=>m.write(108+4*i,v));
   const f=(name,...args)=>audio.funcs['_AudioQueue'+name](i=>args[i]??0);
   assert.equal(f('NewOutput',100,77,5,0,0,0,20),0);
@@ -26,7 +26,7 @@ function fixture(){
     m.write(at+8,2*frames);return at;
   };
   const stamp=at=>({time:m.view.getFloat64(at,true),flags:m.view.getUint32(at+56,true)});
-  return {...m,audio,calls,starts,context,f,queue,buffer,stamp};
+  return {...m,audio,calls,starts,nodes,context,f,queue,buffer,stamp};
 }
 
 test('AudioQueue enqueue with parameters trims decoded frames and reports where the buffer plays',async()=>{
@@ -116,4 +116,36 @@ test('AudioQueue properties report their size and the format the queue was creat
   assert.equal(sizeOf('aqmc'),0);assert.equal(x.read(500),3);
   x.write(24,3);assert.equal(x.f('GetProperty',x.queue,tag('aqmc'),800,24),0);assert.deepEqual([...x.b.slice(800,803)],[1,2,3]);
   assert.equal(x.f('GetPropertySize',999,tag('aqrn'),500),-66682);
+});
+
+test('a buffer callback that disposes of the queue is the last one',async()=>{
+  let x;const calls=[];
+  x=fixture(async(pc,args)=>{calls.push(args[2]);x.f('Dispose',x.queue,1);return 0;});
+  const first=x.buffer(100),second=x.buffer(100);
+  for(const buffer of [first,second])assert.equal(x.f('EnqueueBuffer',x.queue,buffer,0,0),0);
+  await x.f('Reset',x.queue);
+  assert.deepEqual(calls,[first]);
+});
+
+test('AudioQueue goes on with the other queues while the callback of one waits',async()=>{
+  let answer;const waiting=new Promise(resolve=>{answer=resolve;}),x=fixture((pc,[user])=>user===5?waiting:0);
+  assert.equal(x.f('NewOutput',100,77,6,0,0,0,20),0);const other=x.read(20),buffer=x.buffer(10);
+  assert.equal(x.f('AllocateBuffer',other,20,24),0);const second=x.read(24);x.write(second+8,20);
+  x.f('EnqueueBuffer',x.queue,buffer,0,0);x.f('Start',x.queue,0);await x.audio.pump();
+  x.nodes[0].onended();const held=x.audio.pump();
+  x.f('EnqueueBuffer',other,second,0,0);x.f('Start',other,0);await x.audio.pump();
+  assert.equal(x.starts.length,2);
+  answer(0);await held;assert.equal(x.audio.pump()instanceof Promise,true);
+});
+
+test('AudioQueue does not hand back a buffer that was enqueued again while another callback waited',async()=>{
+  let answer;const waiting=new Promise(resolve=>{answer=resolve;}),x=fixture(()=>waiting),first=x.buffer(10),second=x.buffer(10);
+  for(const buffer of [first,second])x.f('EnqueueBuffer',x.queue,buffer,0,0);
+  x.f('Start',x.queue,0);await x.audio.pump();
+  for(const node of x.nodes)node.onended();
+  const held=x.audio.pump();
+  x.f('Stop',x.queue,1);assert.equal(x.f('EnqueueBuffer',x.queue,second,0,0),0);
+  answer(0);await held;
+  assert.deepEqual(x.calls.map(call=>call[3]),[first]);
+  assert.equal(x.f('EnqueueBuffer',x.queue,second,0,0),-66666);
 });

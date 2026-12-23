@@ -11,6 +11,8 @@ export interface OperationHost extends FoundationHost {
   isKind(self: number, className: string): boolean;
   selector(pointer: number): string;
   returnType(self: number, selector: string): string;
+  /** What an invoked NSInvocation returned: an object, other values as NSValue; undefined for void. */
+  invocationResult(invocation: number): Promise<number | undefined>;
   raise: RaiseException;
   /** Copies, releases and calls guest blocks that take no arguments. */
   blocks: {

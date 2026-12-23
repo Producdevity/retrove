@@ -77,3 +77,14 @@ test('enumerators hand back the remaining objects',async t=>{
  const {x,str,array,texts}=await setup(t),list=await array([await str('a'),await str('b'),await str('c')]),walker=await x.send(list,'objectEnumerator');
  await x.send(walker,'nextObject');assert.deepEqual(await texts(await x.send(walker,'allObjects')),['b','c']);assert.equal(await x.send(walker,'nextObject'),0);
 });
+test('filters leave out members that another thread removed meanwhile',async t=>{
+ let during=async()=>{};const {x,block,array,number}=await setup(t,async()=>{const meanwhile=during;during=async()=>{};await meanwhile();return 0;});
+ x.objc.setDispatch({copy:async value=>value,release:async()=>{}});x.write(block,x.cls('NSGlobalBlock'));
+ const predicate=await x.send(x.cls('NSPredicate'),'predicateWithBlock:',block),members=await array([await number(1),await number(2),await number(3)]);
+ for(const name of ['NSMutableArray','NSMutableSet','NSMutableOrderedSet']){
+  const all=await x.send(await x.send(x.cls(name),'alloc'),'initWithArray:',members);
+  during=async()=>{await x.send(all,'removeObject:',await x.send(members,'objectAtIndex:',0));await x.send(all,'addObject:',await number(4));};
+  await x.send(all,'filterUsingPredicate:',predicate);
+  assert.equal(await x.send(all,'count'),1,name);
+ }
+});

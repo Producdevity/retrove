@@ -24,8 +24,8 @@ function setup() {
     string(s) { const b = new TextEncoder().encode(s + '\0'), p = this.alloc(b.length); cpu.write(p, b); return p; },
   };
   const files = fileImports(cpu, {bundlePath: 'Payload/T.app', info: {CFBundleIdentifier: 'gzip'}, has: () => false, entries: new Map()},
-    heap, ERRNO, () => {}, memoryStorage());
-  const gz = gzipImports(cpu, heap, ERRNO, files);
+    heap, () => ERRNO, () => {}, memoryStorage());
+  const gz = gzipImports(cpu, heap, () => ERRNO, files);
   const info = zlibInfoImports(heap);
   const call = (name, ...args) => (gz[name] ?? files[name] ?? info[name])(i => args[i] ?? 0);
   const text = p => { const out = []; for (let a = p; memory[a]; a++) out.push(memory[a]); return Buffer.from(out).toString('latin1'); };

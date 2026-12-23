@@ -78,6 +78,21 @@ export function installUrlBookmarks(files: HostFiles): void {
       return url ? self : 0;
     },
   );
+  host.method(URL_CLASS, true, "resourceValuesForKeys:fromBookmarkData:", async (_, args) => {
+    const url = await resolve(args(Argument.Second), 0, 0);
+    return url
+      ? files.sendNumber(url, "resourceValuesForKeys:error:", [args(Argument.First), 0])
+      : 0;
+  });
+  installBookmarkFiles(files, hrefOf, fail);
+}
+
+function installBookmarkFiles(
+  files: HostFiles,
+  hrefOf: (data: number) => string | undefined,
+  fail: (output: number, code: number) => number,
+): void {
+  const { host } = files;
   host.method(URL_CLASS, true, "writeBookmarkData:toURL:options:error:", async (_, args) => {
     if (hrefOf(args(Argument.First)) === undefined)
       return fail(args(Argument.Fourth), CocoaError.ReadCorruptFile);

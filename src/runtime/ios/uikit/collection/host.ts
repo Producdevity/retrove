@@ -2,6 +2,8 @@ import type { UIKitHost } from "../host";
 
 export interface CollectionHost extends UIKitHost {
   classNamed(name: string): number;
+  /** The host method a class has for a selector now, for one that extends it. */
+  implementation(className: string, selector: string): (self: number) => unknown;
   responds(pointer: number, selector: string): boolean;
   parent(pointer: number): number;
   touchPoint(touches: number, view: number): readonly [number, number] | undefined;

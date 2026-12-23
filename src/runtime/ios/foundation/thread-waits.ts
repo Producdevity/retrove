@@ -1,7 +1,9 @@
 import { doubleFromBits } from "../abi/scalars";
 import type { GuestArguments, HostResult } from "../objc/host";
+import { endingBy } from "../threads/timed-wait";
 const MILLISECONDS_PER_SECOND = 1000;
 interface ThreadWaitHost {
+  /** The performance.now() time. */
   now(): number;
   wallTime(): number;
   send(self: number, selector: string): Promise<HostResult>;
@@ -16,7 +18,7 @@ export function installThreadWaits(host: ThreadWaitHost): void {
   const sleep = (milliseconds: number) => {
     if (!Number.isFinite(milliseconds)) throw new Error("Invalid thread sleep interval.");
     const deadline = host.now() + Math.max(0, milliseconds);
-    return { wait: () => (host.now() >= deadline ? 0 : undefined) };
+    return { wait: endingBy(() => (host.now() >= deadline ? 0 : undefined), deadline) };
   };
   host.classMethod("sleepForTimeInterval:", (args) =>
     sleep(doubleFromBits(args(0), args(1)) * MILLISECONDS_PER_SECOND),

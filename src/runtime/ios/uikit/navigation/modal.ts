@@ -15,9 +15,9 @@ class ModalPresentation {
   async #appearance(controller: number, phase: string, animated: number): Promise<void> {
     await this.host.send(controller, phase, [animated], true);
   }
-  async present(self: number, controller: number, animated: number): Promise<boolean> {
+  async present(self: number, controller: number, animated: number, completion = 0): Promise<void> {
     const { host, tree } = this;
-    if (!controller || tree.presented.has(self)) return false;
+    if (!controller || tree.presented.has(self)) return;
     if (tree.presenters.has(controller))
       throw new GuestRaise(
         ExceptionName.InvalidArgument,
@@ -25,46 +25,79 @@ class ModalPresentation {
       );
     const window = host.keyWindow();
     // UIKit only logs "not in the window hierarchy" here and presents nothing.
-    if (!window) return false;
+    if (!window) return;
     tree.presented.set(self, host.retain(controller));
     tree.presenters.set(controller, self);
     const view = objectResult(await host.send(controller, "view"));
     host.setFrame(view, [...host.view(window).bounds]);
     tree.beingPresented.add(controller);
-    try {
-      await this.#appearance(controller, "viewWillAppear:", animated);
-      await host.send(window, "addSubview:", [view]);
-      await this.#appearance(controller, "viewDidAppear:", animated);
-    } finally {
-      tree.beingPresented.delete(controller);
-    }
-    return true;
+    const finish = async (completed: boolean): Promise<void> => {
+      try {
+        if (completed) await this.#appearance(controller, "viewDidAppear:", animated);
+        else {
+          await this.#appearance(controller, "viewWillDisappear:", animated);
+          await this.#leave(self, controller, view, animated);
+        }
+      } finally {
+        tree.beingPresented.delete(controller);
+      }
+    };
+    await this.#appearance(controller, "viewWillAppear:", animated);
+    const change = { presenting: true, controller, presenter: self, view, finish, completion };
+    if (animated && (await tree.transitions?.start(change))) return;
+    await host.send(window, "addSubview:", [view]);
+    await finish(true);
+    await this.complete(completion);
   }
-  async #dismiss(presenter: number, animated: number): Promise<void> {
+  /** Takes the controller off the screen and out of the tree. */
+  async #leave(
+    presenter: number,
+    controller: number,
+    view: number,
+    animated: number,
+  ): Promise<void> {
     const { host, tree } = this;
-    const controller = tree.presented.get(presenter);
-    if (!controller) return;
-    await this.#dismiss(controller, animated);
-    const view = objectResult(await host.send(controller, "view"));
-    tree.beingDismissed.add(controller);
-    try {
-      await this.#appearance(controller, "viewWillDisappear:", animated);
-      await host.send(view, "removeFromSuperview");
-      tree.presented.delete(presenter);
-      tree.presenters.delete(controller);
-      await this.#appearance(controller, "viewDidDisappear:", animated);
-    } finally {
-      tree.beingDismissed.delete(controller);
-    }
+    await host.send(view, "removeFromSuperview");
+    tree.presented.delete(presenter);
+    tree.presenters.delete(controller);
+    await tree.transitions?.ended(controller);
+    await this.#appearance(controller, "viewDidDisappear:", animated);
     await host.release(controller);
   }
+  async #dismiss(presenter: number, animated: number, completion: number): Promise<void> {
+    const { host, tree } = this;
+    const controller = tree.presented.get(presenter);
+    if (!controller || tree.beingDismissed.has(controller)) return this.complete(completion);
+    if (tree.presented.has(controller)) await this.#dismiss(controller, 0, 0);
+    const view = objectResult(await host.send(controller, "view"));
+    // The app may have dismissed it when it heard that the nested one is gone.
+    if (tree.presented.get(presenter) !== controller || tree.beingDismissed.has(controller))
+      return this.complete(completion);
+    tree.beingDismissed.add(controller);
+    const finish = async (completed: boolean): Promise<void> => {
+      try {
+        if (completed) await this.#leave(presenter, controller, view, animated);
+        else
+          for (const phase of ["viewWillAppear:", "viewDidAppear:"])
+            await this.#appearance(controller, phase, animated);
+      } finally {
+        tree.beingDismissed.delete(controller);
+      }
+    };
+    await this.#appearance(controller, "viewWillDisappear:", animated);
+    const change = { presenting: false, controller, presenter, view, finish, completion };
+    if (animated && (await tree.transitions?.start(change))) return;
+    await finish(true);
+    await this.complete(completion);
+  }
   /** A presented controller may dismiss itself; UIKit forwards that to its presenter. */
-  async dismissFrom(self: number, animated: number): Promise<void> {
+  async dismissFrom(self: number, animated: number, completion = 0): Promise<void> {
     const { presented, presenters } = this.tree;
     const presenter = presented.has(self) ? self : (presenters.get(self) ?? 0);
-    if (presenter) await this.#dismiss(presenter, animated);
+    if (presenter) await this.#dismiss(presenter, animated, completion);
+    else await this.complete(completion);
   }
-  async complete(block: number): Promise<void> {
+  private async complete(block: number): Promise<void> {
     if (block) await this.host.callBlock(block, []);
   }
 }
@@ -74,19 +107,15 @@ function installPresentation(host: NavigationHost, tree: ControllerTree): void {
   host.method(CLASS, false, "presentModalViewController:animated:", async (self, args) => {
     await modal.present(self, args(Argument.First), args(Argument.Second));
   });
-  host.method(CLASS, false, "presentViewController:animated:completion:", async (self, args) => {
-    const completion = args(Argument.Third);
-    if (await modal.present(self, args(Argument.First), args(Argument.Second)))
-      await modal.complete(completion);
-  });
+  host.method(CLASS, false, "presentViewController:animated:completion:", (self, args) =>
+    modal.present(self, args(Argument.First), args(Argument.Second), args(Argument.Third)),
+  );
   host.method(CLASS, false, "dismissModalViewControllerAnimated:", (self, args) =>
     modal.dismissFrom(self, args(Argument.First)),
   );
-  host.method(CLASS, false, "dismissViewControllerAnimated:completion:", async (self, args) => {
-    const completion = args(Argument.Second);
-    await modal.dismissFrom(self, args(Argument.First));
-    await modal.complete(completion);
-  });
+  host.method(CLASS, false, "dismissViewControllerAnimated:completion:", (self, args) =>
+    modal.dismissFrom(self, args(Argument.First), args(Argument.Second)),
+  );
 }
 
 function installStyles(host: NavigationHost): void {

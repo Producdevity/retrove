@@ -3,6 +3,7 @@ import type { GuestArguments } from "../objc/host";
 import { WORD_BYTES } from "../abi/scalars";
 import { Errno } from "./bsd-errno";
 import type { GuestImport } from "./guest-imports";
+import { LOOPBACK_FLAGS, LOOPBACK_NAME } from "./network-links";
 import {
   AF_INET,
   AF_INET6,
@@ -22,10 +23,8 @@ const Request = {
   ReadableBytes: 0x4004667f,
   NonBlocking: 0x8004667e,
 } as const;
-export const LOOPBACK_NAME = "lo0";
 const INTERFACE_NAME_BYTES = 16;
 const INTERFACE_REQUEST_BYTES = INTERFACE_NAME_BYTES + SOCKADDR_BYTES;
-export const LOOPBACK_FLAGS = 0x8049;
 const IPV6_BYTES = 16;
 const BYTE_BITS = 8;
 const BYTE_MASK = 0xff;

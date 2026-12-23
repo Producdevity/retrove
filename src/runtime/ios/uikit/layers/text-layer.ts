@@ -78,7 +78,7 @@ export function installTextLayer(host: TextLayerHost): void {
 export interface TextDeps {
   readonly fonts: Pick<Fonts, "has" | "get" | "resolve">;
   /** The attributed string behind a pointer, if it is one. */
-  model(pointer: number): AttributedModel | undefined;
+  model(pointer: number): Promise<AttributedModel | undefined>;
   runs(model: AttributedModel, defaults: Style): Promise<StyledRun[]>;
 }
 type AttributedModel = NonNullable<ReturnType<AttributedStrings["model"]>>;
@@ -127,7 +127,7 @@ export function textPainter(host: PaintHost, deps: () => TextDeps | undefined): 
         maximumLineHeight: 0,
       };
       const measure = measureWith(context);
-      const model = text.model(pointer);
+      const model = await text.model(pointer);
       let content = model?.text ?? host.text(pointer);
       let runs: StyledRun[] = [{ start: 0, length: content.length, style: base }];
       if (model) runs = await text.runs(model, base);

@@ -27,11 +27,49 @@ export function mallocImports(cpu: GuestMemory, heap: Heap): Record<string, Syst
   return {
     ...zones,
     ...foundationMemoryImports(cpu, heap, zones),
+    _malloc_good_size: (a) => goodSize(a(0)),
+    _malloc_make_purgeable: () => 0,
+    _malloc_make_nonpurgeable: () => 0,
+    _malloc_zone_pressure_relief: () => 0,
     _valloc: (a) => heap.alloc(a(0), PAGE_BYTES),
     _reallocf: (a) => {
       const pointer = resize(cpu, heap, a(0), a(1));
       if (!pointer && a(0) && heap.live.has(a(0))) heap.free(a(0));
       return pointer;
+    },
+  };
+}
+
+/** malloc_zone_statistics and mstats; the zones share what the one heap has reserved. */
+function statisticsImports(
+  cpu: GuestMemory,
+  heap: Heap,
+  zoneOf: (block: number) => number,
+): Record<string, SystemImport> {
+  /** The number and bytes of the live blocks of one zone, or of all with zone 0. */
+  const usage = (zone: number): readonly [number, number] => {
+    let blocks = 0,
+      bytes = 0;
+    for (const [pointer, size] of heap.live) {
+      if (zone && zoneOf(pointer) !== zone) continue;
+      blocks++;
+      bytes += size;
+    }
+    return [blocks, bytes];
+  };
+  const store = (at: number, words: readonly number[]): void => {
+    words.forEach((word, n) => write32(cpu, at + n * WORD_BYTES, word));
+  };
+  return {
+    _malloc_zone_statistics: (a) => {
+      const reserved = heap.reservedBytes;
+      store(a(1), [...usage(a(Arg.Zone)), reserved, reserved]);
+    },
+    /** Returns its struct through the pointer in r0; free space counts as one chunk. */
+    _mstats: (a) => {
+      const [blocks, bytes] = usage(0),
+        reserved = heap.reservedBytes;
+      store(a(0), [reserved, blocks, bytes, 1, reserved - bytes]);
     },
   };
 }
@@ -79,11 +117,9 @@ function zoneImports(cpu: GuestMemory, heap: Heap): Record<string, SystemImport>
       ? 0
       : adopt(zone, heap.alloc(size, Math.max(GRANULE, alignment)));
   return {
+    ...statisticsImports(cpu, heap, (block) => (owners.get(block) ?? defaultZone).pointer),
     _malloc_default_zone: () => defaultZone.pointer,
     _malloc_default_purgeable_zone: () => purgeable.pointer,
-    _malloc_good_size: (a) => goodSize(a(0)),
-    _malloc_make_purgeable: () => 0,
-    _malloc_make_nonpurgeable: () => 0,
     _malloc_zone_malloc: (a) => adopt(zoneOf(a(Arg.Zone)), heap.alloc(a(Arg.Size))),
     _malloc_zone_calloc: (a) => adopt(zoneOf(a(Arg.Zone)), heap.zero(a(Arg.Count) * a(Arg.Third))),
     _malloc_zone_valloc: (a) => aligned(zoneOf(a(Arg.Zone)), PAGE_BYTES, a(Arg.Size)),
@@ -98,7 +134,6 @@ function zoneImports(cpu: GuestMemory, heap: Heap): Record<string, SystemImport>
     },
     _malloc_zone_from_ptr: (a) =>
       owners.get(a(0))?.pointer ?? (heap.live.has(a(0)) ? defaultZone.pointer : 0),
-    _malloc_zone_pressure_relief: () => 0,
     _malloc_create_zone: () => create(undefined).pointer,
     _malloc_set_zone_name: (a) => {
       const zone = zones.get(a(0));

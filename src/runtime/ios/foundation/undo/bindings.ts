@@ -1,16 +1,18 @@
 import { Argument } from "../../objc/host";
-import { ExceptionName, GuestRaise } from "../exceptions";
 import type { FoundationContext } from "../host/types";
 import { Lifetimes } from "../containers/lifetimes";
 import { RunLoopMode } from "../ports";
+import { inconsistent, installInvocationProxy } from "./invocations";
 import {
   heldObjects,
   newGroup,
   newState,
   removeTarget,
+  type UndoAction,
   type UndoGroup,
   type UndoState,
 } from "./model";
+import { swapHeld } from "../../objc/swap-held";
 
 const UNDO = "NSUndoManager";
 const CENTER = "NSNotificationCenter";
@@ -25,8 +27,6 @@ const Notice = {
   WillRedo: "NSUndoManagerWillRedoChangeNotification",
   DidRedo: "NSUndoManagerDidRedoChangeNotification",
 } as const;
-const inconsistent = (reason: string) =>
-  new GuestRaise(ExceptionName.InternalInconsistency, reason);
 
 class UndoManagers {
   private readonly states = new Map<number, UndoState>();
@@ -46,12 +46,7 @@ class UndoManagers {
     });
   }
   private forgetTarget(target: number): void {
-    for (const state of this.states.values())
-      this.release(
-        [state.undoStack, state.redoStack, state.open].flatMap((groups) =>
-          removeTarget(groups, target),
-        ),
-      );
+    for (const state of this.states.values()) this.release(removeTarget(state, target));
   }
   private async post(self: number, name: string, info = 0): Promise<void> {
     const center = this.ctx.h.singleton(CENTER)();
@@ -117,11 +112,7 @@ class UndoManagers {
     state[flag] = true;
     try {
       await this.begin(self);
-      for (const action of [...group.actions].reverse())
-        await this.ctx.send(action.target, "performSelector:withObject:", [
-          action.selector,
-          action.object,
-        ]);
+      for (const action of [...group.actions].reverse()) await this.perform(action);
       const recorded = state.open[state.open.length - 1];
       if (recorded) recorded.name = group.name;
       await this.end(self);
@@ -130,6 +121,10 @@ class UndoManagers {
     }
     this.release(heldObjects([group]));
     await this.post(self, did);
+  }
+  private async perform({ target, selector, object }: UndoAction): Promise<void> {
+    if (selector) await this.ctx.send(target, "performSelector:withObject:", [selector, object]);
+    else await this.ctx.send(object, "invokeWithTarget:", [target]);
   }
   private async undoNested(self: number): Promise<void> {
     const state = this.state(self);
@@ -201,12 +196,8 @@ class UndoManagers {
       state.disabled = 0;
     });
     method(UNDO, false, "removeAllActionsWithTarget:", (self, args) => {
-      this.forgetTargetOf(this.state(self), args(Argument.First));
+      this.release(removeTarget(this.state(self), args(Argument.First)));
     });
-  }
-  private forgetTargetOf(state: UndoState, target: number): void {
-    for (const groups of [state.undoStack, state.redoStack, state.open])
-      this.release(removeTarget(groups, target));
   }
   private installSettings(): void {
     const { method } = this.ctx;
@@ -226,11 +217,9 @@ class UndoManagers {
       return state.modes;
     });
     method(UNDO, false, "setRunLoopModes:", async (self, args) => {
-      const state = this.state(self);
-      const old = state.modes;
       const modes = args(Argument.First);
-      state.modes = modes ? Number(await this.ctx.send(modes, "copy")) : 0;
-      if (old) await this.ctx.release(old);
+      const copy = modes ? Number(await this.ctx.send(modes, "copy")) : 0;
+      await swapHeld(this.state(self), "modes", copy, this.ctx.release);
     });
   }
   private installNames(): void {
@@ -267,12 +256,20 @@ class UndoManagers {
     this.installPerforming();
     this.installSettings();
     this.installNames();
+    installInvocationProxy(
+      this.ctx,
+      (self) => this.state(self),
+      (self, target, invocation) => this.register(self, target, 0, invocation),
+    );
     this.ctx.method(UNDO, false, "dealloc", async (self) => {
       const state = this.states.get(self);
       this.states.delete(self);
       if (state) {
         this.release(heldObjects([...state.undoStack, ...state.redoStack, ...state.open]));
+        // The end of the turn must not close a group of a manager that is gone.
+        state.open = [];
         if (state.modes) await this.ctx.release(state.modes);
+        if (state.proxy) await this.ctx.release(state.proxy);
       }
       this.ctx.destroy(self);
     });

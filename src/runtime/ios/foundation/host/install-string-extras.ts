@@ -1,3 +1,4 @@
+import { after } from "../../libc/files/eventually";
 import { Argument } from "../../objc/host";
 import { BYTES_PER_WORD } from "./constants";
 import { StringEncoding } from "../text/encoding";
@@ -26,34 +27,39 @@ const ENCODING_NAMES = new Map<number, string>([
 ]);
 const LOCALE_SKIP = 2;
 const FOLD_CASE = 1;
-const FOLD_DIACRITIC = 2;
-const FOLD_WIDTH = 4;
+const FOLD_DIACRITIC = 128;
+const FOLD_WIDTH = 256;
+/** The ideographic space and the halfwidth and fullwidth forms. */
+const WIDTH_FORMS = /[\u3000\uff01-\uffee]+/gu;
 const COMBINING_MARKS = /\p{M}/gu;
 
 function folded(value: string, options: number): string {
   let result = value;
   if (options & FOLD_DIACRITIC) result = result.normalize("NFD").replace(COMBINING_MARKS, "");
   if (options & FOLD_CASE) result = result.toLowerCase();
-  if (options & FOLD_WIDTH) result = result.normalize("NFKC");
+  if (options & FOLD_WIDTH) result = result.replace(WIDTH_FORMS, (part) => part.normalize("NFKC"));
   return result;
 }
 
 export function installStringExtras(ctx: FoundationContext): void {
   const { method, h, text, string } = ctx;
   method(STRING, true, "localizedStringWithFormat:", (_, args) =>
-    string(h.formatted(args(0), (index) => args(index + 1))),
+    after(
+      h.formatted(args(0), (index) => args(index + 1)),
+      string,
+    ),
   );
   method(STRING, false, "initWithFormat:locale:", (self, args) =>
-    ctx.send(self, "initWithString:", [
-      string(h.formatted(args(0), (index) => args(index + LOCALE_SKIP))),
-    ]),
+    after(
+      h.formatted(args(0), (index) => args(index + LOCALE_SKIP)),
+      (value) => ctx.send(self, "initWithString:", [string(value)]),
+    ),
   );
   method(STRING, false, "initWithFormat:locale:arguments:", (self, args) =>
-    ctx.send(self, "initWithString:", [
-      string(
-        h.formatted(args(0), (index) => ctx.read(args(Argument.Third) + index * BYTES_PER_WORD)),
-      ),
-    ]),
+    after(
+      h.formatted(args(0), (index) => ctx.read(args(Argument.Third) + index * BYTES_PER_WORD)),
+      (value) => ctx.send(self, "initWithString:", [string(value)]),
+    ),
   );
   method(STRING, false, "stringByExpandingTildeInPath", (self) => {
     const value = text(self);

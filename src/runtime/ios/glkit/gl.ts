@@ -2,7 +2,7 @@ import { WORD_BYTES, floatBits } from "../abi/scalars";
 import type { ObjcCore } from "../objc/core";
 import { GlEnum } from "./gl-constants";
 
-export type GlGenerated = "Framebuffers" | "Renderbuffers" | "Textures";
+export type GlGenerated = "Framebuffers" | "Renderbuffers" | "Textures" | "Buffers";
 const SINGLE = 1;
 const MATRIX3_FLOATS = 9;
 const MATRIX3_ORDER = 3;

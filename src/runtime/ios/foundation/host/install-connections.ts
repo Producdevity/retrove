@@ -1,3 +1,4 @@
+import { endingBy, wallTime } from "../../threads/timed-wait";
 import { doubleFromBigInt } from "../../abi/scalars";
 import { Argument } from "../../objc/host";
 import { RunLoopMode } from "../ports";
@@ -5,6 +6,7 @@ import { installURLConnections } from "../url-connection";
 import { declineChallenge, responds } from "../url-protocol/authentication";
 import { Collection } from "../url-protocol/collection";
 import type { LoadEvent } from "../url-protocol/events";
+import { HostBlocks } from "../url-session/host-block";
 import type { Transfers } from "../url-protocol/transfers";
 import {
   BLOCK_INVOKE_OFFSET,
@@ -42,7 +44,16 @@ export function installConnections(
       if (await responds(ctx, delegate, selector)) return forward(selector);
     return declineChallenge(ctx, challenge);
   };
+  const blocks = new HostBlocks(ctx, "NSURLConnection block");
   const connections = installURLConnections({
+    later: (work) => void state.mainRequests.push(work),
+    perform: async (queue, work) => {
+      const block = blocks.create(async () => {
+        blocks.free(block);
+        await work();
+      });
+      await send(queue, "addOperationWithBlock:", [block]);
+    },
     method,
     alloc: ctx.alloc,
     destroy: ctx.destroy,
@@ -154,14 +165,13 @@ function installSynchronous(
     const deadline =
       Date.now() +
       (typeof seconds === "bigint" ? doubleFromBigInt(seconds) : 0) * MILLISECONDS_PER_SECOND;
-    return {
-      wait: () => {
-        if (result) return answer(result);
-        if (Date.now() < deadline) return undefined;
-        ctx.state.mainRequests.push(() => collection.stop());
-        const url = ctx.state.requests.get(request);
-        return answer({ error: ctx.h.offlineError(UrlError.TimedOut, url) });
-      },
+    const wait = () => {
+      if (result) return answer(result);
+      if (Date.now() < deadline) return undefined;
+      ctx.state.mainRequests.push(() => collection.stop());
+      const url = ctx.state.requests.get(request);
+      return answer({ error: ctx.h.offlineError(UrlError.TimedOut, url) });
     };
+    return { wait: endingBy(wait, wallTime(deadline)) };
   });
 }

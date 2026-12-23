@@ -10,9 +10,11 @@ import { installTextViews, type LabelHost } from "./text-view";
 import type { TextInputSystem } from "./text-input";
 import { installLabelExtras } from "./label-extras";
 import { installAttributedDrawing } from "./text/methods";
+import { installDocuments } from "./text/documents";
 import { installAttributedStrings, type AttributedStrings } from "./text/attributed-string";
 import { installTextStyles, type TextStyles } from "./text/styles";
-import type { StyledRun } from "./text/layout";
+import type { Measure, StyledRun } from "./text/layout";
+import { measureWith } from "./text/drawing";
 
 function installProperties(host: UIKitHost, labels: Labels): void {
   for (const [getter, setter, field] of [
@@ -99,6 +101,13 @@ function installConstrainedSizing(host: LabelHost, fonts: Fonts, drawing: LabelD
   );
 }
 
+const rectangleFrom = (args: (index: number) => number): Rectangle => [
+  floatFromBits(args(GeometryField.X)),
+  floatFromBits(args(GeometryField.Y)),
+  floatFromBits(args(GeometryField.Width)),
+  floatFromBits(args(GeometryField.Height)),
+];
+
 export function installLabels(
   host: LabelHost,
   current?: CurrentContext,
@@ -108,7 +117,9 @@ export function installLabels(
   size(pointer: number, width?: number): [number, number];
   draw(pointer: number, context: CanvasRenderingContext2D): void;
   /** What a CATextLayer lays its text out with. */
-  text: { fonts: Fonts; styles: TextStyles; strings: AttributedStrings };
+  text: { fonts: Fonts; styles: TextStyles; strings: AttributedStrings; measure: Measure };
+  /** Sets what follows a change of the text of a view. */
+  readonly onTextSet: (follow: (self: number) => Promise<void>) => void;
   /** Installs UITextView once UIScrollView exists. */
   installTextViews(scrollDealloc: (self: number) => unknown, input: TextInputSystem): void;
   /** The width of text in a font; undefined where nothing can measure it. */
@@ -127,21 +138,11 @@ export function installLabels(
   });
   host.method(UIKitClass.Label, false, "initWithFrame:", (self, args) => {
     labels.get(self);
-    return host.setFrame(self, [
-      floatFromBits(args(GeometryField.X)),
-      floatFromBits(args(GeometryField.Y)),
-      floatFromBits(args(GeometryField.Width)),
-      floatFromBits(args(GeometryField.Height)),
-    ]);
+    return host.setFrame(self, rectangleFrom(args));
   });
   host.method(UIKitClass.Label, false, "sizeToFit", (self) => drawing.fit(self));
   host.method(UIKitClass.Label, false, "drawTextInRect:", (self, args) => {
-    const rectangle: Rectangle = [
-      floatFromBits(args(GeometryField.X)),
-      floatFromBits(args(GeometryField.Y)),
-      floatFromBits(args(GeometryField.Width)),
-      floatFromBits(args(GeometryField.Height)),
-    ];
+    const rectangle = rectangleFrom(args);
     current?.((context) => drawing.draw(self, context, rectangle));
   });
   host.method(UIKitClass.Label, false, "dealloc", (self) => labels.destroy(self));
@@ -149,6 +150,7 @@ export function installLabels(
   installStringDrawing(host, fonts, (...input) => drawing.measure(...input), current);
   const styles = installTextStyles(host);
   const strings = installAttributedStrings(host);
+  installDocuments(host, strings.tools, styles.parts);
   installAttributedDrawing({ host, fonts, styles, strings, current, document: host.document });
   const attributedTextFor = installLabelExtras(
     host,
@@ -165,8 +167,14 @@ export function installLabels(
     font: (pointer: number) => fonts.get(pointer),
     size: (pointer) => drawing.size(pointer),
     draw: (pointer, context) => drawing.draw(pointer, context),
-    text: { fonts, styles, strings },
+    text: {
+      ...{ fonts, styles, strings },
+      measure: (text, style) => measureWith(drawing.measurementContext())(text, style),
+    },
     width: (text, font) => drawing.width(text, font),
+    onTextSet: (follow) => {
+      labels.textSet = follow;
+    },
     installTextViews: (scrollDealloc, input) => {
       installTextViews(host, labels, fonts, scrollDealloc, input);
       attributedTextFor("UITextView");

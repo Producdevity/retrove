@@ -2,6 +2,8 @@ import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {fixture} from './fixture.mjs';
 import {fakeGl} from './glkit-gl.mjs';
+import {imageRows} from '../../src/runtime/ios/glkit/snapshot.ts';
+import {coreGraphics} from '../../src/runtime/graphics/core-graphics/coregraphics.ts';
 import {floatBits} from '../../src/runtime/ios/abi/scalars.ts';
 
 const DRAW_RECT = 0x7010, DELEGATE_DRAW = 0x7020;
@@ -69,4 +71,20 @@ test('GLKView reports pixel dimensions from its bounds and scale, and rebuilds o
   assert.equal(gl.named('_glDeleteFramebuffers').length, 1);
   await x.send(view, 'deleteDrawable');
   assert.equal(gl.named('_glDeleteFramebuffers').length, 2);
+});
+
+test('a snapshot turns the rows the right way up and is opaque like its layer', () => {
+  assert.deepEqual([...imageRows(new Uint8Array([1,2,3,4, 5,6,7,8]), 1, false)], [5,6,7,8, 1,2,3,4]);
+  assert.deepEqual([...imageRows(new Uint8Array([1,2,3,4, 5,6,7,8]), 1, true)], [5,6,7,255, 1,2,3,255]);
+});
+
+test('GLKView draws once more for a snapshot and does not present it', async t => {
+  const {x, gl, presents, make} = await glkView(t);
+  x.objc.attachCoreGraphics(coreGraphics(x.cpu, x.heap, x.objc));
+  const view = await make(x.cls('GLKView'));
+  const image = await x.send(view, 'snapshot');
+  assert.notEqual(image, 0);
+  assert.deepEqual(gl.named('_glReadPixels')[0].slice(1, 5), [0, 0, 640, 960]);
+  assert.equal(presents.length, 0);
+  assert.equal(await x.send(image, 'scale'), floatBits(2));
 });

@@ -1,0 +1,1780 @@
+{
+  "CIAdditionCompositing": {
+    "title": "Addition",
+    "categories": [
+      "CompositeOperation",
+      "HighDynamicRange",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIAffineClamp": {
+    "title": "Affine Clamp",
+    "categories": ["TileEffect", "Video", "StillImage", "BuiltIn"],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputTransform": {
+        "kind": "transform",
+        "type": "Transform",
+        "default": [1, 0, 0, 1, 0, 0],
+        "identity": [1, 0, 0, 1, 0, 0]
+      }
+    }
+  },
+  "CIAffineTile": {
+    "title": "Affine Tile",
+    "categories": ["TileEffect", "Video", "StillImage", "BuiltIn"],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputTransform": {
+        "kind": "transform",
+        "type": "Transform",
+        "default": [1, 0, 0, 1, 0, 0],
+        "identity": [1, 0, 0, 1, 0, 0]
+      }
+    }
+  },
+  "CIAffineTransform": {
+    "title": "Affine Transform",
+    "categories": [
+      "GeometryAdjustment",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputTransform": {
+        "kind": "transform",
+        "type": "Transform",
+        "default": [1, 0, 0, 1, 0, 0],
+        "identity": [1, 0, 0, 1, 0, 0]
+      }
+    }
+  },
+  "CIBlendWithAlphaMask": {
+    "title": "Blend with Alpha Mask",
+    "categories": ["Stylize", "Video", "Interlaced", "NonSquarePixels", "StillImage", "BuiltIn"],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputMaskImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIBlendWithMask": {
+    "title": "Blend with Mask",
+    "categories": ["Stylize", "Video", "Interlaced", "NonSquarePixels", "StillImage", "BuiltIn"],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputMaskImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CICheckerboardGenerator": {
+    "title": "Checkerboard",
+    "categories": ["Generator", "Video", "StillImage", "BuiltIn"],
+    "inputs": {
+      "inputCenter": {
+        "kind": "vector",
+        "type": "Position",
+        "default": [150, 150]
+      },
+      "inputColor0": {
+        "kind": "color",
+        "type": "Color",
+        "default": [1, 1, 1, 1]
+      },
+      "inputColor1": {
+        "kind": "color",
+        "type": "Color",
+        "default": [0, 0, 0, 1]
+      },
+      "inputWidth": {
+        "kind": "number",
+        "type": "Distance",
+        "default": 80,
+        "minimum": 0,
+        "slider": [0, 800]
+      },
+      "inputSharpness": {
+        "kind": "number",
+        "type": "Scalar",
+        "default": 1,
+        "minimum": 0,
+        "maximum": 1,
+        "slider": [0, 1]
+      }
+    }
+  },
+  "CIColorBlendMode": {
+    "title": "Color Blend Mode",
+    "categories": [
+      "CompositeOperation",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIColorBurnBlendMode": {
+    "title": "Color Burn Blend Mode",
+    "categories": [
+      "CompositeOperation",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIColorClamp": {
+    "title": "Color Clamp",
+    "categories": [
+      "ColorAdjustment",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputMinComponents": {
+        "kind": "vector",
+        "default": [0, 0, 0, 0],
+        "identity": [0, 0, 0, 0]
+      },
+      "inputMaxComponents": {
+        "kind": "vector",
+        "default": [1, 1, 1, 1],
+        "identity": [1, 1, 1, 1]
+      }
+    }
+  },
+  "CIColorControls": {
+    "title": "Color Controls",
+    "categories": [
+      "ColorAdjustment",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputSaturation": {
+        "kind": "number",
+        "type": "Scalar",
+        "default": 1,
+        "minimum": 0,
+        "slider": [0, 2],
+        "identity": 1
+      },
+      "inputBrightness": {
+        "kind": "number",
+        "type": "Scalar",
+        "default": 0,
+        "minimum": -1,
+        "slider": [-1, 1],
+        "identity": 0
+      },
+      "inputContrast": {
+        "kind": "number",
+        "type": "Scalar",
+        "default": 1,
+        "minimum": 0,
+        "slider": [0, 4],
+        "identity": 1
+      }
+    }
+  },
+  "CIColorCube": {
+    "title": "Color Cube",
+    "categories": [
+      "ColorEffect",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputCubeDimension": {
+        "kind": "number",
+        "type": "Count",
+        "default": 2,
+        "minimum": 2,
+        "maximum": 64,
+        "slider": [2, 64]
+      },
+      "inputCubeData": {
+        "kind": "data"
+      }
+    }
+  },
+  "CIColorCubeWithColorSpace": {
+    "title": "Color Cube with ColorSpace",
+    "categories": [
+      "ColorEffect",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputCubeDimension": {
+        "kind": "number",
+        "type": "Count",
+        "default": 2,
+        "minimum": 2,
+        "maximum": 64,
+        "slider": [2, 64]
+      },
+      "inputCubeData": {
+        "kind": "data"
+      },
+      "inputColorSpace": {
+        "kind": "space"
+      }
+    }
+  },
+  "CIColorDodgeBlendMode": {
+    "title": "Color Dodge Blend Mode",
+    "categories": [
+      "CompositeOperation",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIColorInvert": {
+    "title": "Color Invert",
+    "categories": [
+      "ColorEffect",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIColorMap": {
+    "title": "Color Map",
+    "categories": [
+      "ColorEffect",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputGradientImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIColorMatrix": {
+    "title": "Color Matrix",
+    "categories": [
+      "ColorAdjustment",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputRVector": {
+        "kind": "vector",
+        "default": [1, 0, 0, 0],
+        "identity": [1, 0, 0, 0]
+      },
+      "inputGVector": {
+        "kind": "vector",
+        "default": [0, 1, 0, 0],
+        "identity": [0, 1, 0, 0]
+      },
+      "inputBVector": {
+        "kind": "vector",
+        "default": [0, 0, 1, 0],
+        "identity": [0, 0, 1, 0]
+      },
+      "inputAVector": {
+        "kind": "vector",
+        "default": [0, 0, 0, 1],
+        "identity": [0, 0, 0, 1]
+      },
+      "inputBiasVector": {
+        "kind": "vector",
+        "default": [0, 0, 0, 0],
+        "identity": [0, 0, 0, 0]
+      }
+    }
+  },
+  "CIColorMonochrome": {
+    "title": "Color Monochrome",
+    "categories": [
+      "ColorEffect",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputColor": {
+        "kind": "color",
+        "type": "Color",
+        "default": [0.6, 0.45, 0.3, 1]
+      },
+      "inputIntensity": {
+        "kind": "number",
+        "type": "Scalar",
+        "default": 1,
+        "slider": [0, 1],
+        "identity": 0
+      }
+    }
+  },
+  "CIColorPolynomial": {
+    "title": "Color Polynomial",
+    "categories": [
+      "ColorAdjustment",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputRedCoefficients": {
+        "kind": "vector",
+        "default": [0, 1, 0, 0],
+        "identity": [0, 1, 0, 0]
+      },
+      "inputGreenCoefficients": {
+        "kind": "vector",
+        "default": [0, 1, 0, 0],
+        "identity": [0, 1, 0, 0]
+      },
+      "inputBlueCoefficients": {
+        "kind": "vector",
+        "default": [0, 1, 0, 0],
+        "identity": [0, 1, 0, 0]
+      },
+      "inputAlphaCoefficients": {
+        "kind": "vector",
+        "default": [0, 1, 0, 0],
+        "identity": [0, 1, 0, 0]
+      }
+    }
+  },
+  "CIColorPosterize": {
+    "title": "Color Posterize",
+    "categories": [
+      "ColorEffect",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputLevels": {
+        "kind": "number",
+        "type": "Scalar",
+        "default": 6,
+        "minimum": 2,
+        "slider": [2, 30]
+      }
+    }
+  },
+  "CIConstantColorGenerator": {
+    "title": "Constant Color",
+    "categories": ["Generator", "Video", "StillImage", "BuiltIn"],
+    "inputs": {
+      "inputColor": {
+        "kind": "color",
+        "type": "Color",
+        "default": [1, 0, 0, 1]
+      }
+    }
+  },
+  "CICrop": {
+    "title": "Crop",
+    "categories": [
+      "GeometryAdjustment",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputRectangle": {
+        "kind": "vector",
+        "type": "Rectangle",
+        "default": [0, 0, 300, 300]
+      }
+    }
+  },
+  "CIDarkenBlendMode": {
+    "title": "Darken Blend Mode",
+    "categories": [
+      "CompositeOperation",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIDifferenceBlendMode": {
+    "title": "Difference Blend Mode",
+    "categories": [
+      "CompositeOperation",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIDissolveTransition": {
+    "title": "Dissolve",
+    "categories": ["Transition", "Video", "Interlaced", "NonSquarePixels", "StillImage", "BuiltIn"],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputTargetImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputTime": {
+        "kind": "number",
+        "type": "Time",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "slider": [0, 1]
+      }
+    }
+  },
+  "CIExclusionBlendMode": {
+    "title": "Exclusion Blend Mode",
+    "categories": [
+      "CompositeOperation",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIExposureAdjust": {
+    "title": "Exposure Adjust",
+    "categories": [
+      "ColorAdjustment",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputEV": {
+        "kind": "number",
+        "type": "Scalar",
+        "default": 0,
+        "slider": [-10, 10],
+        "identity": 0
+      }
+    }
+  },
+  "CIFalseColor": {
+    "title": "False Color",
+    "categories": [
+      "ColorEffect",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputColor0": {
+        "kind": "color",
+        "type": "Color",
+        "default": [0.3, 0, 0, 1]
+      },
+      "inputColor1": {
+        "kind": "color",
+        "type": "Color",
+        "default": [1, 0.9, 0.8, 1]
+      }
+    }
+  },
+  "CIGammaAdjust": {
+    "title": "Gamma Adjust",
+    "categories": [
+      "ColorAdjustment",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputPower": {
+        "kind": "number",
+        "type": "Scalar",
+        "default": 1,
+        "slider": [0.25, 4],
+        "identity": 1
+      }
+    }
+  },
+  "CIGaussianBlur": {
+    "title": "Gaussian Blur",
+    "categories": ["Blur", "StillImage", "Video", "BuiltIn"],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputRadius": {
+        "kind": "number",
+        "type": "Distance",
+        "default": 10,
+        "minimum": 0,
+        "slider": [0, 100],
+        "identity": 0
+      }
+    }
+  },
+  "CIGaussianGradient": {
+    "title": "Gaussian Gradient",
+    "categories": ["Gradient", "Video", "StillImage", "BuiltIn"],
+    "inputs": {
+      "inputCenter": {
+        "kind": "vector",
+        "type": "Position",
+        "default": [150, 150]
+      },
+      "inputColor0": {
+        "kind": "color",
+        "type": "Color",
+        "default": [1, 1, 1, 1]
+      },
+      "inputColor1": {
+        "kind": "color",
+        "type": "Color",
+        "default": [0, 0, 0, 0]
+      },
+      "inputRadius": {
+        "kind": "number",
+        "type": "Distance",
+        "default": 300,
+        "minimum": 0,
+        "slider": [0, 800]
+      }
+    }
+  },
+  "CIHardLightBlendMode": {
+    "title": "Hard Light Blend Mode",
+    "categories": [
+      "CompositeOperation",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIHueAdjust": {
+    "title": "Hue Adjust",
+    "categories": [
+      "ColorAdjustment",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputAngle": {
+        "kind": "number",
+        "type": "Angle",
+        "default": 0,
+        "slider": [-3.141592653589793, 3.141592653589793],
+        "identity": 0
+      }
+    }
+  },
+  "CIHueBlendMode": {
+    "title": "Hue Blend Mode",
+    "categories": [
+      "CompositeOperation",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CILanczosScaleTransform": {
+    "title": "Lanczos Scale Transform",
+    "categories": [
+      "GeometryAdjustment",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputScale": {
+        "kind": "number",
+        "type": "Scalar",
+        "default": 1,
+        "minimum": 0,
+        "slider": [0.05, 1.5],
+        "identity": 1
+      },
+      "inputAspectRatio": {
+        "kind": "number",
+        "type": "Scalar",
+        "default": 1,
+        "minimum": 0,
+        "slider": [0.5, 2],
+        "identity": 1
+      }
+    }
+  },
+  "CILightenBlendMode": {
+    "title": "Lighten Blend Mode",
+    "categories": [
+      "CompositeOperation",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CILinearGradient": {
+    "title": "Linear Gradient",
+    "categories": ["Gradient", "Video", "StillImage", "BuiltIn"],
+    "inputs": {
+      "inputPoint0": {
+        "kind": "vector",
+        "type": "Position",
+        "default": [0, 0]
+      },
+      "inputPoint1": {
+        "kind": "vector",
+        "type": "Position",
+        "default": [200, 200]
+      },
+      "inputColor0": {
+        "kind": "color",
+        "type": "Color",
+        "default": [1, 1, 1, 1]
+      },
+      "inputColor1": {
+        "kind": "color",
+        "type": "Color",
+        "default": [0, 0, 0, 1]
+      }
+    }
+  },
+  "CILinearToSRGBToneCurve": {
+    "title": "Linear to sRGB Tone Curve",
+    "categories": [
+      "ColorAdjustment",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CILuminosityBlendMode": {
+    "title": "Luminosity Blend Mode",
+    "categories": [
+      "CompositeOperation",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIMaskToAlpha": {
+    "title": "Mask to Alpha",
+    "categories": [
+      "ColorEffect",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIMaximumComponent": {
+    "title": "Maximum Component",
+    "categories": [
+      "ColorEffect",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIMaximumCompositing": {
+    "title": "Maximum",
+    "categories": [
+      "CompositeOperation",
+      "HighDynamicRange",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIMinimumComponent": {
+    "title": "Minimum Component",
+    "categories": [
+      "ColorEffect",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIMinimumCompositing": {
+    "title": "Minimum",
+    "categories": [
+      "CompositeOperation",
+      "HighDynamicRange",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIMultiplyBlendMode": {
+    "title": "Multiply Blend Mode",
+    "categories": [
+      "CompositeOperation",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIMultiplyCompositing": {
+    "title": "Multiply",
+    "categories": [
+      "CompositeOperation",
+      "HighDynamicRange",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIOverlayBlendMode": {
+    "title": "Overlay Blend Mode",
+    "categories": [
+      "CompositeOperation",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIPerspectiveTransform": {
+    "title": "Perspective Transform",
+    "categories": [
+      "GeometryAdjustment",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputTopLeft": {
+        "kind": "vector",
+        "type": "Position",
+        "default": [118, 484]
+      },
+      "inputTopRight": {
+        "kind": "vector",
+        "type": "Position",
+        "default": [646, 507]
+      },
+      "inputBottomRight": {
+        "kind": "vector",
+        "type": "Position",
+        "default": [548, 140]
+      },
+      "inputBottomLeft": {
+        "kind": "vector",
+        "type": "Position",
+        "default": [155, 153]
+      }
+    }
+  },
+  "CIPhotoEffectChrome": {
+    "title": "Photo Effect Chrome",
+    "categories": [
+      "ColorEffect",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIPhotoEffectFade": {
+    "title": "Photo Effect Fade",
+    "categories": [
+      "ColorEffect",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIPhotoEffectInstant": {
+    "title": "Photo Effect Instant",
+    "categories": [
+      "ColorEffect",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIPhotoEffectMono": {
+    "title": "Photo Effect Mono",
+    "categories": [
+      "ColorEffect",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIPhotoEffectNoir": {
+    "title": "Photo Effect Noir",
+    "categories": [
+      "ColorEffect",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIPhotoEffectProcess": {
+    "title": "Photo Effect Process",
+    "categories": [
+      "ColorEffect",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIPhotoEffectTonal": {
+    "title": "Photo Effect Tonal",
+    "categories": [
+      "ColorEffect",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIPhotoEffectTransfer": {
+    "title": "Photo Effect Transfer",
+    "categories": [
+      "ColorEffect",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIPixellate": {
+    "title": "Pixellate",
+    "categories": ["Stylize", "Video", "StillImage", "BuiltIn"],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputCenter": {
+        "kind": "vector",
+        "type": "Position",
+        "default": [150, 150]
+      },
+      "inputScale": {
+        "kind": "number",
+        "type": "Distance",
+        "default": 8,
+        "minimum": 1,
+        "slider": [1, 100]
+      }
+    }
+  },
+  "CIQRCodeGenerator": {
+    "title": "QR Code Generator",
+    "categories": ["Generator", "StillImage", "BuiltIn"],
+    "inputs": {
+      "inputMessage": {
+        "kind": "data"
+      },
+      "inputCorrectionLevel": {
+        "kind": "text",
+        "default": "M"
+      }
+    }
+  },
+  "CIRadialGradient": {
+    "title": "Radial Gradient",
+    "categories": ["Gradient", "Video", "StillImage", "BuiltIn"],
+    "inputs": {
+      "inputCenter": {
+        "kind": "vector",
+        "type": "Position",
+        "default": [150, 150]
+      },
+      "inputRadius0": {
+        "kind": "number",
+        "type": "Distance",
+        "default": 5,
+        "minimum": 0,
+        "slider": [0, 800]
+      },
+      "inputRadius1": {
+        "kind": "number",
+        "type": "Distance",
+        "default": 100,
+        "minimum": 0,
+        "slider": [0, 800]
+      },
+      "inputColor0": {
+        "kind": "color",
+        "type": "Color",
+        "default": [1, 1, 1, 1]
+      },
+      "inputColor1": {
+        "kind": "color",
+        "type": "Color",
+        "default": [0, 0, 0, 1]
+      }
+    }
+  },
+  "CISRGBToneCurveToLinear": {
+    "title": "sRGB Tone Curve to Linear",
+    "categories": [
+      "ColorAdjustment",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CISaturationBlendMode": {
+    "title": "Saturation Blend Mode",
+    "categories": [
+      "CompositeOperation",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIScreenBlendMode": {
+    "title": "Screen Blend Mode",
+    "categories": [
+      "CompositeOperation",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CISepiaTone": {
+    "title": "Sepia Tone",
+    "categories": [
+      "ColorEffect",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputIntensity": {
+        "kind": "number",
+        "type": "Scalar",
+        "default": 1,
+        "slider": [0, 1],
+        "identity": 0
+      }
+    }
+  },
+  "CISharpenLuminance": {
+    "title": "Sharpen Luminance",
+    "categories": ["Sharpen", "StillImage", "Video", "BuiltIn"],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputSharpness": {
+        "kind": "number",
+        "type": "Scalar",
+        "default": 0.4,
+        "slider": [0, 2],
+        "identity": 0
+      }
+    }
+  },
+  "CISmoothLinearGradient": {
+    "title": "Smooth Linear Gradient",
+    "categories": ["Gradient", "Video", "StillImage", "BuiltIn"],
+    "inputs": {
+      "inputPoint0": {
+        "kind": "vector",
+        "type": "Position",
+        "default": [0, 0]
+      },
+      "inputPoint1": {
+        "kind": "vector",
+        "type": "Position",
+        "default": [200, 200]
+      },
+      "inputColor0": {
+        "kind": "color",
+        "type": "Color",
+        "default": [1, 1, 1, 1]
+      },
+      "inputColor1": {
+        "kind": "color",
+        "type": "Color",
+        "default": [0, 0, 0, 1]
+      }
+    }
+  },
+  "CISoftLightBlendMode": {
+    "title": "Soft Light Blend Mode",
+    "categories": [
+      "CompositeOperation",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CISourceAtopCompositing": {
+    "title": "Source Atop",
+    "categories": [
+      "CompositeOperation",
+      "HighDynamicRange",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CISourceInCompositing": {
+    "title": "Source In",
+    "categories": [
+      "CompositeOperation",
+      "HighDynamicRange",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CISourceOutCompositing": {
+    "title": "Source Out",
+    "categories": [
+      "CompositeOperation",
+      "HighDynamicRange",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CISourceOverCompositing": {
+    "title": "Source Over",
+    "categories": [
+      "CompositeOperation",
+      "HighDynamicRange",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputBackgroundImage": {
+        "kind": "image",
+        "type": "Image"
+      }
+    }
+  },
+  "CIStraightenFilter": {
+    "title": "Straighten",
+    "categories": [
+      "GeometryAdjustment",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputAngle": {
+        "kind": "number",
+        "type": "Angle",
+        "default": 0,
+        "slider": [-3.141592653589793, 3.141592653589793],
+        "identity": 0
+      }
+    }
+  },
+  "CIStripesGenerator": {
+    "title": "Stripes",
+    "categories": ["Generator", "Video", "StillImage", "BuiltIn"],
+    "inputs": {
+      "inputCenter": {
+        "kind": "vector",
+        "type": "Position",
+        "default": [150, 150]
+      },
+      "inputColor0": {
+        "kind": "color",
+        "type": "Color",
+        "default": [1, 1, 1, 1]
+      },
+      "inputColor1": {
+        "kind": "color",
+        "type": "Color",
+        "default": [0, 0, 0, 1]
+      },
+      "inputWidth": {
+        "kind": "number",
+        "type": "Distance",
+        "default": 80,
+        "minimum": 0,
+        "slider": [0, 800]
+      },
+      "inputSharpness": {
+        "kind": "number",
+        "type": "Scalar",
+        "default": 1,
+        "minimum": 0,
+        "maximum": 1,
+        "slider": [0, 1]
+      }
+    }
+  },
+  "CIToneCurve": {
+    "title": "Tone Curve",
+    "categories": [
+      "ColorAdjustment",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputPoint0": {
+        "kind": "vector",
+        "type": "Offset",
+        "default": [0.0, 0.0],
+        "identity": [0.0, 0.0]
+      },
+      "inputPoint1": {
+        "kind": "vector",
+        "type": "Offset",
+        "default": [0.25, 0.25],
+        "identity": [0.25, 0.25]
+      },
+      "inputPoint2": {
+        "kind": "vector",
+        "type": "Offset",
+        "default": [0.5, 0.5],
+        "identity": [0.5, 0.5]
+      },
+      "inputPoint3": {
+        "kind": "vector",
+        "type": "Offset",
+        "default": [0.75, 0.75],
+        "identity": [0.75, 0.75]
+      },
+      "inputPoint4": {
+        "kind": "vector",
+        "type": "Offset",
+        "default": [1.0, 1.0],
+        "identity": [1.0, 1.0]
+      }
+    }
+  },
+  "CIUnsharpMask": {
+    "title": "Unsharp Mask",
+    "categories": ["Sharpen", "StillImage", "Video", "BuiltIn"],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputRadius": {
+        "kind": "number",
+        "type": "Distance",
+        "default": 2.5,
+        "minimum": 0,
+        "slider": [0, 100],
+        "identity": 0
+      },
+      "inputIntensity": {
+        "kind": "number",
+        "type": "Scalar",
+        "default": 0.5,
+        "slider": [0, 1],
+        "identity": 0
+      }
+    }
+  },
+  "CIVibrance": {
+    "title": "Vibrance",
+    "categories": [
+      "ColorAdjustment",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputAmount": {
+        "kind": "number",
+        "type": "Scalar",
+        "default": 0,
+        "slider": [-1, 1],
+        "identity": 0
+      }
+    }
+  },
+  "CIVignette": {
+    "title": "Vignette",
+    "categories": [
+      "ColorEffect",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputRadius": {
+        "kind": "number",
+        "type": "Scalar",
+        "default": 1,
+        "minimum": 0,
+        "slider": [0, 2]
+      },
+      "inputIntensity": {
+        "kind": "number",
+        "type": "Scalar",
+        "default": 0,
+        "slider": [-1, 1],
+        "identity": 0
+      }
+    }
+  },
+  "CIWhitePointAdjust": {
+    "title": "White Point Adjust",
+    "categories": [
+      "ColorAdjustment",
+      "Video",
+      "Interlaced",
+      "NonSquarePixels",
+      "StillImage",
+      "BuiltIn"
+    ],
+    "inputs": {
+      "inputImage": {
+        "kind": "image",
+        "type": "Image"
+      },
+      "inputColor": {
+        "kind": "color",
+        "type": "Color",
+        "default": [1, 1, 1, 1]
+      }
+    }
+  }
+}

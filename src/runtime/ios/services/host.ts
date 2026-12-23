@@ -11,8 +11,15 @@ export interface ServiceHost extends FoundationHost {
     optional?: boolean,
   ): Promise<HostResult>;
   later(task: () => Promise<void>): void;
+  /** Runs a task after a time, unless the function it returns is called. */
+  delay(milliseconds: number, task: () => Promise<void>): () => void;
   /** A class pointer by name, or 0 when the runtime has no such class. */
   classNamed(name: string): number;
+  /**
+   * Runs `task` each time the app has entered the background, after the app itself. The page may be
+   * frozen or gone right after it, so it must not leave work for a later turn.
+   */
+  onBackground(task: () => Promise<void>): void;
   /** Runs `task` each time the app has returned from the background. */
   onForeground(task: () => void): void;
   /** Posts to the default NSNotificationCenter. */
@@ -58,25 +65,39 @@ export function endWhenShown(
   trailing: () => number[] = () => [],
 ): void {
   host.method(className, false, "viewDidAppear:", (self) => {
+    host.retain(self);
     host.later(async () => {
-      const target = delegate(self);
-      if (target) await host.send(target, selector, [self, ...trailing()], true);
-      else await host.send(self, "dismissModalViewControllerAnimated:", [1]);
+      try {
+        const target = delegate(self);
+        if (target) await host.send(target, selector, [self, ...trailing()], true);
+        else await host.send(self, "dismissModalViewControllerAnimated:", [1]);
+      } finally {
+        await host.release(self);
+      }
     });
   });
 }
 
-/** Tells a weak delegate about a failure on the next run loop turn, if it still listens. */
+/**
+ * Tells a weak delegate about a failure on the next run loop turn, if it still listens. The object
+ * `kept` stays alive until then.
+ */
 export function failLater(
   host: ServiceHost,
   delegate: () => number,
   selector: string,
   leading: number[],
   error: () => number,
+  kept = 0,
 ): void {
+  if (kept) host.retain(kept);
   host.later(async () => {
-    const target = delegate();
-    if (target) await host.send(target, selector, [...leading, error()], true);
+    try {
+      const target = delegate();
+      if (target) await host.send(target, selector, [...leading, error()], true);
+    } finally {
+      if (kept) await host.release(kept);
+    }
   });
 }
 

@@ -217,3 +217,23 @@ test('an SKView from a storyboard presents a scene like any other', async t => {
   const [{quads}] = await k.draws(view);
   near(quads[0].rect, [40, 420, 20, 20]);
 });
+
+for (const [name, elsewhere] of [['the scene that leaves', false], ['the other view\'s scene', true]]) test(`${name} may present another one instead`, async t => {
+  let k, instead = 0, leaving = 0;
+  const present = (view, scene) => k.send(view, 'presentScene:', scene);
+  const swap = async self => { if (instead && self === leaving) { const scene = instead; instead = 0; await present(view, scene); } };
+  k = await spriteKit(t, {methods: {Game: ['SKScene', {'willMoveFromView:': swap}]}});
+  const make = () => k.scene(320, 480, k.classes.Game), scenes = [await make(), await make(), await make()], [first, second, third] = scenes;
+  const view = await k.present(first), other = await k.view();
+  if (elsewhere) await present(other, second);
+  leaving = elsewhere ? second : first; instead = third;
+  await present(view, second);
+  const counts = () => Promise.all(scenes.map(scene => k.send(scene, 'retainCount')));
+  const [scene, gone] = elsewhere ? [second, third] : [third, second];
+  assert.equal(await k.send(view, 'scene'), scene);
+  assert.equal(await k.send(scene, 'view'), view);
+  assert.equal(await k.send(gone, 'view'), 0);
+  assert.equal(await k.send(scene, 'retainCount'), 2);
+  await present(view, 0);
+  assert.deepEqual(await counts(), [1, 1, 1]);
+});

@@ -97,9 +97,9 @@ export function dictionaryStore(
         return;
       }
       if (mode === "add") return;
-      const old = entry[1];
-      entry[1] = await valueBehaviour.retain(value);
-      await valueBehaviour.release(old);
+      let unused = await valueBehaviour.retain(value);
+      if (state.list.includes(entry)) [entry[1], unused] = [unused, entry[1]];
+      await valueBehaviour.release(unused);
     },
     remove: async (key) => {
       const index = await find(key),

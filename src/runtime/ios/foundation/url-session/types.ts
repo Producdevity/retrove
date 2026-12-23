@@ -13,6 +13,8 @@ export interface Task {
   current: number;
   /** The task was made from resume data, which Retrove never produces. */
   readonly resume: boolean;
+  /** The body comes from a stream the delegate opens. */
+  readonly streamed: boolean;
   /** Completion handler block (copied) of the convenience forms, else 0. */
   readonly handler: number;
   /** Upload payload: an NSData, or an NSURL for a file; retained, else 0. */

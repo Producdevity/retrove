@@ -1,4 +1,4 @@
-import type { HostResult, HostWait } from "../../objc/host";
+import type { HostResult, HostRepeat } from "../../objc/host";
 import { pointerResult } from "../../objc/runtime-types";
 import { ErrorDomain } from "../host/constants";
 import {
@@ -10,6 +10,7 @@ import {
   type AccessItem,
 } from "./coordinated-access";
 import type { FilePresenters } from "./file-presenters";
+import { swapHeld } from "../../objc/swap-held";
 
 const USER_CANCELLED = 3072;
 const RELINQUISH: readonly string[] = [
@@ -38,11 +39,6 @@ export interface Request {
   readonly run: (access: Access) => Promise<void>;
   readonly batched?: boolean;
 }
-/** Parks the thread and then calls the method again, with r0 restored to the receiver. */
-interface Repeat extends HostWait {
-  readonly again: true;
-}
-
 export class FileCoordination {
   readonly #accesses = new AccessQueue();
   readonly #parked = new Set<Access>();
@@ -55,7 +51,7 @@ export class FileCoordination {
     const access = this.#resumed(self, thread) ?? (await this.#begin(self, state, thread, request));
     this.#parked.delete(access);
     access.resumed = false;
-    const park = (ready: () => boolean): Repeat => {
+    const park = (ready: () => boolean): HostRepeat => {
       this.#parked.add(access);
       const wait = (): number | undefined => {
         access.resumed = state.cancelled || ready();
@@ -163,9 +159,10 @@ export class FileCoordination {
       answered = true;
       state.blocks.push(block);
       const answer = args(1),
-        waiting = access.asked.has(presenter);
-      if (RELINQUISH.includes(ask)) {
-        const reacquirer = answer && (await host.blocks().copy(answer));
+        relinquished = RELINQUISH.includes(ask);
+      const reacquirer = relinquished && answer ? await host.blocks().copy(answer) : 0;
+      const waiting = access.asked.has(presenter);
+      if (relinquished) {
         if (reacquirer && waiting) access.reacquire.push({ presenter, block: reacquirer });
         else if (reacquirer)
           await this.presenters.post(presenter, () => this.#callAndRelease(reacquirer));
@@ -219,10 +216,8 @@ export class FileCoordination {
     if (old === undefined || now === undefined || old === now) return;
     for (const item of this.#accesses.waiting())
       if (item.path === old || contains(old, item.path)) {
-        const previous = item.url;
         item.path = now + item.path.slice(old.length);
-        item.url = host.retain(await this.url(item.path));
-        await host.release(previous);
+        await swapHeld(item, "url", host.retain(await this.url(item.path)), host.release);
       }
     for (const { presenter, path } of await presenters.others(state.presenter))
       if (path === old || contains(old, path))

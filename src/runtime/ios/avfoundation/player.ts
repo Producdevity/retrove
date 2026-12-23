@@ -5,7 +5,7 @@ import { structureMethod } from "../uikit/host";
 import { createAsset } from "./asset";
 import { AvClass, PlayerStatus } from "./constants";
 import type { AvHost } from "./host";
-import { installPlayerExtras } from "./player-extras";
+import { finishLater, installPlayerExtras } from "./player-extras";
 import { installObservers } from "./player-observers";
 import { PlayerControl } from "./player-control";
 import { readTime, secondsTime, timeSeconds, writeTime, TIME_WORDS } from "./time";
@@ -116,16 +116,10 @@ async function seekPlayer(
   handler: number,
 ): Promise<void> {
   const { media } = registry.player(self);
+  const seconds = timeSeconds(readTime(args, Argument.First));
   const block = handler ? await host.copyBlock(handler) : 0;
-  const finished = media ? await media.seek(timeSeconds(readTime(args, Argument.First))) : false;
-  if (!block) return;
-  host.later(async () => {
-    try {
-      await host.callBlock(block, [Number(finished)]);
-    } finally {
-      await host.releaseBlock(block);
-    }
-  });
+  const seeking = media?.seek(seconds) ?? Promise.resolve(false);
+  void seeking.then((finished) => block && finishLater(host, block, finished));
 }
 
 export function installPlayers(host: AvHost, registry: AvRegistry): void {
@@ -135,9 +129,9 @@ export function installPlayers(host: AvHost, registry: AvRegistry): void {
   installObservers(host, registry);
   installPlayerExtras(host, registry);
   for (const [selector, handler] of SEEK_VARIANTS)
-    host.method(AvClass.Player, false, selector, (self, args) => {
-      void seekPlayer(host, registry, self, args, handler === undefined ? 0 : args(handler));
-    });
+    host.method(AvClass.Player, false, selector, (self, args) =>
+      seekPlayer(host, registry, self, args, handler === undefined ? 0 : args(handler)),
+    );
   host.method(AvClass.Player, false, "dealloc", async (self) => {
     const control = registry.players.get(self);
     registry.players.delete(self);

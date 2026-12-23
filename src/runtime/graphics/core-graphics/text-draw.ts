@@ -4,6 +4,10 @@ export type TextCanvas = Pick<
   CanvasRenderingContext2D,
   | "font"
   | "fillStyle"
+  | "strokeStyle"
+  | "lineWidth"
+  | "letterSpacing"
+  | "fillRect"
   | "measureText"
   | "fillText"
   | "strokeText"

@@ -8,7 +8,7 @@ test('Darwin page mappings support partial unmap, first-fit reuse, and MAP_FIXED
   const cpu = await createCPU();
   t.onTestFinished(() => cpu.close());
   cpu.map(0x3000, 4096, 3);
-  const vm = virtualMemoryImports(cpu, 0x3000), args = (...values) => i => values[i] ?? 0;
+  const vm = virtualMemoryImports(cpu, () => 0x3000), args = (...values) => i => values[i] ?? 0;
   const anon = (address, size, flags = 0x1002) => vm._mmap(args(address, size, 3, flags, 0xffffffff));
   const base = anon(0, 3 * 4096);
   assert.ok(base !== 0xffffffff && base % 4096 === 0);

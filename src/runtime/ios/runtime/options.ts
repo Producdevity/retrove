@@ -15,6 +15,8 @@ export interface RuntimeOptions {
   readonly needsMovieResume?: (needed: boolean) => void;
   readonly signal?: AbortSignal;
   readonly closing?: ApplicationClosing;
+  /** Installs the frameworks that are loaded on demand even if the app uses none of them. */
+  readonly everyFramework?: boolean;
 }
 type Defaulted = "audioContext" | "graphics" | "log" | "report" | "diagnostic";
 export type ResolvedOptions = Required<Pick<RuntimeOptions, Defaulted>> &

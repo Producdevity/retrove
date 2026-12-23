@@ -230,3 +230,34 @@ test('a session delegate answers a challenge and nobody else continues without a
   await x.turn();
   assert.deepEqual([x.count(Sender.Use), x.count(Sender.Continue)], [1, 1]);
 });
+
+test('a streamed upload waits for the stream its delegate opens', async t => {
+  const gates = [], streams = [], Delegate = 'URLSession:task:needNewBodyStream:';
+  const x = await setup(t, async (app, self) => {
+    streams.push(await app.send(await app.send(self, 'request'), 'HTTPBodyStream'));
+  }, [Delegate], {hostGate: (_, fn) => { gates.push(fn); return 0x7100 + gates.length * 4; }});
+  await register(x);
+  x.hooks.set(x.selectorFor(0), args => { x.asked = args.slice(2, 5); });
+  const configuration = await x.send(x.cls('NSURLSessionConfiguration'), 'defaultSessionConfiguration');
+  await x.send(configuration, 'setProtocolClasses:', await x.array([x.protocol]));
+  const session = await x.send(x.cls('NSURLSession'), 'sessionWithConfiguration:delegate:delegateQueue:', configuration, x.state.observer, 0);
+  const task = await x.send(session, 'uploadTaskWithStreamedRequest:', await x.request('game://score'));
+  assert.equal(x.read(task), x.cls('NSURLSessionUploadTask'));
+  await x.send(task, 'resume');
+  await x.turn();
+  assert.deepEqual([x.asked.slice(0, 2), streams], [[session, task], []]);
+  const block = x.asked[2], stream = await x.send(x.cls('NSInputStream'), 'inputStreamWithData:', await x.data('42'));
+  await gates[(x.read(block + 12) - 0x7104) / 4](index => [block, stream][index]);
+  assert.deepEqual(streams, [stream]);
+});
+
+test('a connection cancelled while its protocol starts to load calls nothing back', async t => {
+  let connection;
+  const x = await setup(t, async (app, self) => { await answer(app, self); await app.send(connection, 'cancel'); }, [Connection.response, Connection.data, Connection.finish]);
+  await register(x);
+  connection = await x.make('NSURLConnection', 'initWithRequest:delegate:startImmediately:', await x.request('game://level/1'), x.state.observer, 0);
+  await x.send(connection, 'start');
+  await x.turn();
+  assert.equal(x.count(Guests.Start), 1);
+  assert.deepEqual([0, 1, 2].map(index => x.count(x.selectorFor(index))), [0, 0, 0]);
+});

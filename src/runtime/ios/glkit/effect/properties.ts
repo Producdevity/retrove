@@ -11,6 +11,7 @@ export type PropertyKind =
   | "word"
   | "vector3"
   | "vector4"
+  | "matrix3"
   | "matrix4"
   | "retain"
   | "copy";
@@ -25,6 +26,7 @@ export interface PropertySpec {
 const VECTOR_WORDS = {
   vector3: FloatCount.Vector3,
   vector4: FloatCount.Vector4,
+  matrix3: FloatCount.Matrix3,
   matrix4: FloatCount.Matrix4,
 } as const;
 
@@ -94,14 +96,14 @@ function installObject(
   host.method(className, false, spec.name, (self) => scalar(store.read(self, spec.name)));
   if (spec.readonly) return;
   host.method(className, false, setterName(spec.name), async (self, args) => {
-    const previous = scalar(store.read(self, spec.name)),
-      value = args(0);
-    if (previous === value && spec.kind === "retain") return;
+    const value = args(0);
+    if (spec.kind === "retain" && scalar(store.read(self, spec.name)) === value) return;
     const kept = !value
       ? 0
       : spec.kind === "copy"
         ? await host.object(value, "copy")
         : host.retain(value);
+    const previous = scalar(store.read(self, spec.name));
     store.write(self, spec.name, kept);
     if (previous) await host.release(previous);
   });
@@ -117,6 +119,7 @@ export function installProperties(
     switch (spec.kind) {
       case "vector3":
       case "vector4":
+      case "matrix3":
       case "matrix4":
         installVector(host, className, spec, store, VECTOR_WORDS[spec.kind]);
         break;

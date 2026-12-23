@@ -1,12 +1,13 @@
 import { Argument } from "../objc/host";
 import { ExceptionName } from "./exceptions";
 import type { FoundationContext } from "./host/types";
+import { NOT_FOUND } from "./host/constants";
+import { installInstanceValues } from "../objc/instance-values";
 import { PostingStyle } from "./notification-queue";
+import { swapEntry } from "../objc/swap-held";
 
 const QUERY = "NSMetadataQuery";
 const ITEM = "NSMetadataItem";
-const VERSION = "NSFileVersion";
-const BOOL_MASK = 0xff;
 const Gathering = {
   Started: "NSMetadataQueryDidStartGatheringNotification",
   Finished: "NSMetadataQueryDidFinishGatheringNotification",
@@ -24,14 +25,12 @@ interface Query {
 }
 
 /**
- * Spotlight and iCloud metadata on a device without an iCloud account: queries gather no results,
- * and local files have no other versions.
+ * Spotlight and iCloud metadata on a device without an iCloud account: queries gather no results.
  */
 export function installMetadataQuery(ctx: FoundationContext): void {
   const { method } = ctx;
   ctx.hostClass(QUERY, "NSObject");
   ctx.hostClass(ITEM, "NSObject");
-  ctx.hostClass(VERSION, "NSObject");
   const queries = new Map<number, Query>();
   const query = (self: number): Query => {
     let found = queries.get(self);
@@ -44,12 +43,9 @@ export function installMetadataQuery(ctx: FoundationContext): void {
   for (const [getter, setter] of COPIED_PROPERTIES) {
     method(QUERY, false, getter, (self) => query(self).values.get(getter) ?? 0);
     method(QUERY, false, setter, async (self, args) => {
-      const { values } = query(self);
-      const previous = values.get(getter);
       const value = args(Argument.First);
-      if (value) values.set(getter, Number(await ctx.send(value, "copy")));
-      else values.delete(getter);
-      if (previous) await ctx.release(previous);
+      const copy = value ? Number(await ctx.send(value, "copy")) : 0;
+      await swapEntry(query(self).values, getter, copy, ctx.release);
     });
   }
   const post = async (self: number, name: string): Promise<void> => {
@@ -89,7 +85,7 @@ export function installMetadataQuery(ctx: FoundationContext): void {
         `*** -[NSMetadataQuery ${selector}]: index ${args(selector === "resultAtIndex:" ? Argument.First : Argument.Second)} beyond bounds for empty results`,
       ),
     );
-  method(QUERY, false, "dealloc", async (self) => {
+  installQuerySettings(ctx, async (self) => {
     const state = queries.get(self);
     queries.delete(self);
     for (const value of state?.values.values() ?? []) await ctx.release(value);
@@ -97,22 +93,24 @@ export function installMetadataQuery(ctx: FoundationContext): void {
   });
   method(ITEM, false, "valueForAttribute:", () => 0);
   method(ITEM, false, "attributes", () => ctx.autorelease(ctx.array([])));
-  installFileVersions(ctx);
 }
 
-function installFileVersions(ctx: FoundationContext): void {
+/** Settings a query keeps for the app; with no results there is nothing to group or batch. */
+function installQuerySettings(
+  ctx: FoundationContext,
+  finish: (self: number) => Promise<void>,
+): void {
   const { method } = ctx;
-  const resolved = new Set<number>();
-  for (const selector of ["otherVersionsOfItemAtURL:", "unresolvedConflictVersionsOfItemAtURL:"])
-    method(VERSION, true, selector, () => ctx.autorelease(ctx.array([])));
-  method(VERSION, true, "removeOtherVersionsOfItemAtURL:error:", () => 1);
-  method(VERSION, false, "isResolved", (self) => Number(resolved.has(self)));
-  method(VERSION, false, "setResolved:", (self, args) => {
-    if (args(Argument.First) & BOOL_MASK) resolved.add(self);
-    else resolved.delete(self);
-  });
-  method(VERSION, false, "dealloc", (self) => {
-    resolved.delete(self);
-    ctx.destroy(self);
-  });
+  const properties = {
+    objects: ["searchItems", "valueListAttributes", "groupingAttributes", "operationQueue"],
+    words: { delegate: 0 },
+    doubles: { notificationBatchingInterval: 1 },
+  };
+  installInstanceValues(ctx, QUERY, properties, finish);
+  for (const selector of ["enumerateResultsUsingBlock:", "enumerateResultsWithOptions:usingBlock:"])
+    method(QUERY, false, selector, () => undefined);
+  method(QUERY, false, "indexOfResult:", () => NOT_FOUND);
+  method(QUERY, false, "groupedResults", () => ctx.autorelease(ctx.array([])));
+  method(QUERY, false, "valueLists", () => ctx.h.property({}));
+  method(ITEM, false, "valuesForAttributes:", () => ctx.h.property({}));
 }

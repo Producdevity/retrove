@@ -143,14 +143,6 @@ export function familyOfName(name: string): string {
   return BY_NAME.get(name.toLowerCase())?.family.name ?? name.split("-")[0] ?? name;
 }
 
-const BOLD_WEIGHTS = new Set<string>([Weight.Bold]);
-/** The face of `family` that best matches the traits, or its regular face. */
-export function familyFace(familyName: string, bold: boolean, italic: boolean): string | undefined {
-  const family = FONT_FAMILIES.find((each) => each.name.toLowerCase() === familyName.toLowerCase());
-  if (!family) return undefined;
-  const wanted = (entry: FontFace) =>
-    BOLD_WEIGHTS.has(entry.weight) === bold && (entry.style === Style.Italic) === italic;
-  return (family.faces.find(wanted) ?? family.faces[0])?.name;
-}
+const BOLD_WEIGHTS = new Set<string>([Weight.Bold, "700"]);
 export const isBold = (font: Font): boolean => BOLD_WEIGHTS.has(font.weight);
 export const isItalic = (font: Font): boolean => font.style === Style.Italic;

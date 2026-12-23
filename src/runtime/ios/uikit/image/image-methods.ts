@@ -135,6 +135,8 @@ function installImageProperties(host: ImagesHost, store: ImageStore): void {
     }
     return record.pointer;
   });
+  // Images made from a CIImage are the Core Image part's, which replaces this.
+  method(image, false, "CIImage", () => 0);
   method(image, false, "dealloc", async (self) => {
     const record = store.images.get(self),
       pointer = record?.pointer;

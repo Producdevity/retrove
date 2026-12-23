@@ -27,13 +27,16 @@ import { installJoints, JOINT_CLASSES } from "./physics/joint-bindings";
 import { installWorlds } from "./physics/world-bindings";
 import { Physics } from "./physics/worlds";
 import { Rasterizer } from "./render/rasters";
+import type { ViewSurface } from "./render/surface";
 import { installTextureAtlases } from "./textures/atlas-bindings";
 import { installTextures, TextureMaker } from "./textures/bindings";
+import { installVideoNodes } from "./video/video-nodes";
 import { TextureLibrary } from "./textures/library";
 import { TextureStore } from "./textures/store";
 import { FrameLinks } from "./view/frame-links";
 import { Presenter } from "./view/presenter";
 import { installScenes } from "./view/scene-bindings";
+import type { Extent } from "./view/scene-space";
 import { NodeTouches } from "./view/touches";
 import { TransitionStore } from "./view/transitions";
 import { installViews } from "./view/view-bindings";
@@ -88,7 +91,26 @@ async function releaseContent(host: SkHost, node: NodeState, emitters: Emitters)
   }
 }
 
-/** SpriteKit as iOS 7.1 has it, except for video and Core Image filters. */
+/** What Core Image builds the filters of SpriteKit on. */
+export interface SpriteKitParts {
+  readonly host: SkHost;
+  readonly store: NodeStore;
+  readonly geometry: NodeGeometry;
+  readonly textures: TextureStore;
+  readonly maker: TextureMaker;
+  readonly transitions: TransitionStore;
+}
+/**
+ * Applies the filters of effect nodes below `roots`. With the extent of a view only what the view
+ * can show is filtered.
+ */
+export type FilterNodes = (
+  roots: readonly NodeState[],
+  surface: ViewSurface,
+  extent?: Extent,
+) => Promise<void>;
+
+/** SpriteKit as iOS 7.1 has it; Core Image adds the filters. */
 export function installSpriteKit(core: ObjcCore, service: ServiceHost): void {
   const host = spriteKitHost(core, service);
   for (const [name, parent] of CLASSES) host.hostClass(name, parent);
@@ -128,6 +150,7 @@ export function installSpriteKit(core: ObjcCore, service: ServiceHost): void {
   installLabels(host, store, () => input().fonts);
   installShapes(host, store);
   installGroups(host, store);
+  installVideoNodes(host, store, (layer) => core.late.bindings.layerVideos?.(layer));
   new NodeCoding(host, store, sprites, physics).install();
   installPhysicsCoding(host, physics);
   installTextureCoding(host, textures);
@@ -159,4 +182,7 @@ export function installSpriteKit(core: ObjcCore, service: ServiceHost): void {
     textures: maker,
   });
   new NodeTouches(host, store, views, presenter, geometry).install();
+  const parts = { host, store, geometry, textures, maker, transitions };
+  core.late.bindings.spriteKit = parts;
+  core.late.bindings.spriteFilters?.(parts);
 }

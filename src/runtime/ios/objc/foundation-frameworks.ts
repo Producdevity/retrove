@@ -1,8 +1,10 @@
+import { WORD_BYTES } from "../abi/scalars";
 import { touchUIKit, type TouchUIKit } from "../uikit/touch/touch";
 import { parsePlist } from "../../formats/plist";
 import { compareExchange32, store32 } from "../../memory/guest-atomics";
 import { encodeBinaryPlist } from "../foundation/archives/plist-writer";
 import { DataField } from "../foundation/data";
+import type { CharacterSets } from "../foundation/character-set-host";
 import type { CoreFoundation } from "../foundation/corefoundation";
 import { foundation } from "../foundation/foundation";
 import { BLOCK_INVOKE_OFFSET } from "../foundation/host/constants";
@@ -37,6 +39,7 @@ export interface FoundationFrameworks {
   readonly input: TouchUIKit;
   readonly ports: PortRunLoops;
   readonly foundation: FoundationObjects;
+  readonly characterSets: CharacterSets;
   readonly cf: CoreFoundation;
   readonly files: FileObjects;
   readonly security: ReturnType<typeof securityImports>;
@@ -52,13 +55,25 @@ function installInput(core: ObjcCore, application: Application): TouchUIKit {
     movieVideo: (view: number) =>
       late.movies().videoForView(view) ?? late.bindings.layerVideos?.(view),
     viewSurface: (view: number) => late.bindings.viewSurfaces?.(view),
+    viewPainter: (view: number) => late.bindings.viewPainters?.(view),
     currentThread: ownership.threadId,
     sendStructure: structureSender(core),
     callBlock: (block, args) =>
       core.guest.callGuest(memory.read(block + BLOCK_INVOKE_OFFSET), [block, ...args]),
     copyBlock: (block) => late.dispatch().copy(block),
     releaseBlock: (block) => late.dispatch().release(block),
+    withWords: async (count, use) => {
+      const address = memory.zero(count * WORD_BYTES);
+      try {
+        return await use(address);
+      } finally {
+        core.guest.heap.free(address);
+      }
+    },
+    loadClass: (name) => late.bindings.classNamed?.(name) ?? registry.names.get(name) ?? 0,
     className: (pointer: number) => registry.classes.get(memory.read(pointer))?.name ?? "unknown",
+    nameOfClass: (cls) => registry.record(cls).name,
+    heap: core.guest.heap,
     getOrientation: () => application.statusBar.orientation,
     getCoreGraphics: () => ownership.coreGraphics,
     ...standardHost(core),
@@ -84,7 +99,7 @@ function installSynchronization(
   core: ObjcCore,
   input: TouchUIKit,
   displays: DisplayLinks,
-): PortRunLoops {
+): Pick<FoundationFrameworks, "ports" | "characterSets"> {
   const { registry, ownership, memory, guest } = core;
   const host = standardHost(core);
   const characterSets = installScanners(scannerHost(core, host), characterSetData(core));
@@ -117,10 +132,11 @@ function installSynchronization(
   };
   installLocks(lockHost);
   installConditionLocks(lockHost);
-  return installPorts({
+  const ports = installPorts({
     ...host,
     covers: (loop, modes, mode) => displays.commonModes.covers(loop, modes, mode),
   });
+  return { ports, characterSets };
 }
 function installFoundation(
   core: ObjcCore,
@@ -146,12 +162,19 @@ function installFoundation(
     read: memory.read,
     utf8: strings.utf8,
     lookup: registry.lookup,
+    loadClass: (name) => late.bindings.classNamed?.(name) ?? 0,
     selector: registry.selector,
     array: input.array,
     items: input.items,
     threads: guest.threads,
     ipa: core.ipa,
     isKind: (pointer, name) => isKind(core, pointer, name),
+    identify: (pointer) => {
+      const owner = registry.classes.get(pointer);
+      return owner
+        ? { name: owner.name, isClass: true }
+        : { name: registry.record(memory.read(pointer)).name, isClass: false };
+    },
     getDispatch: () => late.bindings.dispatch,
     callBlock: guest.callGuest,
     dataFrom: core.data.createData,
@@ -184,7 +207,7 @@ export function installFoundationFrameworks(
 ): FoundationFrameworks {
   const { registry, ownership, memory, strings, messenger, late, guest, options } = core;
   const input = (late.bindings.input = installInput(core, application));
-  const ports = installSynchronization(core, input, displays);
+  const { ports, characterSets } = installSynchronization(core, input, displays);
   const objects = (late.bindings.foundation = installFoundation(core, input, displays));
   const identity = objectIdentity(core);
   const host = standardHost(core);
@@ -236,6 +259,7 @@ export function installFoundationFrameworks(
   return {
     input,
     ports,
+    characterSets,
     foundation: objects,
     cf,
     files,

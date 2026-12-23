@@ -1,4 +1,5 @@
 import type { Path } from "./attributes";
+import type { UpdateItem } from "./update-items";
 
 export type { Path } from "./attributes";
 export interface Registration {
@@ -33,6 +34,8 @@ export interface CollectionState {
   tiling: boolean;
   retile: boolean;
   updates: number;
+  /** What changed since the layout was last told. */
+  changes: UpdateItem[];
   generation: number;
   /** Bounds the layout last saw. */
   bounds: readonly [number, number, number, number];
@@ -55,6 +58,7 @@ export function newState(): CollectionState {
     tiling: false,
     retile: false,
     updates: 0,
+    changes: [],
     generation: 0,
     bounds: [0, 0, 0, 0],
   };

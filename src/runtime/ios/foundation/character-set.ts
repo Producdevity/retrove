@@ -19,8 +19,31 @@ export function decimalValue(character: string): number | undefined {
   return undefined;
 }
 
+/** CFCharacterSetPredefinedSet, which also names these sets in archives. */
+const Builtin = {
+  Control: 1,
+  Whitespace: 2,
+  WhitespaceAndNewline: 3,
+  DecimalDigit: 4,
+  Letter: 5,
+  LowercaseLetter: 6,
+  UppercaseLetter: 7,
+  NonBase: 8,
+  Decomposable: 9,
+  Alphanumeric: 10,
+  Punctuation: 11,
+  Illegal: 12,
+  CapitalizedLetter: 13,
+  Symbol: 14,
+  Newline: 15,
+} as const;
+
 export class CharacterSet {
-  constructor(private readonly predicate: (character: string) => boolean) {}
+  /** `origin` is the characters or the predefined set that this one was made of. */
+  constructor(
+    private readonly predicate: (character: string) => boolean,
+    readonly origin?: string | number,
+  ) {}
   contains(character: string): boolean {
     return character.length > 0 && this.predicate(character);
   }
@@ -52,57 +75,84 @@ export class CharacterSet {
   }
   static characters(value: string): CharacterSet {
     const characters = new Set(value);
-    return new CharacterSet((character) => characters.has(character));
+    return new CharacterSet((character) => characters.has(character), value);
   }
   static decimal(): CharacterSet {
-    return new CharacterSet((character) => decimalValue(character) !== undefined);
+    return new CharacterSet(
+      (character) => decimalValue(character) !== undefined,
+      Builtin.DecimalDigit,
+    );
   }
   static whitespace(): CharacterSet {
-    return new CharacterSet((character) => /[\t\p{Zs}\u200B]/u.test(character));
+    return CharacterSet.matching(/[\t\p{Zs}\u200B]/u, Builtin.Whitespace);
   }
   static whitespaceAndNewline(): CharacterSet {
-    return new CharacterSet((character) =>
-      /[\t-\r\p{Zs}\u0085\u200B\u2028\u2029]/u.test(character),
+    return CharacterSet.matching(
+      /[\t-\r\p{Zs}\u0085\u200B\u2028\u2029]/u,
+      Builtin.WhitespaceAndNewline,
     );
   }
   static newline(): CharacterSet {
-    return CharacterSet.matching(/[\n-\r\u0085\u2028\u2029]/u);
+    return CharacterSet.matching(/[\n-\r\u0085\u2028\u2029]/u, Builtin.Newline);
   }
   static control(): CharacterSet {
-    return CharacterSet.matching(/[\p{Cc}\p{Cf}]/u);
+    return CharacterSet.matching(/[\p{Cc}\p{Cf}]/u, Builtin.Control);
   }
   static alphanumeric(): CharacterSet {
-    return CharacterSet.matching(/[\p{L}\p{M}\p{N}]/u);
+    return CharacterSet.matching(/[\p{L}\p{M}\p{N}]/u, Builtin.Alphanumeric);
   }
   static letters(): CharacterSet {
-    return CharacterSet.matching(/[\p{L}\p{M}]/u);
+    return CharacterSet.matching(/[\p{L}\p{M}]/u, Builtin.Letter);
   }
   static punctuation(): CharacterSet {
-    return CharacterSet.matching(/\p{P}/u);
+    return CharacterSet.matching(/\p{P}/u, Builtin.Punctuation);
   }
-  private static matching(pattern: RegExp): CharacterSet {
-    return new CharacterSet((character) => pattern.test(character));
+  private static matching(pattern: RegExp, builtin?: number): CharacterSet {
+    return new CharacterSet((character) => pattern.test(character), builtin);
   }
   static capitalized(): CharacterSet {
-    return CharacterSet.matching(/\p{Lt}/u);
+    return CharacterSet.matching(/\p{Lt}/u, Builtin.CapitalizedLetter);
   }
   static lowercase(): CharacterSet {
-    return CharacterSet.matching(/\p{Ll}/u);
+    return CharacterSet.matching(/\p{Ll}/u, Builtin.LowercaseLetter);
   }
   static uppercase(): CharacterSet {
-    return CharacterSet.matching(/\p{Lu}/u);
+    return CharacterSet.matching(/\p{Lu}/u, Builtin.UppercaseLetter);
   }
   static symbols(): CharacterSet {
-    return CharacterSet.matching(/\p{S}/u);
+    return CharacterSet.matching(/\p{S}/u, Builtin.Symbol);
   }
   static illegal(): CharacterSet {
-    return CharacterSet.matching(/[\p{Cn}\p{Co}\p{Cs}]/u);
+    return CharacterSet.matching(/[\p{Cn}\p{Co}\p{Cs}]/u, Builtin.Illegal);
   }
   static nonBase(): CharacterSet {
-    return CharacterSet.matching(/\p{M}/u);
+    return CharacterSet.matching(/\p{M}/u, Builtin.NonBase);
   }
   static decomposable(): CharacterSet {
-    return new CharacterSet((character) => character.normalize("NFD") !== character);
+    return new CharacterSet(
+      (character) => character.normalize("NFD") !== character,
+      Builtin.Decomposable,
+    );
+  }
+  /** The set of a CFCharacterSetPredefinedSet number. */
+  static predefined(identifier: number): CharacterSet | undefined {
+    return [
+      CharacterSet.control(),
+      CharacterSet.whitespace(),
+      CharacterSet.whitespaceAndNewline(),
+      CharacterSet.decimal(),
+      CharacterSet.letters(),
+      CharacterSet.lowercase(),
+      CharacterSet.uppercase(),
+      CharacterSet.nonBase(),
+      CharacterSet.decomposable(),
+      CharacterSet.alphanumeric(),
+      CharacterSet.punctuation(),
+      CharacterSet.illegal(),
+      CharacterSet.capitalized(),
+      CharacterSet.symbols(),
+      CharacterSet.newline(),
+    ].find((set) => set.origin === identifier);
   }
   /** ASCII letters and digits plus `extra`, the shape of every NSURL component set. */
   static urlComponent(extra: string): CharacterSet {

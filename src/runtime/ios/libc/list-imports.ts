@@ -1,5 +1,5 @@
 import { read32, readString, write32, type GuestMemory } from "../../memory/guest-memory";
-import { Errno } from "./bsd-errno";
+import { Errno, type ErrnoAddress } from "./bsd-errno";
 import type { GuestHeap } from "./guest-imports";
 import type { SystemImport } from "./system/types";
 
@@ -39,11 +39,11 @@ function queueImports(cpu: GuestMemory): Record<string, SystemImport> {
 function hashImports(
   cpu: GuestMemory,
   heap: GuestHeap,
-  errno: number,
+  errno: ErrnoAddress,
 ): Record<string, SystemImport> {
   let table: Map<string, number> | undefined;
   const fail = (code: number): number => {
-    write32(cpu, errno, code);
+    write32(cpu, errno(), code);
     return 0;
   };
   return {
@@ -73,7 +73,7 @@ function hashImports(
 export function listImports(
   cpu: GuestMemory,
   heap: GuestHeap,
-  errno: number,
+  errno: ErrnoAddress,
 ): Record<string, SystemImport> {
   return { ...queueImports(cpu), ...hashImports(cpu, heap, errno) };
 }

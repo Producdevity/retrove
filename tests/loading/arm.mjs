@@ -1,6 +1,6 @@
 /** A tiny ARMv7 (ARM state) assembler for generated guest programs: enough to build test executables in JS. */
 const AL = 0xe, NE = 0x1, EQ = 0x0;
-export const Cond = {AL, NE, EQ};
+export const Cond = {AL, NE, EQ, CS: 2, CC: 3};
 const reg = r => { if (!Number.isInteger(r) || r < 0 || r > 15) throw new Error(`bad register ${r}`); return r; };
 const imm8 = v => { if (!Number.isInteger(v) || v < 0 || v > 255) throw new Error(`immediate ${v} needs movw`); return v; };
 const imm12 = v => { if (!Number.isInteger(v) || v < 0 || v > 4095) throw new Error(`offset ${v} out of range`); return v; };

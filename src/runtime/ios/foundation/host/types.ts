@@ -1,3 +1,4 @@
+import type { Eventually } from "../../libc/files/eventually";
 import type { PageNavigation } from "../../uikit/web-page";
 import type { GuestMemory } from "../../../memory/guest-memory";
 import type { GuestArguments, HostResult } from "../../objc/host";
@@ -73,6 +74,8 @@ export interface FoundationParams {
     args?: number[],
     optional?: boolean,
   ) => Promise<HostResult>;
+  /** The class of this name after loading what has it, or 0. */
+  loadClass: (name: string) => Eventually<number>;
   lookup: (classPointer: number, selector: string) => Implementation;
   selector: (name: string) => number;
   array: (values: number[], mutable?: boolean) => number;
@@ -80,6 +83,8 @@ export interface FoundationParams {
   threads?: ThreadService | undefined;
   ipa: Pick<IpaArchive, "info" | "bundlePath" | "executablePath" | "has" | "read">;
   isKind: (pointer: number, className: string) => boolean;
+  /** The class of an object, or which class a class object is. */
+  identify: (pointer: number) => { readonly name: string; readonly isClass: boolean };
   getDispatch: () => DispatchService | undefined;
   callBlock: (entry: number, args: number[]) => Promise<HostResult>;
   dataFrom: (source: number, length: number, self?: number) => number;
@@ -137,14 +142,20 @@ export interface Helpers {
   readonly property: (value: unknown, mutability?: number) => number;
   readonly unbox: (pointer: number) => unknown;
   readonly plist: (pointer: number) => unknown;
+  /** The text of a value or collection, with no more than the class and address of other objects. */
   readonly description: (pointer: number) => string;
-  readonly formatted: (template: number, word: (index: number) => number) => string;
+  /** What "%@" prints: the same, but every other object gives its own -description. */
+  readonly described: (pointer: number) => Eventually<string>;
+  /** NSObject's own -description: the class and address, unless `pointer` is a value or collection. */
+  readonly objectDescription: (pointer: number) => Eventually<string>;
+  readonly formatted: (template: number, word: (index: number) => number) => Eventually<string>;
   readonly languages: () => string[];
   readonly primaryLanguage: () => string;
   readonly url: (value: URL, cls?: number) => number;
   readonly fileURL: (path: string) => URL;
   readonly offlineError: (code?: number, url?: number) => number;
-  readonly newUUID: (value?: string) => number;
+  /** An NSUUID of a random or given value; `self` is initialized when given. */
+  readonly newUUID: (value?: string, self?: number) => number;
   readonly uuidString: (pointer: number) => string;
   readonly forgetUUID: (pointer: number) => void;
   readonly entries: (pointer: number) => [number, number][];

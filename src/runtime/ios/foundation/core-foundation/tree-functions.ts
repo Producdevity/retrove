@@ -1,4 +1,4 @@
-import { comparisonOrder, mergeSorted } from "../host/sorting";
+import { comparisonOrder, mergeSorted, reorder } from "../host/sorting";
 import { allocatorDenied } from "./allocator";
 import { Argument, type CoreFoundationFunction, type CoreFoundationHost } from "./types";
 
@@ -8,12 +8,14 @@ const HEX = 16;
 /** Word offsets in CFTreeContext. */
 const Context = { Version: 0, Info: 1, Retain: 2, Release: 3, Description: 4 } as const;
 
-interface TreeNode {
+interface NodeContext {
   version: number;
   info: number;
   retain: number;
   release: number;
   description: number;
+}
+interface TreeNode extends NodeContext {
   parent: number;
   children: number[];
 }
@@ -27,18 +29,19 @@ export function treeFunctions(host: CoreFoundationHost): Record<string, CoreFoun
     if (!found) throw new Error("Invalid CFTree.");
     return found;
   };
-  const readContext = async (target: TreeNode, context: number): Promise<void> => {
+  const readContext = async (context: number): Promise<NodeContext> => {
     const word = (slot: number): number => (context ? host.read(context + slot * WORD) : 0);
-    Object.assign(target, {
+    const retain = word(Context.Retain),
+      info = word(Context.Info);
+    return {
       version: word(Context.Version),
-      retain: word(Context.Retain),
+      retain,
       release: word(Context.Release),
       description: word(Context.Description),
-    });
-    const info = word(Context.Info);
-    target.info = target.retain ? await host.callGuest(target.retain, [info]) : info;
+      info: retain ? await host.callGuest(retain, [info]) : info,
+    };
   };
-  const dropInfo = async (target: TreeNode): Promise<void> => {
+  const dropInfo = async (target: NodeContext): Promise<void> => {
     if (target.release) await host.callGuest(target.release, [target.info]);
   };
   const adopt = (parent: number, child: number): void => {
@@ -67,8 +70,8 @@ interface TreeOperations {
   readonly host: CoreFoundationHost;
   readonly nodes: Map<number, TreeNode>;
   readonly node: (pointer: number) => TreeNode;
-  readonly readContext: (target: TreeNode, context: number) => Promise<void>;
-  readonly dropInfo: (target: TreeNode) => Promise<void>;
+  readonly readContext: (context: number) => Promise<NodeContext>;
+  readonly dropInfo: (target: NodeContext) => Promise<void>;
   readonly adopt: (parent: number, child: number) => void;
   readonly detach: (child: number) => Promise<void>;
 }
@@ -82,17 +85,7 @@ function treeCreation({
     _CFTreeCreate: async (a) => {
       if (allocatorDenied(host, a(0))) return 0;
       const pointer = host.alloc(host.names.get(TREE) ?? 0);
-      const target: TreeNode = {
-        version: 0,
-        info: 0,
-        retain: 0,
-        release: 0,
-        description: 0,
-        parent: 0,
-        children: [],
-      };
-      nodes.set(pointer, target);
-      await readContext(target, a(1));
+      nodes.set(pointer, { ...(await readContext(a(1))), parent: 0, children: [] });
       return pointer;
     },
   };
@@ -139,8 +132,10 @@ function treeContext({
     },
     _CFTreeSetContext: async (a) => {
       const target = node(a(0));
-      await dropInfo(target);
-      await readContext(target, a(1));
+      const next = await readContext(a(1)),
+        old = { ...target };
+      Object.assign(target, next);
+      await dropInfo(old);
     },
   };
 }
@@ -178,10 +173,11 @@ function treeEditing({
       await detach(a(0));
     },
     _CFTreeSortChildren: async (a) => {
-      const target = node(a(0));
-      target.children = await mergeSorted(target.children, async (left, right) =>
+      const { children } = node(a(0));
+      const sorted = await mergeSorted(children, async (left, right) =>
         comparisonOrder(await host.callGuest(a(1), [left, right, a(Argument.Third)])),
       );
+      reorder(children, sorted);
     },
   };
 }

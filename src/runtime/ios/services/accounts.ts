@@ -6,6 +6,8 @@ export const ACCOUNTS_ERROR_DOMAIN = "com.apple.accounts";
 const DOMAIN = ACCOUNTS_ERROR_DOMAIN;
 /** ACErrorCode values. */
 export const AccountError = { NotFound: 6, PermissionDenied: 7 } as const;
+/** ACAccountCredentialRenewResultFailed. */
+const RENEW_FAILED = 2;
 const Class = {
   Account: "ACAccount",
   Credential: "ACAccountCredential",
@@ -15,6 +17,16 @@ const Class = {
 export const AccountSymbols: Readonly<Record<string, string>> = {
   _ACAccountTypeIdentifierTwitter: "com.apple.twitter",
   _ACAccountTypeIdentifierFacebook: "com.apple.facebook",
+  _ACAccountTypeIdentifierSinaWeibo: "com.apple.sinaweibo",
+  _ACAccountTypeIdentifierTencentWeibo: "com.apple.tencentweibo",
+  _ACAccountStoreDidChangeNotification: "ACAccountStoreDidChangeNotification",
+  _ACFacebookAppIdKey: "ACFacebookAppIdKey",
+  _ACFacebookPermissionsKey: "ACFacebookPermissionsKey",
+  _ACFacebookAudienceKey: "ACFacebookAudienceKey",
+  _ACFacebookAudienceEveryone: "everyone",
+  _ACFacebookAudienceFriends: "friends",
+  _ACFacebookAudienceOnlyMe: "me",
+  _ACTencentWeiboAppIdKey: "ACTencentWeiboAppIdKey",
   _ACErrorDomain: DOMAIN,
 };
 
@@ -38,6 +50,17 @@ export function installAccounts(host: ServiceHost): void {
     await credentials.hold(self, "oauthToken", args(Argument.First));
     return self;
   });
+  host.method(
+    Class.Credential,
+    false,
+    "initWithOAuth2Token:refreshToken:expiryDate:",
+    async (self, args) => {
+      await credentials.hold(self, "oauthToken", args(Argument.First));
+      return self;
+    },
+  );
+  // Only accounts from the device's settings know the person's name.
+  host.method(Class.Account, false, "userFullName", () => 0);
   host.method(Class.Store, false, "init", (self) => self);
   host.method(Class.Store, false, "accounts", () => host.array([]));
   host.method(Class.Store, false, "accountsWithAccountType:", () => host.array([]));
@@ -61,7 +84,17 @@ export function installAccounts(host: ServiceHost): void {
     "requestAccessToAccountsWithType:options:completion:",
     (_self, args) => refuse(args(Argument.Third), AccountError.NotFound),
   );
-  host.method(Class.Store, false, "saveAccount:withCompletionHandler:", (_self, args) =>
-    refuse(args(Argument.Second), AccountError.PermissionDenied),
+  for (const selector of [
+    "saveAccount:withCompletionHandler:",
+    "removeAccount:withCompletionHandler:",
+  ])
+    host.method(Class.Store, false, selector, (_self, args) =>
+      refuse(args(Argument.Second), AccountError.PermissionDenied),
+    );
+  host.method(Class.Store, false, "renewCredentialsForAccount:completion:", (_self, args) =>
+    replyLater(host, args(Argument.Second), () => [
+      RENEW_FAILED,
+      host.error(AccountError.NotFound, DOMAIN),
+    ]),
   );
 }

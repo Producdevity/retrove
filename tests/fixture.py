@@ -109,13 +109,20 @@ def macho(code, thread_test=False, imports=None, main_queue=False):
     return image + linkedit
 
 
-def build(obj, destination, thread_test=False, imports=None, main_queue=False):
+def wave(frames):
+    """A WAVE file of mono 16-bit samples that count up."""
+    data = struct.pack(f"<{frames}h", *(frame % 30000 for frame in range(frames)))
+    return (b"RIFF" + words(36 + len(data)) + b"WAVEfmt " + words(16) + struct.pack("<HHIIHH", 1, 1, 22050, 44100, 2, 16) +
+            b"data" + words(len(data)) + data)
+
+
+def build(obj, destination, thread_test=False, imports=None, main_queue=False, extra=None):
     color = struct.pack("<4f", 0.2, 0.4, 0.6, 1)
     checksum = functools.reduce(operator.xor, struct.unpack("<4I", color))
     info = {"CFBundleExecutable": "Smoke", "CFBundleIdentifier": "local.runtime.smoke",
             "CFBundleName": "ARMv7 Smoke", "CFBundlePackageType": "APPL", "MinimumOSVersion": "7.1"}
     files = {"Info.plist": plistlib.dumps(info, fmt=plistlib.FMT_BINARY), "Smoke": macho(text_section(obj), thread_test, imports, main_queue),
-             "rgba.bin": color + words(checksum)}
+             "rgba.bin": color + words(checksum), **(extra or {})}
     with zipfile.ZipFile(destination, "w") as archive:
         for name, contents in files.items():
             entry = zipfile.ZipInfo("Payload/Smoke.app/" + name)
@@ -130,13 +137,25 @@ if __name__ == "__main__":
     parser.add_argument("--threads", action="store_true", help="build the pthread fixture")
     parser.add_argument("--dispatch-contention", action="store_true", help="build the contended dispatch_once fixture")
     parser.add_argument("--main-queue", action="store_true", help="build the UIKit main queue ordering fixture")
+    parser.add_argument("--media-thread", action="store_true", help="build the fixture that uses media from a thread")
+    parser.add_argument("--reader-thread", action="store_true", help="build the fixture that reads a sound file from a thread")
     args = parser.parse_args()
-    imports = None
+    imports = extra = None
     source = "threads.S" if args.threads else "smoke.S"
     if args.dispatch_contention:
         source = "dispatch-contention.S"
         imports = ["_pthread_create", "_pthread_join", "_pthread_mutex_init", "_pthread_mutex_lock",
                    "_pthread_mutex_unlock", "_dispatch_once", "_usleep"]
+    if args.media_thread:
+        source = "media-thread.S"
+        imports = ["_pthread_create", "_pthread_join", "_usleep", "_CMClockGetHostTimeClock",
+                   "_CMTimebaseCreateWithMasterClock", "_CMTimebaseSetRate", "_CMTimebaseGetRate",
+                   "_objc_getClass", "_sel_registerName", "_objc_msgSend"]
+    if args.reader_thread:
+        source = "reader-thread.S"
+        imports = ["_pthread_create", "_pthread_join", "_objc_getClass", "_sel_registerName", "_objc_msgSend",
+                   "_CMSampleBufferGetNumSamples", "_CFRelease"]
+        extra = {"a.wav": wave(20000)}
     if args.main_queue:
         source = "main-queue.S"
         imports = ["_dispatch_async", "__dispatch_main_q", "_dispatch_once", "_usleep", "_NSStringFromClass",
@@ -146,4 +165,4 @@ if __name__ == "__main__":
         if args.object is None:
             subprocess.run([os.getenv("CLANG", "clang"), "--target=armv7-none-eabi", "-c",
                             str(FIXTURES / source), "-o", str(obj)], check=True)
-        build(obj.read_bytes(), args.output, args.threads, imports, args.main_queue)
+        build(obj.read_bytes(), args.output, args.threads, imports, args.main_queue, extra)

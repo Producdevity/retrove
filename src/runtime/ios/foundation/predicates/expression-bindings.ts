@@ -1,6 +1,7 @@
 import { Argument } from "../../objc/host";
 import { scopeFor } from "./evaluation";
 import { arrayArguments, listArguments, parsedFormat, variadicArguments } from "./format-arguments";
+import { expressionType } from "./expression-types";
 import { isFunctionName } from "./function-names";
 import { askObject, invalid } from "./guest-calls";
 import type { Operand } from "./nodes";
@@ -9,53 +10,6 @@ import { parseExpression } from "./syntax";
 import type { FormatArguments } from "./tokens";
 
 const { Expression: EXPRESSION } = PredicateClass;
-/** NSExpressionType. */
-const Type = {
-  Constant: 0,
-  EvaluatedObject: 1,
-  Variable: 2,
-  KeyPath: 3,
-  Function: 4,
-  UnionSet: 5,
-  IntersectSet: 6,
-  MinusSet: 7,
-  Subquery: 13,
-  Aggregate: 14,
-  AnyKey: 15,
-  Block: 19,
-} as const;
-const SET_TYPES = {
-  UNION: Type.UnionSet,
-  INTERSECT: Type.IntersectSet,
-  MINUS: Type.MinusSet,
-} as const;
-
-function expressionType(node: Operand): number {
-  switch (node.kind) {
-    case "literal":
-    case "object":
-    case "element":
-      return Type.Constant;
-    case "self":
-      return Type.EvaluatedObject;
-    case "variable":
-      return Type.Variable;
-    case "path":
-      return Type.KeyPath;
-    case "function":
-      return Type.Function;
-    case "set":
-      return SET_TYPES[node.operation];
-    case "subquery":
-      return Type.Subquery;
-    case "list":
-      return Type.Aggregate;
-    case "anyKey":
-      return Type.AnyKey;
-    case "block":
-      return Type.Block;
-  }
-}
 
 export function installExpressions(objects: PredicateObjects): void {
   installConstants(objects);

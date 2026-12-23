@@ -67,7 +67,7 @@ export class ObjectCache {
     }
   }
   private async evict(entry: Entry<Cached>): Promise<void> {
-    this.index.remove(entry);
+    if (!this.index.remove(entry)) return;
     this.totalCost -= entry.value.cost;
     await this.owner.evicting(entry.value.value);
     await this.owner.release(entry.value.value);

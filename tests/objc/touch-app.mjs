@@ -1,7 +1,7 @@
 import {fixture} from './fixture.mjs';
 import {floatBits} from '../../src/runtime/ios/abi/scalars.ts';
 
-const Guest = {Launch:0x7000, Action:0x7010, Began:0x7020, Moved:0x7030, Ended:0x7040, Cancelled:0x7050, Simultaneous:0x7060, SendEvent:0x7070};
+const Guest = {Launch:0x7000, Action:0x7010, Began:0x7020, Moved:0x7030, Ended:0x7040, Cancelled:0x7050, Simultaneous:0x7060, SendEvent:0x7070, ShouldBegin:0x7080};
 export const SETTLE = 80;
 
 /** A canvas of 320x480 points that touches can be sent to. */
@@ -28,6 +28,7 @@ export async function gestureApp(t, configure = async () => {}, options = {}) {
     if (pc === 0x7100) return 1;
     if (pc === 0x7110) { app.pokes?.push(args[0]); return 0; }
     if (pc === Guest.SendEvent) { await app.onSendEvent?.(args[2]); return 0; }
+    if (pc === Guest.ShouldBegin) return app.shouldBegin?.(args[2]) ?? 1;
     if (pc === Guest.Simultaneous) return app.simultaneous ? 1 : 0;
     if (pc === Guest.Action) { await app.onAction?.(args[2]); log.push(['action', args[2]]); return 0; }
     if (names.has(pc)) { log.push([names.get(pc)]); return 0; }
@@ -39,7 +40,7 @@ export async function gestureApp(t, configure = async () => {}, options = {}) {
     await x.send(app.window,'makeKeyAndVisible');
     return 1;
   }, new Map(), {}, {graphics: () => ({canvas:screen}), signal:stop.signal});
-  const delegate = x.instance('GestureDelegate', [['application:didFinishLaunchingWithOptions:',Guest.Launch],['act:',Guest.Action],['gestureRecognizer:shouldRecognizeSimultaneouslyWithGestureRecognizer:',Guest.Simultaneous]]);
+  const delegate = x.instance('GestureDelegate', [['application:didFinishLaunchingWithOptions:',Guest.Launch],['act:',Guest.Action],['gestureRecognizerShouldBegin:',Guest.ShouldBegin],['gestureRecognizer:shouldRecognizeSimultaneouslyWithGestureRecognizer:',Guest.Simultaneous]]);
   app.viewClass = x.instance('GestureView', [['touchesBegan:withEvent:',Guest.Began],['touchesMoved:withEvent:',Guest.Moved],['touchesEnded:withEvent:',Guest.Ended],['touchesCancelled:withEvent:',Guest.Cancelled]], [], x.cls('UIView'));
   const classes = [delegate, app.viewClass];
   if (options.swallowEvents) classes.push(app.windowClass = x.instance('GestureWindow', [['sendEvent:',Guest.SendEvent]], [], x.cls('UIWindow')));

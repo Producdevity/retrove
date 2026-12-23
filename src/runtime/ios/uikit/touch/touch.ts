@@ -2,17 +2,20 @@ import { inOrder, type Pump } from "../../runtime/in-order";
 import { launchMainStoryboard } from "../storyboard/launch";
 import { callImplementation } from "../../objc/registrars";
 import { TALL_SCREEN } from "../screen";
-import { installCollections, createCollections } from "./collections";
+import { installCollections, createCollections, type Collections } from "./collections";
 import { createViewKit } from "./kit";
 import { createGeometry } from "./geometry";
 import { createHelpers } from "./helpers";
 import { ViewAppearance } from "./appearance";
+import type { PointLike } from "./view-data";
+import { Appearances } from "../view/appearance-proxy";
 import { installGestures } from "../gesture/bindings";
 import type { UIImages } from "../image/uikit-images";
 import { installImages } from "./images";
 import { describeScene } from "./scene";
 import type { Fonts } from "../fonts";
 import { createServices, createTouchState, classPointer, NO_ARGUMENTS } from "./context";
+import type { ControllerTree } from "../navigation/host";
 import type { TouchBase, TouchContext, TouchParams, UiContext } from "./context";
 import { installConversions } from "./conversions";
 import {
@@ -89,8 +92,12 @@ export interface TouchUIKit {
   readonly colors: ReturnType<UiContext["services"]["uiColors"]["get"]>;
   readonly screenScale: number;
   readonly fonts: Fonts;
+  /** The fonts, styles and attributed strings of UIKit text. */
+  readonly text: ReturnType<UiContext["services"]["textViews"]["get"]>["text"];
   readonly webViews: ReturnType<UiContext["services"]["webViews"]["get"]>;
   readonly drawableGeometry: TouchContext["geo"]["drawableGeometry"];
+  /** A point of a view in the coordinates of its window. */
+  readonly toWindow: (point: PointLike, view: number) => PointLike;
   readonly snapshot: () => unknown;
   readonly scene: (className: (pointer: number) => string) => ReturnType<typeof describeScene>;
   readonly connect: () => void;
@@ -107,8 +114,10 @@ export interface TouchUIKit {
   readonly pump: () => Promise<void> | undefined;
   readonly cancelTouches: () => Promise<void>;
   readonly hasWindow: () => boolean;
+  readonly controllerTree: ControllerTree;
   readonly launchStoryboard: (application: number) => Promise<void>;
   readonly items: (pointer: number) => number[];
+  readonly shareItems: Collections["share"];
   readonly array: (items: number[], mutable?: boolean) => number;
 }
 
@@ -123,6 +132,14 @@ function closeServices({ services }: UiContext): void {
   services.actionSheets.get().close();
 }
 
+const collectionAccess = (
+  collections: TouchContext["collections"],
+): Pick<TouchUIKit, "items" | "shareItems" | "array"> => ({
+  items: collections.items,
+  shareItems: collections.share,
+  array: (items, mutable) => collections.collection(mutable ? "NSMutableArray" : "NSArray", items),
+});
+
 export function touchUIKit(params: TouchParams): TouchUIKit {
   const base = createBase(params);
   for (const [name, parent] of BASE_CLASSES) base.hostClass(name, parent);
@@ -133,6 +150,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
   method("UIView", false, "dealloc", ctx.deallocateView);
   services.gestures.set(installGestures(ctx));
   services.appearance.set(new ViewAppearance(ctx));
+  services.appearances.set(new Appearances(ctx));
   const uiHost = createUiHost(ctx);
   installPrimaryWidgets(ctx, uiHost);
   const controlHost = createControlHost(ctx, uiHost);
@@ -156,6 +174,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
   installApplicationExtras(ctx);
   installControllerExtras(ctx);
   installBarExtras(ctx);
+  services.appearances.get().install();
   installCollections(ctx, collections);
   const { connect, disconnect } = createPointerEvents(ctx);
   const { pump, cancelTouches } = createDispatcher(ctx, installHitTesting(ctx), layout);
@@ -169,8 +188,11 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
     colors: services.uiColors.get(),
     screenScale: ctx.phoneScreen.scale,
     fonts: services.textViews.get().text.fonts,
+    text: services.textViews.get().text,
     webViews: services.webViews.get(),
     drawableGeometry: ctx.geo.drawableGeometry,
+    controllerTree: services.controllerTree.get(),
+    toWindow: (point, view) => ctx.geo.convertPoint(point, view, 0),
     snapshot: () => ({
       ...state.inputMetrics.snapshot(),
       queued: state.queue.length,
@@ -196,8 +218,6 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
     cancelTouches,
     hasWindow: () => !!state.window,
     launchStoryboard: (application) => launchMainStoryboard(ctx, application),
-    items: collections.items,
-    array: (items, mutable) =>
-      collections.collection(mutable ? "NSMutableArray" : "NSArray", items),
+    ...collectionAccess(collections),
   };
 }

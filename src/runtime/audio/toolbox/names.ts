@@ -1,0 +1,55 @@
+const symbols = (names: string): readonly string[] =>
+  names.split(/\s+/).flatMap((name) => (name ? [`_${name}`] : []));
+
+/** The AudioToolbox functions whose code loads on demand, by the module that has them. */
+export const FileFunctions = symbols(`
+  ExtAudioFileCreateWithURL ExtAudioFileWrapAudioFileID ExtAudioFileWrite ExtAudioFileWriteAsync
+  AudioFileGetGlobalInfo AudioFileGetGlobalInfoSize
+`);
+export const QueueFunctions = symbols(`
+  AudioQueueDeviceGetCurrentTime AudioQueueDeviceGetNearestStartTime AudioQueueDeviceTranslateTime
+  AudioQueueProcessingTapNew AudioQueueProcessingTapDispose AudioQueueProcessingTapGetSourceAudio
+  AudioQueueProcessingTapGetQueueTime
+`);
+export const UnitFunctions = symbols(`
+  AUListenerCreate AUListenerCreateWithDispatchQueue AUListenerDispose AUListenerAddParameter
+  AUListenerRemoveParameter AUEventListenerCreate AUEventListenerCreateWithDispatchQueue
+  AUEventListenerAddEventType AUEventListenerRemoveEventType AUEventListenerNotify AUParameterSet
+  AUParameterListenerNotify AUParameterFormatValue AUParameterValueFromLinear
+  AUParameterValueToLinear AudioComponentCopyName AudioComponentGetVersion
+  AudioComponentInstanceCanDo AudioComponentGetIcon AudioComponentGetLastActiveTime
+  AudioComponentRegister AudioOutputUnitPublish AudioOutputUnitGetHostIcon AudioUnitProcess
+  AudioUnitProcessMultiple AudioUnitScheduleParameters
+`);
+export const CodecFunctions = symbols(`
+  AudioCodecGetPropertyInfo AudioCodecGetProperty AudioCodecSetProperty AudioCodecInitialize
+  AudioCodecUninitialize AudioCodecReset AudioCodecAppendInputData
+  AudioCodecAppendInputBufferList AudioCodecProduceOutputPackets
+  AudioCodecProduceOutputBufferList
+`);
+export const MusicFunctions = symbols(`
+  CAShow CAShowFile CopyInstrumentInfoFromSoundBank CopyNameFromSoundBank
+  DisposeMusicEventIterator DisposeMusicPlayer DisposeMusicSequence MusicDeviceMIDIEvent
+  MusicDeviceStartNote MusicDeviceStopNote MusicDeviceSysEx MusicEventIteratorDeleteEvent
+  MusicEventIteratorGetEventInfo MusicEventIteratorHasCurrentEvent
+  MusicEventIteratorHasNextEvent MusicEventIteratorHasPreviousEvent MusicEventIteratorNextEvent
+  MusicEventIteratorPreviousEvent MusicEventIteratorSeek MusicEventIteratorSetEventInfo
+  MusicEventIteratorSetEventTime MusicPlayerGetBeatsForHostTime MusicPlayerGetHostTimeForBeats
+  MusicPlayerGetPlayRateScalar MusicPlayerGetSequence MusicPlayerGetTime MusicPlayerIsPlaying
+  MusicPlayerPreroll MusicPlayerSetPlayRateScalar MusicPlayerSetSequence MusicPlayerSetTime
+  MusicPlayerStart MusicPlayerStop MusicSequenceBarBeatTimeToBeats
+  MusicSequenceBeatsToBarBeatTime MusicSequenceDisposeTrack MusicSequenceFileCreate
+  MusicSequenceFileCreateData MusicSequenceFileLoad MusicSequenceFileLoadData
+  MusicSequenceGetAUGraph MusicSequenceGetBeatsForSeconds MusicSequenceGetIndTrack
+  MusicSequenceGetInfoDictionary MusicSequenceGetSecondsForBeats MusicSequenceGetSequenceType
+  MusicSequenceGetTempoTrack MusicSequenceGetTrackCount MusicSequenceGetTrackIndex
+  MusicSequenceNewTrack MusicSequenceReverse MusicSequenceSetAUGraph
+  MusicSequenceSetMIDIEndpoint MusicSequenceSetSequenceType MusicSequenceSetUserCallback
+  MusicTrackClear MusicTrackCopyInsert MusicTrackCut MusicTrackGetDestMIDIEndpoint
+  MusicTrackGetDestNode MusicTrackGetProperty MusicTrackGetSequence MusicTrackMerge
+  MusicTrackMoveEvents MusicTrackNewAUPresetEvent MusicTrackNewExtendedNoteEvent
+  MusicTrackNewExtendedTempoEvent MusicTrackNewMIDIChannelEvent MusicTrackNewMIDINoteEvent
+  MusicTrackNewMIDIRawDataEvent MusicTrackNewMetaEvent MusicTrackNewParameterEvent
+  MusicTrackNewUserEvent MusicTrackSetDestMIDIEndpoint MusicTrackSetDestNode
+  MusicTrackSetProperty NewMusicEventIterator NewMusicPlayer NewMusicSequence
+`);

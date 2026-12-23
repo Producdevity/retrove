@@ -1,15 +1,17 @@
 import type { AudioRuntime } from "./audio-state";
 import { release } from "./audio-state";
 import { RIOC } from "./audio-stream";
-import type { AudioComponent } from "./components";
+import { isDecoder, type AudioComponent } from "./components";
 import { newMixer } from "./mixer/mixer-state";
 import { uninitializeMixer } from "./mixer/mixer-imports";
 import { newOutputUnit } from "./output-unit";
 
-/** Creates an instance of `component` and returns its AudioUnit handle. */
+/** Creates an instance of `component` and returns its handle. */
 export function openUnit(runtime: AudioRuntime, component: AudioComponent): number {
   const id = runtime.nextHandle++;
   if (component.subtype === RIOC) runtime.units.set(id, newOutputUnit());
+  else if (isDecoder(component))
+    runtime.codecs.set(id, { format: component.subtype, decoder: undefined });
   else runtime.mixers.set(id, newMixer(id, component.subtype));
   return id;
 }

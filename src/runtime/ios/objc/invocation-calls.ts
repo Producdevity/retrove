@@ -1,10 +1,11 @@
+import { hostMethodEncoding } from "./host-method-types";
 import { WORD_BYTES } from "../abi/scalars";
 import type { ObjcCore } from "./core";
 import { standardHost } from "./core";
 import type { HostResult } from "./host";
 import { installInvocations } from "./invocation/bindings";
 import type { MethodEncoding } from "./invocation/encoding";
-import type { ForwardInvocation, Messenger } from "./messaging";
+import { goesOn, type ForwardInvocation, type Messenger } from "./messaging";
 import { invocationForwarding } from "./invocation/forwarding";
 import { protocolImports } from "./protocols";
 import { pointerResult, returnsStructure } from "./runtime-types";
@@ -46,28 +47,28 @@ function invocationCall(core: ObjcCore) {
     selector: number,
     args: number[],
     signature: MethodEncoding,
+    replacement?: number,
   ): Promise<Uint8Array> => {
     const type = signature.result,
       structure = type.kind === STRUCTURE_KIND && type.size > WORD_BYTES,
       output = structure ? memory.zero(type.size) : 0;
     await messenger.initialize(registry.record(memory.read(target)).owner);
     const name = memory.cString(selector),
-      implementation = registry.lookup(memory.read(target), name);
-    const argument = (index: number) => args[index] ?? 0;
+      implementation = replacement ?? registry.lookup(memory.read(target), name);
+    const argument = (index: number) => args[index] ?? 0,
+      words = [target, selector, ...args],
+      wide = !structure && type.size > WORD_BYTES;
     try {
       let value: HostResult;
       if (typeof implementation === "number")
-        value = await guest.callGuest(
-          implementation,
-          structure ? [output, target, selector, ...args] : [target, selector, ...args],
-          !structure && type.size > WORD_BYTES,
-        );
+        value = await guest.callGuest(implementation, structure ? [output, ...words] : words, wide);
       else if (implementation) {
         if (returnsStructure(implementation) !== structure)
           throw new Error(`Invocation return ABI mismatch for ${name}`);
         value = returnsStructure(implementation)
           ? await implementation(target, argument, output)
           : await implementation(target, argument);
+        if (goesOn(value)) value = await guest.callGuest(value.jump, words, wide);
       } else value = await forwarded(target, selector, argument, structure ? output : undefined);
       if (structure) return memory.bytes(output, type.size);
       return resultBytes(value, type.size);
@@ -109,10 +110,13 @@ export function installInvocationRuntime(core: ObjcCore): InvocationRuntime {
     releaseBlock: async (pointer) => {
       await dispatch().release(pointer);
     },
-    methodEncoding: (self, selector, instance) =>
-      registry.typeEncoding(
-        registry.lookup(instance ? self : memory.read(self), memory.cString(selector)),
-      ),
+    methodEncoding: (self, selector, instance) => {
+      const name = memory.cString(selector),
+        method = registry.lookup(instance ? self : memory.read(self), name);
+      return typeof method === "function"
+        ? hostMethodEncoding(name)
+        : registry.typeEncoding(method);
+    },
     bytes: memory.bytes,
     writeBytes: memory.writeBytes,
     allocate: memory.zero,

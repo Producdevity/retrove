@@ -72,13 +72,11 @@ function components(
     _CFURLCopyAbsoluteURL: copy("absoluteURL"),
     _CFURLCopyScheme: copy("scheme"),
     _CFURLCopyHostName: copy("host"),
-    _CFURLCopyPath: copy("path"),
     _CFURLCopyFileSystemPath: copy("path"),
     _CFURLCopyFragment: copy("fragment"),
     _CFURLCopyResourceSpecifier: copy("resourceSpecifier"),
     _CFURLCopyUserName: copy("user"),
     _CFURLCopyPassword: copy("password"),
-    _CFURLCanBeDecomposed: () => 1,
     _CFURLGetPortNumber: async (a) => {
       const port = tools.pointer(await host.send(a(0), "port"));
       const value = port ? await host.send(port, "intValue") : NO_PORT;

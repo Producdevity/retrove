@@ -4,7 +4,7 @@ import {fixture} from './fixture.mjs';
 import {guestValues} from './guest-values.mjs';
 import {fileImports} from '../../src/runtime/ios/libc/files/index.ts';
 import {memoryStorage} from '../memory-storage.mjs';
-const withFiles=(cpu,heap)=>{const errno=heap.zero(4),ipa={bundlePath:'Payload/Test.app',info:{CFBundleIdentifier:'com.test.fixture'},has:()=>false,entries:new Map()};return {sys:{funcs:{...fileImports(cpu,ipa,heap,errno,()=>{},memoryStorage()),___error:()=>errno}}};};
+const withFiles=(cpu,heap)=>{const errno=heap.zero(4),ipa={bundlePath:'Payload/Test.app',info:{CFBundleIdentifier:'com.test.fixture'},has:()=>false,entries:new Map()};return {sys:{funcs:{...fileImports(cpu,ipa,heap,() => errno,()=>{},memoryStorage()),___error:()=>errno}}};};
 const setup=async (t,options)=>{const x=await fixture(t,undefined,undefined,options);return {x,...guestValues(x)};};
 const words=value=>{const view=new DataView(new ArrayBuffer(8));view.setFloat64(0,value,true);return [view.getUint32(0,true),view.getUint32(4,true)];};
 test('streams write a file and read it back until the end',async t=>{

@@ -27,11 +27,10 @@ afterEach(() => {
 });
 
 /** A movie player on a page whose browser shows `shown` columns of a movie of `file` columns. */
-async function player(file: number, shown: number, { tapped } = { tapped: false }) {
+async function player(file: number, shown: number, { tapped = false, missing = false } = {}) {
   const video = Object.assign(new FakeVideo({ width: shown, height: 720, seconds: 5 }), {
     dataset: {},
     remove: () => undefined,
-    load: () => undefined,
   });
   const page = new EventTarget();
   let created = 0;
@@ -48,6 +47,7 @@ async function player(file: number, shown: number, { tapped } = { tapped: false 
   const memory = new Map<number, number>();
   const players = moviePlayers({
     hostClass: () => undefined,
+    later: () => undefined,
     method: (_class, _meta, selector, implementation) => methods.set(selector, implementation),
     names: new Map([["UIView", "UIView"]]),
     alloc: () => PLAYER,
@@ -59,7 +59,7 @@ async function player(file: number, shown: number, { tapped } = { tapped: false 
     send: async (_self, selector) => (selector === "path" ? "/intro.m4v" : 0),
     write: (address, value) => memory.set(address, value),
     ipa: {
-      entries: new Map([["intro.m4v", {}]]),
+      entries: new Map(missing ? [] : [["intro.m4v", {}]]),
       assetBlob: async () => new Blob([movieFile(false, [file, 720])]),
       stream: () => Promise.reject(new Error("unused")),
     },
@@ -76,7 +76,7 @@ async function player(file: number, shown: number, { tapped } = { tapped: false 
   if (tapped) page.dispatchEvent(new Event("pointerup"));
   const before = created;
   await call("initWithContentURL:", URL_POINTER);
-  await expect.poll(() => video.videoWidth).toBe(shown);
+  if (!missing) await expect.poll(() => video.videoWidth).toBe(shown);
   return { video, call, size, players, createdForMovie: created - before };
 }
 
@@ -107,4 +107,11 @@ test("a movie of the browser's size is shown whole", async () => {
   const { video, size } = await player(1280, 1280);
   expect(await size()).toEqual([1280, 720]);
   expect(video.style.objectViewBox).toBe("");
+});
+
+test("a movie that the app lacks leaves no video behind", async () => {
+  const { players, call } = await player(1280, 1280, { missing: true }),
+    view = await call("view");
+  expect(await call("playbackState")).toBe(0);
+  expect(players.videoForView(view)).toBeFalsy();
 });

@@ -1,6 +1,7 @@
 import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {fixture} from './fixture.mjs';
+import {withFramework} from './framework.mjs';
 import {guestValues} from './guest-values.mjs';
 import {audioImports} from '../../src/runtime/audio/units/audio.ts';
 import {doubleBits} from '../../src/runtime/ios/abi/scalars.ts';
@@ -170,7 +171,7 @@ test('calendar events keep their values but are refused when saved', async t => 
 });
 
 test('the account store has no accounts and the address book no people', async t => {
-  const x = await services(t), store = await x.make('ACAccountStore');
+  const x = await withFramework(await services(t), 'AddressBook'), store = await x.make('ACAccountStore');
   const type = await x.send(store,'accountTypeWithAccountTypeIdentifier:',await x.str('com.apple.twitter'));
   assert.equal(await x.text(await x.send(type,'identifier')), 'com.apple.twitter');
   assert.equal(await x.send(await x.send(store,'accountsWithAccountType:',type),'count'), 0);
@@ -205,7 +206,7 @@ test('account requests and shown tweet composers call their block with a refusal
 });
 
 test('address book authorization is denied: creation fails and access requests are refused later', async t => {
-  const x = await services(t), block = x.heap.zero(20), copy = x.heap.zero(20), released = [], out = x.heap.zero(4);
+  const x = await withFramework(await services(t), 'AddressBook'), block = x.heap.zero(20), copy = x.heap.zero(20), released = [], out = x.heap.zero(4);
   x.write(copy + 12, Guest.Block);
   x.objc.setDispatch({copy: async value => value && copy, release: async value => { released.push(value); }, pollMain: async () => {}});
   assert.equal(await x.f('_ABAddressBookGetAuthorizationStatus'), 2);
@@ -479,4 +480,29 @@ test('calendar items, events, reminders and calendars store their properties', a
   assert.equal(await x.send(calendar,'allowedEntityTypes'), 2);
   assert.equal(await x.send(await x.send(x.cls('EKCalendar'),'calendarWithEventStore:',store),'allowedEntityTypes'), 1);
   for (const object of [event, other, reminder, calendar, alarm]) await x.send(object,'release');
+});
+
+test('a reachability callback set while the old context is released replaces it', async t => {
+  const x = await services(t), released = [], RELEASE = 0x7780;
+  let again;
+  x.state.onCall = async ([info]) => { released.push(info); const next = again; again = undefined; await next?.(); };
+  const {queued} = fakeDispatch(x), local = await x.f('_SCNetworkReachabilityCreateWithName', 0, x.heap.string('localhost'));
+  const set = info => { const context = x.heap.zero(20); x.write(context + 4, info); x.write(context + 12, RELEASE); return x.f('_SCNetworkReachabilitySetCallback', local, 0x7777, context); };
+  await set(1);
+  again = () => set(3);
+  await set(2);
+  assert.deepEqual(released, [1, 2]);
+  await x.f('_SCNetworkReachabilitySetDispatchQueue', local, 0x5150);
+  assert.deepEqual(queued.map(([,, args]) => args[2]), [3]);
+});
+
+test('a stream client set while the old one is released replaces it', async t => {
+  const x = await services(t), released = [], stream = await x.f('_CFReadStreamCreateForHTTPRequest', 0, await x.f('_CFHTTPMessageCreateEmpty', 0, 1));
+  const set = info => { const context = x.heap.zero(20); x.write(context + 4, info); x.write(context + 12, 0x7780); return x.f('_CFReadStreamSetClient', stream, 8, 0x7777, context); };
+  let again = () => set(3);
+  x.state.onCall = async ([info]) => { released.push(info); const next = again; again = undefined; await next?.(); };
+  await set(1);
+  await set(2);
+  await set(4);
+  assert.deepEqual(released, [1, 2, 3]);
 });

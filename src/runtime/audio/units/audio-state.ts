@@ -82,6 +82,11 @@ export interface Session {
   interruptionCallback: number;
   ref: number;
 }
+/** An instance of an audio codec component; it has a decoder once it is initialized. */
+export interface OpenCodec {
+  readonly format: number;
+  decoder: { close(): void } | undefined;
+}
 export interface AudioRuntime {
   cpu: GuestMemory;
   heap: GuestHeap;
@@ -89,15 +94,22 @@ export interface AudioRuntime {
   getAudioContext: AudioContextSource;
   units: Map<number, OutputUnit>;
   mixers: Map<number, MixerUnit>;
+  codecs: Map<number, OpenCodec>;
   /** The next AudioUnit or AUGraph handle. */
   nextHandle: number;
   /** Guest memory to free once no unit is rendering. */
   unused: number[];
   session: Session;
-  rendering: boolean;
+  /** The units whose render callbacks run, and on which thread; one that waits lets others go on. */
+  rendering: Map<OutputUnit, number>;
+  /** The mixers that render. */
+  mixing: Set<MixerUnit>;
+  threadId: () => number;
   context: AudioContext | undefined;
   /** The Core Foundation values the session returns, once the Objective-C runtime exists. */
   objects: SessionObjects | undefined;
+  /** Work of the features that loaded on demand, done before each time the units render. */
+  readonly tasks: Set<() => Promise<void>>;
 }
 
 export function stopSources(unit: OutputUnit): void {
@@ -112,8 +124,13 @@ export function stopSources(unit: OutputUnit): void {
   unit.stream = null;
 }
 
-const busy = (runtime: AudioRuntime): boolean =>
-  runtime.rendering || [...runtime.mixers.values()].some((mixer) => mixer.rendering);
+/** Whether the current thread is in the render callback of an output unit. */
+export function inCallback({ rendering, threadId }: AudioRuntime): boolean {
+  if (!rendering.size) return false;
+  const thread = threadId();
+  return [...rendering.values()].includes(thread);
+}
+const busy = ({ rendering, mixing }: AudioRuntime): boolean => rendering.size + mixing.size > 0;
 
 /** Frees guest memory now, or once the render that may still use it ends. */
 export function freeWhenIdle(runtime: AudioRuntime, address: number): void {
@@ -137,7 +154,7 @@ export function withUnit(
   args: GuestArguments,
   action: (unit: OutputUnit) => number,
 ): number {
-  if (runtime.rendering) return AudioStatus.Rendering;
+  if (inCallback(runtime)) return AudioStatus.Rendering;
   const unit = runtime.units.get(args(0));
   return unit ? action(unit) : AudioStatus.Parameter;
 }

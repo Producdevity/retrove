@@ -36,7 +36,7 @@ export class LabelDrawing {
       Math.min(height, lines.length * fontLineHeight(font)),
     ];
   }
-  private measurementContext(): CanvasRenderingContext2D {
+  measurementContext(): CanvasRenderingContext2D {
     const context = this.canvas();
     if (!context) throw new Error("UIKit text measurement requires a browser canvas.");
     return context;
@@ -83,7 +83,7 @@ export class LabelDrawing {
     if (!text || width <= 0 || height <= 0) return;
     const runs = this.attributed.get(self);
     if (runs) {
-      this.drawRuns(context, text, runs, [x, y, width, height], state.lines);
+      this.drawRuns(context, text, runs, [x, y, width, height], state);
       return;
     }
     const font = this.fittedFont(context, state, text, width);
@@ -140,9 +140,14 @@ export class LabelDrawing {
     text: string,
     runs: StyledRun[],
     [x, y, width, height]: Rectangle,
-    maximumLines: number,
+    state: Pick<LabelState, "lines" | "mode">,
   ): void {
-    const lines = layoutAttributed(text, runs, { width, maximumLines }, measureWith(context));
+    const lines = layoutAttributed(
+      text,
+      runs,
+      { width, maximumLines: state.lines, truncation: state.mode },
+      measureWith(context),
+    );
     const [, total] = layoutSize(lines);
     context.save();
     try {
@@ -167,7 +172,7 @@ export class LabelDrawing {
       const lines = layoutAttributed(
         state.text ? this.host.text(state.text) : "",
         runs,
-        { width, maximumLines: state.lines },
+        { width, maximumLines: state.lines, truncation: state.mode },
         measureWith(this.measurementContext()),
       );
       const [measured, total] = layoutSize(lines);

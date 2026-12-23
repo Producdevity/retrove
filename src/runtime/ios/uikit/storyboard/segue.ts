@@ -18,11 +18,11 @@ interface SegueState {
 const UNAVAILABLE: ReadonlyMap<string, string> = new Map([
   [
     StoryboardClass.Replace,
-    "Replace segues need a UISplitViewController, which this runtime does not provide.",
+    "Replace segues need a UISplitViewController, which only an iPad provides.",
   ],
   [
     StoryboardClass.Popover,
-    "Popover segues need a UIPopoverController, which this runtime does not provide.",
+    "-[UIPopoverController initWithContentViewController:] called when not running under UIUserInterfaceIdiomPad.",
   ],
   [
     StoryboardClass.Unwind,
@@ -123,6 +123,8 @@ function installTransitions(ctx: UiContext, state: (self: number) => SegueState)
     if (await navigation(ctx, source)) await push(source, destination);
     else await present(source, destination);
   });
+  // An iPhone cannot make the popover controller, so the segue never has one.
+  method(StoryboardClass.Popover, false, "popoverController", () => NIL);
   for (const [name, reason] of UNAVAILABLE)
     method(name, false, "perform", () => {
       throw new GuestRaise(ExceptionName.Generic, reason);

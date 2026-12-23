@@ -122,6 +122,52 @@ test('CFBinaryHeap with kCFStringBinaryHeapCallBacks orders strings', async t =>
   assert.equal(await x.text(await x.f('_CFBinaryHeapGetMinimum', heap)), 'mango');
 });
 
+test('CFBinaryHeap keeps every value when another thread adds one during a comparison', async t => {
+  let during = async () => {};
+  const x = await setup(t, async (pc, args) => {
+    const meanwhile = during;
+    during = async () => {};
+    await meanwhile();
+    return Math.sign(args[0] - args[1]);
+  });
+  const heap = await x.f('_CFBinaryHeapCreate', 0, 0, words(x, [0, 0, 0, 0, 0x300]), 0);
+  await x.f('_CFBinaryHeapAddValue', heap, 30);
+  during = () => x.f('_CFBinaryHeapAddValue', heap, 5);
+  await x.f('_CFBinaryHeapAddValue', heap, 10);
+  const out = x.heap.zero(12);
+  await x.f('_CFBinaryHeapGetValues', heap, out);
+  assert.deepEqual(readWords(x, out, 3), [5, 10, 30]);
+});
+
+test('CFBag releases a value once when two threads remove it', async t => {
+  const released = [];
+  let during = async () => {};
+  const x = await setup(t, async (pc, args) => {
+    if (pc === 0x100) return args[1];
+    if (pc === 0x200) released.push(args[1]);
+    if (pc !== 0x300) return 0;
+    const meanwhile = during;
+    during = async () => {};
+    await meanwhile();
+    return Number(args[0] % 10 === args[1] % 10);
+  });
+  const bag = await x.f('_CFBagCreateMutable', 0, 0, words(x, [0, 0x100, 0x200, 0, 0x300, 0]));
+  for (const value of [15, 17]) await x.f('_CFBagAddValue', bag, value);
+  during = () => x.f('_CFBagRemoveValue', bag, 5);
+  await x.f('_CFBagRemoveValue', bag, 5);
+  assert.deepEqual(released, [15]);
+  assert.equal(await x.f('_CFBagGetCount', bag), 1);
+});
+
+test('CFTreeSetContext retains the new info before it releases the old one', async t => {
+  const calls = [];
+  const x = await setup(t, (pc, args) => { calls.push([pc, args[0]]); return args[0]; });
+  const context = words(x, [0, 0x77, 0x100, 0x200, 0]);
+  const tree = await x.f('_CFTreeCreate', 0, context);
+  await x.f('_CFTreeSetContext', tree, context);
+  assert.deepEqual(calls, [[0x100, 0x77], [0x100, 0x77], [0x200, 0x77]]);
+});
+
 test('CFTree keeps child order, parent links and sorts children with a guest comparator', async t => {
   const applied = [];
   const infos = new Map();

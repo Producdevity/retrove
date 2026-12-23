@@ -70,6 +70,7 @@ export function installRootObject(host: RootHost): RootObject {
   });
   installRootProxy({
     hostClass: registry.hostClass,
+    method: registry.method,
     copyMethod: (target, source, meta, name) => {
       const sourceClass = registry.names.get(source),
         targetClass = registry.names.get(target);

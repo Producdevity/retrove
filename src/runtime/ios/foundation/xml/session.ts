@@ -1,3 +1,5 @@
+import { decodeXML } from "./decode";
+import { failurePosition, type XMLPosition, XMLPositions } from "./positions";
 import { dispatchXML } from "./dispatch";
 import type { XMLBackend, XMLHost } from "./host";
 import { XMLError, XML_ERROR_DOMAIN, XMLParseFailure, type XMLRecord } from "./types";
@@ -11,7 +13,19 @@ export function newXMLRecord(): XMLRecord {
     namespaces: false,
     prefixes: false,
     externalEntities: false,
+    events: [],
   };
+}
+export function recordPosition(record: XMLRecord): XMLPosition {
+  if (record.failure) return record.failure;
+  try {
+    record.positions ??= new XMLPositions(decodeXML(record.bytes));
+    return record.positions.after(record.events);
+  } catch (error) {
+    // Text that cannot be read has no positions.
+    if (error instanceof XMLParseFailure) return { line: 1, column: 1 };
+    throw error;
+  }
 }
 async function recordError(
   host: XMLHost,
@@ -46,6 +60,7 @@ export async function parseXML(
     checkpoint();
     for (const event of backend(record.bytes, record)) {
       checkpoint();
+      record.events.push(event.kind);
       await dispatchXML(host, record.delegate, parser, event);
       checkpoint();
     }
@@ -54,11 +69,11 @@ export async function parseXML(
     return 1;
   } catch (error) {
     if (!(error instanceof XMLParseFailure)) throw error;
+    record.failure = failurePosition(error.message) ?? recordPosition(record);
     await recordError(host, parser, record, error);
     return 0;
   } finally {
     record.phase = "finished";
-    record.bytes = new Uint8Array();
     await host.release(parser);
   }
 }

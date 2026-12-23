@@ -2,6 +2,7 @@ import { Argument } from "../objc/host";
 import { pointerResult } from "../objc/runtime-types";
 import type { ServiceHost } from "../services/host";
 import { StoreClass } from "./constants";
+import { swapHeld } from "../objc/swap-held";
 
 const DEFAULT_QUANTITY = 1;
 interface Payment {
@@ -67,10 +68,8 @@ export function installPayments(host: ServiceHost): void {
   ] as const)
     host.method(StoreClass.MutablePayment, false, setter, async (self, args) => {
       const value = args(Argument.First),
-        payment = state(self),
-        old = payment[key];
-      payment[key] = value ? pointerResult(await host.send(value, "copy")) : 0;
-      if (old) await host.release(old);
+        copy = value ? pointerResult(await host.send(value, "copy")) : 0;
+      await swapHeld(state(self), key, copy, (old) => host.release(old));
     });
   host.method(StoreClass.Payment, false, "dealloc", async (self) => {
     const payment = payments.get(self);

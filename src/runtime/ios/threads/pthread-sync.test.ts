@@ -104,7 +104,7 @@ test("mutex, condition and rwlock attributes validate and report values", async 
 
 test("thread identity reports the main stack, names, cancel state and concurrency", async () => {
   const { cpu, heap, threads, call } = await fixture();
-  const self = 1,
+  const self = threads.control.current.pointer,
     buffer = heap.zero(128),
     out = heap.zero(8);
   expect(call("_pthread_get_stackaddr_np", self)).toBe(GuestLayout.StackTop);
@@ -112,8 +112,10 @@ test("thread identity reports the main stack, names, cancel state and concurrenc
     GuestLayout.StackTop - GuestLayout.StackBottom,
   );
   expect(call("_pthread_is_threaded_np")).toBe(0);
-  expect(call("_pthread_from_mach_thread_np", self)).toBe(self);
-  expect(call("_pthread_from_mach_thread_np", 99)).toBe(0);
+  const port = Number(call("_pthread_mach_thread_np", self));
+  expect(port).not.toBe(self);
+  expect(call("_pthread_from_mach_thread_np", port)).toBe(self);
+  expect(call("_pthread_from_mach_thread_np", port + 98)).toBe(0);
   expect(threads.exists(99)).toBe(false);
   expect(threads.running()).toBe(false);
   const spawned = threads.spawnDetached(0x1000, []);

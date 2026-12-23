@@ -9,6 +9,8 @@ import { RunLoopTimers } from "./run-loop-timers";
 export interface RunLoop {
   readonly timers: RunLoopTimers;
   later(run: () => Promise<void> | void): void;
+  /** Runs a task on the main run loop after a time, unless the function it returns is called. */
+  delay(milliseconds: number, run: () => Promise<void>): () => void;
   pollThread(id: number, loop: number, mode: string): Eventually<boolean>;
   hasThreadSource(id: number, loop: number, mode: string): boolean;
   pending(): number;
@@ -46,6 +48,15 @@ export function foundationRunLoop(host: RunLoopHost): RunLoop {
     timers,
     later: (run) => {
       selectors.calls.push({ run, at: 0 });
+    },
+    delay: (milliseconds, run) => {
+      const { calls } = selectors,
+        call = { run, at: performance.now() + milliseconds };
+      calls.push(call);
+      return () => {
+        const index = calls.indexOf(call);
+        if (index >= 0) calls.splice(index, 1);
+      };
     },
     pollThread: (id, loop, mode) => selectors.pollThread(id, loop, mode),
     hasThreadSource: (id, loop, mode) => selectors.hasThreadSource(id, loop, mode),

@@ -1,7 +1,7 @@
 import { read32, write32, type GuestMemory } from "../../memory/guest-memory";
 import { Argument } from "../objc/host";
 import { WORD_BYTES } from "../abi/scalars";
-import { Errno } from "./bsd-errno";
+import { Errno, type ErrnoAddress } from "./bsd-errno";
 import type { GuestImport } from "./guest-imports";
 
 const BYTE_LIMIT = 0x100;
@@ -50,9 +50,12 @@ function wideToBytes(
 }
 
 /** Darwin's C locale ("NONE" encoding): each byte is one wide character with the same value. */
-export function multibyteImports(cpu: GuestMemory, errno: number): Record<string, GuestImport> {
+export function multibyteImports(
+  cpu: GuestMemory,
+  errno: ErrnoAddress,
+): Record<string, GuestImport> {
   const fail = (code: number): number => {
-    write32(cpu, errno, code);
+    write32(cpu, errno(), code);
     return FAILURE;
   };
   const decode = (destination: number, pointer: number, limit: number): number => {

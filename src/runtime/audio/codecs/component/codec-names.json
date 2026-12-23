@@ -1,0 +1,9 @@
+{
+  "maker": "Apple",
+  "formats": [
+    { "id": "aac ", "name": "MPEG-4 AAC Decoder" },
+    { "id": "aach", "name": "MPEG-4 High Efficiency AAC Decoder" },
+    { "id": ".mp3", "name": "MPEG Layer 3 Decoder" },
+    { "id": "ima4", "name": "IMA 4:1 Decoder" }
+  ]
+}

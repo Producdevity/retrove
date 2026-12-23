@@ -38,7 +38,7 @@ describe("va_list printf", () => {
   test("vfprintf writes through the stream and vprintf writes to stdout", async () => {
     const { cpu, heap, alloc } = setup();
     const written: [number, string][] = [];
-    const imports = formatImports(cpu, heap, 8, {
+    const imports = formatImports(cpu, heap, () => 8, {
       writeBytes: async (fd, data) => {
         written.push([fd, new TextDecoder().decode(data)]);
         return data.length;

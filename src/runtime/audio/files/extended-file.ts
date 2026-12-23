@@ -1,30 +1,17 @@
 import type { GuestMemory } from "../../memory/guest-memory";
 import { read32, write32 } from "../../memory/guest-memory";
 import type { GuestArguments } from "../../ios/objc/host";
-import {
-  FORMAT_BYTES,
-  formatBytes,
-  LINEAR_PCM,
-  pcmCodec,
-  queueFormat,
-  validFormat,
-} from "../queue/audio-queue-format";
-import type { PcmCodec, QueueFormat } from "../queue/audio-queue-format";
+import { FORMAT_BYTES, formatBytes, LINEAR_PCM, queueFormat } from "../queue/audio-queue-format";
 import { inspectAudioFile, tag } from "./audio-file";
 import { u32, u64 } from "./audio-file-format";
+import { BufferList, clientFormat, ExtendedStatus } from "./client-format";
+import type { ClientFormat, ExtendedFile, ExtendedRegistry } from "./client-format";
 import { ClientStream } from "./extended-conversion";
-import { sampleReader, type SampleReader } from "./sample-reader";
+import { sampleReader } from "./sample-reader";
 import { audioURLSource, type AudioFileIO } from "./source";
 import { AudioFileStatus, audioStatus } from "./types";
-import type { AudioFileImport, AudioFileRecord, AudioSource } from "./types";
+import type { AudioFileImport, AudioSource } from "./types";
 
-const ExtendedStatus = {
-  InvalidProperty: -66561,
-  InvalidPropertySize: -66562,
-  NonPCMClientFormat: -66563,
-  InvalidDataFormat: -66566,
-  InvalidSeek: -66568,
-} as const;
 const PropertyId = {
   FileFormat: tag("ffmt"),
   ClientFormat: tag("cfmt"),
@@ -35,41 +22,16 @@ const PropertyId = {
 const Property = { File: 0, Id: 1, Size: 2, Data: 3 } as const;
 const PropertyInfo = { Size: 2, Writable: 3 } as const;
 const Read = { File: 0, Frames: 1, Buffers: 2 } as const;
-const BufferList = { First: 4, Stride: 12, ByteSize: 4, Data: 8 } as const;
-const NON_INTERLEAVED = 32;
 const BITS_PER_BYTE = 8;
 const WORD_BITS = 32;
 const WIDE_BITS = 64;
 /** Frames converted at a time, so a long read does not hold the whole file. */
 const CHUNK_FRAMES = 16384;
 
-interface ClientFormat {
-  readonly description: Uint8Array;
-  readonly format: QueueFormat;
-  readonly codec: PcmCodec;
-  readonly planar: boolean;
-}
-interface ExtendedFile {
-  readonly record: AudioFileRecord;
-  readonly reader: SampleReader | undefined;
-  readonly stream: ClientStream | undefined;
-  client: ClientFormat | undefined;
-}
 interface Buffer {
   readonly entry: number;
   readonly data: number;
   readonly frames: number;
-}
-
-function clientFormat(description: Uint8Array): ClientFormat | undefined {
-  const format = queueFormat(description),
-    planar = (format.flags & NON_INTERLEAVED) !== 0;
-  const codec = pcmCodec({
-    ...format,
-    flags: format.flags & ~NON_INTERLEAVED,
-    channels: planar ? 1 : format.channels,
-  });
-  return codec && validFormat(format) ? { description, format, codec, planar } : undefined;
 }
 
 /** The best format the file decodes to, which for HE-AAC is not the format of its AAC-LC layer. */
@@ -84,7 +46,9 @@ function propertyValue(file: ExtendedFile, id: number): Uint8Array | undefined {
     case PropertyId.ClientFormat:
       return file.client?.description ?? fileFormat(file);
     case PropertyId.FileFrames:
-      return file.reader && u64(BigInt(file.reader.frames));
+      return file.output
+        ? u64(BigInt(file.output.frames))
+        : file.reader && u64(BigInt(file.reader.frames));
     case PropertyId.FilePacketBytes:
       return props.get(tag("psze"));
     case PropertyId.ClientPacketBytes:
@@ -95,7 +59,7 @@ function propertyValue(file: ExtendedFile, id: number): Uint8Array | undefined {
 }
 
 /** ExtAudioFile reading: sequential frames converted to the client's linear PCM. */
-class ExtendedFiles {
+class ExtendedFiles implements ExtendedRegistry {
   readonly #files = new Map<number, ExtendedFile>();
   #next = 0;
   constructor(
@@ -103,6 +67,13 @@ class ExtendedFiles {
     private readonly io: AudioFileIO,
   ) {}
 
+  add(file: ExtendedFile): number {
+    this.#files.set(++this.#next, file);
+    return this.#next;
+  }
+  find(handle: number): ExtendedFile | undefined {
+    return this.#files.get(handle);
+  }
   async open(url: number, output: number): Promise<number> {
     if (!url || !output) return AudioFileStatus.Parameter;
     write32(this.cpu, output, 0);
@@ -116,8 +87,7 @@ class ExtendedFiles {
       record.close = () => opened.close?.() ?? Promise.resolve();
       const reader = await sampleReader(record),
         stream = reader && new ClientStream(reader);
-      this.#files.set(++this.#next, { record, reader, stream, client: undefined });
-      write32(this.cpu, output, this.#next);
+      write32(this.cpu, output, this.add({ record, reader, stream, client: undefined }));
       return 0;
     } catch (error) {
       await source?.close?.();
@@ -131,7 +101,14 @@ class ExtendedFiles {
     if (!file) return AudioFileStatus.Parameter;
     this.#files.delete(handle);
     file.reader?.close();
-    await file.record.close?.();
+    try {
+      await file.output?.finish();
+      if (!file.wrapped) await file.record.close?.();
+    } catch (error) {
+      const status = audioStatus(error);
+      if (status !== undefined) return status;
+      throw error;
+    }
     return 0;
   }
   async close(): Promise<void> {
@@ -174,9 +151,11 @@ class ExtendedFiles {
     const description = this.cpu.read(data, FORMAT_BYTES).slice();
     if (queueFormat(description).id !== LINEAR_PCM) return ExtendedStatus.NonPCMClientFormat;
     const client = clientFormat(description);
-    if (!client || !file.stream) return ExtendedStatus.InvalidDataFormat;
+    if (!client || !(file.stream || file.output)) return ExtendedStatus.InvalidDataFormat;
+    const status = file.output?.setClient(client) ?? 0;
+    if (status) return status;
     file.client = client;
-    file.stream.setRate(client.format.rate);
+    file.stream?.setRate(client.format.rate);
     return 0;
   }
 
@@ -194,7 +173,7 @@ class ExtendedFiles {
   tell(handle: number, output: number): number {
     const file = this.#files.get(handle);
     if (!file || !output) return AudioFileStatus.Parameter;
-    this.cpu.write(output, u64(BigInt(file.stream?.position ?? 0)));
+    this.cpu.write(output, u64(BigInt(file.stream?.position ?? file.output?.frames ?? 0)));
     return 0;
   }
 
@@ -203,6 +182,7 @@ class ExtendedFiles {
       frames = args(Read.Frames),
       list = args(Read.Buffers);
     if (!file || !frames || !list) return AudioFileStatus.Parameter;
+    if (file.output) return ExtendedStatus.InvalidOperationOrder;
     const client = file.client ?? clientFormat(fileFormat(file) ?? new Uint8Array());
     if (!client || !file.stream) return ExtendedStatus.InvalidDataFormat;
     const buffers = this.#buffers(list, client);
@@ -263,7 +243,7 @@ class ExtendedFiles {
 export function extendedAudioFiles(
   cpu: GuestMemory,
   io: AudioFileIO,
-): { funcs: Record<string, AudioFileImport>; close(): Promise<void> } {
+): { funcs: Record<string, AudioFileImport>; registry: ExtendedRegistry; close(): Promise<void> } {
   const files = new ExtendedFiles(cpu, io);
   return {
     funcs: {
@@ -276,6 +256,7 @@ export function extendedAudioFiles(
       _ExtAudioFileSeek: (a) => files.seek(a(0), a(1), a(Property.Size)),
       _ExtAudioFileTell: (a) => files.tell(a(0), a(1)),
     },
+    registry: files,
     close: () => files.close(),
   };
 }

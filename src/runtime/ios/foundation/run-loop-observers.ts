@@ -227,11 +227,10 @@ export class RunLoopObservers {
   }
   /** Queues a copy of `block` for the next turn of the loop in any of the modes. */
   async queue(loop: number, modes: number, block: number): Promise<void> {
-    this.pending.push({
-      loop,
-      modes: this.host.modeNames(modes).flatMap((name) => this.commonModes.expand(loop, name)),
-      block: await this.host.blocks().copy(block),
-    });
+    const names = this.host.modeNames(modes).flatMap((name) => this.commonModes.expand(loop, name)),
+      copy = await this.host.blocks().copy(block);
+    // Copying runs the app's code, and `pending` may be another list by then.
+    this.pending.push({ loop, modes: names, block: copy });
   }
   hasBlocks(loop: number, mode: string): boolean {
     for (const entry of this.pending)

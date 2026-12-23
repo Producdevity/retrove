@@ -35,6 +35,11 @@ export interface StateLayout {
   readonly ge: number;
   /** Q (sticky saturation) flag of the saturating instructions, 0 or 1; CPSR bit 27. */
   readonly q: number;
+  /** The guest address of the access that faulted, and 1 for a write; see `StopState.Fault`. */
+  readonly faultAddress: number;
+  readonly faultWrite: number;
+  /** ITSTATE where the CPU stopped, or 0 outside an IT block; see `guest-it.ts`. */
+  readonly it: number;
   readonly vfp: number;
   readonly scratch: number;
   /** Host address of guest address 0. */
@@ -66,6 +71,9 @@ const Offset = {
   Ge: 160,
   Q: 164,
   LostIn: 168,
+  FaultAddress: 172,
+  FaultWrite: 176,
+  It: 180,
   Vfp: 256,
   Scratch: 512,
 } as const;
@@ -128,6 +136,9 @@ const ADDRESS_FIELDS = [
   "logLimit",
   "missingLabel",
   "lostIn",
+  "faultAddress",
+  "faultWrite",
+  "it",
   "depth",
   "exclusiveAddress",
   "exclusiveValue",
@@ -146,7 +157,15 @@ export const stateOffset = (L: StateLayout, address: number): number => address 
 export const PageBits = 12;
 export const PageBytes = 1 << PageBits;
 /** Unwind: the call depth limit was reached; the runner continues at the returned PC with an empty stack. */
-export const StopState = { Running: 0, Stopped: 1, Exit: 2, Budget: 3, Unwind: 4 } as const;
+export const StopState = {
+  Running: 0,
+  Stopped: 1,
+  Exit: 2,
+  Budget: 3,
+  Unwind: 4,
+  /** An access nothing is mapped at; the returned PC is its instruction's, which changed nothing. */
+  Fault: 5,
+} as const;
 
 export function stateLayout(
   base: number,
@@ -169,6 +188,9 @@ export function stateLayout(
     logLimit: base + Offset.LogLimit,
     missingLabel: base + Offset.MissingLabel,
     lostIn: base + Offset.LostIn,
+    faultAddress: base + Offset.FaultAddress,
+    faultWrite: base + Offset.FaultWrite,
+    it: base + Offset.It,
     depth: base + Offset.Depth,
     exclusiveAddress: base + Offset.ExclusiveAddress,
     exclusiveValue: base + Offset.ExclusiveValue,

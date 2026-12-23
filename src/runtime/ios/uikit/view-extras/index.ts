@@ -3,6 +3,8 @@ import { Argument } from "../../objc/host";
 import { installAutoLayout } from "../autolayout";
 import { truthy } from "../gesture/arbitration";
 import type { UiContext } from "../touch/context";
+import { installAccessibilityGeometry } from "../view/accessibility-geometry";
+import { installSnapshots } from "../view/snapshots";
 import { installMotionEffects } from "./motion";
 
 const VIEW = "UIView";
@@ -29,6 +31,8 @@ const NO_OPS = [
 export function installViewExtras(ctx: UiContext): void {
   const { method, stored, kit, send, collections, services } = ctx;
   for (const selector of NO_OPS) method(VIEW, false, selector, () => undefined);
+  installSnapshots(ctx);
+  installAccessibilityGeometry(ctx);
   method(VIEW, false, "gestureRecognizerShouldBegin:", () => 1);
   method(VIEW, false, "init", (self) => send(self, "initWithFrame:", NO_FRAME.map(floatBits)));
   const subtree = (view: number): number[] => [

@@ -74,7 +74,6 @@ export interface MixerUnit {
   output: MixerSide & { gain: number | null };
   maximum: number;
   initialized: boolean;
-  rendering: boolean;
   samples: number;
   mix: Float32Array[];
   silent: boolean;
@@ -143,7 +142,6 @@ export function newMixer(id: number, kind: number): MixerUnit {
     output: { ...newSide(), volume: kind === SPATIAL_MIXER ? 0 : 1, gain: null },
     maximum: DEFAULT_MAXIMUM_FRAMES,
     initialized: false,
-    rendering: false,
     samples: 0,
     mix: [],
     silent: true,

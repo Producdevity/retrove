@@ -24,7 +24,7 @@ test('runs of the main loop while the application launches see timers, performs 
   const stop=new AbortController(),thread={id:1},calls=[];
   let launched=()=>{};
   const x=await fixture(t,async pc=>{if(pc===Guest.Launch)return launched();calls.push(pc);return 0;},new Map(),
-    {threads:{funcs:{_pthread_self:()=>thread.id}}},{signal:stop.signal});
+    {threads:{funcs:{_pthread_self:()=>thread.id},wakesAt:()=>Infinity,idle:work=>work}},{signal:stop.signal});
   const {str}=guestValues(x),delegate=x.instance('LaunchDelegate',[['application:didFinishLaunchingWithOptions:',Guest.Launch],['tick:',Guest.Tick],['finish:',Guest.Finish]]);
   x.install({'__objc_classlist':[delegate]});
   let outcome;

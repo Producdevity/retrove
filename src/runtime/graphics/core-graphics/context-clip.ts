@@ -3,6 +3,8 @@ import type { Imports } from "./context-calls";
 import { deviceBounds } from "./context-raster";
 import type { Edges } from "./path-geometry";
 import { floatWords, type Bounds, type ContextObject, type QuartzObjects } from "./quartz-objects";
+import { rectangle } from "./path-shapes";
+import { rememberPath } from "./remembered-paths";
 import { canvasMatrix } from "./tracked-path";
 import { RECT_FLOATS, rectChunks, unionEdges, type Rect } from "./rect-lists";
 import { storeFloats } from "./struct-store";
@@ -13,7 +15,7 @@ const Argument = { Context: 0, Rects: 1, Count: 2 } as const;
 const Stret = { Destination: 0, Context: 1 } as const;
 
 /** Narrows the visible box of a context to `box`, given in canvas pixels. */
-export function intersectClip(object: ContextObject, box: Edges): void {
+export function intersectClip(object: Pick<ContextObject, "clip">, box: Edges): void {
   const [left, top, right, bottom] = box;
   const [oldLeft, oldTop, oldRight, oldBottom] = object.clip ?? [
     -Infinity,
@@ -49,7 +51,7 @@ export function clipImports(objects: QuartzObjects): Imports {
     if (!object) return;
     const path = new Path2D();
     for (const [x, y, width, height] of rects) path.rect(x, y, width, height);
-    object.canvas.clip(path);
+    object.canvas.clip(rememberPath(path, rects.flatMap(rectangle)));
     const boxes = rects.map(([x, y, width, height]) =>
       deviceBounds(object.canvas, x, y, width, height),
     );

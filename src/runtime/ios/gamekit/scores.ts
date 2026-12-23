@@ -77,7 +77,6 @@ function installLeaderboard(host: ServiceHost): void {
   aliases(host, LEADERBOARD, values, "category", [["identifier", "setIdentifier:"]]);
   for (const getter of ["localPlayerScore", "maxRange", "scores", "title", "isLoading"])
     host.method(LEADERBOARD, false, getter, () => 0);
-  host.method(LEADERBOARD, false, "setRange:", () => undefined);
   host.method(LEADERBOARD, false, "init", (self) => self);
   host.method(LEADERBOARD, false, "initWithPlayerIDs:", (self) => self);
 }

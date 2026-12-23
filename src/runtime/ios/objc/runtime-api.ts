@@ -1,6 +1,8 @@
+import { faceFont } from "../uikit/fonts";
 import type { CoreGraphics } from "../../graphics/core-graphics/coregraphics";
 import { HARDWARE_OUTPUT, RouteKey } from "../../audio/units/session-model";
 import type { SessionObjects } from "../../audio/units/session-model";
+import type { DemandedFrameworks } from "../frameworks/install";
 import { isKind } from "./core";
 import { coreTextHost } from "./core-text-host";
 import { imageIoHost } from "./image-io-host";
@@ -14,6 +16,8 @@ const NO_THREAD = 0;
 export interface RuntimeExports {
   readonly funcs: GuestFunctions;
   readonly resolveData: (name: string) => number | null;
+  /** Frameworks outside the main bundle, to install before the app is linked. */
+  readonly demanded: DemandedFrameworks;
   readonly install: ImageLoader["install"];
   readonly start: ImageLoader["start"];
 }
@@ -45,6 +49,10 @@ export function runtimeApi(runtime: Runtime, exports: RuntimeExports) {
     isKindOf: (object: number, name: string) => isKind(core, object, name),
     attachCoreGraphics: (cg: CoreGraphics) => {
       ownership.coreGraphics = cg;
+      input.fonts.coreText = (pointer) => {
+        const font = cg.coreText?.tables.fonts.get(pointer);
+        return font && faceFont(font.face, font.size);
+      };
     },
     currentThreadId: () => core.guest.threads?.funcs._pthread_self() ?? NO_THREAD,
     ...attachments(late.bindings),

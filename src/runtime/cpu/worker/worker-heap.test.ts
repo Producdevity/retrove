@@ -68,7 +68,7 @@ function words(values: readonly number[]): Uint8Array {
 let bundle = "";
 beforeAll(async () => {
   bundle = await bundleNodeWorker(
-    new URL("./execution-core.ts", import.meta.url),
+    new URL("./serve-execution.ts", import.meta.url),
     "serveExecution",
   );
 }, TimeoutMs);
@@ -144,9 +144,9 @@ async function run(
     const lr = cpu.getReg(14);
     if (request.pc === Guest.Malloc) cpu.setReg(0, heap.alloc(cpu.getReg(0)));
     else heap.free(cpu.getReg(0));
-    thread.leave();
+    thread.leave(lr);
     cpu.restoreState(saved);
-    thread.resume(lr);
+    thread.resume();
     return true;
   };
   while (!exited)

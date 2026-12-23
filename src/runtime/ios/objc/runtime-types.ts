@@ -1,3 +1,4 @@
+import type { SourceTimers } from "../threads/source-timers";
 import type { Eventually } from "../libc/files/eventually";
 import type { ApplicationClosing } from "../uikit/application/closing";
 import type { GuestCPU } from "../../cpu/cpu";
@@ -7,6 +8,7 @@ import type { FileSystemServices } from "../foundation/files/types";
 import type { Diagnostic } from "../package/ipa";
 import type { SessionControl } from "../../audio/units/session-control";
 import type { Heap } from "../../memory/guest-memory";
+import type { QueueTurn } from "../threads/dispatch-turns";
 import type { GuestArguments, HostMethod, HostResult, StructureMethod } from "./host";
 
 export type ObjcMethod = HostMethod | StructureMethod;
@@ -33,7 +35,8 @@ export interface GuestThreads {
   readonly funcs: { _pthread_self(): number };
   readonly remote?: unknown;
   readonly onExit?: (listener: (thread: number) => Promise<void>) => void;
-  readonly idle: (work: Promise<number>) => Promise<number>;
+  readonly idle: <T>(work: Promise<T>, served?: () => void) => Promise<T>;
+  readonly wakesAt: () => number;
   readonly spawnDetached: (entry: number, args: number[], exited: () => Promise<void>) => number;
   readonly running?: () => boolean;
 }
@@ -69,11 +72,24 @@ export interface DispatchService {
     args: readonly number[],
     done?: () => Promise<void>,
   ) => Promise<void>;
-  /** Runs the guest function `fn(...args)` on a dispatch queue. */
+  /** Runs a block as iOS runs most completion blocks: on a queue that is not the main one. */
+  readonly enqueueGlobal: (
+    block: number,
+    args: readonly number[],
+    done?: () => Promise<void>,
+  ) => Promise<void>;
+  /** Runs the guest function `fn(...args)` on a dispatch queue, or the main queue for 0. */
   readonly enqueueFunction: (queue: number, fn: number, args: readonly number[]) => void;
+  /** Makes a serial queue, which the caller owns. */
+  readonly createQueue: (label: string) => number;
+  /** Asks for a queue, or the main queue for 0, on the calling thread; none if it cannot run there. */
+  readonly turn: (queue: number) => QueueTurn | undefined;
+  /** The queue whose block the calling thread runs. */
+  readonly currentQueue: () => number;
   /** Keeps a queue alive while a host object delivers to it. */
   readonly retainQueue: (queue: number) => void;
   readonly releaseQueue: (queue: number) => Promise<void>;
+  readonly sourceTimers?: SourceTimers;
 }
 export type LifecycleListener = (phase: string, details?: Record<string, unknown>) => void;
 export interface ObjcOptions {

@@ -12,10 +12,15 @@ export interface UnarchiverHost extends FoundationHost {
   /** The name of the class object at `classPointer`. */
   className(classPointer: number): string;
   hasClass(name: string): boolean;
+  /** Loads the framework of a class the runtime does not have yet. */
+  loadClass(name: string): Promise<void>;
   send(pointer: number, selector: string, args: number[]): Promise<number>;
   responds(pointer: number, selector: string): boolean;
   error(code: number, domain: string): number;
   cString(address: number): string;
+  /** A C string the caller frees again. */
+  cStringOf(text: string): number;
+  freeCString(pointer: number): void;
   writeBytes(address: number, bytes: Uint8Array): void;
   initializeBuiltin(
     pointer: number,

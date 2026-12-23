@@ -35,6 +35,26 @@ test('a pan begins after the touch slop, reports its translation and ends on lif
   assert.equal(await app.x.send(pan,'state'), State.Possible);
 });
 
+test('a delegate can keep a pan from beginning', async t => {
+  let allowed = 0;
+  const seen = [], asked = [];
+  const app = await gestureApp(t, async (x, app, delegate) => {
+    app.pan = await recognizer(x, 'UIPanGestureRecognizer', delegate, app.view);
+    await x.send(app.pan,'setDelegate:',delegate);
+    app.shouldBegin = self => { asked.push(self); return allowed; };
+    app.onAction = async self => seen.push(await x.send(self,'state'));
+  });
+  await app.down(100, 100);
+  await app.move(130, 100);
+  await app.up(130, 100);
+  assert.deepEqual([seen, asked[0]], [[], app.pan]);
+  allowed = 1;
+  await app.down(100, 100);
+  await app.move(130, 100);
+  await app.up(130, 100);
+  assert.deepEqual(seen, [State.Began, State.Ended]);
+});
+
 test('setting the translation moves the origin of a running pan', async t => {
   const seen = [];
   const app = await gestureApp(t, async (x, app, delegate) => {

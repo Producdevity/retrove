@@ -1,5 +1,6 @@
 import { at, form, type Access, type Form, type FormOptions } from "./form";
 import { compareWithUnicorn } from "./differential";
+import { faultsLikeUnicorn } from "./fault-cases";
 import type { Fields } from "./encoding";
 
 const PC = 15;
@@ -138,3 +139,4 @@ function isBarrier(f: Fields): boolean {
 }
 
 compareWithUnicorn("ARM memory and system instructions", armMemoryForms);
+faultsLikeUnicorn("ARM memory instructions", armMemoryForms);

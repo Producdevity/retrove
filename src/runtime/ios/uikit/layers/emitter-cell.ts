@@ -173,6 +173,7 @@ async function boxed(
 }
 
 function installCellKeyValues(host: DrawingLayerHost): void {
+  host.method(CELL_CLASS, false, "shouldArchiveValueForKey:", () => 1);
   host.method(CELL_CLASS, false, "valueForKey:", async (self, args) => {
     const key = host.text(args(0)),
       kind = KINDS.get(key);

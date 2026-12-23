@@ -13,6 +13,17 @@ import { installCoderVersions } from "./coder-base";
 const WILL_FINISH = "archiverWillFinish:";
 const DID_FINISH = "archiverDidFinish:";
 
+function installRootArchiving(
+  host: ArchiverHost,
+  root: (pointer: number) => Promise<Uint8Array>,
+): void {
+  host.method(ARCHIVER, true, "archivedDataWithRootObject:", async (_, args) =>
+    host.data(await root(args(Argument.First))),
+  );
+  host.method(ARCHIVER, true, "archiveRootObject:toFile:", async (_, args) =>
+    Number(await host.writeFile(args(Argument.Second), await root(args(Argument.First)))),
+  );
+}
 export function installArchiver(host: ArchiverHost) {
   const archiverClass = host.hostClass(ARCHIVER, "NSCoder");
   const states = new Map<number, EncoderState>();
@@ -55,12 +66,7 @@ export function installArchiver(host: ArchiverHost) {
       await host.release(coder);
     }
   }
-  host.method(ARCHIVER, true, "archivedDataWithRootObject:", async (_, args) =>
-    host.data(await root(args(Argument.First))),
-  );
-  host.method(ARCHIVER, true, "archiveRootObject:toFile:", async (_, args) =>
-    Number(await host.writeFile(args(Argument.Second), await root(args(Argument.First)))),
-  );
+  installRootArchiving(host, root);
   host.method(ARCHIVER, false, "initForWritingWithMutableData:", (self, args) =>
     initialize(self, args(Argument.First)),
   );
@@ -92,4 +98,9 @@ export function installArchiver(host: ArchiverHost) {
       host.destroy(self);
     }
   });
+  /** Writes a subclass of a class with a layout of its own into the object being encoded. */
+  return (coder: number, object: number, name: string): Promise<boolean> => {
+    const { graph, contexts } = state(coder);
+    return host.builtin(object, name, contexts.at(-1)?.fields ?? {}, graph);
+  };
 }

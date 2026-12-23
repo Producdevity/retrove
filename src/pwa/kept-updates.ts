@@ -1,8 +1,11 @@
 import { KEPT_CACHE } from "./kept-files";
 import { SHELL_CACHE_PREFIX } from "./update-protocol";
 
-/** The kept files of a build: each file's own name and the address of its current version. */
-export type KeptAddresses = Readonly<Record<string, string>>;
+/**
+ * The kept files of a build: each file's own name, and the addresses of its current version and
+ * of the scripts that it needs with it.
+ */
+export type KeptAddresses = Readonly<Record<string, readonly string[]>>;
 
 /** Whether `path` is some version of the file `name`: builds put a hash before the extension. */
 function isVersionOf(path: string, name: string): boolean {
@@ -21,20 +24,39 @@ export async function refreshKept(files: KeptAddresses, signal?: AbortSignal): P
   // Builds before this one had some of these files in the shell.
   const shells = names.filter((name) => name.startsWith(SHELL_CACHE_PREFIX));
   const known = [...kept, ...(await Promise.all(shells.map(paths))).flat()];
+  const wanted = Object.entries(files)
+    .filter(([name]) => known.some((entry) => isVersionOf(entry, name)))
+    .flatMap(([, addresses]) => addresses);
   await Promise.all(
-    Object.entries(files).map(async ([name, path]) => {
-      if (kept.includes(path) || !known.some((entry) => isVersionOf(entry, name))) return;
+    [...new Set(wanted)].map(async (path) => {
+      if (kept.includes(path)) return;
       const response = await fetch(path, { cache: "no-cache", ...(signal ? { signal } : {}) });
-      if (!response.ok) throw new Error(`Could not update ${name} (${response.status}).`);
+      if (!response.ok) throw new Error(`Could not update ${path} (${response.status}).`);
       await (await caches.open(KEPT_CACHE)).put(path, response);
     }),
   );
 }
 
-/** Removes kept versions that this build does not use. */
-export async function discardKept(files: KeptAddresses): Promise<void> {
+/** A module this device kept, or downloaded and kept now. Other kept files keep themselves. */
+export async function keptModule(request: Request, path: string): Promise<Response> {
+  const cache = await caches.open(KEPT_CACHE);
+  const kept = await cache.match(path);
+  if (kept) return kept;
+  const response = await fetch(request);
+  // A full disk only costs the offline copy.
+  if (response.ok) await cache.put(path, response.clone()).catch(() => undefined);
+  return response;
+}
+
+/** Removes kept versions that this build does not use, if `unused` agrees once they are known. */
+export async function discardKept(
+  files: KeptAddresses,
+  unused: () => Promise<boolean> = async () => true,
+): Promise<void> {
   if (!(await caches.has(KEPT_CACHE))) return;
-  const current = new Set(Object.values(files)),
-    cache = await caches.open(KEPT_CACHE);
-  for (const path of await paths(KEPT_CACHE)) if (!current.has(path)) await cache.delete(path);
+  const current = new Set(Object.values(files).flat()),
+    old = (await paths(KEPT_CACHE)).filter((path) => !current.has(path));
+  if (!old.length || !(await unused())) return;
+  const cache = await caches.open(KEPT_CACHE);
+  for (const path of old) await cache.delete(path);
 }

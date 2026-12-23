@@ -23,9 +23,24 @@ export const AV_ERROR_DOMAIN = "AVFoundationErrorDomain";
 /** AVError codes. */
 export const AvError = {
   Unknown: -11800,
+  OutOfMemory: -11801,
   DeviceNotConnected: -11814,
+  ExportFailed: -11820,
   DecodeFailed: -11821,
+  InvalidSourceMedia: -11822,
+  FileAlreadyExists: -11823,
+  SegmentsNotContiguous: -11824,
+  InvalidSegmentDuration: -11825,
+  InvalidSegmentSourceStart: -11826,
+  InvalidSegmentSourceDuration: -11827,
   FileFormatNotRecognized: -11828,
+  FileFailedToParse: -11829,
+  NoImageAtTime: -11832,
+  DecoderNotFound: -11833,
+  EncoderNotFound: -11834,
+  OperationNotSupportedForAsset: -11838,
+  InvalidVideoComposition: -11841,
+  InvalidOutputExtension: -11843,
 } as const;
 
 export const ItemStatus = { Unknown: 0, ReadyToPlay: 1, Failed: 2 } as const;

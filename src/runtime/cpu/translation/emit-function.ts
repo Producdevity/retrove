@@ -1,5 +1,6 @@
 import { blockLabel, inMode, inRange, labelAt } from "./emit-control";
 import { DispatchIndex, ExitKind, Lanes } from "./emit-constants";
+import { emitFaultExit } from "./emit-faults";
 import { emitInstruction } from "./emit-instruction";
 import { nestedCall } from "./emit-depth";
 import { vectorElements } from "./emit-short-vectors";
@@ -63,6 +64,7 @@ function emitEpilogue(e: Emitter): void {
   c.get(e.exitKind).i32(ExitKind.Fail).op(Op.I32Eq).op(Op.If, BlockType.Empty);
   c.state().i32(StopState.Exit).memory(Op.I32Store, stateOffset(e.L, e.L.stopped));
   c.state().get(e.exitPC).memory(Op.I32Store, stateOffset(e.L, e.L.exitPC)).op(Op.End);
+  if (e.faults) emitFaultExit(e);
   c.get(e.exitPC);
 }
 
@@ -88,17 +90,19 @@ export function emitFunction(e: Emitter): EmittedFunction {
     blockLabel(0),
   );
   let current = -1;
-  for (const { address, instruction, size, itStart } of e.decoded) {
+  for (const { address, instruction, size, itStart, it } of e.decoded) {
     const leader = e.leaders.get(address);
     if (leader !== undefined) {
       c.end();
       current = leader;
+      e.faults?.join();
       if (address === e.local(e.input.stopPC)) emitStop(e);
       if (e.budgetPoints.has(address)) emitBudget(e, e.mode(address));
     }
     if (current < 0 || !reachable.has(address)) continue;
     e.size = size;
     e.itStart = itStart;
+    e.it = it ?? 0;
     emitInstruction(e, address, instruction, current);
   }
   // A range may end inside a 32-bit Thumb instruction; execution falls through after it.

@@ -8,6 +8,7 @@ import {
   type MutexMemory,
   type MutexWait,
 } from "../threads/mutex";
+import { endingBy, wallTime } from "../threads/timed-wait";
 
 const SECONDS_TO_MILLISECONDS = 1000;
 export interface LockHost extends FoundationHost, MutexMemory {
@@ -77,7 +78,7 @@ export function installLocks(host: LockHost) {
         }
         return Date.now() >= deadline ? 0 : undefined;
       };
-      return wait() ?? { wait };
+      return wait() ?? { wait: endingBy(wait, wallTime(deadline)) };
     });
     host.method(name, false, "name", (self) => {
       const value = names.get(self);

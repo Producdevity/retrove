@@ -1,3 +1,4 @@
+import { after } from "../libc/files/eventually";
 import { gameControllerFunctions } from "../gamecontroller/install";
 import { glkitMathFunctions } from "../glkit/math/functions";
 import type { geometry } from "../../graphics/core-graphics/geometry";
@@ -7,20 +8,23 @@ import { rectDrawingFunctions } from "../uikit/image/rect-functions";
 import { textAlignmentFunctions } from "../uikit/text-alignment-functions";
 import { avGeometryFunctions } from "../media/av-geometry";
 import { cfNetwork } from "../cfnetwork/cfnetwork";
-import { addressBookFunctions } from "../services/address-book";
 import { coreMediaTimeFunctions } from "../media/core-media-time";
 import { photoAlbumFunctions } from "../services/photo-album";
+import type { ServiceHost } from "../services/host";
+import { replyLater } from "../services/host";
+import { accessibilityConversions } from "../uikit/view/accessibility-geometry";
+import { volumeAlertFunctions } from "../media/volume-alert";
+import { receiptFunctions } from "../storekit/receipt-exit";
 import { accessibilityFunctions } from "../uikit/accessibility-functions";
 import type { Exceptions } from "./app-services";
 import { arcFunctions } from "./arc-functions";
 import { blockImplementationFunctions } from "./block-implementations";
-import { blockServices } from "./block-services";
 import { introspectionFunctions } from "./introspection-functions";
 import { runtimeHandlerFunctions } from "./runtime-handlers";
 import { objectRuntimeFunctions } from "./object-runtime";
 import { ClassField } from "./class-registry";
 import type { ObjcCore } from "./core";
-import { isKind, standardHost } from "./core";
+import { standardHost } from "./core";
 import { DispatchMode } from "./messaging";
 import type { FoundationFrameworks } from "./foundation-frameworks";
 import { coreFoundationFunctions } from "./core-foundation-functions";
@@ -96,8 +100,6 @@ function objectFunctions({ root, ownership, messenger }: ObjcCore): GuestFunctio
         object = a(Argument.Third),
         policy = a(Argument.Fourth) & POLICY_MASK;
       if (!owner) return;
-      let map = root.associations.get(owner);
-      if (!map) root.associations.set(owner, (map = new Map<number, Association>()));
       const value = object
         ? policy === AssociationPolicy.Copy
           ? pointerResult(await messenger.send(object, "copy"))
@@ -105,6 +107,8 @@ function objectFunctions({ root, ownership, messenger }: ObjcCore): GuestFunctio
             ? ownership.retain(object)
             : object
         : 0;
+      let map = root.associations.get(owner);
+      if (!map) root.associations.set(owner, (map = new Map<number, Association>()));
       const old = map.get(key);
       if (value) map.set(key, { value, policy });
       else map.delete(key);
@@ -140,8 +144,10 @@ function messagingFunctions(
   core: ObjcCore,
   applicationMain: (args: GuestArguments) => Promise<never>,
 ): GuestFunctions {
-  const { memory, registry, messenger, root } = core;
+  const { memory, registry, messenger, root, late } = core;
   const { dispatch } = messenger;
+  const classNamed = (name: string) =>
+    registry.names.get(name) ?? late.bindings.classNamed?.(name) ?? 0;
   return {
     _UIApplicationMain: applicationMain,
     _objc_msgSend: (a: GuestArguments) => dispatch(a),
@@ -154,17 +160,16 @@ function messagingFunctions(
     _sel_getUid: (a: GuestArguments) => registry.selector(memory.cString(a(0))),
     _sel_getName: (a: GuestArguments) => a(0),
     _sel_isEqual: (a: GuestArguments) => Number(a(0) === a(1)),
-    _objc_getClass: (a: GuestArguments) => registry.names.get(memory.cString(a(0))) ?? 0,
-    _objc_lookUpClass: (a: GuestArguments) => registry.names.get(memory.cString(a(0))) ?? 0,
-    _objc_getMetaClass: (a: GuestArguments) => {
-      const cls = registry.names.get(memory.cString(a(0)));
-      return cls ? memory.read(cls) : 0;
-    },
+    _objc_getClass: (a: GuestArguments) => classNamed(memory.cString(a(0))),
+    _objc_lookUpClass: (a: GuestArguments) => classNamed(memory.cString(a(0))),
+    _objc_getMetaClass: (a: GuestArguments) =>
+      after(classNamed(memory.cString(a(0))), (cls) => (cls ? memory.read(cls) : 0)),
     _objc_getRequiredClass: (a: GuestArguments) => {
-      const name = memory.cString(a(0)),
-        cls = registry.names.get(name);
-      if (!cls) throw new Error(`Required Objective-C class ${name} does not exist`);
-      return cls;
+      const name = memory.cString(a(0));
+      return after(classNamed(name), (cls) => {
+        if (!cls) throw new Error(`Required Objective-C class ${name} does not exist`);
+        return cls;
+      });
     },
     _object_getClass: (a: GuestArguments) => (a(0) ? memory.read(a(0)) : 0),
     _class_createInstance: (a: GuestArguments) => (a(0) ? root.allocateObject(a(0), a(1)) : 0),
@@ -175,8 +180,10 @@ function messagingFunctions(
   };
 }
 /** Reference counting, autorelease pools and the NSString class and selector bridges. */
-function ownershipFunctions({ memory, registry, ownership, strings }: ObjcCore): GuestFunctions {
+function ownershipFunctions(core: ObjcCore): GuestFunctions {
+  const { memory, registry, ownership, strings, late } = core;
   const { text, string } = strings;
+  const classNamed = (name: string) => late.bindings.classNamed?.(name) ?? 0;
   return {
     _class_getSuperclass: (a: GuestArguments) =>
       a(0) ? memory.read(a(0) + ClassField.Superclass) : 0,
@@ -187,10 +194,7 @@ function ownershipFunctions({ memory, registry, ownership, strings }: ObjcCore):
     _objc_autoreleaseReturnValue: (a: GuestArguments) => ownership.autorelease(a(0)),
     _objc_autoreleasePoolPush: () => ownership.poolPush(),
     _objc_autoreleasePoolPop: (a: GuestArguments) => ownership.poolDrain(a(0)),
-    _NSClassFromString: (a: GuestArguments) => {
-      const cls = a(0) && registry.names.get(text(a(0)));
-      return cls && registry.classes.get(cls)?.supported ? cls : 0;
-    },
+    _NSClassFromString: (a: GuestArguments) => (a(0) ? classNamed(text(a(0))) : 0),
     _NSStringFromClass: (a: GuestArguments) => (a(0) ? string(registry.record(a(0)).name) : 0),
     _NSSelectorFromString: (a: GuestArguments) => (a(0) ? registry.selector(text(a(0))) : 0),
     _NSStringFromSelector: (a: GuestArguments) => (a(0) ? string(memory.cString(a(0))) : 0),
@@ -202,7 +206,20 @@ export interface FunctionParts {
   readonly invocation: InvocationRuntime;
   readonly cg: Geometry;
   readonly exceptions: ExceptionThrowing;
+  readonly services: ServiceHost;
   readonly applicationMain: (args: GuestArguments) => Promise<never>;
+}
+function assistiveFunctions({ core, services }: FunctionParts): GuestFunctions {
+  return {
+    ...accessibilityFunctions(),
+    ...volumeAlertFunctions(),
+    ...receiptFunctions(),
+    ...accessibilityConversions({
+      ...standardHost(core),
+      toWindow: (point, view) => core.late.input().toWindow(point, view),
+      refuse: (block) => replyLater(services, block, () => [0]),
+    }),
+  };
 }
 /** Every C function the runtime exports to the guest, later entries overriding earlier ones. */
 export function runtimeFunctions(parts: FunctionParts): GuestFunctions {
@@ -257,22 +274,14 @@ export function runtimeFunctions(parts: FunctionParts): GuestFunctions {
     ...textAlignmentFunctions,
     ...avGeometryFunctions(memory.write),
     ...locationFunctions(memory.write),
-    ...addressBookFunctions({
-      ...standardHost(core),
-      ...blockServices(core),
-      later: (task) => core.late.scheduler().later(task),
-      send: async (pointer, selector, args) =>
-        pointerResult(await messenger.send(pointer, selector, args)),
-      array: (values) => ownership.retain(frameworks.input.array([...values])),
-      error: (code, domain) => frameworks.files.error(code, domain),
-      isKind: (pointer, name) => isKind(core, pointer, name),
-    }),
     ...coreMediaTimeFunctions(memory.writeBytes),
-    ...accessibilityFunctions(),
+    ...assistiveFunctions(parts),
     ...photoAlbumFunctions({
       later: (task) => core.late.scheduler().later(task),
       send: messenger.send,
       error: (code, domain) => frameworks.files.error(code, domain),
+      retain: ownership.retain,
+      release: ownership.release,
       selectorName: memory.cString,
     }),
     ...messagingFunctions(core, parts.applicationMain),

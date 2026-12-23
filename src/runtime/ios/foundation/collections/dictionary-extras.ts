@@ -1,3 +1,4 @@
+import { after } from "../../libc/files/eventually";
 import { ExceptionName, GuestRaise } from "../exceptions";
 import { Argument } from "../../objc/host";
 import { BYTES_PER_WORD } from "../host/constants";
@@ -96,7 +97,7 @@ export function installDictionaryExtras(ctx: FoundationContext): void {
   installInitializers(ctx);
   installBlockForms(ctx);
   for (const selector of ["descriptionWithLocale:", "descriptionWithLocale:indent:"])
-    method(DICTIONARY, false, selector, (self) => ctx.string(h.description(self)));
+    method(DICTIONARY, false, selector, (self) => after(h.objectDescription(self), ctx.string));
   method(DICTIONARY, false, "descriptionInStringsFileFormat", (self) => {
     const line = (key: string, value: string) =>
       `${quotedText(key, true)} = ${quotedText(value, true)};`;

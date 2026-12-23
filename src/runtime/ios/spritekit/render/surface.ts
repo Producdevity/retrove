@@ -1,21 +1,30 @@
 import type { RGBA } from "../../../graphics/core-graphics/colors/model";
-import { HALF, ScaleMode } from "../constants";
+import { BlendMode, HALF, ScaleMode } from "../constants";
 import { Matrix } from "../nodes/matrix";
 import { contentOf, type Box, type NodeState } from "../nodes/node-state";
 import { TexturePixels } from "../textures/pixels";
 import { placeScene, sceneScale, type Extent } from "../view/scene-space";
-import type { ViewState } from "../view/view-state";
+import type { RunningTransition, ViewState } from "../view/view-state";
 import { Device } from "./device";
 import { DrawList } from "./draw-list";
 import { FrameInfo } from "./frame-info";
 import { Painter } from "./painter";
 import type { Rasterizer } from "./rasters";
+import { placeCorners } from "./sprite-painter";
 import type { RenderTarget } from "./targets";
 import { TransitionPainter } from "./transition-painter";
 
 const BLACK: Readonly<RGBA> = [0, 0, 0, 1];
 const CLEAR: Readonly<RGBA> = [0, 0, 0, 0];
 const CHANNELS = 4;
+
+/** What a node contains, painted but not drawn yet. */
+export interface PaintedContent {
+  readonly list: DrawList;
+  readonly device: Device;
+  /** Draws it into a target, which the caller gives back to the device. */
+  readonly draw: () => RenderTarget;
+}
 
 /** The canvas an SKView draws into, with a WebGL context of its own. */
 export class ViewSurface {
@@ -57,8 +66,15 @@ export class ViewSurface {
     this.#gl.getExtension("WEBGL_lose_context")?.loseContext();
   }
 
-  /** Draws the view's scenes, unless nothing has changed since the last time. */
-  async render(view: ViewState, extent: Extent): Promise<void> {
+  /**
+   * Draws the view's scenes, unless nothing has changed since the last time. `filter` readies
+   * the filtered nodes of the scenes it gets.
+   */
+  async render(
+    view: ViewState,
+    extent: Extent,
+    filter?: (scenes: readonly NodeState[]) => Promise<void>,
+  ): Promise<void> {
     const { canvas } = this;
     const width = Math.max(1, Math.round(extent.width * this.scale)),
       height = Math.max(1, Math.round(extent.height * this.scale));
@@ -76,12 +92,16 @@ export class ViewSurface {
       device.begin(width, height, [extent.width, extent.height]);
       device.clear(undefined, BLACK);
     } else {
-      await this.#load(running ? [scene, running.outgoing] : [scene], extent);
+      const scenes = running ? [scene, running.outgoing] : [scene];
+      await filter?.(scenes);
+      await this.#load(scenes, extent);
       if (this.#device !== device) return;
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
       device.begin(width, height, [extent.width, extent.height]);
-      if (running) {
+      if (running?.transition.blend) {
+        if (!(await this.#blend(device, running, scene, extent))) return;
+      } else if (running) {
         const { transition, outgoing, elapsed } = running;
         const from = device.acquire(),
           to = device.acquire();
@@ -101,6 +121,34 @@ export class ViewSurface {
       this.#showInfo(device, view, scene, extent);
     }
     view.stale = false;
+  }
+  /** Shows what a transition's filter makes of the two scenes; false when it was too late. */
+  async #blend(
+    device: Device,
+    { transition, outgoing, elapsed }: RunningTransition,
+    scene: NodeState,
+    extent: Extent,
+  ): Promise<boolean> {
+    const { width, height } = this.canvas,
+      points = [extent.width, extent.height] as const;
+    const picture = (shown: NodeState) => {
+      const target = device.acquire();
+      this.#scene(device, shown, extent, target);
+      return takePixels(device, target);
+    };
+    const from = picture(outgoing),
+      to = picture(scene);
+    const mixed = await transition.blend?.(from, to, Math.min(1, elapsed / transition.duration));
+    if (this.#device !== device) return false;
+    device.begin(width, height, points);
+    device.clear(undefined, BLACK);
+    const list = this.#list,
+      item = (list.clear(), list.add(0, BlendMode.Alpha, mixed ?? to));
+    item.setColor(1, 1, 1, 1);
+    placeCorners(item, this.#matrix.reset(), 0, extent.height, extent.width, 0);
+    device.draw(list, undefined);
+    for (const pixels of [from, to, mixed]) pixels?.dispose();
+    return true;
   }
   #showInfo(device: Device, view: ViewState, scene: NodeState, extent: Extent): void {
     if (!view.showsFps && !view.showsDraws && !view.showsNodes) return;
@@ -161,36 +209,58 @@ export class ViewSurface {
   }
 
   /** Draws `node` alone and returns the part of its parent's coordinates inside `box`. */
-  async capture(node: NodeState, box: Readonly<Box>): Promise<TexturePixels> {
-    const [x, y, width, height] = box;
-    const extent = { width, height };
-    const pixelWidth = Math.max(1, Math.ceil(width * this.scale)),
-      pixelHeight = Math.max(1, Math.ceil(height * this.scale));
+  capture(node: NodeState, box: Readonly<Box>): Promise<TexturePixels> {
+    return this.#shoot(node, box, false, ({ device, draw }) => takePixels(device, draw()));
+  }
+  /** Lets `use` draw what a node contains inside `box`, in the node's own coordinates. */
+  content<Result>(
+    node: NodeState,
+    box: Readonly<Box>,
+    use: (content: PaintedContent) => Result,
+  ): Promise<Result> {
+    return this.#shoot(node, box, true, use);
+  }
+  async #shoot<Result>(
+    node: NodeState,
+    box: Readonly<Box>,
+    inside: boolean,
+    use: (content: PaintedContent) => Result,
+  ): Promise<Result> {
+    const [x, y, width, height] = box,
+      list = this.#list;
     const paint = () => {
-      this.#list.clear();
-      this.#painter.paint(this.#list, node, this.#matrix.set(1, 0, 0, -1, -x, y + height), 0, 1);
+      list.clear();
+      const matrix = this.#matrix.set(1, 0, 0, -1, -x, y + height);
+      if (inside) this.#painter.paintInside(list, node, matrix);
+      else this.#painter.paint(list, node, matrix, 0, 1);
     };
     const device = (this.#device ??= new Device(this.#gl));
     for (;;) {
       paint();
-      const missing = this.#missing(this.#list);
+      const missing = this.#missing(list);
       if (!missing.length) break;
       await Promise.all(missing.map((pixels) => pixels.load()));
     }
-    device.begin(pixelWidth, pixelHeight, [extent.width, extent.height]);
-    const target = device.acquire();
-    const background = node.content?.kind === "scene" ? node.content.background : CLEAR;
-    device.clear(target, background);
-    device.draw(this.#list, target);
-    const rgba = device.read(target);
-    device.targets.release(target);
-    return TexturePixels.of(
-      { width: pixelWidth, height: pixelHeight, rgba: flipped(rgba, pixelWidth) },
-      true,
-    );
+    const draw = () => {
+      const pixelWidth = Math.max(1, Math.ceil(width * this.scale)),
+        pixelHeight = Math.max(1, Math.ceil(height * this.scale));
+      device.begin(pixelWidth, pixelHeight, [width, height]);
+      const target = device.acquire();
+      device.clear(target, node.content?.kind === "scene" ? node.content.background : CLEAR);
+      device.draw(list, target);
+      return target;
+    };
+    return use({ list, device, draw });
   }
 }
 
+/** Takes the pixels out of a target and gives it back. */
+export function takePixels(device: Device, target: RenderTarget): TexturePixels {
+  const { width, height } = target,
+    rgba = flipped(device.read(target), width);
+  device.targets.release(target);
+  return TexturePixels.of({ width, height, rgba }, true);
+}
 /** Rows read from WebGL run from the bottom up. */
 function flipped(rgba: Uint8Array, width: number): Uint8ClampedArray<ArrayBuffer> {
   const stride = width * CHANNELS,

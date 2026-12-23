@@ -1,7 +1,7 @@
 import { read32, readString, write32, type GuestMemory } from "../../../memory/guest-memory";
 import { WORD_BYTES } from "../../abi/scalars";
 import { Argument } from "../../objc/host";
-import { Errno } from "../bsd-errno";
+import { Errno, type ErrnoAddress } from "../bsd-errno";
 import type { GuestHeap } from "../guest-imports";
 import type { SystemImport } from "./types";
 
@@ -143,7 +143,7 @@ function nameLookup(heap: GuestHeap, find: (id: number) => string | undefined): 
 export function accountImports(
   cpu: GuestMemory,
   heap: GuestHeap,
-  errno: number,
+  errno: ErrnoAddress,
 ): Record<string, SystemImport> {
   const users = new Database(cpu, heap, ACCOUNTS, accountFields),
     groups = new Database(cpu, heap, GROUPS, groupFields);
@@ -161,7 +161,7 @@ export function accountImports(
     _getgroups: (a) => {
       const size = a(0) | 0;
       if (size < 0) {
-        write32(cpu, errno, Errno.Invalid);
+        write32(cpu, errno(), Errno.Invalid);
         return -1;
       }
       if (size) write32(cpu, a(1), MOBILE_ID);

@@ -1,3 +1,4 @@
+import { GuestLandingPad } from "../../cxx/landing-pad";
 import type { HostMethod, HostResult } from "./host";
 
 /** Raises a guest-catchable exception; the result must be returned from the host method. */
@@ -11,9 +12,21 @@ export class GuestRaise extends Error {
     super(`${exception}: ${reason}`);
   }
 }
+/** Carries an exception that the guest catches further up out of the host code in between. */
+export class GuestUnwind extends Error {
+  constructor(readonly landingPad: GuestLandingPad) {
+    super("An Objective-C exception left the host code that sent a message.");
+  }
+}
+/** The result of a message the host sent, unless the message ended in a guest `@catch`. */
+export function returned(result: HostResult): HostResult {
+  if (result instanceof GuestLandingPad) throw new GuestUnwind(result);
+  return result;
+}
 /** Turns a GuestRaise from the implementation into a guest-catchable exception. */
 export function raising(implementation: HostMethod, raise: RaiseException): HostMethod {
-  const convert = (error: unknown): Promise<HostResult> => {
+  const convert = (error: unknown): HostResult | Promise<HostResult> => {
+    if (error instanceof GuestUnwind) return error.landingPad;
     if (error instanceof GuestRaise) return raise(error.exception, error.reason);
     throw error;
   };

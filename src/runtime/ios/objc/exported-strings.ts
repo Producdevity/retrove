@@ -23,13 +23,14 @@ import { CoreMediaSymbols } from "../media/core-media-symbols";
 import { CoreVideoSymbols } from "../media/core-video-symbols";
 import { AudioSessionSymbols } from "../media/audio-session-symbols";
 import { AvFoundationSymbols } from "../avfoundation/constants";
+import { AvKeySymbols } from "../avfoundation/symbols/exported";
 import { MovieNotification, MovieUserInfo } from "../media/movie-playback";
 import { MusicPlayerSymbols } from "../media/music-player";
 import { MediaPlayerSymbols } from "../media/player-symbols";
 import { SecuritySymbols } from "../security/constants";
+import { MessageSymbols } from "../services/message-attachments";
 import { StoreKitSymbols } from "../storekit/constants";
 import { AccountSymbols } from "../services/accounts";
-import { AddressBookSymbols } from "../services/address-book";
 import { LocationSymbols } from "../services/core-location";
 import { MotionSymbols } from "../services/core-motion";
 import { TelephonySymbols } from "../services/core-telephony";
@@ -51,6 +52,11 @@ import { FontSymbols, TextAttributeSymbols, TextNotification } from "../uikit/te
 
 /** Exported NSString constants whose value is their own name. */
 const SELF_NAMED = [
+  "NSFileHandleNotificationMonitorModes",
+  "NSInvocationOperationCancelledException",
+  "NSInvocationOperationVoidResultException",
+  "NSSystemClockDidChangeNotification",
+  "kAudioComponentRegistrationsChangedNotification",
   "UIApplicationDidFinishLaunchingNotification",
   "UIApplicationWillResignActiveNotification",
   "UIApplicationDidBecomeActiveNotification",
@@ -69,6 +75,7 @@ const SELF_NAMED = [
   "UIImagePickerControllerEditedImage",
   "UIImagePickerControllerCropRect",
   "UIImagePickerControllerMediaURL",
+  "UIImagePickerControllerMediaMetadata",
   "UIImagePickerControllerReferenceURL",
   "UIScreenDidConnectNotification",
   "UIScreenDidDisconnectNotification",
@@ -151,17 +158,19 @@ export function exportedStringNames(): Map<string, string> {
     ...MotionSymbols,
     ...UniformTypeSymbols,
   });
-  add({ ...AccountSymbols, ...AddressBookSymbols, ...EventSymbols });
+  add({ ...AccountSymbols, ...EventSymbols });
   add({ ...TelephonySymbols, ...SocialSymbols });
   add(SecuritySymbols);
   add(MediaPlayerSymbols);
   add(StoreKitSymbols);
+  add(MessageSymbols);
   add(GameKitSymbols);
   for (const [name, value] of Object.entries(ImageIoSymbols)) names.set(symbol(name), value);
   for (const [name, value] of Object.entries(CoreTextSymbols)) names.set(symbol(name), value);
   add(KeyValueSymbols);
   add(AudioSessionSymbols);
   add(AvFoundationSymbols);
+  add(AvKeySymbols);
   add(CoreVideoSymbols);
   add(CoreMediaSymbols);
   add(TIME_KEYS);

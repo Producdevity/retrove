@@ -1,8 +1,7 @@
-import { formatDarwin } from "../../libc/format";
 import { REFERENCE_DATE_UNIX_SECONDS } from "../dates";
-import { describeCollection, type Describer } from "../collections/descriptions";
 import { propertyValue } from "../property-lists";
-import { DataField, DEFAULT_LANGUAGE, HEX_RADIX, MILLISECONDS_PER_SECOND } from "./constants";
+import { DataField, DEFAULT_LANGUAGE, MILLISECONDS_PER_SECOND } from "./constants";
+import { createDescribing } from "./describing";
 import type { FoundationBase, Helpers } from "./types";
 
 type ValueHelpers = Pick<
@@ -14,6 +13,8 @@ type ValueHelpers = Pick<
   | "unbox"
   | "plist"
   | "description"
+  | "described"
+  | "objectDescription"
   | "formatted"
   | "languages"
   | "primaryLanguage"
@@ -21,7 +22,7 @@ type ValueHelpers = Pick<
 type Core = Pick<Helpers, "classPointer" | "dictionary" | "entries">;
 
 export function createValues(base: FoundationBase, core: Core): ValueHelpers {
-  const { state, late, isKind, text, items, cpu, read, utf8 } = base;
+  const { state, late, isKind, text, items, cpu, read } = base;
   const number: Helpers["number"] = (value) => {
     const pointer = base.alloc(core.classPointer("NSNumber"));
     state.numbers.set(pointer, value);
@@ -66,25 +67,6 @@ export function createValues(base: FoundationBase, core: Core): ValueHelpers {
     }
     return unbox(pointer);
   };
-  const describer: Describer = {
-    isKind,
-    items,
-    entries: core.entries,
-    text,
-    leaf: (pointer) => description(pointer),
-  };
-  const description: Helpers["description"] = (pointer) => {
-    if (state.numbers.has(pointer)) return numberText(pointer);
-    if (isKind(pointer, "NSString")) return text(pointer);
-    if (isKind(pointer, "NSURL")) return state.urls.get(pointer)?.href ?? "";
-    const collection = describeCollection(describer, pointer);
-    if (collection !== undefined) return collection;
-    return `<NSObject: 0x${pointer.toString(HEX_RADIX)}>`;
-  };
-  const formatted: Helpers["formatted"] = (template, word) => {
-    const bytes = formatDarwin(cpu, utf8(template), word, description);
-    return new TextDecoder().decode(Uint8Array.from(bytes, (char) => char.charCodeAt(0)));
-  };
   const property = createProperty(base, core, number, date);
   return {
     number,
@@ -93,8 +75,7 @@ export function createValues(base: FoundationBase, core: Core): ValueHelpers {
     property,
     unbox,
     plist,
-    description,
-    formatted,
+    ...createDescribing(base, core.entries, numberText),
     languages,
     primaryLanguage,
   };

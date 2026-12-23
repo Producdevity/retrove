@@ -1,6 +1,7 @@
 import { expect, test } from "vite-plus/test";
 import { ExecutionBudget } from "../execution-budget";
-import { GuestCodeError, OwnCpu } from "./own-cpu";
+import { GuestCodeError } from "./faults";
+import { OwnCpu } from "./own-cpu";
 
 const Code = 0x100000,
   Return = 0x40000,

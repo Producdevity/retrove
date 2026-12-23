@@ -58,7 +58,8 @@ const FOG_FACTOR: Record<number, string> = {
   [FogMode.Exp2]: "exp(-(u_fogParameters.x * depth) * (u_fogParameters.x * depth))",
   [FogMode.Linear]: "(u_fogParameters.z - depth) / (u_fogParameters.z - u_fogParameters.y)",
 };
-const ENVIRONMENT: Record<number, (texel: string) => string> = {
+/** How a texture combines with the color so far, by GLKTextureEnvMode. */
+export const ENVIRONMENT: Record<number, (texel: string) => string> = {
   [TextureEnvMode.Replace]: (texel) => `  color = ${texel};`,
   [TextureEnvMode.Modulate]: (texel) => `  color *= ${texel};`,
   [TextureEnvMode.Decal]: (texel) =>

@@ -22,7 +22,7 @@ function platform(gates) {
     const errno = heap.zero(4);
     return {
       hostGate: (_, fn) => { gates.push(fn); return 0x7100 + gates.length * 4; },
-      threads: {funcs: {_pthread_self: () => 2}},
+      threads: {funcs: {_pthread_self: () => 2}, wakesAt: () => Infinity, idle: work => work},
       sys: {funcs: {___error: () => errno, _stat: () => -1, _open: () => { position = 0; return 42; },
         _fstat: a => { write32(cpu, a(1) + 60, BYTES.length); return 0; },
         _read: a => { const chunk = BYTES.subarray(position, position + a(2)); position += chunk.length; cpu.write(a(1), chunk); return chunk.length; },
@@ -90,6 +90,17 @@ test('a data task with a completion handler is suspended, runs once resumed and 
   assert.equal(await x.send(task, 'countOfBytesReceived'), 4n);
   const second = await x.send(session, 'dataTaskWithURL:completionHandler:', await x.fileUrl(), done.pointer);
   assert.equal(await x.send(second, 'taskIdentifier'), 2);
+});
+
+test('a session copies a completion block before the call returns', async t => {
+  const x = await setup(t), session = await x.session(), copies = [], HEAP = x.block().pointer;
+  x.objc.setDispatch({copy: async block => { copies.push(block); return HEAP; }, release: async () => {}, pollMain: async () => {}});
+  const stack = x.block().pointer;
+  await x.send(session, 'getTasksWithCompletionHandler:', stack);
+  assert.deepEqual(copies, [stack]);
+  x.write(stack + 12, 0);
+  await x.turn();
+  assert.equal(x.calls.find(([pc]) => pc === Guest.Block)[1][0], HEAP);
 });
 
 test('network and unsupported URLs fail with real NSURLErrorDomain errors', async t => {

@@ -1,7 +1,7 @@
 import { readString, write32, type GuestMemory } from "../../memory/guest-memory";
 import { WORD_BYTES } from "../abi/scalars";
 import { Argument } from "../objc/host";
-import { Errno } from "./bsd-errno";
+import { Errno, type ErrnoAddress } from "./bsd-errno";
 import type { GuestHeap } from "./guest-imports";
 import type { SystemImport } from "./system/types";
 
@@ -72,11 +72,11 @@ export function localeVariants(funcs: Record<string, SystemImport>): Record<stri
 export function localeObjectImports(
   cpu: GuestMemory,
   heap: GuestHeap,
-  errno: number,
+  errno: ErrnoAddress,
 ): Record<string, SystemImport> {
   const live = new Set<number>();
   const missing = (result: number): number => {
-    write32(cpu, errno, Errno.NoEntry);
+    write32(cpu, errno(), Errno.NoEntry);
     return result;
   };
   return {
@@ -84,7 +84,7 @@ export function localeObjectImports(
     ____mb_cur_max: () => 1,
     _newlocale: (a) => {
       if (!a(1)) {
-        write32(cpu, errno, Errno.Invalid);
+        write32(cpu, errno(), Errno.Invalid);
         return 0;
       }
       if (!C_LOCALES.includes(readString(cpu, a(1)))) return missing(0);
@@ -106,7 +106,7 @@ export function localeObjectImports(
     _catopen: () => missing(FAILURE),
     _catgets: (a) => a(CATALOG_DEFAULT),
     _catclose: () => {
-      write32(cpu, errno, Errno.BadDescriptor);
+      write32(cpu, errno(), Errno.BadDescriptor);
       return FAILURE;
     },
   };

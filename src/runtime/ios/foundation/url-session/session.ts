@@ -30,6 +30,8 @@ export interface TaskRequest {
   readonly expectedSend: bigint;
   /** The task resumes a download from data the app supplied. */
   readonly resume?: boolean;
+  /** The delegate supplies the body as a stream. */
+  readonly streamed?: boolean;
 }
 
 /** NSURLSession objects and the tasks they own. */
@@ -85,6 +87,7 @@ export class Sessions {
       original: request.request ? ctx.retain(request.request) : 0,
       current: request.request ? ctx.retain(request.request) : 0,
       resume: !!request.resume,
+      streamed: !!request.streamed,
       handler,
       body: request.body ? ctx.retain(request.body) : 0,
       state: TaskState.Suspended,
@@ -142,12 +145,12 @@ export class Sessions {
     if (cancel) for (const task of [...session.tasks.values()]) this.flow.cancel(task);
     await this.checkInvalidation(session);
   }
-  /** Runs a completion block for the session on the next main loop turn. */
-  later(block: number, args: number[]): void {
+  /** Runs a completion block for the session on the next main loop turn, which makes its arguments. */
+  async later(block: number, args: () => number[]): Promise<void> {
     const { ctx } = this;
+    const copy = await requireDispatch(ctx).copy(block);
     ctx.state.mainRequests.push(async () => {
-      const copy = await requireDispatch(ctx).copy(block);
-      await ctx.callBlock(ctx.read(copy + BLOCK_INVOKE_OFFSET), [copy, ...args]);
+      await ctx.callBlock(ctx.read(copy + BLOCK_INVOKE_OFFSET), [copy, ...args()]);
       await requireDispatch(ctx).release(copy);
     });
   }

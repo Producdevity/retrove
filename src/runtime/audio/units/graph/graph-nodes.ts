@@ -1,7 +1,7 @@
 import { write32 } from "../../../memory/guest-memory";
 import { AudioStatus } from "../audio-state";
 import { RIOC } from "../audio-stream";
-import { componentAfter, componentDescription } from "../components";
+import { componentAfter, componentDescription, isDecoder } from "../components";
 import { disposeUnit } from "../open-unit";
 import { openNode, updateGraph } from "./graph-lifecycle";
 import { involves, outputNode, report, withNode } from "./graph-state";
@@ -17,7 +17,7 @@ const addNode: GraphCall = (host, graph, args) => {
     out = args(Add.Out);
   if (!args(Add.Description) || !out) return AudioStatus.Parameter;
   const component = componentAfter(cpu, 0, args(Add.Description));
-  if (!component) return INVALID_AUDIO_UNIT;
+  if (!component || isDecoder(component)) return INVALID_AUDIO_UNIT;
   if (component.subtype === RIOC && outputNode(graph)) return OUTPUT_NODE_ERROR;
   const node: GraphNode = { id: graph.nextNode++, component, unit: 0 };
   graph.nodes.set(node.id, node);

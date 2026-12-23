@@ -11,6 +11,7 @@ const ITEM = "UINavigationItem";
 const TAB_CONTROLLER = "UITabBarController";
 const TAB_BAR = "UITabBar";
 const TAB_ITEM = "UITabBarItem";
+const BAR_ITEM = "UIBarItem";
 const BAR_BUTTON = "UIBarButtonItem";
 const TOOLBAR = "UIToolbar";
 const SEGMENTED = "UISegmentedControl";
@@ -65,9 +66,9 @@ const ROWS: Readonly<Record<string, readonly StoredRow[]>> = {
     { kind: "object", name: "finishedSelectedImage" },
     { kind: "object", name: "finishedUnselectedImage" },
     { kind: "floats", name: "titlePositionAdjustment", fallback: [0, 0] },
-    ...BAR_ITEM_ROWS,
   ],
-  [BAR_BUTTON]: [{ kind: "object", name: "possibleTitles" }, ...BAR_ITEM_ROWS],
+  [BAR_ITEM]: BAR_ITEM_ROWS,
+  [BAR_BUTTON]: [{ kind: "object", name: "possibleTitles" }],
   [TOOLBAR]: [
     { kind: "object", name: "barTintColor" },
     { kind: "word", name: "delegate" },
@@ -85,7 +86,7 @@ const KEYED_OBJECTS: Readonly<Record<string, readonly (readonly [string, string,
       Keys.Two,
     ],
   ],
-  [TAB_ITEM]: [["titleTextAttributesForState:", "setTitleTextAttributes:forState:", Keys.One]],
+  [BAR_ITEM]: [["titleTextAttributesForState:", "setTitleTextAttributes:forState:", Keys.One]],
   [TOOLBAR]: [
     [
       "backgroundImageForToolbarPosition:barMetrics:",
@@ -104,7 +105,6 @@ const KEYED_OBJECTS: Readonly<Record<string, readonly (readonly [string, string,
     ],
   ],
   [BAR_BUTTON]: [
-    ["titleTextAttributesForState:", "setTitleTextAttributes:forState:", Keys.One],
     ["backgroundImageForState:barMetrics:", "setBackgroundImage:forState:barMetrics:", Keys.Two],
     [
       "backgroundImageForState:style:barMetrics:",
@@ -166,7 +166,9 @@ export function installBarExtras(ctx: UiContext): void {
   installKeyed(ctx);
   installNavigationExtras(ctx);
   installItemExtras(ctx);
-  for (const className of Object.keys(ROWS)) chainDealloc(ctx, className);
+  // UIBarItem has no dealloc of its own: its two subclasses drop what it stores.
+  for (const className of Object.keys(ROWS))
+    if (className !== BAR_ITEM) chainDealloc(ctx, className);
 }
 
 /** Drops a class's stored values from its own dealloc, which does not know about them. */
@@ -292,6 +294,7 @@ function installItemExtras(ctx: UiContext): void {
       await stored.hold(self, "finishedUnselectedImage", args(Argument.Second));
     },
   );
+  method(BAR_ITEM, false, "initWithCoder:", (self) => send(self, "init"));
   method(BAR_BUTTON, false, "initWithCoder:", (self) => send(self, "init"));
   method(
     BAR_BUTTON,

@@ -26,18 +26,18 @@ export async function fixture() {
   type Host = (a: (n: number) => number) => unknown;
   const table = new Map<string, Host>(
     Object.entries<Host>({
-      ...darwinSystem(cpu, heap, errno),
+      ...darwinSystem(cpu, heap, () => errno),
       ...darwinAlgorithms(cpu, callGuest),
       ...posixImports({
         cpu,
         heap,
-        errno,
+        errno: () => errno,
         callGuest,
         threadID: () => MAIN_THREAD,
         threadExists: (id) => id === MAIN_THREAD,
         descriptorExists: (fd) => fd < STANDARD_DESCRIPTORS,
         programName: "Game",
-        mappings: anonymousMappings(virtualMemoryImports(cpu, errno)),
+        mappings: anonymousMappings(virtualMemoryImports(cpu, () => errno)),
       }),
     }),
   );

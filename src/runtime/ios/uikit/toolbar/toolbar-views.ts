@@ -22,6 +22,8 @@ import {
 const SIDES = 2;
 export interface ToolbarHost extends UIKitHost {
   elements(array: number): readonly number[];
+  /** Gives a bar's new items what UIAppearance holds for them. */
+  customize(bar: number, items: readonly number[]): Promise<void>;
   touchPoint(touches: number, view: number): readonly [number, number] | undefined;
   selectorName(pointer: number): string;
   rgba(color: number): readonly number[] | undefined;

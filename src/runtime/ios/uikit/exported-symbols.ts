@@ -1,3 +1,4 @@
+import { AvFloatSymbols } from "../avfoundation/symbols/exported";
 import { MenuNotification } from "./interaction/menu-layout";
 import { PasteboardName } from "./pasteboard-board";
 /** Exported UIKit NSString constants whose value is their own name. */
@@ -131,6 +132,7 @@ export const UIKIT_FLOAT_DATA: Readonly<Record<string, readonly number[]>> = Obj
   _UIScrollViewDecelerationRateNormal: [NORMAL_DECELERATION],
   _UIScrollViewDecelerationRateFast: [FAST_DECELERATION],
   _UINavigationControllerHideShowBarDuration: [HIDE_SHOW_BAR_DURATION],
+  ...AvFloatSymbols,
 });
 export const UIKIT_TIME_INTERVALS: Readonly<Record<string, number>> = Object.freeze({
   _UIApplicationBackgroundFetchIntervalMinimum: 0,

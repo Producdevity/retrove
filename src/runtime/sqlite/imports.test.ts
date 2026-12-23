@@ -1,9 +1,22 @@
 import { describe, expect, it } from "vite-plus/test";
 import { guest } from "./test-host";
 
-const Code = { Ok: 0, ReadOnly: 8, CannotOpen: 14, Row: 100, Done: 101 } as const;
+const Code = { Ok: 0, Busy: 5, ReadOnly: 8, CannotOpen: 14, Row: 100, Done: 101 } as const;
 
 describe("libsqlite3", () => {
+  it("stays open while a callback of sqlite3_exec asks to close it", async () => {
+    const memory = guest(new Map());
+    const db = await memory.open();
+    const closing: Promise<unknown>[] = [];
+    memory.functions.set(0x9000, () => {
+      closing.push(memory.call("_sqlite3_close", db));
+      return 0;
+    });
+    const sql = memory.text("SELECT 1 UNION SELECT 2");
+    expect(await memory.call("_sqlite3_exec", db, sql, 0x9000, 0, 0)).toBe(Code.Ok);
+    expect(await Promise.all(closing)).toEqual([Code.Busy, Code.Busy]);
+    expect(await memory.call("_sqlite3_close", db)).toBe(Code.Ok);
+  });
   it("stores rows in the guest file and reads them back after reopening", async () => {
     const files = new Map<string, Uint8Array>();
     const first = guest(files);

@@ -1,8 +1,7 @@
 import { floatBits, floatFromBits, WORD_BYTES } from "../../abi/scalars";
 import type { FoundationHost, GuestArguments, StructureMethod } from "../../objc/host";
 
-const ARCHIVER = "NSKeyedArchiver";
-const UNARCHIVER = "NSKeyedUnarchiver";
+const CODER = "NSCoder";
 /** %g keeps six significant digits, as NSStringFromCGPoint and friends format them. */
 const SIGNIFICANT_DIGITS = 6;
 const NUMBER = /-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi;
@@ -68,7 +67,7 @@ export function geometryStringFunctions(
 /** NSCoder's UIKit geometry methods: values travel as strings such as "{1, 2}". */
 export function installGeometryCoding(host: GeometryHost): void {
   for (const [name, count, layout] of GEOMETRY) {
-    host.method(ARCHIVER, false, `encode${name}:forKey:`, (self, args: GuestArguments) => {
+    host.method(CODER, false, `encode${name}:forKey:`, (self, args: GuestArguments) => {
       const values = Array.from({ length: count }, (_, index) => floatFromBits(args(index)));
       return host.send(self, "encodeObject:forKey:", [
         host.string(geometryText(values, layout)),
@@ -76,7 +75,7 @@ export function installGeometryCoding(host: GeometryHost): void {
       ]);
     });
     host.structure(
-      UNARCHIVER,
+      CODER,
       `decode${name}ForKey:`,
       Object.assign(
         async (self: number, args: GuestArguments, destination: number) => {

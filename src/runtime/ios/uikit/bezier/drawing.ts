@@ -2,6 +2,7 @@ import { floatFromBits, WORD_BYTES, floatBits } from "../../abi/scalars";
 import { Argument } from "../../objc/host";
 import { BLENDS, CAPS, JOINS } from "../../../graphics/core-graphics/context-drawing";
 import type { RasterContext } from "../../../graphics/core-graphics/bitmap-context";
+import { rememberPath } from "../../../graphics/core-graphics/remembered-paths";
 import { replay } from "../../../graphics/core-graphics/paths";
 import { BEZIER_PATH, type BezierPaths } from "./state";
 
@@ -21,7 +22,7 @@ export function installBezierDrawing(state: BezierPaths): void {
     const { segments } = state.get(self);
     if (!segments.length) return;
     const path = new Path2D();
-    replay(path, segments);
+    replay(rememberPath(path, segments), segments);
     host.coreGraphics()?.drawCurrent((canvas) => {
       canvas.save();
       try {

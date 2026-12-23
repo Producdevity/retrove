@@ -1,7 +1,7 @@
 import { readString, write32, type GuestMemory } from "../../../memory/guest-memory";
 import { GuestProcess } from "../../platform";
 import { uptime } from "../../threads/delayed-blocks";
-import { Errno } from "../bsd-errno";
+import { Errno, type ErrnoAddress } from "../bsd-errno";
 import type { GuestHeap } from "../guest-imports";
 import type { SystemImport } from "./types";
 
@@ -31,7 +31,7 @@ const Argument = { Value: 2 } as const;
 interface Services {
   readonly cpu: GuestMemory;
   readonly heap: GuestHeap;
-  readonly errno: number;
+  readonly errno: ErrnoAddress;
   readonly exists: (fd: number) => boolean;
   readonly programName: string;
   readonly residentBytes: () => number;
@@ -50,7 +50,7 @@ function processImports(services: Services): Record<string, SystemImport> {
     programPointer = 0,
     loginPointer = 0;
   const fail = (code: number): number => {
-    write32(cpu, errno, code);
+    write32(cpu, errno(), code);
     return -1;
   };
   const ownProcess = (pid: number): boolean => pid === OWN || pid === GuestProcess.Identifier;
@@ -91,13 +91,13 @@ function processImports(services: Services): Record<string, SystemImport> {
     _isatty: (a) => {
       write32(
         cpu,
-        errno,
+        errno(),
         services.exists(a(0) | 0) ? Errno.InappropriateIoctl : Errno.BadDescriptor,
       );
       return 0;
     },
     _getpriority: (a) => {
-      write32(cpu, errno, 0);
+      write32(cpu, errno(), 0);
       if (!targets(a(0), a(1))) return fail(Errno.NoSuchProcess);
       return nice;
     },
@@ -109,7 +109,7 @@ function processImports(services: Services): Record<string, SystemImport> {
       return 0;
     },
     _nice: (a) => {
-      write32(cpu, errno, 0);
+      write32(cpu, errno(), 0);
       const increment = a(0) | 0;
       if (increment < 0) return fail(Errno.NotPermitted);
       nice = Math.min(NICE_MAX, nice + increment);
@@ -123,7 +123,7 @@ function processImports(services: Services): Record<string, SystemImport> {
 function accountingImports(services: Services): Record<string, SystemImport> {
   const { cpu, errno } = services;
   const fail = (code: number): number => {
-    write32(cpu, errno, code);
+    write32(cpu, errno(), code);
     return -1;
   };
   return {

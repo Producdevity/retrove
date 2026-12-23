@@ -9,11 +9,13 @@ const NET_SERVICES = 10, NO_DAEMON = -65563, IN_PROGRESS = -72003, INVALID = -72
 const TXT_TYPE = 1;
 
 async function setup(t) {
-  const callouts = [], others = [];
+  const callouts = [], others = [], hooks = new Map();
   let x;
   x = await fixture(t, (pc, args) => {
     if (pc === CALLOUT) callouts.push({args: [...args], domain: x.read(args[args.length - 2]), code: x.read(args[args.length - 2] + 4) | 0});
     else others.push([pc, ...args]);
+    const hook = hooks.get(pc);
+    if (hook) return Promise.resolve(hook(...args)).then(() => pc === RETAIN ? args[0] : 0);
     return pc === RETAIN ? args[0] : 0;
   });
   const v = guestValues(x), error = x.heap.zero(8), context = x.heap.zero(20);
@@ -22,7 +24,7 @@ async function setup(t) {
   const run = () => x.f('_CFRunLoopRunInMode', mode, ...doubleWords(0.05), 0);
   const failure = () => [x.read(error), x.read(error + 4) | 0];
   const service = async (port = 8080) => x.f('_CFNetServiceCreate', 0, await v.str('local.'), await v.str('_game._tcp'), await v.str('Host'), port);
-  return {...x, ...v, callouts, others, error, context, mode, loop, run, failure, service};
+  return {...x, ...v, callouts, others, hooks, error, context, mode, loop, run, failure, service};
 }
 
 test('a service returns the fields it was created with and nothing that needs the network', async t => {
@@ -98,6 +100,23 @@ test('a scheduled client receives the failure through the run loop and info is r
   assert.equal(x.callouts.length, 1);
   await x.f('_CFNetServiceSetClient', service, 0, 0);
   assert.ok(x.others.some(([pc, arg]) => pc === RELEASE && arg === INFO));
+});
+
+test('clients set by two threads at once are each released once', async t => {
+  const x = await setup(t), service = await x.service(), SECOND = 0x5678, THIRD = 0x9abc;
+  const context = info => { const at = x.heap.zero(20); [0, info, RETAIN, RELEASE].forEach((word, index) => x.write(at + index * 4, word)); return at; };
+  await x.f('_CFNetServiceSetClient', service, CALLOUT, x.context);
+  // The app's release function of the first client waits while another thread sets the third.
+  x.hooks.set(RELEASE, async info => { if (info === INFO) await x.f('_CFNetServiceSetClient', service, CALLOUT, context(THIRD)); });
+  await x.f('_CFNetServiceSetClient', service, CALLOUT, context(SECOND));
+  const released = () => x.others.filter(([pc]) => pc === RELEASE).map(([, info]) => info);
+  assert.deepEqual(released(), [INFO, SECOND]);
+  await x.f('_CFNetServiceScheduleWithRunLoop', service, x.loop, x.mode);
+  await x.f('_CFNetServiceRegisterWithOptions', service, 0, x.error);
+  await x.run();
+  assert.equal(x.callouts[0].args[2], THIRD);
+  await x.f('_CFNetServiceSetClient', service, 0, 0);
+  assert.deepEqual(released(), [INFO, SECOND, THIRD]);
 });
 
 test('a browser reports search failures the same way and stops on request', async t => {

@@ -7,6 +7,8 @@ import { installOfflineGameKit } from "../gamekit/offline";
 import { installAudioSession } from "../media/audio-session";
 import { ResumeRequests } from "../media/resume-requests";
 import { installAvFoundationServices } from "./av-foundation";
+import { installPlayerGeometry } from "../media/player-geometry";
+import { structureSender } from "./structure-send";
 import { installMediaPlayerServices } from "../media/player-services";
 import { moviePlayers } from "../media/movie";
 import { installMovieViewControllers } from "../media/movie-view-controller";
@@ -21,7 +23,6 @@ import { installDocumentInteraction } from "../services/document-interaction";
 import { installPrinting } from "../services/printing";
 import { installReferenceLibrary } from "../services/reference-library";
 import { installSocial } from "../services/social";
-import { installSpriteKit } from "../spritekit/install";
 import { installLocationManager } from "../services/core-location";
 import { installMotionManager } from "../services/core-motion";
 import { installCalendarEvents } from "../services/event-kit";
@@ -38,6 +39,7 @@ import type { Application } from "./application";
 import { installApplicationServices } from "./application";
 import type { ObjcCore } from "./core";
 import { standardHost } from "./core";
+import { installLeaderboardRange } from "../gamekit/leaderboard-range";
 import { constantString } from "./exported-data";
 import type { FoundationFrameworks } from "./foundation-frameworks";
 import type { HostResult } from "./host";
@@ -45,6 +47,7 @@ import type { MoviePlayers } from "./late-bindings";
 import { callWithReceiver } from "./object-ownership";
 import { pointerResult } from "./runtime-types";
 import type { RunLoopServices } from "./run-loop-services";
+import { installValueClasses } from "./value-classes";
 
 const DIAGNOSTIC_LEVELS: readonly string[] = ["debug", "info", "warn", "error"];
 function isDiagnosticLevel(level: string): level is DiagnosticLevel {
@@ -58,6 +61,8 @@ export interface AppServices {
   readonly movies: MoviePlayers;
   /** AVAudioSession's shared instance, created on first use. */
   readonly audioSession: () => number;
+  /** What services installed later are built on. */
+  readonly host: ServiceHost;
 }
 /** HTTP cookies, background tasks, Game Center and the StoreKit, MessageUI, location and iAd stubs. */
 function installNetworkServices(
@@ -119,8 +124,13 @@ function installNetworkServices(
   });
   const structures = { ...service, structure: registry.method };
   installLocationValues(structures);
-  installLocationRegions(structures);
+  installLocationRegions({
+    ...structures,
+    data: (bytes) => frameworks.foundation.property(bytes),
+  });
   installMotionManager(structures);
+  installLeaderboardRange(structures);
+  installPlayerGeometry({ ...structures, sendStructure: structureSender(core) });
 }
 /** NSException and NSNumberFormatter. */
 function installFoundationServices(
@@ -136,6 +146,7 @@ function installFoundationServices(
     throwException,
     emptyArray: () => ownership.autorelease(input.array([])),
     cString: memory.cString,
+    read: memory.read,
     className: (pointer) =>
       (registry.classes.get(pointer) ?? registry.record(memory.read(pointer))).name,
   });
@@ -160,8 +171,12 @@ function installMovies(
     text: strings.text,
     send: messenger.send,
     write: core.memory.write,
+    later: (task) => core.late.scheduler().later(task),
     ipa,
     mediaHost: options.mediaHost,
+    get media() {
+      return late.bindings.movieMedia;
+    },
     needsMovieResume: (needed) => resume.set(MOVIE_PLAYERS, needed),
     diagnostic: (level, area, message, details) => {
       if (isDiagnosticLevel(level)) options.diagnostic(level, area, message, details);
@@ -196,7 +211,14 @@ function serviceHost(
   return {
     ...standardHost(core),
     later: (task) => runLoop.scheduler.later(task),
+    delay: (milliseconds, task) => runLoop.scheduler.delay(milliseconds, task),
     classNamed: (name) => registry.names.get(name) ?? 0,
+    onBackground: (task) =>
+      application.lifecycle.onBackground(async () => {
+        // The undo groups of the last event end first, as they count as changes only then.
+        await runLoop.mainQueue.drainOperations();
+        await task();
+      }),
     onForeground: (task) => application.lifecycle.onForeground(task),
     post: async (notification, object) => {
       const centers = registry.names.get("NSNotificationCenter") ?? 0,
@@ -236,7 +258,8 @@ export function installAppServices(
   const audioSession = installMovies(core, service, resume);
   installAvFoundationServices(core, service, resume);
   installGLKit(core, service);
-  installSpriteKit(core, service);
   installGameController(core, service);
-  return { exceptions, movies: core.late.movies(), audioSession };
+  frameworks.foundation.installConveniences();
+  installValueClasses(core, frameworks, service);
+  return { exceptions, movies: core.late.movies(), audioSession, host: service };
 }

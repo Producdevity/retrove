@@ -28,6 +28,8 @@ import type { installColors } from "../colors";
 import type { installControllerNibs } from "../nib/controllers";
 import type { ControllerTree } from "../navigation/host";
 import type { ViewAppearance } from "./appearance";
+import type { Appearances } from "../view/appearance-proxy";
+import type { GuestHeap } from "../../libc/guest-imports";
 import type { StoredValues } from "../stored-values";
 import type { Gestures } from "../gesture/gestures";
 import type { UIImages } from "../image/uikit-images";
@@ -62,6 +64,8 @@ export interface TouchParams {
   selector: (name: string) => number;
   selectorName: (pointer: number) => string;
   className: (pointer: number) => string;
+  nameOfClass: (cls: number) => string;
+  heap: Pick<GuestHeap, "zero" | "free">;
   read: (address: number) => number;
   write: (address: number, value: number) => void;
   readBytes: (address: number, size: number) => Uint8Array;
@@ -90,8 +94,15 @@ export interface TouchParams {
   /** Moves a block to the heap so it outlives the call that received it. */
   copyBlock: (block: number) => Promise<number>;
   releaseBlock: (block: number) => Promise<void>;
+  /** Lends `count` zeroed guest words to `use`. */
+  withWords: <T>(count: number, use: (address: number) => Promise<T>) => Promise<T>;
+  /** A class by its name, loading the framework that has it, or 0. */
+  loadClass: (name: string) => number | Promise<number>;
   movieVideo?: ((view: number) => HTMLElement | null | undefined) | undefined;
   viewSurface?: ((view: number) => HTMLElement | undefined) | undefined;
+  viewPainter?:
+    | ((view: number) => ((canvas: CanvasRenderingContext2D) => Promise<void>) | undefined)
+    | undefined;
   glPresented?: (() => boolean) | undefined;
 }
 
@@ -206,6 +217,7 @@ export interface Services {
   controllerNibs: Late<ReturnType<typeof installControllerNibs>>;
   controllerTree: Late<ControllerTree>;
   appearance: Late<ViewAppearance>;
+  appearances: Late<Appearances>;
   autoLayout: Late<AutoLayout>;
   storyboards: Late<Storyboards>;
 }
@@ -236,6 +248,7 @@ export function createServices(): Services {
     controllerNibs: new Late("UIKit controller nibs"),
     controllerTree: new Late("UIKit controller tree"),
     appearance: new Late("UIKit view appearance"),
+    appearances: new Late("UIAppearance"),
     autoLayout: new Late("UIKit Auto Layout"),
     storyboards: new Late("UIKit storyboards"),
   };

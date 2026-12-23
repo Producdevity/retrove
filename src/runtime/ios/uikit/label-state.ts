@@ -24,7 +24,9 @@ export type OwnedLabelField = "text" | "font" | "color" | "shadowColor" | "highl
 export class Labels {
   private readonly states = new Map<number, LabelState>();
   /** Called when a label's plain text is replaced. */
-  textChanged: ((self: number) => void) | undefined;
+  textChanged: ((self: number) => Promise<void>) | undefined;
+  /** Follows new text once all of it is there. */
+  textSet: ((self: number) => Promise<void>) | undefined;
   constructor(
     private readonly host: UIKitHost,
     private readonly fonts: Fonts,
@@ -60,7 +62,12 @@ export class Labels {
     this.host.view(self).needsDisplay = true;
     relayoutConstrained((pointer) => this.host.view(pointer), self);
   }
-  async replace(self: number, field: OwnedLabelField, value: number): Promise<void> {
+  async replace(
+    self: number,
+    field: OwnedLabelField,
+    value: number,
+    settled = true,
+  ): Promise<void> {
     const state = this.get(self);
     const next =
       value && field === "text"
@@ -68,9 +75,10 @@ export class Labels {
         : this.host.retain(value);
     const previous = state[field];
     state[field] = next;
-    if (field === "text") this.textChanged?.(self);
+    if (field === "text") await this.textChanged?.(self);
     this.changed(self);
     await this.host.release(previous);
+    if (field === "text" && settled) await this.textSet?.(self);
   }
   async destroy(self: number): Promise<void> {
     await this.release(self);

@@ -28,6 +28,15 @@ export class HttpMessage {
   static response(status: number, reason: string, version: string): HttpMessage {
     return new HttpMessage(false, version, "", "", status, reason);
   }
+  copy(): HttpMessage {
+    const { request, version, method, url, status, reason } = this;
+    const result = new HttpMessage(request, version, method, url, status, reason);
+    for (const [key, header] of this.headers) result.headers.set(key, header);
+    result.body = this.body.slice();
+    result.headerComplete = this.headerComplete;
+    result.pending = this.pending;
+    return result;
+  }
   setHeader(name: string, value: string | undefined): void {
     const key = name.toLowerCase();
     if (value === undefined) this.headers.delete(key);

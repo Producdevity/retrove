@@ -29,6 +29,7 @@ export class ApplicationLifecycle {
   readonly #host: LifecycleHost;
   readonly #pending: boolean[] = [];
   readonly #foreground: (() => void)[] = [];
+  readonly #background: (() => Promise<void>)[] = [];
   #state: ApplicationState = ApplicationState.Inactive;
   #source: VisibilitySource | undefined;
   #started = false;
@@ -50,6 +51,11 @@ export class ApplicationLifecycle {
   async #emit(event: LifecycleEvent): Promise<void> {
     await this.#host.delegate(event.selector);
     await this.#host.notify(event.notification);
+    if (event === LifecycleEvent.Background) for (const task of this.#background) await task();
+  }
+  /** Runs `task` each time the app has heard that it is in the background. */
+  onBackground(task: () => Promise<void>): void {
+    this.#background.push(task);
   }
   /** Runs `task` each time the app has returned from the background. */
   onForeground(task: () => void): void {

@@ -15,6 +15,8 @@ import { CollectionClass } from "./names";
 import { CollectionQueries } from "./queries";
 import { Reusables } from "./reusable";
 import { CollectionSelection } from "./selection";
+import { TransitionLayouts } from "./transition-layout";
+import { UpdateItems } from "./update-items";
 import { CollectionViews } from "./views";
 
 const VIEW_CLASS = "UIView";
@@ -24,6 +26,10 @@ function collectionHost(ctx: UiContext, host: TouchControlHost): CollectionHost 
   return {
     ...host,
     classNamed: (name) => classPointer(names, name),
+    implementation: (className, selector) => {
+      const found = lookup(classPointer(names, className), selector);
+      return (self) => callImplementation(found, self, NO_ARGUMENTS);
+    },
     responds: helpers.responds,
     parent: (pointer) => kit.data(pointer).parent,
     touchPoint: helpers.touchPoint,
@@ -63,12 +69,15 @@ export function installCollectionViews(
     layouts = new LayoutStates(),
     views = new CollectionViews(host, attributes, reusables, layouts, paths, scrolls),
     selection = new CollectionSelection(views),
-    bindings = new CollectionBindings(views, selection);
+    items = new UpdateItems(host, (path) => paths.create(path)),
+    bindings = new CollectionBindings(views, selection, items);
+  items.install();
   attributes.install();
   reusables.install();
   new LayoutBindings(host, layouts, views).install();
   new FlowBindings(host, layouts, views, attributes).install();
   bindings.install();
+  new TransitionLayouts(views, { copy: ctx.copyBlock, release: ctx.releaseBlock }).install();
   new CollectionQueries(views, selection, (selector, body) =>
     bindings.method(selector, body),
   ).install();

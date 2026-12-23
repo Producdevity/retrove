@@ -48,25 +48,30 @@ export class Presenter {
     const { host } = this;
     if (scene === view.scene) return;
     await this.#finish(view);
-    const outgoing = view.scene;
     if (scene) {
       host.retain(scene.pointer);
       const { view: other } = contentOf(scene, "scene");
       if (other) await this.#leave(other, scene);
     }
+    // The callbacks before and after this may present scenes themselves, and find the view whole.
+    const { scene: outgoing, running } = view;
+    if (scene && scene === outgoing) return host.release(scene.pointer);
     view.scene = scene;
+    view.running = undefined;
     view.stale = true;
+    if (running) await this.#remove(view, running.outgoing);
     if (outgoing) {
-      if (scene && transition && transition.duration > 0)
+      if (scene && view.scene === scene && transition && transition.duration > 0)
         view.running = { transition, outgoing, elapsed: 0 };
       else await this.#remove(view, outgoing);
     }
-    if (scene) await this.#enter(view, scene);
+    if (scene && view.scene === scene) await this.#enter(view, scene);
   }
   async #enter(view: ViewState, scene: NodeState): Promise<void> {
     const content = contentOf(scene, "scene");
     content.view = view;
     if (content.scaleMode === ScaleMode.ResizeFill) await this.resize(scene, this.extent(view));
+    if (view.scene !== scene) return;
     await this.links.start(view);
     await this.#tell(scene, "didMoveToView:", [view.pointer]);
   }
@@ -80,7 +85,8 @@ export class Presenter {
   /** Lets go of a scene that is no longer shown. */
   async #remove(view: ViewState, scene: NodeState): Promise<void> {
     await this.#tell(scene, "willMoveFromView:", [view.pointer]);
-    contentOf(scene, "scene").view = undefined;
+    const content = contentOf(scene, "scene");
+    if (content.view === view && view.scene !== scene) content.view = undefined;
     await this.host.release(scene.pointer);
   }
   async #finish(view: ViewState): Promise<void> {

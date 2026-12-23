@@ -1,3 +1,4 @@
+import { encodingForWindowsPage, windowsPageFor } from "../text/windows-code-pages";
 import {
   CFEncoding,
   cfEncodingFor,
@@ -59,6 +60,8 @@ export function stringFunctions(host: CoreFoundationHost): Record<string, CoreFo
     _CFStringGetIntValue: (a) => (a(0) ? leadingInteger(text(a(0))) : 0),
     _CFStringConvertEncodingToNSStringEncoding: (a) => nsEncodingFor(a(0)),
     _CFStringConvertNSStringEncodingToEncoding: (a) => cfEncodingFor(a(0)),
+    _CFStringConvertEncodingToWindowsCodepage: (a) => windowsPageFor(a(0)),
+    _CFStringConvertWindowsCodepageToEncoding: (a) => encodingForWindowsPage(a(0)),
     _CFStringConvertEncodingToIANACharSetName: (a) => {
       const name = ianaNameFor(a(0));
       return name ? makeString(name) : 0;

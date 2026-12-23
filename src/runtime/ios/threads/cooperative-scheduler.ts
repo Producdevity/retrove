@@ -1,7 +1,10 @@
-import { CROSS_THREAD_EXCEPTION, type Connection, type RemoteService } from "./remote-service";
+import { CROSS_THREAD_EXCEPTION, type RemoteService } from "./remote-service";
 import { Scheduling } from "./scheduling";
+import type { ThreadControl } from "./thread-control";
 import type { ThreadExits } from "./thread-exit";
+import { programCounter, setProgramCounter, type ThreadRegisters } from "./thread-registers";
 import type { ThreadTable } from "./thread-table";
+import type { ThreadTurns } from "./thread-turns";
 import {
   registerValue,
   type NestedCall,
@@ -15,8 +18,6 @@ import {
 const SLICE_STEPS = 8,
   TURN_LIMIT_MS = 8,
   CLOCK_STRIDE = 32;
-const CLEARED_REGISTERS = 13;
-const Register = { Sp: 13, Lr: 14 } as const;
 
 /** How the cooperative scheduler ended each thread's turns. */
 export interface SchedulerTurns {
@@ -30,8 +31,6 @@ export interface SchedulerTurns {
   steps: number;
 }
 
-const isIdle = (t: SpawnedThread): boolean => !t.done && !t.running && !t.remote;
-
 /** Gives each runnable guest-created thread a turn on the main CPU. */
 export class CooperativeScheduler {
   readonly turns: SchedulerTurns;
@@ -40,8 +39,10 @@ export class CooperativeScheduler {
     private readonly cpu: ThreadCpu,
     private readonly table: ThreadTable,
     private readonly exits: ThreadExits,
+    private readonly registers: ThreadRegisters,
+    private readonly control: ThreadControl,
+    private readonly pausing: ThreadTurns,
     private readonly remote: RemoteService,
-    private readonly returnAddress: number,
     scheduling: Scheduling,
   ) {
     this.#blockDriven = scheduling === Scheduling.Blocks;
@@ -56,6 +57,20 @@ export class CooperativeScheduler {
       steps: 0,
     };
   }
+  #runnable(t: SpawnedThread): boolean {
+    if (t.running || t.remote || this.control.holds(t)) return false;
+    return !t.done || this.pausing.paused(t);
+  }
+  #idle(): SpawnedThread[] {
+    return [...this.table.workers.values()].filter((t) => this.#runnable(t));
+  }
+  /** Whether other threads have anything to do. */
+  readonly ready = (): boolean => this.remote.remote !== undefined || this.#first() !== undefined;
+  /** The first thread that can run. */
+  #first(): SpawnedThread | undefined {
+    for (const t of this.table.workers.values()) if (this.#runnable(t) && this.#awake(t)) return t;
+    return undefined;
+  }
   /** Gives every thread that can run a turn; undefined when there is none. */
   readonly advance = (step: Step, nested: NestedCall, budgetMs = 0): Promise<void> | undefined => {
     const serving = this.remote.remote && this.remote.service();
@@ -63,89 +78,65 @@ export class CooperativeScheduler {
     return this.#advance(step, nested, budgetMs);
   };
   #advance(step: Step, nested: NestedCall, budgetMs: number): Promise<void> | undefined {
-    for (const t of this.table.workers.values())
-      if (isIdle(t) && this.#awake(t)) return this.#rounds(t, { step, nested }, budgetMs);
-    return undefined;
+    const first = this.#first();
+    return first && this.#rounds(first, step, nested, budgetMs);
   }
   /**
    * Each runnable thread gets a turn, from `first` on, which was found awake. The idle application
    * loop can spend its remaining time on further rounds without polling blocked threads.
    */
-  async #rounds(first: SpawnedThread, connection: Connection, budgetMs: number): Promise<void> {
-    const { cpu, table } = this,
+  async #rounds(
+    first: SpawnedThread,
+    step: Step,
+    nested: NestedCall,
+    budgetMs: number,
+  ): Promise<void> {
+    const { table } = this,
       { workers } = table;
     const deadline = performance.now() + budgetMs;
     const outer = table.current,
-      outerState = cpu.saveState();
+      unpark = this.registers.park();
     let awake: SpawnedThread | undefined = first,
-      batch = [...workers.values()].filter(isIdle);
+      batch = this.#idle();
     batch.splice(0, batch.indexOf(first));
     try {
       do {
         let progressed = false;
         for (const t of batch) {
-          if (t !== awake && (!isIdle(t) || !workers.has(t.id) || !this.#awake(t))) continue;
+          if (t !== awake && (!this.#runnable(t) || !workers.has(t.id) || !this.#awake(t)))
+            continue;
           awake = undefined;
-          await this.#turn(t, connection);
+          await this.#turn(t, step, nested);
           progressed = true;
         }
         if (!progressed || performance.now() >= deadline) break;
-        batch = [...workers.values()].filter(isIdle);
+        batch = this.#idle();
       } while (batch.length);
     } finally {
       table.current = outer;
-      cpu.restoreState(outerState);
-      cpu.freeState(outerState);
+      unpark();
     }
   }
   /** Polls what the thread waits for; false while that has no value yet. */
   #awake(t: SpawnedThread): boolean {
     if (!t.wait) return true;
-    const { table } = this,
-      outer = table.current;
-    table.current = t;
-    try {
-      const result = t.wait();
-      if (result === undefined) return false;
-      t.wait = undefined;
-      t.resume = registerValue(result);
-      return true;
-    } finally {
-      table.current = outer;
-    }
+    const result = this.table.poll(t);
+    if (result === undefined) return false;
+    t.resume = registerValue(result);
+    return true;
   }
-  async #turn(t: SpawnedThread, { step, nested }: Connection): Promise<void> {
-    const { cpu } = this;
+  async #turn(t: SpawnedThread, step: Step, nested: NestedCall): Promise<void> {
+    const { pausing } = this;
     this.table.current = t;
-    t.running = true;
-    try {
-      this.#enter(t);
-      if (t.resume !== undefined) {
-        cpu.setReg(0, t.resume);
-        t.resume = undefined;
-      }
-      this.turns.turns++;
-      await this.#slices(t, step, nested);
-      if (!t.done) t.state = cpu.saveState();
-    } finally {
-      t.running = false;
-    }
-  }
-  /** Loads the thread's saved registers, or its start routine's on its first turn. */
-  #enter(t: SpawnedThread): void {
-    const { cpu } = this;
-    if (t.state !== undefined) {
-      cpu.restoreState(t.state);
-      cpu.freeState(t.state);
-      t.state = undefined;
+    this.turns.turns++;
+    if (pausing.paused(t)) {
+      await pausing.resume(t);
       return;
     }
-    cpu.threadPointer = t.pointer;
-    for (let i = 0; i < CLEARED_REGISTERS; i++) cpu.setReg(i, 0);
-    t.args.forEach((value, i) => cpu.setReg(i, value));
-    cpu.setReg(Register.Sp, t.sp);
-    cpu.setReg(Register.Lr, this.returnAddress);
+    this.registers.enter(t);
+    await pausing.start(t, () => this.#slices(t, step, nested));
   }
+  /** Runs the thread until its turn is over and keeps its registers. */
   async #slices(t: SpawnedThread, step: Step, nested: NestedCall): Promise<void> {
     const { turns, cpu } = this;
     const turnEnd = this.#blockDriven ? performance.now() + TURN_LIMIT_MS : 0;
@@ -156,27 +147,33 @@ export class CooperativeScheduler {
       if (result.done) {
         turns.exited++;
         await this.exits.finish(t, result.value, nested);
-        return;
+        break;
       }
       if (result.unwind && result.unwind.thread !== t.id) throw Error(CROSS_THREAD_EXCEPTION);
       t.pc = result.unwind ? result.unwind.restore(cpu) : result.pc;
       t.wait = result.wait;
       // Worker threads wait on their host calls; answer them between this thread's slices.
-      if (this.remote.remote?.pending()) await this.remote.service();
+      if (this.remote.remote?.pending()) {
+        setProgramCounter(cpu, t.pc);
+        await this.control.aside(this.remote.service);
+        t.pc = programCounter(cpu);
+      }
+      if (this.control.holds(t)) break;
       if (result.wait) {
         turns.blocked++;
-        return;
+        break;
       }
       if (result.budget) turns.budgetSteps++;
       if (!this.#blockDriven) {
         if (result.budget || i >= SLICE_STEPS) {
           turns.sliced++;
-          return;
+          break;
         }
       } else if ((result.budget || i % CLOCK_STRIDE === 0) && performance.now() >= turnEnd) {
         turns.limited++;
-        return;
+        break;
       }
     }
+    this.registers.leave(t);
   }
 }

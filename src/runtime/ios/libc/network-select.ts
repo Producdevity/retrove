@@ -1,5 +1,7 @@
 import { read32, type GuestMemory } from "../../memory/guest-memory";
 import { WORD_BYTES } from "../abi/scalars";
+import { asWait } from "../threads/thread-types";
+import { endingBy } from "../threads/timed-wait";
 import { Errno } from "./bsd-errno";
 import type { HostWait } from "./guest-imports";
 import type { LoopbackNetwork } from "./loopback-network";
@@ -79,5 +81,5 @@ export function selectSockets(
     });
     return total;
   }
-  return poll() ?? { wait: poll };
+  return asWait(endingBy(poll, deadline), () => -1);
 }

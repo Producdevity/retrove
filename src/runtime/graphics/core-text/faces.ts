@@ -17,11 +17,18 @@ export interface Face {
   readonly traits: number;
   /** Extra line space above the baseline. */
   readonly gapRatio: number;
+  /** The CSS that draws the face. */
+  readonly canvas: CanvasFace;
   /** A canvas font shorthand that draws and measures the face at `size`. */
   readonly css: (size: number) => string;
   readonly glyphs: Glyphs;
   /** The font file; undefined for the system's own faces, whose files are not here. */
   readonly bytes: Uint8Array | undefined;
+}
+export interface CanvasFace {
+  readonly family: string;
+  readonly weight: string;
+  readonly style: string;
 }
 export const FontTrait = { Italic: 1, Bold: 2, MonoSpace: 1024 } as const;
 const DEFAULT_FACE = "helvetica";
@@ -41,12 +48,12 @@ const GENERIC_FAMILIES: ReadonlyArray<readonly [RegExp, string]> = [
 ];
 
 /** Draws a system face with the closest one the browser has. */
-function systemCss(postScript: string, family: string, traits: number): Face["css"] {
+function systemCanvas(postScript: string, family: string, traits: number): CanvasFace {
   const light = WEIGHTS.find(([word]) => postScript.includes(word))?.[1];
   const weight = traits & FontTrait.Bold ? BOLD_WEIGHT : (light ?? NORMAL_WEIGHT);
   const style = traits & FontTrait.Italic ? "italic" : "normal";
   const generic = GENERIC_FAMILIES.find(([pattern]) => pattern.test(family))?.[1] ?? "sans-serif";
-  return (size) => `${style} ${weight} ${size}px "${family}", ${generic}`;
+  return { family: `"${family}", ${generic}`, weight: String(weight), style };
 }
 function parseFace(row: string): Face {
   const parts = row.split("|");
@@ -58,7 +65,8 @@ function parseFace(row: string): Face {
   const [x = 0, y = 0, width = 0, height = 0] = box.map((value) => value / PER_MILLE);
   const postScript = parts[FIELDS.PostScript] ?? "",
     family = parts[FIELDS.Family] ?? "",
-    traits = Number(parts[FIELDS.Traits]);
+    traits = Number(parts[FIELDS.Traits]),
+    canvas = systemCanvas(postScript, family, traits);
   return {
     ...{ postScript, family, traits, unitsPerEm },
     fullName: parts[FIELDS.Full] ?? "",
@@ -69,7 +77,8 @@ function parseFace(row: string): Face {
     xHeight: xHeight / PER_MILLE,
     box: [x, y, width, height],
     gapRatio: Number(parts[FIELDS.Gap]),
-    css: systemCss(postScript, family, traits),
+    canvas,
+    css: (size) => `${canvas.style} ${canvas.weight} ${size}px ${canvas.family}`,
     glyphs: systemGlyphs,
     bytes: undefined,
   };
@@ -83,6 +92,8 @@ for (const row of FACE_ROWS) {
   faces.set(face.fullName.toLowerCase(), face);
   families.set(family, [...(families.get(family) ?? []), face]);
 }
+/** Every system face once. */
+export const systemFaces: readonly Face[] = [...families.values()].flat();
 export const defaultFace = faces.get(DEFAULT_FACE);
 
 /** The system face with this PostScript or full name, or the first of the family with this name. */
@@ -117,6 +128,7 @@ export function installedFace(cssFamily: string, bytes: Uint8Array, metrics: Fon
       (style.bold ? FontTrait.Bold : 0) |
       (style.monoSpace ? FontTrait.MonoSpace : 0),
     gapRatio: 0,
+    canvas: { family: `"${cssFamily}"`, weight: "normal", style: "normal" },
     css: (size) => `${size}px "${cssFamily}"`,
     glyphs: installedGlyphs(bytes),
   };

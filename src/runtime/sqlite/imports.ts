@@ -142,7 +142,8 @@ async function exec(ready: () => SqliteObjects, a: GuestArguments): Promise<numb
   const connection = objects.connection(a(Arg.First));
   if (a(Arg.Fifth)) objects.host.write(a(Arg.Fifth), 0);
   if (!connection) return SqliteCode.Misuse;
-  const code = await execute(objects, connection, a);
+  connection.running++;
+  const code = await execute(objects, connection, a).finally(() => connection.running--);
   await objects.persist(connection);
   return code;
 }

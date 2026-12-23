@@ -4,6 +4,7 @@ import { BLOCK_INVOKE_OFFSET } from "../host/constants";
 import type { FoundationContext } from "../host/types";
 import { requireDispatch } from "../url-session/host-block";
 import { ProgressTree, type ProgressEntry } from "./tree";
+import { swapEntry } from "../../objc/swap-held";
 
 const PROGRESS = "NSProgress";
 const WORD_BITS = 32n;
@@ -56,16 +57,13 @@ class Progresses {
       await this.ctx.send(pointer, "didChangeValueForKey:", [key], true);
   }
   private async store(self: number, field: Field, value: number): Promise<void> {
-    const record = this.record(self);
-    const old = record.fields.get(field);
     let kept = value;
     if (value) {
       kept = BLOCK_FIELDS.includes(field)
         ? await requireDispatch(this.ctx).copy(value)
         : await this.ctx.send(value, "copy").then((copy) => Number(copy));
     }
-    record.fields.set(field, kept);
-    if (old) await this.release(field, old);
+    await swapEntry(this.record(self).fields, field, kept, (old) => this.release(field, old));
   }
   private async release(field: Field, pointer: number): Promise<void> {
     if (BLOCK_FIELDS.includes(field)) await requireDispatch(this.ctx).release(pointer);
@@ -130,12 +128,9 @@ class Progresses {
     const { info } = this.record(self);
     const name = this.ctx.text(key);
     const old = info.get(name);
-    if (old) {
-      await this.ctx.release(old[0]);
-      await this.ctx.release(old[1]);
-      info.delete(name);
-    }
     if (value) info.set(name, [this.ctx.retain(key), this.ctx.retain(value)]);
+    else info.delete(name);
+    for (const pointer of old ?? []) await this.ctx.release(pointer);
   }
   private installCounts(): void {
     const { method } = this.ctx;

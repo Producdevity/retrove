@@ -6,7 +6,7 @@ import {memoryStorage} from '../memory-storage.mjs';
 
 const withFiles = (cpu, heap) => {
   const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {CFBundleIdentifier: 'com.test.fixture'}, has: () => false, entries: new Map()};
-  return {sys: {funcs: {...fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage()), ___error: () => errno}}};
+  return {sys: {funcs: {...fileImports(cpu, ipa, heap, () => errno, () => {}, memoryStorage()), ___error: () => errno}}};
 };
 
 const SUCCESS = 0, DUPLICATE = -25299, NOT_FOUND = -25300, UNIMPLEMENTED = -4, PARAMETER = -50;

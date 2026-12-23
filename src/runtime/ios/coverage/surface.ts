@@ -35,7 +35,7 @@ export async function runtimeSurface(
   ipa: IpaArchive,
   candidates: readonly string[],
 ): Promise<RuntimeSurface> {
-  const options = resolveOptions({}),
+  const options = resolveOptions({ everyFramework: true }),
     state = new RunState(),
     report = new GuestReport(state, options.report, options.diagnostic),
     resources: Resources = {};

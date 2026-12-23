@@ -35,6 +35,7 @@ export function keyValueObserving(core: ObjcCore): KeyValueObserving {
   const subclasses = keyValueSubclasses(core);
   /** Rebuilds the links from position `from` on and makes their objects notify. */
   const link = async (registration: Registration, from: number): Promise<HostResult> => {
+    if (registration.removed) return;
     index.unindex(registration);
     const { chain, path } = registration;
     chain.length = from;
@@ -56,12 +57,12 @@ export function keyValueObserving(core: ObjcCore): KeyValueObserving {
       if (isLandingPad(next)) return next;
       object = typeof next === "number" ? next : 0;
     }
-    index.index(registration);
+    if (!registration.removed) index.index(registration);
   };
   const notify = keyValueNotifications(core, index, delivery, link);
   ownership.onDestroy((object) => {
     for (const registration of index.drop(object))
-      for (const { old, added } of registration.pending)
+      for (const { old, added } of registration.pending.splice(0))
         for (const held of [old, added]) if (held) void ownership.releaseFromHost(held);
   });
   return {
@@ -84,7 +85,7 @@ export function keyValueObserving(core: ObjcCore): KeyValueObserving {
           ExceptionName.Range,
           `Cannot remove an observer <${await delivery.describe(observer)}> for the key path "${keyPath}" from <${await delivery.describe(target)}> because it is not registered as an observer.`,
         );
-      for (const { old, added } of registration.pending)
+      for (const { old, added } of registration.pending.splice(0))
         for (const held of [old, added]) if (held) await ownership.releaseFromHost(held);
     },
   };

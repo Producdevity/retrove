@@ -9,12 +9,13 @@ import type { CGFont, TextState } from "../core-graphics/text";
 import type { InstalledFonts } from "../fonts/installed";
 import type { TextMeasurer } from "../fonts/measure";
 import type { CoreTextHost, CoreTextPlatform } from "./host";
-import { coreText } from "./index";
+import { coreText, type CoreTextAccess } from "./index";
 
 interface Hosted {
   readonly imports: Imports;
   readonly tables: readonly HandleTable[];
   readonly types: readonly (readonly [HandleTable, QuartzType])[];
+  readonly access?: CoreTextAccess;
 }
 /** The CoreGraphics text that CoreText shares. */
 export interface GraphicsText {

@@ -1,4 +1,4 @@
-import { comparisonOrder, mergeSorted } from "../host/sorting";
+import { comparisonOrder, mergeSorted, reorder } from "../host/sorting";
 import { at } from "./collections";
 import { readWords, type CollectionFactory } from "./collection-factory";
 import { indexOfValue, listStore, type ListStore } from "./stores";
@@ -137,11 +137,12 @@ function arrayEdits(
     },
     _CFArraySortValues: async (a) => {
       const target = store(a(0)),
-        { start, end } = rangeAt(a, 1, target.list.length);
+        size = target.list.length,
+        { start, end } = rangeAt(a, 1, size);
       const sorted = await mergeSorted(target.list.slice(start, end), async (left, right) =>
         comparisonOrder(await host.callGuest(a(Argument.Fourth), [left, right, a(Argument.Fifth)])),
       );
-      target.list.splice(start, sorted.length, ...sorted);
+      reorder(target.list, sorted, start, end === size ? undefined : end);
     },
   };
 }

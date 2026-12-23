@@ -1,6 +1,7 @@
 import type { Callback } from "../pixels/create-buffers";
 import type { Attachments } from "../objects/attachments";
-import { newDictionary } from "../objects/media-host";
+import { CoreMediaSymbols } from "../core-media-symbols";
+import { newDictionary, post } from "../objects/media-host";
 import type { MediaHost } from "../objects/media-host";
 import { MediaObjects } from "../objects/media-objects";
 import type { Time } from "../time/rational";
@@ -111,10 +112,10 @@ export class SampleBuffers {
   async invalidate(pointer: number): Promise<number> {
     const state = this.objects.get(pointer);
     if (!state?.valid) return this.absence(pointer);
-    if (state.invalidate) {
-      const { target, context } = state.invalidate;
-      await this.host.callGuest(target, [pointer, ...context]);
-    }
+    const { invalidate } = state;
+    // The callback runs once, and still finds a valid buffer.
+    state.invalidate = undefined;
+    if (invalidate) await this.host.callGuest(invalidate.target, [pointer, ...invalidate.context]);
     state.valid = false;
     return SampleStatus.Ok;
   }
@@ -132,10 +133,13 @@ export class SampleBuffers {
     if (state.tracked) return this.isReady(state.tracked);
     return state.ready || state.count === 0;
   }
-  markReady(pointer: number): number {
+  async markReady(pointer: number): Promise<number> {
     const state = this.objects.get(pointer);
     if (!state?.valid) return this.absence(pointer);
+    const became = !state.ready;
     state.ready = true;
+    if (became)
+      await post(this.host, CoreMediaSymbols._kCMSampleBufferNotification_DataBecameReady, pointer);
     return state.tracked ? this.markReady(state.tracked) : SampleStatus.Ok;
   }
   async makeReady(pointer: number): Promise<number> {

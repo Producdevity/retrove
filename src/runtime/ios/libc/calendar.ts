@@ -1,6 +1,6 @@
 import { read32, readString, write32, type GuestMemory } from "../../memory/guest-memory";
 import { WORD_BYTES } from "../abi/scalars";
-import { Errno } from "./bsd-errno";
+import { Errno, type ErrnoAddress } from "./bsd-errno";
 import type { GuestHeap, GuestImport } from "./guest-imports";
 import { calendarTextImports } from "./calendar-text";
 import { formatTime } from "./strftime";
@@ -122,7 +122,7 @@ class TimeStructs {
 export function calendarImports(
   cpu: GuestMemory,
   heap: GuestHeap,
-  errno: number,
+  errno: ErrnoAddress,
   threadID: () => number,
 ): Record<string, GuestImport> {
   const structs = new TimeStructs(cpu, heap, threadID);
@@ -131,7 +131,7 @@ export function calendarImports(
   function convert(a: (n: number) => number, local: boolean, reentrant: boolean): number {
     const out = reentrant ? a(Time.Reentrant) : structs.shared();
     if (!a(Time.Seconds) || !out) {
-      write32(cpu, errno, Errno.BadAddress);
+      write32(cpu, errno(), Errno.BadAddress);
       return 0;
     }
     return pack(read32(cpu, a(Time.Seconds)) | 0, out, local);
@@ -150,7 +150,7 @@ export function calendarImports(
     }
     const seconds = date.valueOf() / MS_PER_SECOND;
     if (!Number.isInteger(seconds) || seconds < INT32_MIN || seconds > INT32_MAX) {
-      write32(cpu, errno, Errno.Overflow);
+      write32(cpu, errno(), Errno.Overflow);
       return -1;
     }
     pack(seconds, pointer, local);

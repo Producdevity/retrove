@@ -1,3 +1,4 @@
+import type { ErrnoAddress } from "./bsd-errno";
 import { defaultRuneLocale, stringImports } from "./strings";
 import { formatImports } from "./format-imports";
 import { read32, write32, type GuestMemory, type Heap } from "../../memory/guest-memory";
@@ -12,12 +13,15 @@ import { darwinAlgorithms } from "./darwin-algorithms";
 import { darwinSystem } from "./darwin-system";
 import { fenvData } from "./fenv";
 import { TASK_PORT } from "./mach/constants";
+import type { MachThreads } from "./mach-imports";
+import { guestSignals, type GuestSignals } from "./signals/signals";
 import { PAGE_BYTES } from "./darwin-memory";
 import { dynamicLoaderImports, type LoaderImage } from "./dynamic-loader";
 import { fileImports, type FileImports } from "./files";
 import type { BundleArchive, DescriptorDevice, DiagnosticSink } from "./files/types";
 import type { ScanFiles } from "./scan";
-import { guestZlibStreams, type HostGate } from "./guest-zlib";
+import { guestZlibStreams } from "./guest-zlib";
+import type { HostGate } from "../objc/runtime-types";
 import { gzipImports } from "./gzip";
 import { zlibInfoImports } from "./zlib-info";
 import { localeObjectImports, localeVariants } from "./locale-functions";
@@ -56,6 +60,7 @@ export interface SystemImports {
   readonly device: (descriptor: number) => DescriptorDevice | undefined;
   readonly openFiles: FileImports["openFiles"];
   readonly closeFiles: FileImports["closeFiles"];
+  readonly signals: GuestSignals | undefined;
 }
 
 function guestWord(
@@ -131,7 +136,7 @@ function executableName(ipa: BundleArchive): string | undefined {
 function networkServices(
   cpu: SystemCpu,
   heap: Heap,
-  errno: number,
+  errno: ErrnoAddress,
   files: FileImports,
   data: ReadonlyMap<string, number>,
 ): Record<string, GuestImport> {
@@ -218,9 +223,11 @@ export function systemImports(
   callGuest: CallGuest,
   image?: BacktraceImage & LoaderImage,
   threadExists: (id: number) => boolean = (id) => id === threadID(),
+  machThreads?: MachThreads,
 ): SystemImports {
   const data = new Map<string, number>();
-  const errno = heap.zero(Uint32Array.BYTES_PER_ELEMENT);
+  const ownErrno = machThreads ? 0 : heap.zero(Uint32Array.BYTES_PER_ELEMENT);
+  const errno: ErrnoAddress = () => machThreads?.control.errno() ?? ownErrno;
   installData(cpu, heap, data);
   const locale = localeImports(cpu, heap);
   const files = fileImports(
@@ -244,13 +251,17 @@ export function systemImports(
     mappings: anonymousMappings(memory),
     descriptorExists: (fd: number) => files.descriptors.exists(fd),
     programName: executableName(ipa) ?? "",
+    machThreads,
   };
+  const signals = machThreads && guestSignals(machThreads.cpu, machThreads.control, hostGate);
   const funcs: Record<string, SystemImport> = {
     ...memory,
     ...darwinSystem(cpu, heap, errno, executablePath(ipa)),
     ...darwinAlgorithms(cpu, callGuest),
     ...scanImports(cpu, heap, scanFiles(cpu, files, data)),
-    ...backtraceImports(cpu, heap, errno, image, executableName(ipa)),
+    ...backtraceImports(cpu, heap, errno, image, executableName(ipa), (fd, bytes) =>
+      files.writeBytes(fd, bytes),
+    ),
     ...dynamicLoaderImports(cpu, heap, callGuest, image, executablePath(ipa)),
     ...networkServices(cpu, heap, errno, files, data),
     ...calendarImports(cpu, heap, errno, threadID),
@@ -263,6 +274,7 @@ export function systemImports(
     ...gzipImports(cpu, heap, errno, files),
     ...stringBlockImports(cpu, heap),
     ...posixImports({ cpu, heap, errno, callGuest, threadID, threadExists, ...posixFiles }),
+    ...signals?.funcs,
     ...locale,
     ...atomicImports(cpu),
     ...timeImports(cpu),
@@ -275,11 +287,5 @@ export function systemImports(
   };
   aliasMoves(funcs);
   Object.assign(funcs, localeVariants(funcs), localeObjectImports(cpu, heap, errno));
-  return {
-    data,
-    funcs,
-    finalizers,
-    symbols,
-    ...fileServices(files),
-  };
+  return { data, funcs, finalizers, symbols, signals, ...fileServices(files) };
 }

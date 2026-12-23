@@ -1,6 +1,8 @@
+import { keepOnly } from "../../../pwa/chunk-downloads";
 import { keptFile } from "../../../pwa/kept-files";
 import { isLibrarySymbol } from "../../cxx/library/names";
 import { selectLibraries } from "../../cxx/library/select";
+import { demandedFrameworks } from "../frameworks/catalog";
 import { openIPA } from "../package/ipa";
 import type { MachOImage } from "../macho/image";
 import { readLinkTables } from "../macho/link-tables";
@@ -53,13 +55,14 @@ export async function ipaCompatibility(archive: Blob): Promise<Compatibility> {
   return compatibility(reference, surface, apiUsage(image));
 }
 /**
- * Downloads the guest libraries an app will need, so that even its first start can be offline.
+ * Downloads the guest libraries and frameworks an app will need, so that even its first start can be offline.
  * An update does this for every installed app, so it does not read whole executables into memory.
  */
 export async function keepLibraries(archive: Blob): Promise<void> {
   const { entries, executablePath, stream } = await openIPA(archive);
   const size = entries.get(executablePath)?.size ?? 0,
     image = await readLinkTables(await stream(executablePath), size);
+  await Promise.all(demandedFrameworks(image.imports).map(({ load }) => keepOnly(load)));
   if (!image.imports.some(isLibrarySymbol)) return;
   const { symbols } = await implemented();
   await selectLibraries(image, (name) => symbols.has(name));

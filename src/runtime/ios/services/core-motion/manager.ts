@@ -138,12 +138,13 @@ function controller(host: ManagerHost, sensors: SensorSource, samples: Samples):
     const stream = state(self).streams[kind];
     if (!available(kind)) return;
     const copy = handler ? await host.copyBlock(handler) : 0;
-    if (stream.handler) await host.releaseBlock(stream.handler);
+    const old = stream.handler;
     stream.handler = copy;
     stream.last = -Infinity;
     stream.active = true;
     sensors.requestAccess();
     refresh();
+    if (old) await host.releaseBlock(old);
   }
   return { state, available, start, stop, forget: (self) => void managers.delete(self) };
 }

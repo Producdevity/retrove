@@ -1,5 +1,7 @@
+import { after } from "../../libc/files/eventually";
 import { Argument } from "../../objc/host";
 import { BYTES_PER_WORD } from "../host/constants";
+import { reorder } from "../host/sorting";
 import type { FoundationContext } from "../host/types";
 import { checkedRange, sortedWithOptions } from "./array-queries";
 import { indexList } from "./index-sets";
@@ -75,7 +77,9 @@ function installQueries(ctx: FoundationContext, addAll: Members): void {
       if (await ctx.send(args(Argument.First), "evaluateWithObject:", [object])) kept.push(object);
     return addAll(ctx.autorelease(ctx.alloc(ctx.h.classPointer(ORDERED_SET))), kept);
   });
-  method(ORDERED_SET, false, "description", (self) => ctx.string(ctx.h.description(self)));
+  method(ORDERED_SET, false, "description", (self) =>
+    after(ctx.h.objectDescription(self), ctx.string),
+  );
 }
 
 /** Removes members for which `drop` holds, releasing them. */
@@ -86,7 +90,9 @@ async function removeWhere(
 ): Promise<void> {
   for (const object of [...ctx.items(self)]) {
     if (!(await drop(object))) continue;
-    ctx.items(self).splice(ctx.items(self).indexOf(object), 1);
+    const at = ctx.items(self).indexOf(object);
+    if (at < 0) continue;
+    ctx.items(self).splice(at, 1);
     await ctx.release(object);
   }
 }
@@ -135,7 +141,7 @@ function installEdits(ctx: FoundationContext, addAll: Members): void {
       items(self).slice(location, location + length),
       args(Argument.Fourth),
     );
-    items(self).splice(location, length, ...sorted);
+    reorder(items(self), sorted, location, location + length);
   });
   installIndexedEdits(ctx);
 }
@@ -176,9 +182,32 @@ function installIndexedEdits(ctx: FoundationContext): void {
   );
 }
 
+/** Key-value coding passes a key on to every member. */
+function installKeyValues(ctx: FoundationContext, addAll: Members): void {
+  const { method, items } = ctx;
+  method(ORDERED_SET, false, "valueForKey:", async (self, args) => {
+    const values: number[] = [];
+    for (const member of [...items(self)]) {
+      const value = await ctx.send(member, "valueForKey:", [args(Argument.First)]);
+      if (typeof value === "object") return value;
+      values.push(Number(value) || ctx.h.singleton("NSNull")());
+    }
+    return ctx.autorelease(await addAll(ctx.alloc(ctx.h.classPointer(ORDERED_SET)), values));
+  });
+  method(ORDERED_SET, false, "setValue:forKey:", async (self, args) => {
+    for (const member of [...items(self)]) {
+      const words = [args(Argument.First), args(Argument.Second)],
+        result = await ctx.send(member, "setValue:forKey:", words);
+      if (typeof result === "object") return result;
+    }
+    return undefined;
+  });
+}
+
 /** NSOrderedSet construction variants, set algebra and the indexed NSMutableOrderedSet edits. */
 export function installOrderedSetExtras(ctx: FoundationContext, addAll: Members): void {
   installConstruction(ctx, addAll);
   installQueries(ctx, addAll);
   installEdits(ctx, addAll);
+  installKeyValues(ctx, addAll);
 }

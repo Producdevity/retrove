@@ -6,6 +6,7 @@ export const CFNetworkStrings: Readonly<Record<string, string>> = {
   _kCFHTTPVersion1_0: "HTTP/1.0",
   _kCFHTTPVersion1_1: "HTTP/1.1",
   _kCFHTTPAuthenticationSchemeDigest: "Digest",
+  _kCFHTTPAuthenticationSchemeKerberos: "Kerberos",
   _kCFHTTPAuthenticationSchemeNegotiate: "Negotiate",
   _kCFHTTPAuthenticationSchemeNegotiate2: "Nego2",
   _kCFHTTPAuthenticationSchemeXMobileMeAuthToken: "X-MobileMe-AuthToken",
@@ -13,6 +14,7 @@ export const CFNetworkStrings: Readonly<Record<string, string>> = {
   _kCFNetworkProxiesHTTPPort: "HTTPPort",
   _kCFNetworkProxiesHTTPProxy: "HTTPProxy",
   _kCFNetworkProxiesProxyAutoConfigEnable: "ProxyAutoConfigEnable",
+  _kCFNetworkProxiesProxyAutoConfigJavaScript: "ProxyAutoConfigJavaScript",
   _kCFNetworkProxiesProxyAutoConfigURLString: "ProxyAutoConfigURLString",
   _kCFStreamPropertyFTPProxyHost: "FTPProxy",
   _kCFStreamPropertyFTPProxyPort: "FTPPort",
@@ -65,5 +67,6 @@ export const CFNetworkIntegers: Readonly<Record<string, number>> = {
   _kCFStreamErrorDomainNetServices: NET_SERVICES_ERROR_DOMAIN,
   _kCFStreamErrorDomainMach: 11,
   _kCFStreamErrorDomainNetDB: 12,
+  _kCFStreamErrorDomainWinSock: 13,
   _kCFStreamErrorDomainSystemConfiguration: 17,
 };

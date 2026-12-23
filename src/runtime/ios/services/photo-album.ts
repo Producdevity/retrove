@@ -2,10 +2,11 @@ import type { GuestArguments } from "../objc/host";
 import type { ServiceHost } from "./host";
 
 const Save = { Image: 0, Target: 1, Selector: 2, Context: 3 } as const;
-const ERROR_DOMAIN = "ALAssetsLibraryErrorDomain";
+export const ERROR_DOMAIN = "ALAssetsLibraryErrorDomain";
 /** ALAssetsLibraryAccessUserDeniedError. */
-const ACCESS_DENIED = -3311;
-interface AlbumHost extends Pick<ServiceHost, "later" | "send" | "error"> {
+export const ACCESS_DENIED = -3311;
+interface AlbumHost extends Pick<ServiceHost, "later" | "send" | "error" | "retain"> {
+  release(object: number): unknown;
   selectorName(pointer: number): string;
 }
 
@@ -18,8 +19,13 @@ export function photoAlbumFunctions(host: AlbumHost) {
       context = a(Save.Context);
     if (!target || !a(Save.Selector)) return;
     const selector = host.selectorName(a(Save.Selector));
+    for (const object of [item, target]) host.retain(object);
     host.later(async () => {
-      await host.send(target, selector, [item, host.error(ACCESS_DENIED, ERROR_DOMAIN), context]);
+      try {
+        await host.send(target, selector, [item, host.error(ACCESS_DENIED, ERROR_DOMAIN), context]);
+      } finally {
+        for (const object of [item, target]) await host.release(object);
+      }
     });
   };
   return {

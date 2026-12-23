@@ -88,7 +88,7 @@ test('stream events arrive on the run loop and in the mode the stream is schedul
   await run(1,DEFAULT);await run(1,'GameMode');assert.equal(await run(2,DEFAULT),0);assert.deepEqual(events(),[]);
   assert.equal(await run(2,'GameMode'),1);await run(2,'GameMode');assert.deepEqual(events(),[[2,1],[2,2]]);
   assert.equal(await x.send(stream,'read:maxLength:',buffer,8),3);await run(1,'GameMode');assert.equal(events().length,2);
-  await run(2,'GameMode');assert.deepEqual(events().at(-1),[2,2]);
-  assert.equal(await x.send(stream,'read:maxLength:',buffer,8),0);await run(2,'GameMode');assert.deepEqual(events().at(-1),[2,16]);
+  assert.equal(await x.send(stream,'streamStatus'),5);await run(2,'GameMode');assert.deepEqual(events().at(-1),[2,16]);
+  assert.equal(await x.send(stream,'read:maxLength:',buffer,8),0);assert.equal(events().length,3);
   await x.send(stream,'removeFromRunLoop:forMode:',loop,mode);assert.equal(await run(2,'GameMode'),0);
 });

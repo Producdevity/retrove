@@ -130,7 +130,7 @@ test("logs, dates and metadata are absent and date seeks do not move", async () 
   expect(await x.call(pointer, "seekToDate:", 0x77)).toBe(0);
   expect(await x.call(pointer, "seekToDate:completionHandler:", 0x77, 0x500)).toBe(0);
   expect(x.called).toEqual([]);
-  expect(await x.call(pointer, "selectedMediaOptionInMediaSelectionGroup:", 0x78)).toBe(0);
+  expect(await x.call(pointer, "selectedMediaOptionInMediaSelectionGroup:", 0)).toBe(0);
 });
 
 test("a copy plays the same asset with the same end time", async () => {
@@ -140,4 +140,28 @@ test("a copy plays the same asset with the same end time", async () => {
   expect(copy).not.toBe(pointer);
   expect(await x.call(copy, "asset")).toBe(await x.call(pointer, "asset"));
   expect(time(await x.read(copy, "forwardPlaybackEndTime", TIME_WORDS))).toBeCloseTo(4);
+});
+
+test("switching off the picture or the only sound neither stops nor changes the movie", async () => {
+  const { x, pointer } = await item(),
+    player = Number(await x.callClass("AVPlayer", "playerWithPlayerItem:", pointer)),
+    layer = Number(await x.callClass("AVPlayerLayer", "playerLayerWithPlayer:", player));
+  await x.settle();
+  const [picture = 0, sound = 0] = x.arrays.get(Number(await x.call(pointer, "tracks"))) ?? [],
+    video = x.videos[0],
+    source = video?.src,
+    seen = () => [x.avfoundation.videoForLayer(layer) === video, video?.muted, video?.src];
+  await x.call(player, "play");
+  await x.call(picture, "setEnabled:", 0);
+  await x.settle();
+  expect(seen()).toEqual([false, false, source]);
+  await x.call(sound, "setEnabled:", 0);
+  await x.call(player, "setMuted:", 0);
+  await x.settle();
+  expect(seen()).toEqual([false, true, source]);
+  await x.call(picture, "setEnabled:", 1);
+  await x.call(sound, "setEnabled:", 1);
+  await x.settle();
+  expect(seen()).toEqual([true, false, source]);
+  expect(video?.paused).toBe(false);
 });

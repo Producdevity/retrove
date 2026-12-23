@@ -1,9 +1,15 @@
 import { BlendMode } from "../constants";
 import type { Matrix } from "../nodes/matrix";
-import type { EffectContent, LabelContent, NodeState, ShapeContent } from "../nodes/node-state";
+import type {
+  EffectContent,
+  FilteredContent,
+  LabelContent,
+  NodeState,
+  ShapeContent,
+} from "../nodes/node-state";
 import type { EmitterContent } from "../particles/emitter";
 import type { DrawItem, DrawList } from "./draw-list";
-import type { Raster, Rasterizer } from "./rasters";
+import type { Rasterizer } from "./rasters";
 import { placeCorners, SpritePainter } from "./sprite-painter";
 
 /** Turns node trees into lists of rectangles. */
@@ -15,6 +21,11 @@ export class Painter {
     private readonly pixelScale: number,
   ) {}
 
+  /** Adds everything below a node, whose own coordinates are `world`. */
+  paintInside(list: DrawList, node: NodeState, world: Matrix): void {
+    node.world.copy(world);
+    this.#children(list, node, 0, 1);
+  }
   /** Adds a node and everything below it. `z` and `alpha` are what its parents add up to. */
   paint(list: DrawList, node: NodeState, outer: Matrix, z: number, alpha: number): void {
     const opacity = alpha * node.alpha;
@@ -59,10 +70,14 @@ export class Painter {
   #effect(
     list: DrawList,
     node: NodeState,
-    { blendMode }: Pick<EffectContent, "blendMode">,
+    { blendMode, filtered }: Pick<EffectContent, "blendMode" | "filtered">,
     z: number,
     alpha: number,
   ): void {
+    if (filtered) {
+      addRaster(list, node.world, filtered, z, blendMode).setColor(1, 1, 1, alpha);
+      return;
+    }
     const content = list.inner();
     this.#children(content, node, 0, 1);
     if (!content.length) return;
@@ -114,7 +129,7 @@ const totalAlpha = ({ parent, alpha }: NodeState): number =>
 function addRaster(
   list: DrawList,
   world: Matrix,
-  { pixels, box: [x, y, width, height] }: Raster,
+  { pixels, box: [x, y, width, height] }: FilteredContent,
   z: number,
   blend: number,
 ): DrawItem {

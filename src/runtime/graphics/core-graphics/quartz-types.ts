@@ -1,3 +1,4 @@
+import type { RGBA } from "./colors/model";
 import { floatFromBits } from "../../ios/abi/scalars";
 import type { GuestArguments } from "../../ios/objc/host";
 import type { AffineTransform } from "./affine";
@@ -74,8 +75,12 @@ export interface ContextObject {
   layers: TransparencyLayer[];
   /** Called with the bitmap's data when a CGBitmapContextCreateWithData context goes away. */
   release?: ReleaseCallback;
+  /** Called when the context goes away, for contexts that write what was drawn. */
+  close?: () => Promise<void>;
+  /** The surface of a transparency layer, for contexts that do not draw pixels. */
+  newLayer?: () => RasterContext;
   /** The canvas transform when the context was created: the base space patterns are placed in. */
-  readonly base: AffineTransform;
+  base: AffineTransform;
   /** CGContextSetPatternPhase, a translation in base space. */
   phase: readonly [number, number];
   phaseStack: (readonly [number, number])[];
@@ -83,7 +88,9 @@ export interface ContextObject {
   fillSpace: number;
   strokeSpace: number;
 }
-type ContextOptions = Partial<Pick<ContextObject, "bitmap" | "imageScale" | "release">>;
+type ContextOptions = Partial<
+  Pick<ContextObject, "bitmap" | "imageScale" | "release" | "close" | "newLayer">
+>;
 /** A fresh drawing context object for `canvas`. */
 export function contextObject(canvas: RasterContext, options: ContextOptions = {}): NewObject {
   const { a, b, c, d, e, f } = canvas.getTransform();
@@ -107,13 +114,23 @@ export function contextObject(canvas: RasterContext, options: ContextOptions = {
   };
 }
 /** A color space that is not plain gray or RGB. */
-export type SpaceModel = "cmyk" | "pattern";
+export type SpaceModel = "cmyk" | "indexed" | "lab" | "pattern";
+/** What the values of a color space, alpha last, look like on the screen. */
+export type ColorConversion = (values: readonly number[]) => RGBA;
 export interface SpaceObject {
   readonly kind: "space";
   refs: number;
   components: number;
   readonly model?: SpaceModel;
-  /** The retained color space an uncolored pattern space paints through. */
+  /** The conversion of every space that is not gray or RGB; a pattern has none. */
+  readonly toRgba?: ColorConversion;
+  /** The least and greatest value of each component, where they are not 0 and 1. */
+  readonly ranges?: readonly number[];
+  /** The colors of an indexed space, in the bytes of its base. */
+  readonly table?: Uint8Array;
+  /** The ICC profile the space was made from. */
+  readonly profile?: Uint8Array;
+  /** The retained color space of a table, or the one an uncolored pattern paints through. */
   readonly base?: number;
 }
 /** Guest memory a CGDataProviderCreateWithData provider reads, and what to call when it goes. */

@@ -1,3 +1,4 @@
+import { after } from "../../libc/files/eventually";
 import { ExceptionName, GuestRaise } from "../exceptions";
 import { Argument } from "../../objc/host";
 import { BYTES_PER_WORD } from "../host/constants";
@@ -50,7 +51,9 @@ function installConstruction(ctx: FoundationContext): void {
   method(MUTABLE_SET, false, "filterUsingPredicate:", async (self, args) => {
     for (const object of [...items(self)]) {
       if (await ctx.send(args(0), "evaluateWithObject:", [object])) continue;
-      items(self).splice(items(self).indexOf(object), 1);
+      const at = items(self).indexOf(object);
+      if (at < 0) continue;
+      items(self).splice(at, 1);
       await ctx.release(object);
     }
   });
@@ -88,5 +91,5 @@ export function installSetExtras(ctx: FoundationContext): void {
     ctx.autorelease(ctx.array(await sortWithDescriptors(ctx, items(self), items(args(0))))),
   );
   for (const selector of ["descriptionWithLocale:", "descriptionWithLocale:indent:"])
-    method(SET, false, selector, (self) => ctx.string(ctx.h.description(self)));
+    method(SET, false, selector, (self) => after(ctx.h.objectDescription(self), ctx.string));
 }

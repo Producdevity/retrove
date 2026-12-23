@@ -21,6 +21,18 @@ const HALF_TURN_DEGREES = 180;
 const DEGREES_TO_RADIANS = Math.PI / HALF_TURN_DEGREES;
 const COLOR_FIELDS = ["position", "ambient", "diffuse", "specular"] as const;
 
+/** What a kind of effect outside the main bundle adds to the program of the base effect. */
+export interface EffectExtension {
+  /** Tells apart programs with the same features. */
+  readonly key: string;
+  readonly vertex: (source: readonly string[], features: Features) => readonly string[];
+  readonly fragment: (source: readonly string[]) => readonly string[];
+  readonly uniforms: (
+    put: (name: string, values: readonly number[]) => Promise<void>,
+    location: (name: string) => Promise<number>,
+  ) => Promise<void>;
+}
+
 /** The GLSL programs one effect has built, which belong to the context that was current. */
 export class EffectPrograms {
   readonly #programs = new Map<string, Program>();
@@ -28,7 +40,7 @@ export class EffectPrograms {
   constructor(private readonly host: GlkHost) {}
 
   /** Makes `state` the program in use and uploads its uniforms and textures. */
-  async prepare(state: EffectState): Promise<void> {
+  async prepare(state: EffectState, extension?: EffectExtension): Promise<void> {
     const context = await this.host.object(this.host.classNamed("EAGLContext"), "currentContext");
     if (!context) return;
     if (context !== this.#context) {
@@ -36,10 +48,14 @@ export class EffectPrograms {
       this.#context = this.host.retain(context);
     }
     const features = featuresOf(state),
-      program = await this.#program(features);
+      program = await this.#program(features, extension);
     await this.host.gl.call("UseProgram", program.name);
     await this.#uniforms(program, state, features);
     await this.#textures(program, state);
+    await extension?.uniforms(
+      (name, values) => this.#put(program, name, values),
+      (name) => this.#location(program, name),
+    );
   }
   /** Deletes every program under the context that built it. */
   async dispose(): Promise<void> {
@@ -53,13 +69,20 @@ export class EffectPrograms {
     });
     await this.host.release(context);
   }
-  async #program(features: Features): Promise<Program> {
-    const key = featureKey(features),
+  async #program(features: Features, extension?: EffectExtension): Promise<Program> {
+    const key = `${extension?.key ?? ""}${featureKey(features)}`,
       known = this.#programs.get(key);
     if (known) return known;
     const { gl } = this.host;
-    const vertex = await this.#shader(GlEnum.VertexShader, vertexSource(features)),
-      fragment = await this.#shader(GlEnum.FragmentShader, fragmentSource(features)),
+    const sources = [vertexSource(features), fragmentSource(features)] as const;
+    const vertex = await this.#shader(
+        GlEnum.VertexShader,
+        extension?.vertex(sources[0], features) ?? sources[0],
+      ),
+      fragment = await this.#shader(
+        GlEnum.FragmentShader,
+        extension?.fragment(sources[1]) ?? sources[1],
+      ),
       name = await gl.call("CreateProgram");
     await gl.call("AttachShader", name, vertex);
     await gl.call("AttachShader", name, fragment);

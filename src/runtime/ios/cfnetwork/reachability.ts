@@ -6,7 +6,7 @@ import type { DispatchService } from "../objc/runtime-types";
 import { SystemConfigurationErrors, SystemConfigurationStatus } from "./system-configuration";
 
 const LOOPBACK_V4 = /^127\.\d+\.\d+\.\d+$/;
-const REACHABLE_LOCAL_DIRECT = 0x30002;
+export const REACHABLE_LOCAL_DIRECT = 0x30002;
 const AF_INET = 2;
 const AF_INET6 = 30;
 const SOCKADDR_FAMILY = 1;
@@ -113,8 +113,9 @@ function setCallback({ host, all, invalid }: Monitors): GuestImport {
       retainFn = context ? host.read(context + Context.Retain) : 0,
       releaseFn = context ? host.read(context + Context.Release) : 0;
     const newInfo = info && retainFn ? await host.callGuest(retainFn, [info]) : info;
-    if (record.info && record.release) await host.callGuest(record.release, [record.info]);
+    const { info: oldInfo, release: oldRelease } = record;
     Object.assign(record, { callback, info: newInfo, release: releaseFn });
+    if (oldInfo && oldRelease) await host.callGuest(oldRelease, [oldInfo]);
     return 1;
   };
 }

@@ -1,0 +1,9 @@
+{
+  "LowQuality": { "bounds": { "long": 192, "short": 144 }, "video": 128000, "sound": 32000 },
+  "MediumQuality": { "bounds": { "long": 480, "short": 360 }, "video": 700000, "sound": 64000 },
+  "HighestQuality": { "sound": 64000 },
+  "640x480": { "bounds": { "long": 640, "short": 480 }, "sound": 64000 },
+  "960x540": { "bounds": { "long": 960, "short": 540 }, "sound": 64000 },
+  "1280x720": { "bounds": { "long": 1280, "short": 720 }, "sound": 64000 },
+  "1920x1080": { "bounds": { "long": 1920, "short": 1080 }, "sound": 64000 }
+}

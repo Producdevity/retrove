@@ -13,6 +13,7 @@ export const SkClass = {
   Crop: "SKCropNode",
   Effect: "SKEffectNode",
   Emitter: "SKEmitterNode",
+  Video: "SKVideoNode",
   Keyframes: "SKKeyframeSequence",
   Body: "SKPhysicsBody",
   World: "SKPhysicsWorld",

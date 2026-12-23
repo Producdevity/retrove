@@ -1,5 +1,5 @@
 import { write32, type GuestMemory } from "../../../memory/guest-memory";
-import { Errno } from "../bsd-errno";
+import { Errno, type ErrnoAddress } from "../bsd-errno";
 import { PAGE_BYTES } from "../darwin-memory";
 import type { SystemImport } from "./types";
 
@@ -51,10 +51,10 @@ function invalidateCode(cpu: GuestMemory, address: number, length: number): void
 /** The page-granular memory calls that have no effect on a single flat guest address space. */
 export function memoryProtectionImports(
   cpu: ProtectableMemory,
-  errno: number,
+  errno: ErrnoAddress,
 ): Record<string, SystemImport> {
   const fail = (code: number): number => {
-    write32(cpu, errno, code);
+    write32(cpu, errno(), code);
     return -1;
   };
   const range = (a: (n: number) => number, aligned: boolean): number => {
@@ -94,6 +94,7 @@ export function memoryProtectionImports(
       return status;
     },
     _sys_icache_invalidate: (a) => invalidateCode(cpu, a(0), a(1)),
+    ___clear_cache: (a) => invalidateCode(cpu, a(0), a(1) - a(0)),
     _sys_dcache_flush: () => undefined,
     _sys_cache_control: (a) => {
       if (a(0) === CacheFunction.PrepareForExecution) invalidateCode(cpu, a(1), a(Arg.Third));

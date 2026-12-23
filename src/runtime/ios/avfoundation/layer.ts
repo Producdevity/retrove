@@ -58,5 +58,8 @@ export function installLayers(
     await layers.remove(self);
     await host.deallocAs(AvClass.CoreLayer, self);
   });
-  return (pointer) => layers.media(pointer)?.node;
+  return (pointer) => {
+    const media = layers.media(pointer);
+    return media?.hidden || media?.pictureOff ? undefined : media?.node;
+  };
 }

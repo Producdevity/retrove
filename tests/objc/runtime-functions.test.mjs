@@ -34,6 +34,15 @@ test('objc_removeAssociatedObjects releases every associated object of the owner
  await x.f('_objc_removeAssociatedObjects',owner);assert.equal(x.heap.live.has(value),false);
  assert.equal(x.f('_objc_getAssociatedObject',owner,x.heap.string('k')),0);
 });
+test('an object associated while its copy method empties the owner stays associated',async t=>{
+ let owner;const x=await fixture(t,async(_,args)=>{await x.f('_objc_removeAssociatedObjects',owner);return args[0];});
+ owner=await x.send(x.cls('NSObject'),'new');
+ const copied=x.instance('Copied',[['copy',0x7100,'@8@0:4']]);x.install({'__objc_classlist':[copied]});
+ const value=await x.send(copied,'new'),key=x.heap.string('k');
+ await x.f('_objc_setAssociatedObject',owner,x.heap.string('j'),value,0);
+ await x.f('_objc_setAssociatedObject',owner,key,value,3);
+ assert.equal(x.f('_objc_getAssociatedObject',owner,key),value);
+});
 test('objc_destructInstance clears weak references without freeing and constructInstance zeroes storage',async t=>{
  const x=await fixture(t),slot=x.heap.zero(4),object=await x.send(x.cls('NSObject'),'new');
  x.f('_objc_storeWeak',slot,object);await x.f('_objc_destructInstance',object);

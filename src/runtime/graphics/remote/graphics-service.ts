@@ -1,4 +1,4 @@
-import type { GraphicsService } from "../../cpu/worker/execution-core";
+import type { GraphicsService } from "../../cpu/worker/serve-execution";
 import { ExecutionMessage, type WorkerPort } from "../../cpu/worker/protocol";
 import { GraphicsOwner } from "./graphics-owner";
 import { GraphicsMessage, isGraphicsGates, isGraphicsStart } from "./protocol";

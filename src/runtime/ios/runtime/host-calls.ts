@@ -4,6 +4,8 @@ import { GuestWords } from "../objc/host";
 import { DRAW_CALLS } from "../../graphics/draw-calls";
 import { read32 } from "../../memory/guest-memory";
 import { registerValue, type StepResult, type WaitPoll } from "../threads/thread-types";
+import { ThreadExit } from "../threads/thread-exit";
+import type { SignalDelivery } from "../libc/signals/delivery";
 import type { GuestThreads } from "../threads/threads";
 import { GuestExit } from "./fault";
 import type { GuestReport } from "./guest-report";
@@ -53,8 +55,11 @@ function isPoll(value: unknown): value is WaitPoll {
   return typeof value === "function";
 }
 
+const exit = (value: number): StepResult => ({ done: true, value, exits: true });
+
 /** Runs host imports at their gates and turns their results into the guest's next step. */
 export class HostCalls {
+  signals: Pick<SignalDelivery, "waiting" | "begin" | "retrying" | "called"> | undefined;
   /** The gate the last trap stopped at. */
   pending = 0;
   /** When the running slice of translated code began. */
@@ -162,6 +167,7 @@ export class HostCalls {
           hex(lr) +
           ")",
       );
+    if (this.signals?.retrying) this.signals.called(thread);
     state.calls++;
     host.counter.calls++;
     if (host.active?.thread !== thread) host.active = { name: symbol, thread };
@@ -195,8 +201,17 @@ export class HostCalls {
       );
     return this.#settle(site, value, false);
   }
+  /** Where the thread goes on, once `wait` is over; a signal may have come before it begins. */
+  #resumption(pc: unknown, wait: unknown): StepResult {
+    if (wait !== undefined && !isPoll(wait)) throw Error("Invalid host call result");
+    const next = registerValue(pc);
+    if (!wait || !this.signals?.waiting) return { pc: next, wait };
+    const at = this.signals.begin(next, wait);
+    return { pc: at.resume, wait: at.wait };
+  }
   #settle(site: CallSite, value: unknown, failed: boolean): StepResult {
     this.#account(site, value, failed);
+    if (value instanceof ThreadExit) return exit(value.value);
     if (typeof value === "object" && value !== null) {
       if (value instanceof GuestLandingPad) return { pc: value.pc, unwind: value };
       if (value instanceof GuestWords) {
@@ -204,13 +219,12 @@ export class HostCalls {
         return { pc: site.lr };
       }
       if ("exit" in value) throw new GuestExit(registerValue(value.exit));
-      if ("threadExit" in value) return { done: true, value: registerValue(value.threadExit) };
+      if ("resume" in value) return this.#resumption(value.resume, Reflect.get(value, "wait"));
+      if ("threadExit" in value) return exit(registerValue(value.threadExit));
       // A resumed import re-enters through its gate with r0 set to the wait's value.
       if ("wait" in value) {
-        const wait: unknown = value.wait;
-        if (wait !== undefined && !isPoll(wait)) throw Error("Invalid host call result");
         const again: unknown = Reflect.get(value, "again");
-        return { pc: again ? site.gate : site.lr, wait };
+        return this.#resumption(again ? site.gate : site.lr, value.wait);
       }
       if ("jump" in value) return { pc: registerValue(value.jump) };
       throw Error("Invalid host call result");
@@ -218,10 +232,10 @@ export class HostCalls {
     this.#store(value);
     return { pc: site.lr };
   }
-  /** Closes the call's bookkeeping; a failure other than a C++ transfer is the run's fault. */
+  /** Closes the call's bookkeeping; a failure other than a transfer of the guest's is the run's fault. */
   #account(site: CallSite, value: unknown, failed: boolean): void {
     const { host, graphicsStarted, graphicsCpuStarted } = site;
-    if (!failed || value instanceof GuestLandingPad) {
+    if (!failed || value instanceof GuestLandingPad || value instanceof ThreadExit) {
       this.#close(host, graphicsStarted, graphicsCpuStarted);
       return;
     }

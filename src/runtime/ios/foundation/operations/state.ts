@@ -1,13 +1,17 @@
 import { OperationClass, type OperationHost, pointer } from "./host";
 interface Invocation {
+  /** The object the message goes to, or the NSInvocation to invoke. */
   readonly target: number;
   readonly selector: string;
   readonly argument: number;
+  readonly prepared?: boolean;
 }
+const DEFAULT_THREAD_PRIORITY = 0.5;
 interface Operation {
   state: "ready" | "executing" | "finished";
   cancelled: boolean;
   priority: number;
+  threadPriority: number;
   readonly dependencies: Set<number>;
   invocation?: Invocation;
   result: number;
@@ -26,6 +30,7 @@ export class Operations {
         state: "ready",
         cancelled: false,
         priority: 0,
+        threadPriority: DEFAULT_THREAD_PRIORITY,
         dependencies: new Set(),
         result: 0,
         completion: 0,
@@ -75,8 +80,13 @@ export class Operations {
       block = state.completion;
     if (!block) return;
     state.completion = 0;
-    await this.host.blocks.call(block);
-    await this.host.blocks.release(block);
+    this.host.retain(self);
+    try {
+      await this.host.blocks.call(block);
+      await this.host.blocks.release(block);
+    } finally {
+      await this.host.release(self);
+    }
   }
   async initializeInvocation(
     self: number,
@@ -97,10 +107,32 @@ export class Operations {
     };
     return self;
   }
+  /** Takes an NSInvocation with its target, selector and arguments already set. */
+  async initializePrepared(self: number, invocation: number): Promise<number> {
+    if (!invocation) {
+      await this.destroy(self);
+      return 0;
+    }
+    await this.host.send(invocation, "retainArguments");
+    this.get(self).invocation = {
+      target: this.host.retain(invocation),
+      selector: "invoke",
+      argument: 0,
+      prepared: true,
+    };
+    return self;
+  }
+  private async invokePrepared(state: Operation, invocation: number): Promise<void> {
+    await this.host.send(invocation, "invoke");
+    const boxed = await this.host.invocationResult(invocation);
+    state.voidResult = boxed === undefined;
+    if (boxed) state.result = this.host.retain(boxed);
+  }
   async invoke(self: number): Promise<void> {
     const state = this.get(self),
       invocation = state.invocation;
     if (!invocation) throw new Error("Uninitialized invocation operation.");
+    if (invocation.prepared) return this.invokePrepared(state, invocation.target);
     const type = this.host.returnType(invocation.target, invocation.selector);
     if (type !== "v" && type !== "@" && type !== "#")
       throw new Error("Unsupported invocation operation result type: " + type);

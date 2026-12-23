@@ -11,6 +11,7 @@ export const Kern = {
   NoSpace: 3,
   InvalidArgument: 4,
   Failure: 5,
+  ResourceShortage: 6,
   AlreadyInSet: 11,
   NotInSet: 12,
   InvalidName: 15,
@@ -18,6 +19,7 @@ export const Kern = {
   InvalidValue: 18,
   InvalidCapability: 20,
   RightExists: 21,
+  Terminated: 37,
   NotSupported: 46,
   SendInvalidDest: 0x1000_0003,
 } as const;

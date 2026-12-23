@@ -94,7 +94,7 @@ test("a text layer paints its string in the foreground color inside its bounds",
   strings.set(STRING, "Hi");
   const painter = textPainter(host, () => ({
     fonts: { has: () => false, get: () => defaultFont, resolve: () => Promise.resolve(undefined) },
-    model: () => undefined,
+    model: () => Promise.resolve(undefined),
     runs: () => Promise.resolve([]),
   }));
   const [pixels, context] = canvas(100, 40);

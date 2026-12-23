@@ -1,6 +1,7 @@
 import { Argument } from "../../objc/host";
 import { stringHash } from "../content-hash";
 import type { FoundationContext } from "../host/types";
+import { PREDICATE_CLASSES } from "./classes";
 import { scopeFor } from "./evaluation";
 import { installExpressions } from "./expression-bindings";
 import { arrayArguments, listArguments, parsedFormat, variadicArguments } from "./format-arguments";
@@ -12,11 +13,8 @@ import type { FormatArguments } from "./tokens";
 
 const { Base } = PredicateClass;
 
-export function installPredicates(ctx: FoundationContext): void {
-  ctx.hostClass(Base, "NSObject");
-  ctx.hostClass(PredicateClass.Comparison, Base);
-  ctx.hostClass(PredicateClass.Compound, Base);
-  ctx.hostClass(PredicateClass.Expression, "NSObject");
+export function installPredicates(ctx: FoundationContext): PredicateObjects {
+  for (const [name, parent] of PREDICATE_CLASSES) ctx.hostClass(name, parent);
   const objects = new PredicateObjects(ctx);
   installConstruction(objects);
   installEvaluation(objects);
@@ -24,6 +22,7 @@ export function installPredicates(ctx: FoundationContext): void {
   installExpressions(objects);
   for (const className of [Base, PredicateClass.Expression]) installObject(objects, className);
   installFiltering(objects);
+  return objects;
 }
 function installConstruction(objects: PredicateObjects): void {
   const { ctx } = objects;
@@ -114,7 +113,9 @@ function installFiltering(objects: PredicateObjects): void {
   objects.method("NSMutableArray", false, "filterUsingPredicate:", async (self, args) => {
     for (const object of [...items(self)])
       if (!(await accepts(args(Argument.First), object))) {
-        items(self).splice(items(self).indexOf(object), 1);
+        const at = items(self).indexOf(object);
+        if (at < 0) continue;
+        items(self).splice(at, 1);
         await ctx.release(object);
       }
   });

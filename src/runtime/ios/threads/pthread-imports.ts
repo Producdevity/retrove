@@ -42,8 +42,9 @@ export function attributeImports(cpu: ThreadCpu, table: ThreadTable, attrs: Thre
     _pthread_attr_setschedparam: (a: GuestArguments) =>
       a(1) ? attrs.priority(a(0), read32(cpu, a(1)) | 0) : ThreadError.Invalid,
     _pthread_getschedparam: (a: GuestArguments) => {
-      if (!table.exists(a(0))) return ThreadError.NoSuchThread;
-      const value = schedules.get(a(0)) ?? {
+      const thread = table.named(a(0));
+      if (!thread) return ThreadError.NoSuchThread;
+      const value = schedules.get(thread.id) ?? {
         policy: ThreadPolicy.Other,
         priority: DEFAULT_PRIORITY,
       };
@@ -52,27 +53,36 @@ export function attributeImports(cpu: ThreadCpu, table: ThreadTable, attrs: Thre
       return 0;
     },
     _pthread_setschedparam: (a: GuestArguments) => {
-      if (!table.exists(a(0))) return ThreadError.NoSuchThread;
+      const thread = table.named(a(0));
+      if (!thread) return ThreadError.NoSuchThread;
       if (!a(Arg.Third) || !isPolicy(a(1))) return ThreadError.Invalid;
-      schedules.set(a(0), { policy: a(1), priority: read32(cpu, a(Arg.Third)) | 0 });
+      schedules.set(thread.id, { policy: a(1), priority: read32(cpu, a(Arg.Third)) | 0 });
       return 0;
     },
   };
 }
 
-/** Thread creation, identity, exit, detach and join. */
-export function lifecycleImports(cpu: ThreadCpu, table: ThreadTable, attrs: ThreadAttributes) {
-  const create = (a: GuestArguments): number => {
+/** Creates the thread pthread_create's arguments describe. */
+export function threadCreator(cpu: ThreadCpu, table: ThreadTable, attrs: ThreadAttributes) {
+  return (a: GuestArguments, suspended = false): number => {
     const [out, attr, pc, arg] = [a(0), a(1), a(Arg.Third), a(Arg.Fourth)];
     if (!out || !pc || (attr && !attrs.has(attr))) return ThreadError.Invalid;
     const options = attrs.get(attr);
-    const id = table.spawn(pc, [arg], options ? spawnOptions(options) : {});
+    const id = table.spawn(pc, [arg], { ...(options && spawnOptions(options)), suspended });
     if (!id) return ThreadError.Again;
-    write32(cpu, out, id);
+    write32(cpu, out, table.workers.get(id)?.pointer ?? 0);
     return 0;
   };
-  const join = (thread: SpawnedThread | undefined, id: number, pointer: number) => {
-    if (id === table.current.id) return ThreadError.Deadlock;
+}
+
+/** Thread creation, identity, exit, detach and join. */
+export function lifecycleImports(
+  cpu: ThreadCpu,
+  table: ThreadTable,
+  create: ReturnType<typeof threadCreator>,
+) {
+  const join = (thread: SpawnedThread | undefined, name: number, pointer: number) => {
+    if (name === table.current.pointer) return ThreadError.Deadlock;
     if (!thread) return ThreadError.NoSuchThread;
     if (thread.detached || thread.joining) return ThreadError.Invalid;
     thread.joining = true;
@@ -84,29 +94,29 @@ export function lifecycleImports(cpu: ThreadCpu, table: ThreadTable, attrs: Thre
     });
   };
   return {
-    _pthread_create: create,
+    _pthread_create: (a: GuestArguments) => create(a),
+    /** For the runtime, which knows threads by their ids; guest code calls the ARM leaf. */
     _pthread_self: () => table.current.id,
     _pthread_main_np: () => Number(table.current.id === MAIN_THREAD),
     _pthread_equal: (a: GuestArguments) => Number(a(0) === a(1)),
-    _pthread_mach_thread_np: (a: GuestArguments) => (table.exists(a(0)) ? a(0) : 0),
     _pthread_threadid_np: (a: GuestArguments) => {
-      const id = a(0) || table.current.id;
+      const thread = a(0) ? table.named(a(0)) : table.current;
       if (!a(1)) return ThreadError.Invalid;
-      if (!table.exists(id)) return ThreadError.NoSuchThread;
-      write32(cpu, a(1), id);
+      if (!thread) return ThreadError.NoSuchThread;
+      write32(cpu, a(1), thread.id);
       write32(cpu, a(1) + WORD_BYTES, 0);
       return 0;
     },
     _pthread_exit: (a: GuestArguments) => ({ threadExit: a(0) }),
     _pthread_detach: (a: GuestArguments) => {
-      const thread = table.workers.get(a(0));
+      const thread = table.worker(a(0));
       if (!thread) return ThreadError.NoSuchThread;
       if (thread.detached || thread.joining) return ThreadError.Invalid;
       thread.detached = true;
       if (thread.done) table.reap(thread);
       return 0;
     },
-    _pthread_join: (a: GuestArguments) => join(table.workers.get(a(0)), a(0), a(1)),
+    _pthread_join: (a: GuestArguments) => join(table.worker(a(0)), a(0), a(1)),
   };
 }
 

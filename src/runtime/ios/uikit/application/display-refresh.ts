@@ -37,9 +37,9 @@ export function nextDisplayRefresh(
 }
 const MINIMUM_WORKER_SLICE_MS = 8;
 const MAIN_THREAD_RESERVE_MS = 2;
+/** The time up to which other threads can run without delaying the frame after a refresh. */
+export const threadsUntil = (refreshTime: number): number =>
+  refreshTime + DISPLAY_INTERVAL_MS - MAIN_THREAD_RESERVE_MS;
 export function workerSliceMs(refreshTime: number, now: number): number {
-  return Math.max(
-    MINIMUM_WORKER_SLICE_MS,
-    refreshTime + DISPLAY_INTERVAL_MS - MAIN_THREAD_RESERVE_MS - now,
-  );
+  return Math.max(MINIMUM_WORKER_SLICE_MS, threadsUntil(refreshTime) - now);
 }

@@ -50,7 +50,7 @@ export function readAttributes(host: MediaHost, dictionary: number): BufferAttri
   };
 }
 /** The pixel formats in an attribute that holds one number or an array of them. */
-function formatsIn(host: MediaHost, pointer = 0): number[] {
+export function formatsIn(host: MediaHost, pointer = 0): number[] {
   if (!pointer) return [];
   const items = host.isKind(pointer, "NSArray") ? host.items(pointer) : [pointer];
   return items.flatMap((item) => {

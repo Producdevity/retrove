@@ -137,6 +137,11 @@ export function setup(media: FakeMedia = { width: 640, height: 360, seconds: 10 
     stream: async (path: string) => new Blob([files.get(path) ?? new Uint8Array()]).stream(),
   };
   const resume = new ResumeRequests((needed) => void resumed.push(needed));
+  const createVideo = () => {
+    const video = new FakeVideo(media);
+    videos.push(video);
+    return video.node();
+  };
   const avfoundation = installAvFoundation({
     hostClass: (name, parent) => {
       parents.set(name, parent);
@@ -160,7 +165,9 @@ export function setup(media: FakeMedia = { width: 640, height: 360, seconds: 10 
     write: (address, value) => void memory.set(address, value),
     send,
     later: (task) => void tasks.push(task),
+    delay: () => () => undefined,
     classNamed: classPointer,
+    onBackground: () => undefined,
     onForeground: () => undefined,
     post: async (name, object) => void posted.push({ name, object, info: undefined }),
     error: (code, domain) => make(errors, { code, domain }),
@@ -170,11 +177,9 @@ export function setup(media: FakeMedia = { width: 640, height: 360, seconds: 10 
     releaseBlock: async () => undefined,
     deallocAs: async (name, self) => void deallocated.push([name, self]),
     archive,
-    createVideo: () => {
-      const video = new FakeVideo(media);
-      videos.push(video);
-      return video.node();
-    },
+    readFile: async (path) => files.get(path),
+    createVideo,
+    createSilentVideo: createVideo,
     resume,
     constant: string,
     locate: async (url) => {
@@ -184,6 +189,19 @@ export function setup(media: FakeMedia = { width: 640, height: 360, seconds: 10 
     },
     enqueue: async (queue, block, args) => void invoked.push({ queue, block, args }),
     sendStructure,
+    retainQueue: () => undefined,
+    releaseQueue: async () => undefined,
+    files: {
+      exists: async () => false,
+      write: async () => undefined,
+      remove: async () => undefined,
+    },
+    media: () => {
+      throw new Error("The tests of playback have no CoreMedia objects");
+    },
+    background: async (block, args) => void called.push({ block, args: [...args] }),
+    createImage: () => 0,
+    color: () => undefined,
     note: () => undefined,
   });
   const settle = async () => {

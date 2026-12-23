@@ -8,9 +8,10 @@ export interface DecimalValue {
   coefficient: bigint;
   exponent: number;
 }
+export const isExponent = (value: number): boolean =>
+  Number.isInteger(value) && value >= MINIMUM_EXPONENT && value <= MAXIMUM_EXPONENT;
 export function decimal(coefficient: bigint, exponent: number): DecimalValue | undefined {
-  if (!Number.isInteger(exponent) || exponent < MINIMUM_EXPONENT || exponent > MAXIMUM_EXPONENT)
-    return undefined;
+  if (!isExponent(exponent)) return undefined;
   if (!coefficient) return { coefficient, exponent: 0 };
   while (coefficient % DECIMAL_BASE === BigInt(0) && exponent < MAXIMUM_EXPONENT) {
     coefficient /= DECIMAL_BASE;

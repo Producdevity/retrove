@@ -26,7 +26,7 @@ async function setup(t) {
   }, new Map(), (cpu, heap) => {
     const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {CFBundleIdentifier: 'com.test.fixture'}, has: () => false, entries: new Map()};
     return {
-      sys: {funcs: {...fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage()), ___error: () => errno}},
+      sys: {funcs: {...fileImports(cpu, ipa, heap, () => errno, () => {}, memoryStorage()), ___error: () => errno}},
       hostGate: (_, fn) => { gates.push(fn); return GATE + (gates.length - 1) * 4; },
       threads: {funcs: {_pthread_self: () => thread}, spawnDetached: (entry, args, exited) => { workers.push({entry, args, exited}); return ++nextThread; }},
     };

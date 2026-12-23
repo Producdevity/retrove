@@ -1,6 +1,6 @@
 import { xmlEvents } from "./dom";
 import type { XMLBackend, XMLHost } from "./host";
-import { newXMLRecord, parseXML } from "./session";
+import { newXMLRecord, parseXML, recordPosition } from "./session";
 import { XMLError, XMLLimit, XML_PARSER_CLASS, XMLParseFailure, type XMLRecord } from "./types";
 export function installXMLParser(host: XMLHost, backend: XMLBackend = xmlEvents): void {
   host.hostClass(XML_PARSER_CLASS, "NSObject");
@@ -37,6 +37,21 @@ export function installXMLParser(host: XMLHost, backend: XMLBackend = xmlEvents)
     checked(bytes?.length ?? 0);
     return initialize(self, bytes);
   });
+  host.method(XML_PARSER_CLASS, false, "initWithStream:", async (self, args) => {
+    const bytes = args(0) ? await host.streamContents(args(0)) : undefined;
+    checked(bytes?.length ?? 0);
+    return initialize(self, bytes);
+  });
+  host.method(XML_PARSER_CLASS, false, "lineNumber", (self) => recordPosition(state(self)).line);
+  host.method(
+    XML_PARSER_CLASS,
+    false,
+    "columnNumber",
+    (self) => recordPosition(state(self)).column,
+  );
+  // Only an external entity being resolved has identifiers, and none are.
+  for (const selector of ["publicID", "systemID"])
+    host.method(XML_PARSER_CLASS, false, selector, () => 0);
   host.method(XML_PARSER_CLASS, false, "setDelegate:", (self, args) => {
     state(self).delegate = args(0);
   });

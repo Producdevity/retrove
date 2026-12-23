@@ -68,26 +68,29 @@ export class PlayerControl {
 
   setVolume(volume: number): void {
     this.volume = Math.min(1, Math.max(0, Number.isFinite(volume) ? volume : 0));
-    if (this.media) this.media.surface.volume = this.volume;
+    this.media?.sound.setVolume(this.volume);
   }
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    if (this.media) this.media.surface.muted = muted;
+    if (this.media) this.media.sound.muted = muted;
   }
 
   /** Replaces the queue: the player keeps its items alive until they leave it. */
   async setQueue(next: number[]): Promise<void> {
-    const previous = this.queue;
-    for (const item of next) if (!previous.includes(item)) this.host.retain(item);
-    const removed = previous.filter((item) => !next.includes(item));
-    if (previous[0] === next[0]) this.queue = next;
+    let previous: readonly number[] = [];
+    const replace = () => {
+      previous = this.queue;
+      this.queue = next;
+    };
+    for (const item of next) this.host.retain(item);
+    if (this.queue[0] === next[0]) replace();
     else
       await this.host.changeValue(this.self, "currentItem", () => {
-        this.queue = next;
+        replace();
         this.#bind();
       });
-    for (const item of removed) await this.host.release(item);
+    for (const item of previous) await this.host.release(item);
   }
 
   async advance(): Promise<void> {
@@ -120,8 +123,8 @@ export class PlayerControl {
     const { media } = this;
     if (media) {
       this.#unbind = media.subscribe((change) => this.#changed(media, change));
-      media.surface.volume = this.volume;
-      if (this.muted) media.surface.muted = true;
+      media.sound.setVolume(this.volume);
+      if (this.muted) media.sound.muted = true;
       if (this.#wanted > 0 && !media.atEnd) media.play(this.#wanted);
     }
     this.#sync();

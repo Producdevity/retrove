@@ -1,7 +1,8 @@
 import { Argument } from "../../objc/host";
 import { floatBits } from "../../abi/scalars";
-import { ArchiveFormatError } from "./graph";
+import { ArchiveFormatError, isReference } from "./graph";
 import { TypeCode, scalarBytes, typeCode, type ScalarValue } from "./objc-types";
+import { PropertyListCoding } from "./property-list-coding";
 import {
   UNARCHIVER,
   keyedField,
@@ -35,6 +36,8 @@ async function bytesOf(host: UnarchiverHost, decoder: Decoder, value: unknown) {
   }
   const object = await decoder.graph.decode(value);
   if (!object) return { pointer: 0, length: 0 };
+  if (!host.responds(object, "bytes"))
+    throw new ArchiveFormatError("Keyed archive value is not data");
   return {
     pointer: await host.send(object, "bytes", []),
     length: await host.send(object, "length", []),
@@ -63,6 +66,10 @@ function installKeyedScalars(host: UnarchiverHost, state: DecoderStates) {
     const bits = new DataView(new ArrayBuffer(Float64Array.BYTES_PER_ELEMENT));
     bits.setFloat64(0, scalarNumber(field(self, args(Argument.First))), true);
     return bits.getBigUint64(0, true);
+  });
+  host.method(UNARCHIVER, false, PropertyListCoding.Decode, (self, args) => {
+    const value = field(self, args(Argument.First));
+    return isReference(value) ? state(self).graph.decode(value) : host.scalar(value);
   });
   host.method(UNARCHIVER, false, "decodeBytesForKey:returnedLength:", async (self, args) => {
     const { pointer, length } = await bytesOf(host, state(self), field(self, args(Argument.First)));

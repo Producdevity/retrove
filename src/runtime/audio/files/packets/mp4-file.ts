@@ -38,34 +38,45 @@ function streamDescriptor(descriptions: Uint8Array): Uint8Array | undefined {
   return (boxAt(boxes, "esds") ?? boxAt(boxes, "wave", "esds"))?.subarray(VERSION_BYTES);
 }
 
+/** The packets of one track box of a movie, or undefined if it is no AAC this can read. */
+export function aacTrack(
+  movie: Uint8Array,
+  track: Uint8Array,
+  size: number,
+): Omit<PacketFile, "type"> | undefined {
+  const handler = boxAt(track, "mdia", "hdlr"),
+    tables = boxAt(track, "mdia", "minf", "stbl"),
+    descriptions = tables && boxAt(tables, "stsd"),
+    cookie = descriptions && streamDescriptor(descriptions),
+    config = cookie && parseAacConfig(cookie);
+  if (!handler || fourText(handler, HANDLER_TYPE_AT) !== "soun" || !config) return undefined;
+  const formats = aacFormats(config),
+    core = formats.at(-1) ?? formats[0],
+    places = samplePlaces(tables, size);
+  if (!places.count) return { formats, places, cookie };
+  const counts = trackCounts(movie, track, {
+    movie: clock(boxAt(movie, "mvhd")),
+    media: clock(boxAt(track, "mdia", "mdhd")),
+    rate: core.rate,
+    total: places.count * core.packetFrames,
+    ticks: sampleTicks(tables),
+  });
+  return { formats, places, counts, cookie };
+}
+
 /** The first AAC track of an MPEG-4 file, or undefined if it has none this can read. */
 export async function mp4Track(
   read: ReadBytes,
   size: number,
   head: Uint8Array,
 ): Promise<PacketFile | undefined> {
-  const movie = await movieBox(read, size),
-    tracks = boxesIn(movie).filter((box) => box.name === "trak");
-  for (const { body: track } of tracks) {
-    const handler = boxAt(track, "mdia", "hdlr"),
-      tables = boxAt(track, "mdia", "minf", "stbl"),
-      descriptions = tables && boxAt(tables, "stsd"),
-      cookie = descriptions && streamDescriptor(descriptions),
-      config = cookie && parseAacConfig(cookie);
-    if (!handler || fourText(handler, HANDLER_TYPE_AT) !== "soun" || !config) continue;
-    const formats = aacFormats(config),
-      core = formats.at(-1) ?? formats[0],
-      places = samplePlaces(tables, size);
-    if (!places.count) return undefined;
-    const counts = trackCounts(movie, track, {
-      movie: clock(boxAt(movie, "mvhd")),
-      media: clock(boxAt(track, "mdia", "mdhd")),
-      rate: core.rate,
-      total: places.count * core.packetFrames,
-      ticks: sampleTicks(tables),
-    });
+  const movie = await movieBox(read, size);
+  for (const { name, body } of boxesIn(movie)) {
+    const track = name === "trak" ? aacTrack(movie, body, size) : undefined;
+    if (!track) continue;
+    if (!track.places.count) return undefined;
     const type = AUDIO_BRANDS.includes(fourText(head, BRAND_AT)) ? FileType.Audio : FileType.Movie;
-    return { type, formats, places, counts, cookie };
+    return { type, ...track };
   }
   return undefined;
 }

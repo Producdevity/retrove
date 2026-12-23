@@ -1,4 +1,6 @@
+import { floatBits } from "../abi/scalars";
 import { Argument } from "../objc/host";
+import { installInstanceValues } from "../objc/instance-values";
 import { delegateAccessors, failLater, replyLater, type ServiceHost } from "./host";
 
 const DOMAIN = "ADErrorDomain";
@@ -7,6 +9,9 @@ const AD_ERROR_INVENTORY_UNAVAILABLE = 3;
 const CLASS = "ADBannerView";
 const INTERSTITIAL = "ADInterstitialAd";
 const CLIENT = "ADClient";
+/** The size of a banner by its ADAdType: ADAdTypeBanner and ADAdTypeMediumRectangle. */
+const BANNER = { width: 320, height: 50 } as const;
+const AD_SIZES = [BANNER, { width: 300, height: 250 }] as const;
 /** Exported ADBannerContentSizeIdentifier strings. */
 export const AdSymbols: Readonly<Record<string, string>> = Object.fromEntries(
   ["320x50", "480x32", "Portrait", "Landscape"].map((size) => [
@@ -48,8 +53,23 @@ export function installAdBanners(host: ServiceHost): void {
       fail(self);
     } else delegates.delete(self);
   });
+  installAdTypes(host);
   installInterstitials(host);
   installClient(host);
+}
+
+function installAdTypes(host: ServiceHost): void {
+  const values = installInstanceValues(host, CLASS, { objects: ["advertisingSection"] }, (self) =>
+    host.deallocAs("UIView", self),
+  );
+  host.method(CLASS, false, "adType", (self) => values.get(self, "adType"));
+  host.method(CLASS, false, "initWithAdType:", async (self, args) => {
+    const type = args(Argument.First),
+      { width, height } = AD_SIZES[type] ?? BANNER;
+    await host.send(self, "initWithFrame:", [0, 0, width, height].map(floatBits));
+    values.set(self, "adType", type);
+    return self;
+  });
 }
 
 /** The iAd client of a device with no iAd attribution: no install is ever attributed to an ad. */

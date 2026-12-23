@@ -57,12 +57,47 @@ export const PersonProperty = {
 export const PERSON_PROPERTY_TYPES: ReadonlyMap<number, number> = new Map(
   Object.values(PersonProperty).map(({ id, type }) => [id, type]),
 );
+/** The name of a group, the one property groups have. */
+export const GROUP_NAME = 3;
+export const GROUP_PROPERTY_TYPES: ReadonlyMap<number, number> = new Map([
+  [GROUP_NAME, PropertyType.String],
+]);
+/** Properties of sources; there is no source to have them. */
+const SourceProperty = { Name: 2, Type: 3 } as const;
+/** ABRecordType. */
+export const RecordType = { Person: 0, Group: 1 } as const;
 /** kABPersonKindOrganization. */
 export const KIND_ORGANIZATION = 1;
 /** ABPropertyID data symbols. */
-export const AddressBookProperties: Readonly<Record<string, number>> = Object.fromEntries(
-  Object.entries(PersonProperty).map(([name, { id }]) => [`_kABPerson${name}Property`, id]),
+export const AddressBookProperties: Readonly<Record<string, number>> = {
+  ...Object.fromEntries(
+    Object.entries(PersonProperty).map(([name, { id }]) => [`_kABPerson${name}Property`, id]),
+  ),
+  _kABGroupNameProperty: GROUP_NAME,
+  _kABSourceNameProperty: SourceProperty.Name,
+  _kABSourceTypeProperty: SourceProperty.Type,
+};
+/** CFNumber constants for the kind of a person. */
+export const PersonKinds: Readonly<Record<string, number>> = {
+  _kABPersonKindPerson: 0,
+  _kABPersonKindOrganization: KIND_ORGANIZATION,
+};
+export const AddressKey = {
+  Street: "Street",
+  City: "City",
+  State: "State",
+  ZIP: "ZIP",
+  Country: "Country",
+  CountryCode: "CountryCode",
+} as const;
+/** The label for something every language has its own word for. */
+export const builtInLabel = (name: string): string => `_$!<${name}>!$_`;
+const RELATIONS =
+  "Assistant Brother Child Father Friend Manager Mother Parent Partner Sister Spouse".split(" ");
+const MESSAGE_SERVICES = "AIM Facebook GaduGadu GoogleTalk ICQ Jabber MSN QQ Skype Yahoo".split(
+  " ",
 );
+const SOCIAL_SERVICES = "Facebook Flickr GameCenter LinkedIn Myspace SinaWeibo Twitter".split(" ");
 /** CFString constants: generic and phone labels, address and instant message keys. */
 export const AddressBookSymbols: Readonly<Record<string, string>> = {
   _ABAddressBookErrorDomain: ERROR_DOMAIN,
@@ -76,11 +111,22 @@ export const AddressBookSymbols: Readonly<Record<string, string>> = {
   _kABPersonPhoneHomeFAXLabel: "_$!<HomeFAX>!$_",
   _kABPersonPhoneWorkFAXLabel: "_$!<WorkFAX>!$_",
   _kABPersonPhonePagerLabel: "_$!<Pager>!$_",
-  _kABPersonAddressStreetKey: "Street",
-  _kABPersonAddressCityKey: "City",
-  _kABPersonAddressStateKey: "State",
-  _kABPersonAddressZIPKey: "ZIP",
-  _kABPersonAddressCountryKey: "Country",
+  _kABPersonPhoneOtherFAXLabel: builtInLabel("OtherFAX"),
+  _kABPersonAnniversaryLabel: builtInLabel("Anniversary"),
+  ...Object.fromEntries(RELATIONS.map((name) => [`_kABPerson${name}Label`, builtInLabel(name)])),
+  ...Object.fromEntries(
+    Object.values(AddressKey).map((name) => [`_kABPersonAddress${name}Key`, name]),
+  ),
+  ...Object.fromEntries(
+    MESSAGE_SERVICES.map((name) => [`_kABPersonInstantMessageService${name}`, name]),
+  ),
+  ...Object.fromEntries(
+    SOCIAL_SERVICES.map((name) => [`_kABPersonSocialProfileService${name}`, name.toLowerCase()]),
+  ),
+  _kABPersonSocialProfileURLKey: "url",
+  _kABPersonSocialProfileServiceKey: "service",
+  _kABPersonSocialProfileUsernameKey: "username",
+  _kABPersonSocialProfileUserIdentifierKey: "identifier",
   _kABPersonInstantMessageServiceKey: "service",
   _kABPersonInstantMessageUsernameKey: "username",
 };

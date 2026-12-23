@@ -61,8 +61,9 @@ export class PointerArray implements WeakHolder {
   }
   async replace(index: number, pointer: number): Promise<void> {
     this.check(index, this.slots.length, "replacePointerAtIndex:withPointer:");
+    const next = await this.hold(pointer);
     const old = this.slots[index] ?? 0;
-    this.slots[index] = await this.hold(pointer);
+    this.slots[index] = next;
     await this.drop(old);
   }
   async removeAt(index: number): Promise<void> {

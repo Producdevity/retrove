@@ -1,4 +1,5 @@
 import { readString, write32 } from "../../memory/guest-memory";
+import { THREAD_PORT_BASE } from "../libc/mach/constants";
 import type { GuestArguments } from "../objc/host";
 import type { ThreadTable } from "./thread-table";
 import { ThreadError, type ThreadCpu } from "./thread-types";
@@ -44,9 +45,13 @@ export function identityImports(cpu: ThreadCpu, table: ThreadTable) {
       current[key] = a(0);
       return 0;
     };
+  const bounds = (name: number) => {
+    const thread = table.named(name);
+    return thread && table.stackBounds(thread.id);
+  };
   return {
-    _pthread_get_stackaddr_np: (a: GuestArguments) => table.stackBounds(a(0))?.top ?? 0,
-    _pthread_get_stacksize_np: (a: GuestArguments) => table.stackBounds(a(0))?.bytes ?? 0,
+    _pthread_get_stackaddr_np: (a: GuestArguments) => bounds(a(0))?.top ?? 0,
+    _pthread_get_stacksize_np: (a: GuestArguments) => bounds(a(0))?.bytes ?? 0,
     _pthread_setname_np: (a: GuestArguments) => {
       if (!a(0)) return ThreadError.Invalid;
       info(table.current.id).name = encoder
@@ -55,15 +60,21 @@ export function identityImports(cpu: ThreadCpu, table: ThreadTable) {
       return 0;
     },
     _pthread_getname_np: (a: GuestArguments) => {
-      if (!table.exists(a(0))) return ThreadError.NoSuchThread;
+      const thread = table.named(a(0));
+      if (!thread) return ThreadError.NoSuchThread;
       if (!a(1)) return ThreadError.Invalid;
       if (!a(Arg.Third)) return 0;
-      const bytes = info(a(0)).name.subarray(0, a(Arg.Third) - 1);
+      const bytes = info(thread.id).name.subarray(0, a(Arg.Third) - 1);
       cpu.write(a(1), Uint8Array.of(...bytes, 0));
       return 0;
     },
     _pthread_is_threaded_np: () => Number(table.threaded),
-    _pthread_from_mach_thread_np: (a: GuestArguments) => (table.exists(a(0)) ? a(0) : 0),
+    _pthread_mach_thread_np: (a: GuestArguments) => {
+      const thread = table.named(a(0));
+      return thread ? THREAD_PORT_BASE + thread.id : 0;
+    },
+    _pthread_from_mach_thread_np: (a: GuestArguments) =>
+      table.find(a(0) - THREAD_PORT_BASE)?.pointer ?? 0,
     _pthread_getconcurrency: () => concurrency,
     _pthread_setconcurrency: (a: GuestArguments) => {
       if ((a(0) | 0) < 0) return ThreadError.Invalid;

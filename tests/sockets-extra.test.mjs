@@ -21,7 +21,7 @@ function sockets() {
   const table={get:fd=>states.get(fd),exists:fd=>states.has(fd),
     setNonblocking:(fd,value)=>{states.get(fd).nonblocking=value;},
     install:device=>{const fd=3+states.size;states.set(fd,{device});return fd;}};
-  const f=networkImports(cpu,heap,errno,table);
+  const f=networkImports(cpu,heap,() => errno,table);
   const address=(ip,port)=>{const p=heap.zero(16);cpu.write(p,Uint8Array.of(16,2,port>>8,port&255,...ip));return p;};
   return {cpu,heap,errno,f,states,address};
 }
@@ -39,7 +39,7 @@ test('inet_pton parses IPv4 and IPv6 text and rejects other families',()=>{
 });
 
 test('getdomainname reports the empty domain and respects the buffer size',()=>{
-  const {cpu,heap}=memory(),errno=heap.zero(4),f=darwinSystem(cpu,heap,errno);
+  const {cpu,heap}=memory(),errno=heap.zero(4),f=darwinSystem(cpu,heap,() => errno);
   const buffer=heap.zero(8);cpu.write(buffer,Uint8Array.of(7,7,7));
   assert.equal(f._getdomainname(args(buffer,8)),0);assert.equal(readString(cpu,buffer),'');
   assert.equal(f._getdomainname(args(buffer,0)),-1);assert.equal(read32(cpu,errno),63);

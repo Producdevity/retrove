@@ -1,5 +1,6 @@
 import { doubleFromBits } from "../abi/scalars";
 import { after, type Eventually } from "../libc/files/eventually";
+import { endingBy, wallTime } from "../threads/timed-wait";
 import { RunLoopMode } from "./ports";
 import { RunLoopActivity, type RunLoopObservers } from "./run-loop-observers";
 import type { RunLoopSources } from "./run-loop-sources";
@@ -19,6 +20,8 @@ export interface RunLoopWork {
   poll(loop: number, mode: string): Eventually<{ delivered: boolean; refreshed: boolean }>;
   /** Whether there is something to do now. */
   pending(loop: number, mode: string): boolean;
+  /** The performance.now() time the next timer fires; Infinity without one. */
+  nextDue(loop: number, mode: string): number;
   /** Whether there is something to wait for. */
   alive(loop: number, mode: string): boolean;
   /** Whether UIKit's observers give each turn of the loop an autorelease pool. */
@@ -148,7 +151,11 @@ export class RunLoopRuns {
     }
     if (pool) run.pool = this.host.poolPush();
     run.parked = true;
-    return { again: true, wait: () => (this.#ready(run) ? resume : undefined) };
+    const until = Math.min(this.host.work.nextDue(loop, mode), wallTime(run.deadline));
+    return {
+      again: true,
+      wait: endingBy(() => (this.#ready(run) ? resume : undefined), until),
+    };
   }
   #enter(run: Run): Promise<void> | undefined {
     const { loop, mode } = run;

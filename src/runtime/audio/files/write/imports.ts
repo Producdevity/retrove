@@ -9,6 +9,7 @@ import {
   tag,
   UNSUPPORTED_TYPE,
 } from "../audio-file-format";
+import type { StreamFormat } from "../audio-file-format";
 import type { Container } from "../audio-file-inspect";
 import { fileStatus, signedOffset } from "../imports";
 import type { AudioFileIO } from "../source";
@@ -33,9 +34,10 @@ const WriteBytes = { Low: 2, High: 3, Count: 4, Data: 5 } as const;
 const WritePackets = { Bytes: 2, Descriptions: 3, Low: 4, High: 5, Count: 6, Data: 7 } as const;
 const UserData = { Name: 1, Count: 2, Index: 2, Size: 3, Data: 4 } as const;
 const Description = { Bytes: 16, Frames: 8, Size: 12 } as const;
-const ERASE = 1;
+/** kAudioFileFlags_EraseFile. */
+export const ERASE = 1;
 const INVALID_CHUNK = tag("chk?");
-const CONTAINERS: readonly Container[] = ["caff", "WAVE", "AIFF", "AIFC"];
+export const CONTAINERS: readonly Container[] = ["caff", "WAVE", "AIFF", "AIFC"];
 
 interface Packets {
   readonly bytes: Uint8Array;
@@ -122,6 +124,21 @@ const setChunk = (writer: FileWriter, args: GuestArguments, data: Uint8Array | n
   return status ? Promise.reject(new AudioFileError(status)) : Promise.resolve();
 };
 
+/** Starts a file of the AudioFileTypeID `type` for sound data of the given format. */
+export async function createWritable(
+  type: number,
+  format: StreamFormat,
+  storage: () => Promise<AudioStorage>,
+): Promise<WritableFile> {
+  const container = CONTAINERS.find((name) => tag(name) === type);
+  if (!container) throw new AudioFileError(UNSUPPORTED_TYPE);
+  checkFormat(container, format);
+  const file = new WritableFile(await storage(), container, format);
+  // The file is valid from the start, even if no sound data follows.
+  await file.flush();
+  return file;
+}
+
 /** The AudioFile calls that create a file at a URL or behind callbacks. */
 export function audioFileCreation(
   cpu: GuestMemory,
@@ -136,14 +153,8 @@ export function audioFileCreation(
     output: number,
     storage: () => Promise<AudioStorage>,
   ): Promise<void> {
-    const container = CONTAINERS.find((name) => tag(name) === type);
-    if (!container) throw new AudioFileError(UNSUPPORTED_TYPE);
     const format = readDescription(cpu.read(description, ASBD_BYTES));
-    checkFormat(container, format);
-    const file = new WritableFile(await storage(), container, format);
-    // The file is valid from the start, even if no sound data follows.
-    await file.flush();
-    write32(cpu, output, register(file));
+    write32(cpu, output, register(await createWritable(type, format, storage)));
   }
   return {
     _AudioFileCreateWithURL: (args) => {

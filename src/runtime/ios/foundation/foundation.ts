@@ -1,4 +1,6 @@
-import type { Eventually } from "../libc/files/eventually";
+import { installConveniences } from "./conveniences";
+import { installMutableProperties } from "./mutable-properties";
+import { after, type Eventually } from "../libc/files/eventually";
 import { installArrayEdits } from "./collections/array-edits";
 import { installArrayBlocksAndRanges } from "./collections/array-methods";
 import { installArrayQueries } from "./collections/array-queries";
@@ -107,8 +109,11 @@ function installAll(ctx: FoundationContext) {
   installOrderedSets(ctx);
   installContainers(ctx);
   installKeyValues(ctx);
-  ctx.method("NSObject", false, "description", (self) => ctx.string(ctx.h.description(self)));
-  installPredicates(ctx);
+  installMutableProperties(ctx);
+  ctx.method("NSObject", false, "description", (self) =>
+    after(ctx.h.objectDescription(self), ctx.string),
+  );
+  const predicates = installPredicates(ctx);
   installRegularExpressions(ctx);
   installNullAndJson(ctx);
   const locales = installLocales(ctx);
@@ -134,14 +139,14 @@ function installAll(ctx: FoundationContext) {
   const { threadIdentity } = installThreads(ctx);
   installNotifications(ctx);
   installNotificationQueue(ctx);
-  return { operations, connections, threadIdentity };
+  return { operations, connections, threadIdentity, predicates };
 }
 
 /** Foundation objects shared by the guest's UIKit bootstrap and property lists. */
 export function foundation(params: FoundationParams) {
   const base = createBase(params);
   const ctx: FoundationContext = { ...base, h: createHelpers(base) };
-  const { operations, connections, threadIdentity } = installAll(ctx);
+  const { operations, connections, threadIdentity, predicates } = installAll(ctx);
   const { h, state } = ctx;
   const loopSources = new LoopSources();
   loopSources.add(connections);
@@ -154,8 +159,14 @@ export function foundation(params: FoundationParams) {
   };
   const dates = ctx.late.dates.get();
   return {
+    context: ctx,
     threadIdentity,
-    archiveNumber: (pointer: number) => state.numbers.get(pointer),
+    /** The methods that need every Foundation class to exist. */
+    installConveniences: () => installConveniences(ctx),
+    predicates,
+    /** The value of a plain NSNumber; a decimal number has a layout of its own. */
+    archiveNumber: (pointer: number) =>
+      ctx.late.decimals.get().isDecimal(pointer) ? undefined : state.numbers.get(pointer),
     archiveDate: dates.referenceTime,
     archiveEntries: h.entries,
     setArchivedNumber: (pointer: number, value: boolean | number | bigint) => {
@@ -166,6 +177,7 @@ export function foundation(params: FoundationParams) {
     plist: h.plist,
     formatted: h.formatted,
     description: h.description,
+    described: h.described,
     unbox: h.unbox,
     get: h.get,
     singleton: (name: string) => h.singleton(name)(),

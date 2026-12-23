@@ -1,9 +1,10 @@
+import { classInitializer, type Initializer } from "./class-initializer";
 import type { ClassRegistry } from "./class-registry";
 import { ClassField } from "./class-registry";
 import type { GuestAccess } from "./guest-access";
 import { MISSING_DESTINATION, withoutArguments } from "./guest-access";
-import type { GuestArguments, HostResult } from "./host";
-import type { ClassRecord, MethodValue, ObjcGuest } from "./runtime-types";
+import type { GuestArguments, GuestJump, HostResult } from "./host";
+import type { ClassRecord, HostGate, MethodValue, ObjcGuest } from "./runtime-types";
 import { returnsStructure } from "./runtime-types";
 import { FORWARD_INVOCATION, methodResolution, type MethodResolution } from "./method-resolution";
 
@@ -46,37 +47,6 @@ export interface Messenger {
   readonly forgetThread: (thread: number) => void;
   readonly lastSelector: (thread: number) => string | undefined;
 }
-interface Initializer {
-  readonly initialize: (cls: number) => Promise<void>;
-  /** Whether a message to the class need not wait for its +initialize. */
-  readonly started: (cls: number) => boolean;
-}
-/** Runs +initialize once per class, superclasses first, as objc_msgSend does on first use. */
-function classInitializer(
-  { callGuest }: ObjcGuest,
-  { read }: GuestAccess,
-  { classes, lookup, selector }: ClassRegistry,
-): Initializer {
-  const initializing = new Set<number>(),
-    initialized = new Set<number>();
-  const started = (cls: number) => !cls || initialized.has(cls) || initializing.has(cls);
-  async function initialize(cls: number): Promise<void> {
-    if (started(cls)) return;
-    const info = classes.get(cls);
-    if (!info?.supported) throw new Error(`Unimplemented Objective-C class ${info?.name ?? cls}`);
-    initializing.add(cls);
-    try {
-      await initialize(read(cls + ClassField.Superclass));
-      const implementation = lookup(read(cls), "initialize");
-      if (typeof implementation === "number")
-        await callGuest(implementation, [cls, selector("initialize")]);
-      initialized.add(cls);
-    } finally {
-      initializing.delete(cls);
-    }
-  }
-  return { initialize, started };
-}
 /** The last selector each guest thread sent, for crash reports. */
 function dispatchHistory(threadId: () => number) {
   const lastDispatch = new Map<number, LastDispatch>();
@@ -102,9 +72,12 @@ function dispatchHistory(threadId: () => number) {
     },
   };
 }
+/** Whether a host method goes on in guest code, which host code that called it runs first. */
+export const goesOn = (result: HostResult): result is GuestJump =>
+  typeof result === "object" && "jump" in result;
 /** objc_msgSend from the host: guest IMPs run as nested guest calls. */
 function sender(
-  { callGuest }: ObjcGuest,
+  guest: ObjcGuest,
   { read }: GuestAccess,
   registry: ClassRegistry,
   initialize: (cls: number) => Promise<void>,
@@ -125,11 +98,13 @@ function sender(
     const argument = (index: number) => args[index] ?? 0;
     if (!implementation) implementation = await resolution.resolve(cls, name, send);
     if (typeof implementation === "number")
-      return callGuest(implementation, [self, selector(name), ...args]);
+      return guest.callGuest(implementation, [self, selector(name), ...args]);
     if (implementation) {
       if (returnsStructure(implementation))
         return implementation(self, argument, MISSING_DESTINATION);
-      return implementation(self, argument);
+      const result = await implementation(self, argument);
+      if (!goesOn(result)) return result;
+      return guest.callGuest(result.jump, [self, selector(name), ...args]);
     }
     if (optional) return 0;
     const target = await resolution.forwardingTarget(cls, self, selector(name), send);
@@ -268,8 +243,9 @@ export function messenger(
   memory: GuestAccess,
   registry: ClassRegistry,
   threadId: () => number,
+  hostGate: HostGate | undefined,
 ): Messenger {
-  const initializer = classInitializer(guest, memory, registry),
+  const initializer = classInitializer(guest, memory, registry, threadId, hostGate),
     { initialize } = initializer,
     history = dispatchHistory(threadId);
   const forward: ForwardInvocation = (self, name, args, output) => {

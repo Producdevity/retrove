@@ -8,7 +8,7 @@ import { storeFloat, storeRange, storeWords } from "./guest-values";
 import type { CoreTextPlatform } from "./host";
 import type { Measure } from "./layout";
 import { atTextPosition, inkBox } from "./line-imports";
-import { cutPiece, isRightToLeft, pieceStops, type Stop } from "./pieces";
+import { cutPiece, isRightToLeft, pieceStops, runMetrics, type Stop } from "./pieces";
 import type { CoreTextTables, RunObject } from "./tables";
 
 const Range = { Run: 0, Location: 1, Length: 2, Output: 3 } as const;
@@ -120,7 +120,7 @@ export function runImports(platform: CoreTextPlatform, tables: CoreTextTables): 
     _CTRunGetTextMatrix: (a: GuestArguments) => storeFloats(memory, a(0), IDENTITY),
     _CTRunGetTypographicBounds: (a: GuestArguments) => {
       const run = runs.get(a(Bounds.Run)),
-        font = run?.piece.run.font;
+        font = run && runMetrics(run.piece.run);
       storeFloat(memory, a(Bounds.Ascent), font?.ascent ?? 0);
       storeFloat(memory, a(Bounds.Descent), font?.descent ?? 0);
       storeFloat(memory, a(Bounds.Leading), font?.leading ?? 0);

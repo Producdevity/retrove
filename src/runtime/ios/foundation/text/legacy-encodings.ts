@@ -24,7 +24,7 @@ export const LEGACY_ENCODINGS: readonly LegacyEncoding[] = [
   { cf: 0x020d, iana: "iso-8859-13", charset: "iso-8859-13" },
   { cf: 0x020e, iana: "iso-8859-14", charset: "iso-8859-14" },
   { cf: 0x020f, iana: "iso-8859-15", charset: "iso-8859-15" },
-  { cf: 0x0413, iana: "cp866", charset: "ibm866" },
+  { cf: 0x041b, iana: "cp866", charset: "ibm866" },
   { cf: 0x041d, iana: "cp874", charset: "windows-874" },
   { cf: 0x0420, ns: 8, iana: "cp932", charset: "cp932" },
   { cf: 0x0421, iana: "cp936", charset: "gbk" },

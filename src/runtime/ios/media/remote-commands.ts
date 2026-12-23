@@ -25,6 +25,8 @@ const COMMANDS: readonly (readonly [string, string])[] = [
   ["skipForwardCommand", SKIP],
   ["skipBackwardCommand", SKIP],
   ["changePlaybackRateCommand", RATE],
+  ["changeRepeatModeCommand", COMMAND],
+  ["changeShuffleModeCommand", COMMAND],
   ["ratingCommand", RATING],
   ["likeCommand", FEEDBACK],
   ["dislikeCommand", FEEDBACK],
@@ -57,13 +59,21 @@ export function installRemoteCommands(host: ServiceHost): void {
     if (!entries) registrations.set(command, (entries = []));
     return entries;
   };
-  const drop = async (entry: Registration) => {
-    if (!entry.block) return;
-    await host.releaseBlock(entry.block);
-    await host.release(entry.target);
+  /** Letting go of a block can run code of the app, which finds the list without the entries. */
+  const remove = async (self: number, leaves: (entry: Registration) => boolean) => {
+    const all = list(self);
+    registrations.set(
+      self,
+      all.filter((entry) => !leaves(entry)),
+    );
+    for (const entry of all.filter(leaves)) {
+      if (!entry.block) continue;
+      await host.releaseBlock(entry.block);
+      await host.release(entry.target);
+    }
   };
   installInstanceValues(host, COMMAND, { flags: { enabled: 0 } }, async (self) => {
-    for (const entry of registrations.get(self) ?? []) await drop(entry);
+    await remove(self, () => true);
     registrations.delete(self);
     host.destroy(self);
   });
@@ -80,22 +90,14 @@ export function installRemoteCommands(host: ServiceHost): void {
   });
   host.method(COMMAND, false, "removeTarget:", async (self, args) => {
     const target = args(Argument.First);
-    const kept: Registration[] = [];
-    for (const entry of list(self)) {
-      if (!target || entry.target === target) await drop(entry);
-      else kept.push(entry);
-    }
-    registrations.set(self, kept);
+    await remove(self, (entry) => !target || entry.target === target);
   });
   host.method(COMMAND, false, "removeTarget:action:", async (self, args) => {
     const [target, action] = [args(Argument.First), args(Argument.Second)];
-    const kept: Registration[] = [];
-    for (const entry of list(self)) {
-      const same = (!target || entry.target === target) && (!action || entry.action === action);
-      if (same) await drop(entry);
-      else kept.push(entry);
-    }
-    registrations.set(self, kept);
+    await remove(
+      self,
+      (entry) => (!target || entry.target === target) && (!action || entry.action === action),
+    );
   });
   installCommandKinds(host);
   installCenter(host);

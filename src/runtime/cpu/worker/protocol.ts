@@ -55,7 +55,8 @@ export interface StartMessage {
 export interface CodeMessage {
   readonly type: typeof ExecutionMessage.Code;
   readonly generation: number;
-  readonly compiled: CompiledModule;
+  /** Absent when nothing is mapped where the thread wanted to run, and it goes on elsewhere. */
+  readonly compiled?: CompiledModule;
   readonly index: StateLayout["index"];
 }
 export type ToWorker = StartMessage | CodeMessage;
@@ -154,7 +155,7 @@ export function isToWorker(value: unknown): value is ToWorker {
   return (
     value.type === ExecutionMessage.Code &&
     integer(value.generation) &&
-    compiledModule(value.compiled) &&
+    (value.compiled === undefined || compiledModule(value.compiled)) &&
     indexRegion(value.index)
   );
 }

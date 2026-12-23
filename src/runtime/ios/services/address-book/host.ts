@@ -23,5 +23,17 @@ export interface AddressBookHost
   array(values: readonly number[]): number;
   /** An autoreleased NSError. */
   error(code: number, domain: string): number;
+  /** The objects in an NSArray. */
+  items(array: number): readonly number[];
+  /** A new NSData the caller owns. */
+  data(bytes: Uint8Array): number;
+  dataBytes(data: number): Uint8Array;
+  /** An autoreleased NSDictionary of texts. */
+  dictionary(entries: Readonly<Record<string, string>>): number;
+  /** The texts in an NSDictionary by their keys. */
+  texts(dictionary: number): Promise<ReadonlyMap<string, string>>;
+  /** An autoreleased NSDate for the seconds since 1970, and those of one. */
+  date(seconds: number): number;
+  seconds(date: number): Promise<number>;
   isKind(pointer: number, className: string): boolean;
 }

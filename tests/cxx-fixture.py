@@ -47,9 +47,11 @@ class Program(macho.Image):
     def _relocate(self):
         """Marks pointers to Thumb functions, which the object only flags in its symbol table."""
         obj = self.object
-        self.thumb = {self._address(section, value)
-                      for (_, flags, section, value), desc in zip(obj.symbols, obj.descriptions)
-                      if desc & N_ARM_THUMB_DEF and flags & macho.N_TYPE == macho.N_SECT}
+        defined = {self._address(section, value): desc & N_ARM_THUMB_DEF
+                   for (_, flags, section, value), desc in zip(obj.symbols, obj.descriptions)
+                   if flags & macho.N_TYPE == macho.N_SECT}
+        self.thumb = {address for address, thumb in defined.items() if thumb}
+        self.arm = defined.keys() - self.thumb
         super()._relocate()
         for at in self.rebases:
             self._put(at, self._thumb(self._word(at)))
@@ -86,10 +88,15 @@ class Program(macho.Image):
         else:
             moved = self.object.sections[(second & 0xffffff) - 1]
             target = section.address + offset + 4 + distance + moved.place - moved.address
-        distance = target - (at + 4)
+        if target in self.arm:
+            assert low & 0x4000, "tail call to an ARM function"
+            low &= ~0x1000
+            distance = target - (at + 4 & ~3)
+        else:
+            distance = target - (at + 4)
+            if exchange:
+                low |= 0x1000
         assert not distance & 1 and -1 << 24 <= distance < 1 << 24
-        if exchange:
-            low |= 0x1000  # every target is Thumb
         sign = distance >> 24 & 1
         j1, j2 = ~(distance >> 23) & 1 ^ sign, ~(distance >> 22) & 1 ^ sign
         struct.pack_into("<2H", self.bytes, at,
@@ -194,10 +201,10 @@ def executable(image, library, exported=(), linked=is_cxx):
     return header + bytes(HEADERS - len(header)) + body + b"".join(tables)
 
 
-def package(name, program, destination):
+def package(name, program, destination, files=()):
     info = {"CFBundleExecutable": name, "CFBundleIdentifier": f"local.runtime.{name}"}
     with zipfile.ZipFile(destination, "w") as archive:
-        for entry, contents in (("Info.plist", plistlib.dumps(info)), (name, program)):
+        for entry, contents in (("Info.plist", plistlib.dumps(info)), (name, program), *files):
             archive.writestr(zipfile.ZipInfo(f"Payload/{name}.app/{entry}"), contents,
                              compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
 

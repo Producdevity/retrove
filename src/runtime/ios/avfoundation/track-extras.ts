@@ -7,6 +7,7 @@ import { replyLater } from "../services/host";
 import { hasCharacteristic, valueStatus } from "./characteristics";
 import { AvClass, MediaType, TRACK_KEYS } from "./constants";
 import type { AvHost } from "./host";
+import { optional } from "./optional";
 import {
   INVALID_TIME,
   readTime,
@@ -23,7 +24,6 @@ const BITS_PER_BYTE = 8;
 /** Fine enough that common frame rates, such as 29.97, keep their exact frame duration. */
 const FRAME_TIMESCALE = 30000;
 const EMPTY_LISTS = [
-  "formatDescriptions",
   "commonMetadata",
   "availableMetadataFormats",
   "availableTrackAssociationTypes",
@@ -83,6 +83,14 @@ export function installTrackExtras(host: AvHost, registry: AvRegistry): void {
   const method = (selector: string, implementation: HostMethod) =>
     host.method(AvClass.Track, false, selector, implementation);
   for (const name of EMPTY_LISTS) method(name, () => host.array([]));
+  method("formatDescriptions", (self) =>
+    optional(
+      host,
+      () => import("./reading/track-formats"),
+      ({ formatDescriptions }) => formatDescriptions(host, registry, self),
+      () => host.array([]),
+    ),
+  );
   method("associatedTracksOfType:", () => host.array([]));
   method("metadataForFormat:", () => host.array([]));
   method("estimatedDataRate", (self) => {

@@ -1,6 +1,7 @@
 import {fixture} from './objc/fixture.mjs';
 import {coreGraphics} from '../src/runtime/graphics/core-graphics/coregraphics.ts';
 import {doubleWords as D, floatBits as F} from '../src/runtime/ios/abi/scalars.ts';
+import {withFramework} from './objc/framework.mjs';
 
 const RED = [1, 0, 0, 1], GREEN = [0, 1, 0, 1], BLUE = [0, 0, 1, 1], WHITE = [1, 1, 1, 1];
 const pixel = (...rgb) => `rgb(${rgb.join()})`;
@@ -29,6 +30,7 @@ export async function spriteKitPage(host = document.body, size = 100) {
   const x = await fixture({onTestFinished: task => closers.push(task)}, () => 0, files, {mediaHost: host});
   const cg = coreGraphics(x.cpu, x.heap, x.objc);
   x.objc.attachCoreGraphics(cg);
+  await withFramework(x, 'SpriteKit');
   const make = async (name, selector, ...args) => x.send(await x.send(x.cls(name), 'alloc'), selector, ...args);
   const str = value => x.send(x.cls('NSString'), 'stringWithUTF8String:', x.heap.string(value));
   const color = rgba => x.send(x.cls('UIColor'), 'colorWithRed:green:blue:alpha:', ...rgba.map(F));
@@ -155,6 +157,49 @@ export async function renderSpriteKit() {
     expect('outgoing text', half, 2, 90, 255, 255, 0);
     expect('outgoing texture', half, 5, 5, 0, 255, 0);
     expect('incoming', half, 75, 85, 0, 255, 0);
+    return checked;
+  } finally {
+    await kit.close();
+  }
+}
+/** Draws filtered nodes, whose colors a shader changes; returns how many pixels were checked. */
+export async function renderFilters() {
+  const kit = await spriteKitPage(), {x, box, place, frame} = kit;
+  let checked = 0;
+  const expect = (name, at, px, py, ...rgb) => { check(name, at(px, py), pixel(...rgb)); checked++; };
+  const filtered = async (parent, px, py, name, inputs = {}) => {
+    const filter = await x.send(x.cls('CIFilter'), 'filterWithName:', await kit.str(name)), effect = await place(parent, await x.send(x.cls('SKEffectNode'), 'node'), px, py);
+    for (const [key, value] of Object.entries(inputs)) await x.send(filter, 'setValue:forKey:', await x.send(x.cls('NSNumber'), 'numberWithFloat:', F(value)), await kit.str(key));
+    await x.send(effect, 'setFilter:', filter);
+    return effect;
+  };
+  try {
+    await withFramework(x, 'CoreImage');
+    const scene = await kit.scene([0, 0, 0.5, 1]), texture = await x.send(x.cls('SKTexture'), 'textureWithImageNamed:', await kit.str('quad'));
+    await x.send(texture, 'setFilteringMode:', 0);
+    const quad = async parent => place(parent, await x.send(x.cls('SKSpriteNode'), 'spriteNodeWithTexture:size:', texture, F(20), F(20)), 0, 0);
+    await kit.present(scene);
+    await quad(await filtered(scene, 15, 85, 'CIColorInvert'));
+    await quad(await filtered(scene, 45, 85, 'CISepiaTone'));
+    await quad(await filtered(scene, 75, 85, 'CIPhotoEffectMono'));
+    await box(await filtered(scene, 15, 55, 'CIColorPosterize', {inputLevels: 6}), 0, 0, 20, 20, [0.32, 0.92, 0.28, 1]);
+    await box(await filtered(scene, 45, 55, 'CIColorInvert'), 0, 0, 20, 20, [1, 1, 0, 0.5]);
+    // A blur is computed outside WebGL and takes the shader's picture in.
+    await quad(await filtered(await filtered(scene, 75, 55, 'CIGaussianBlur', {inputRadius: 0.5}), 0, 0, 'CIColorInvert'));
+    // A box drawn afterwards shows that the shader leaves nothing behind.
+    await box(scene, 50, 20, 10, 10, GREEN);
+    for (const at of [await frame(0), await frame(16)]) {
+      for (const [name, px, py, ...rgb] of [['inverted red', 10, 10, 0, 255, 255], ['inverted green', 20, 10, 255, 0, 255], ['inverted blue', 10, 20, 255, 255, 0], ['inverted white', 20, 20, 0, 0, 0]]) expect(name, at, px, py, ...rgb);
+      expect('sepia white', at, 50, 20, 255, 252, 235);
+      expect('sepia green', at, 50, 10, 196, 175, 124);
+      expect('mono green', at, 80, 10, 233, 233, 233);
+      expect('posterized', at, 15, 45, 102, 255, 51);
+      expect('half transparent', at, 45, 45, 0, 0, 191);
+      expect('blurred', at, 70, 40, 0, 255, 255);
+      expect('blurred below', at, 80, 50, 0, 0, 0);
+      expect('behind', at, 95, 95, 0, 0, 128);
+      expect('afterwards', at, 50, 80, 0, 255, 0);
+    }
     return checked;
   } finally {
     await kit.close();

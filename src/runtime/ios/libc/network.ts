@@ -1,5 +1,5 @@
 import { read32, write32, type GuestMemory } from "../../memory/guest-memory";
-import { Errno } from "./bsd-errno";
+import { Errno, type ErrnoAddress } from "./bsd-errno";
 import type { GuestHeap, GuestImport } from "./guest-imports";
 import {
   isLoopbackIp,
@@ -79,7 +79,7 @@ function acceptSocket(
 export function networkImports(
   cpu: GuestMemory,
   heap: GuestHeap,
-  errno: number,
+  errno: ErrnoAddress,
   table: DescriptorTable,
   setHostError: (code: number) => void = () => undefined,
 ): Record<string, GuestImport> {

@@ -1,3 +1,4 @@
+import type { ColorConversion, SpaceObject } from "./quartz-types";
 import { floatFromBits } from "../../ios/abi/scalars";
 import type { GuestArguments } from "../../ios/objc/host";
 import { componentColor } from "./context-drawing";
@@ -18,7 +19,7 @@ export type GradientCanvas = Pick<
 };
 interface GradientHost extends TableMemory {
   floats(address: number, count: number): number[];
-  spaceComponents(space: number): number | undefined;
+  space(pointer: number): Pick<SpaceObject, "components" | "toRgba"> | undefined;
   /** The RGBA of every CGColor in a CFArray, or undefined when one is not a CGColor. */
   colors(array: number): readonly (readonly number[])[] | undefined;
   /** Runs a drawing operation on a context, keeping bitmap memory in sync. */
@@ -54,11 +55,12 @@ export function gradientStops(
   locations: readonly number[] | undefined,
   count: number,
   perColor: number,
+  convert?: ColorConversion,
 ): Stop[] {
   return Array.from({ length: count }, (_, index) => {
     const offset = locations?.[index] ?? (count > 1 ? index / (count - 1) : 0);
-    const color = componentColor(components.slice(index * perColor, (index + 1) * perColor));
-    return [Math.min(1, Math.max(0, offset)), color];
+    const values = components.slice(index * perColor, (index + 1) * perColor);
+    return [Math.min(1, Math.max(0, offset)), componentColor(convert?.(values) ?? values)];
   });
 }
 
@@ -160,7 +162,7 @@ export function gradientImports(host: GradientHost) {
   };
   const imports = {
     _CGGradientCreateWithColorComponents: (args: GuestArguments) => {
-      const components = host.spaceComponents(args(Create.Space)),
+      const { components, toRgba } = host.space(args(Create.Space)) ?? {},
         count = args(Create.Count);
       if (!components || !args(Create.Components) || count <= 0) return 0;
       const perColor = components + 1;
@@ -170,6 +172,7 @@ export function gradientImports(host: GradientHost) {
           args(Create.Locations) ? host.floats(args(Create.Locations), count) : undefined,
           count,
           perColor,
+          toRgba,
         ),
       );
     },

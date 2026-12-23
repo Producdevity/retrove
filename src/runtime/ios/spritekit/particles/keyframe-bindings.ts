@@ -43,8 +43,9 @@ export class KeyframeStore {
   }
   async #replace(pointer: number, index: number, value: number, time: number): Promise<void> {
     const old = this.#at(pointer, index),
+      next = await this.#frame(value, time),
       previous = old.value;
-    Object.assign(old, await this.#frame(value, time));
+    Object.assign(old, next);
     await this.host.release(previous);
   }
   async #remove(pointer: number, index: number): Promise<void> {

@@ -12,6 +12,23 @@ export interface MediaHost extends CoreFoundationHost {
   /** Zero when the allocator refuses. */
   readonly allocate: (allocator: number, bytes: number) => Promise<number>;
   readonly deallocate: (allocator: number, address: number) => Promise<void>;
+  /** A new allocator from the words of a CFAllocatorContext. */
+  readonly createAllocator: (context: readonly number[]) => number;
+}
+
+/** Posts a notification of `object` to the local center. */
+export async function post(
+  host: MediaHost,
+  name: string,
+  object: number,
+  information?: unknown,
+): Promise<void> {
+  const center = await host.send(classPointer(host, "NSNotificationCenter"), "defaultCenter");
+  await host.send(Number(center), "postNotificationName:object:userInfo:", [
+    host.autorelease(host.makeString(name)),
+    object,
+    information === undefined ? 0 : host.foundation.property(information),
+  ]);
 }
 
 /** The values of a dictionary whose keys are strings, by key text. */

@@ -1,6 +1,7 @@
 import {vi} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {fixture} from '../fixture.mjs';
+import {withFramework} from '../framework.mjs';
 import {guestValues} from '../guest-values.mjs';
 import {doubleFromBits, doubleWords, floatBits, floatFromBits} from '../../../src/runtime/ios/abi/scalars.ts';
 import {fileImports} from '../../../src/runtime/ios/libc/files/index.ts';
@@ -12,12 +13,12 @@ export const F = floatBits, D = doubleWords;
 const BLOCK_CODE = 0x9001;
 
 /** A SpriteKit app without a run loop: `at(ms)` sets the clock and `frame(view, ms)` runs one frame. */
-export async function spriteKit(t, {files = new Map(), draw = false, methods = {}, audio} = {}) {
+export async function spriteKit(t, {files = new Map(), draw = false, methods = {}, audio, late = false} = {}) {
   const page = draw ? fakePage() : undefined;
   const blocks = new Map(), handlers = new Map(), calls = [];
   const options = (cpu, heap) => {
     const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {}, has: path => files.has(path), read: async path => files.get(path), entries: new Map([...files].map(([path, bytes]) => [path, {size: bytes.length}]))};
-    return {audioOutput: audio && (() => audio), mediaHost: page && {ownerDocument: page.document}, sys: {funcs: {...fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage()), ___error: () => errno}}};
+    return {audioOutput: audio && (() => audio), mediaHost: page && {ownerDocument: page.document, append: () => {}}, sys: {funcs: {...fileImports(cpu, ipa, heap, () => errno, () => {}, memoryStorage()), ___error: () => errno}}};
   };
   let time = 1000;
   vi.spyOn(performance, 'now').mockImplementation(() => time);
@@ -32,6 +33,7 @@ export async function spriteKit(t, {files = new Map(), draw = false, methods = {
   }, files, options);
   const cg = coreGraphics(x.cpu, x.heap, x.objc);
   x.objc.attachCoreGraphics(cg);
+  if (!late) await withFramework(x, 'SpriteKit');
   x.objc.setDispatch({copy: async value => value, release: async () => {}, retainQueue: () => {}, releaseQueue: async () => {}, enqueue: async (queue, block, args, done) => { queued.push({queue, block}); await done?.(); }});
   const queued = [];
   let next = 0xa000;
@@ -115,3 +117,9 @@ export function near(actual, expected, tolerance = 1e-3) {
 }
 export const wordsToDouble = doubleFromBits;
 export const wordsToFloat = floatFromBits;
+
+/** Lets the page work, then turns the main run loop once. */
+export const turn = async k => {
+  for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+  await k.f('_CFRunLoopRunInMode', await k.str('kCFRunLoopDefaultMode'), 0, 0, 0);
+};

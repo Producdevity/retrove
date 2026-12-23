@@ -151,6 +151,17 @@ export class ContinuousTracker {
     this.state = state;
     return [state];
   }
+  /** A finger that joins or leaves moves the center of the fingers, which is not movement. */
+  private recenter(before: PointLike, center: PointLike): void {
+    const shifted = ([x, y]: PointLike): Point => [
+      x + center[0] - before[0],
+      y + center[1] - before[1],
+    ];
+    this.origin = shifted(this.origin);
+    this.anchor = shifted(this.anchor);
+    this.last = undefined;
+    this.rate = [0, 0];
+  }
   private down(id: number, point: PointLike, time: number): number[] {
     if (this.ignored.size || (!this.fingers.size && !this.accepts(point))) {
       this.ignored.add(id);
@@ -160,12 +171,7 @@ export class ContinuousTracker {
     const before = this.location();
     this.fingers.set(id, [point[0], point[1]]);
     const center = this.location() ?? [0, 0];
-    if (before && this.active()) {
-      this.origin = [
-        this.origin[0] + center[0] - before[0],
-        this.origin[1] + center[1] - before[1],
-      ];
-    }
+    if (before) this.recenter(before, center);
     if (this.fingers.size > this.maxTouches) return this.fail();
     if (this.fingers.size === this.minTouches && !this.active()) {
       this.anchor = center;
@@ -254,11 +260,7 @@ export class ContinuousTracker {
       const before = this.location();
       this.fingers.delete(id);
       const center = this.location();
-      if (before && center && wasActive)
-        this.origin = [
-          this.origin[0] + center[0] - before[0],
-          this.origin[1] + center[1] - before[1],
-        ];
+      if (before && center) this.recenter(before, center);
       return [];
     }
     this.lifted.add(id);

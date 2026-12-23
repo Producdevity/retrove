@@ -60,6 +60,7 @@ export function runLoopTurns(parts: TurnParts): RunLoopWork {
         (hasUI(loop, mode) && (nestedUI.ready() || mainQueue.pending()))
       );
     },
+    nextDue: (loop, mode) => scheduler.nextDue(loop, mode),
     alive(loop, mode) {
       return (
         ports.hasPort(loop, mode) ||

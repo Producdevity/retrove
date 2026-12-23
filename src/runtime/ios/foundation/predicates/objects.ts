@@ -1,31 +1,14 @@
 import type { HostMethod, HostResult } from "../../objc/host";
 import type { GuestArguments } from "../../objc/host";
 import type { FoundationContext } from "../host/types";
+import { expressionClass, predicateClass } from "./classes";
 import { PredicateEvaluator, unbound } from "./evaluation";
 import { PredicateWriter } from "./format-text";
 import { settled } from "./guest-calls";
 import { pointersOf, withVariables, type Expression, type Operand } from "./nodes";
 
-export const PredicateClass = {
-  Base: "NSPredicate",
-  Comparison: "NSComparisonPredicate",
-  Compound: "NSCompoundPredicate",
-  Expression: "NSExpression",
-} as const;
+export { PredicateClass } from "./classes";
 export const BOOL_MASK = 0xff;
-
-function predicateClass(node: Expression): string {
-  switch (node.kind) {
-    case "compare":
-      return PredicateClass.Comparison;
-    case "and":
-    case "or":
-    case "not":
-      return PredicateClass.Compound;
-    default:
-      return PredicateClass.Base;
-  }
-}
 
 /** The guest NSPredicate and NSExpression objects and the nodes they stand for. */
 export class PredicateObjects {
@@ -54,7 +37,7 @@ export class PredicateObjects {
     this.predicates.set(self, node);
     return self;
   }
-  private setOperand(self: number, node: Operand): number {
+  setOperand(self: number, node: Operand): number {
     for (const pointer of pointersOf(node)) this.ctx.retain(pointer);
     this.operands.set(self, node);
     return self;
@@ -64,8 +47,7 @@ export class PredicateObjects {
     if (node.kind === "guest") return node.pointer;
     return this.ctx.autorelease(this.setPredicate(this.ctx.alloc(cls), node));
   }
-  expression(node: Operand): number {
-    const cls = this.ctx.h.classPointer(PredicateClass.Expression);
+  expression(node: Operand, cls = this.ctx.h.classPointer(expressionClass(node))): number {
     return this.ctx.autorelease(this.setOperand(this.ctx.alloc(cls), node));
   }
   expressions(nodes: readonly Operand[]): number {
@@ -73,6 +55,9 @@ export class PredicateObjects {
   }
   nodeOf(predicate: number): Expression | undefined {
     return this.predicates.get(predicate);
+  }
+  hasOperand(object: number): boolean {
+    return this.operands.has(object);
   }
   /** The node of an NSExpression; any other object is a constant. */
   operandOf(object: number): Operand {

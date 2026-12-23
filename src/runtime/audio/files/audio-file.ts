@@ -115,8 +115,8 @@ export function audioFiles(
   heap: GuestHeap,
   guest: GuestCall,
   io: AudioFileIO,
+  files = new Map<number, AudioFileRecord>(),
 ): Record<string, AudioFileImport> {
-  const files = new Map<number, AudioFileRecord>();
   let next = 0;
   const register = (file: AudioFileRecord): number => {
     files.set(++next, file);

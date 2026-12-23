@@ -1,3 +1,4 @@
+import { archivedClasses } from "./class-names";
 import { ARCHIVE_VERSION, ArchiveReference, type ArchiveFields } from "./graph";
 
 const MAX_DEPTH = 128;
@@ -67,10 +68,11 @@ export class ArchiveEncoder {
     if (!descriptor) {
       descriptor = new ArchiveReference(this.objects.length);
       const mapped = this.host.mapped?.(name);
+      const archived = archivedClasses(classes);
       this.objects.push(
         mapped !== undefined && mapped !== name
           ? { $classname: mapped }
-          : { $classname: name, $classes: classes },
+          : { $classname: archived[0], $classes: archived },
       );
       this.descriptors.set(name, descriptor);
     }

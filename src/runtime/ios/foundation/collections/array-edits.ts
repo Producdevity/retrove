@@ -1,5 +1,6 @@
 import { ExceptionName, GuestRaise } from "../exceptions";
 import { Argument } from "../../objc/host";
+import { reorder } from "../host/sorting";
 import type { FoundationContext } from "../host/types";
 import { checkedRange, rangeError, sortedWithOptions } from "./array-queries";
 import { indexList } from "./index-sets";
@@ -134,15 +135,14 @@ function installInsertions(ctx: FoundationContext, { replaceRange }: Editors): v
 
 function installSorting(ctx: FoundationContext): void {
   const { method, items } = ctx;
-  const reorder = (self: number, result: readonly number[]) => {
-    items(self).splice(0, result.length, ...result);
-  };
-  method(MUTABLE_ARRAY, false, "sortUsingDescriptors:", async (self, args) =>
-    reorder(self, await sortWithDescriptors(ctx, items(self), items(args(0)))),
-  );
-  method(MUTABLE_ARRAY, false, "sortWithOptions:usingComparator:", async (self, args) =>
-    reorder(self, await sortedWithOptions(ctx, items(self), args(Argument.Second))),
-  );
+  method(MUTABLE_ARRAY, false, "sortUsingDescriptors:", async (self, args) => {
+    const result = await sortWithDescriptors(ctx, items(self), items(args(0)));
+    reorder(items(self), result);
+  });
+  method(MUTABLE_ARRAY, false, "sortWithOptions:usingComparator:", async (self, args) => {
+    const result = await sortedWithOptions(ctx, items(self), args(Argument.Second));
+    reorder(items(self), result);
+  });
 }
 
 export function installArrayEdits(ctx: FoundationContext): void {

@@ -11,7 +11,7 @@ import { TextPositions } from "./positions";
 import { installPropertyMethods } from "./property-methods";
 import { InputStates, type TextInputTarget } from "./state";
 import { installTokenizer } from "./tokenizer";
-import { TextSystem } from "./text-system";
+import { TextSystem, type TextSystemHost } from "./text-system";
 
 export type { Measure, TextBox } from "./geometry";
 export type { TextInputTarget } from "./state";
@@ -20,8 +20,8 @@ export { LINE_FRAGMENT_PADDING, TextClass } from "./constants";
 export interface TextInputOptions {
   /** Measures text in a font; undefined where there is no canvas. */
   readonly measure: Measure;
-  /** NSMutableAttributedString's dealloc, which NSTextStorage ends with. */
-  readonly storageDealloc: (self: number) => unknown;
+  /** The TextKit classes, loaded when a text view is asked for them. */
+  readonly textKit: TextSystemHost;
 }
 
 export interface TextInputSystem {
@@ -40,7 +40,7 @@ export interface TextInputSystem {
 export function installTextInput(host: UIKitHost, options: TextInputOptions): TextInputSystem {
   const positions = new TextPositions(host);
   const states = new InputStates(host);
-  const text = new TextSystem(host, states, options.storageDealloc);
+  const text = new TextSystem(host, states, options.textKit);
   installTokenizer(host);
   return {
     attach: (className, target, containerWidth) => {
@@ -53,10 +53,12 @@ export function installTextInput(host: UIKitHost, options: TextInputOptions): Te
       installDictationMethods(context);
       if (target.kind === TextClass.View && containerWidth)
         text.installView(className, {
-          text: (self) => target.text(self),
           contentWidth: containerWidth,
         });
     },
-    dispose: (self) => states.dispose(self),
+    dispose: (self) => {
+      text.forget(self);
+      return states.dispose(self);
+    },
   };
 }

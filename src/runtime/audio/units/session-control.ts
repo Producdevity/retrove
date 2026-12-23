@@ -1,4 +1,4 @@
-import { AudioStatus, SessionStatus, stopSources } from "./audio-state";
+import { AudioStatus, inCallback, SessionStatus, stopSources } from "./audio-state";
 import type { AudioRuntime, Session } from "./audio-state";
 import {
   canonicalCategory,
@@ -47,7 +47,7 @@ export function newSession(): Session {
 }
 
 export function setSessionActive(runtime: AudioRuntime, enabled: boolean): number {
-  if (runtime.rendering) return AudioStatus.Rendering;
+  if (inCallback(runtime)) return AudioStatus.Rendering;
   runtime.session.active = enabled;
   if (!enabled)
     for (const unit of runtime.units.values()) {

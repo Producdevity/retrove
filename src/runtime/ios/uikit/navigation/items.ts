@@ -1,4 +1,5 @@
 import { Argument } from "../../objc/host";
+import { swapEntry } from "../../objc/swap-held";
 import { NavigationClass, type NavigationHost } from "./host";
 
 const CLASS = NavigationClass.Item;
@@ -35,16 +36,15 @@ export class NavigationItems {
     return this.items.get(self)?.objects.get(field) ?? 0;
   }
   async set(self: number, field: ItemField, value: number): Promise<void> {
-    const objects = this.get(self).objects,
-      previous = objects.get(field) ?? 0;
-    if (previous === value) return;
+    const { objects } = this.get(self);
+    if ((objects.get(field) ?? 0) === value) return;
     const next =
       value && (field === "title" || field === "prompt")
         ? ((await this.host.send(value, "copy")) ?? 0)
         : this.host.retain(value);
-    if (typeof next === "number" && next) objects.set(field, next);
-    else objects.delete(field);
-    await this.host.release(previous);
+    await swapEntry(objects, field, typeof next === "number" ? next : 0, (old) =>
+      this.host.release(old),
+    );
     await this.changed(self);
   }
   /** A new autoreleased item, titled `title` when given. */

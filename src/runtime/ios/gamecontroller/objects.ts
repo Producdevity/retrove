@@ -4,6 +4,7 @@ import type { Controller } from "./controller";
 import { GcClass } from "./constants";
 import type { Element, HandlerSlot } from "./elements";
 import type { ElementChange, Profile } from "./profile";
+import { swapHeld } from "../objc/swap-held";
 
 const ELEMENT_CLASS = {
   axis: GcClass.Axis,
@@ -38,9 +39,8 @@ export class ControllerObjects {
     return profile;
   }
   async setHandler(slot: HandlerSlot, block: number): Promise<void> {
-    const old = slot.block;
-    slot.block = block ? await this.host.copyBlock(block) : 0;
-    if (old) await this.host.releaseBlock(old);
+    const copy = block ? await this.host.copyBlock(block) : 0;
+    await swapHeld(slot, "block", copy, (old) => this.host.releaseBlock(old));
   }
   async call({ block }: HandlerSlot, args: number[]): Promise<void> {
     if (!block) return;

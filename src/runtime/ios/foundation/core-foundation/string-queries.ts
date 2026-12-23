@@ -1,3 +1,4 @@
+import { after } from "../../libc/files/eventually";
 import { doubleBits } from "../../abi/scalars";
 import { decodeText } from "../text/encoding";
 import { CFEncoding, nsEncodingFor } from "../string-encodings";
@@ -99,12 +100,12 @@ export function stringQueries(
   items: (pointer: number) => readonly number[],
 ): Record<string, CoreFoundationFunction> {
   const { cpu, text, makeString } = host;
-  const format = (a: Arguments): string =>
+  const format = (a: Arguments) =>
     host.foundation.formatted(a(Argument.Third), (index) =>
       host.read(a(Argument.Fourth) + index * WORD),
     );
   return {
-    _CFStringCreateWithFormatAndArguments: (a) => makeString(format(a)),
+    _CFStringCreateWithFormatAndArguments: (a) => after(format(a), (value) => makeString(value)),
     _CFStringCreateWithBytes: (a) => {
       const value = decodeText(
         cpu.read(a(1), a(Argument.Third)),

@@ -1,12 +1,12 @@
 import { write32 } from "../../memory/guest-memory";
 import { IOSPlatform } from "../platform";
-import { Errno } from "./bsd-errno";
+import { Errno, type ErrnoAddress } from "./bsd-errno";
 import { PAGE_BYTES, type Failure, type MappedMemory } from "./darwin-memory";
 import type { GuestHeap, GuestImport } from "./guest-imports";
 import { Environment, environmentImports } from "./system/environment";
 import { programImports } from "./system/program-imports";
 import { ResourceLimits, rlimitImports } from "./rlimits";
-import { sysctlImports } from "./sysctl";
+import { sysctlImports } from "./sysctl/sysctl";
 import { unameImports } from "./uname";
 
 const DOMAIN_NAME = "";
@@ -28,13 +28,13 @@ const encoder = new TextEncoder();
 export function darwinSystem(
   cpu: MappedMemory,
   heap: GuestHeap,
-  errno: number,
+  errno: ErrnoAddress,
   executablePath = "",
 ): Record<string, GuestImport> {
   const limits = new ResourceLimits(),
     environment = new Environment(heap);
   const failure: Failure = (code) => {
-    write32(cpu, errno, code);
+    write32(cpu, errno(), code);
     return -1;
   };
   return {
@@ -60,7 +60,7 @@ export function darwinSystem(
           return failure(Errno.Invalid);
       }
     },
-    ...sysctlImports(cpu, failure),
+    ...sysctlImports(cpu, executablePath.split("/").pop() ?? "", failure),
     ...rlimitImports(cpu, limits, failure),
     _getdtablesize: () => limits.openFiles(),
     ...environmentImports(cpu, environment, failure),

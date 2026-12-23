@@ -13,6 +13,7 @@ function hasHostDrawing(ctx: TouchContext, painters: LayerPainters, pointer: num
   const { services } = ctx;
   return !!(
     painters.has(pointer) ||
+    ctx.viewPainter?.(pointer) ||
     services.tables.peek()?.has(pointer) ||
     services.textViews.peek()?.has(pointer) ||
     services.pickerViews.peek()?.has(pointer) ||
@@ -50,6 +51,11 @@ async function drawHost(
   const { services } = ctx;
   if (painters.has(pointer)) {
     await painters.draw(pointer, canvas);
+    return;
+  }
+  const paint = ctx.viewPainter?.(pointer);
+  if (paint) {
+    await paint(canvas);
     return;
   }
   const tables = services.tables.peek();
@@ -108,7 +114,7 @@ export function installImages(ctx: TouchContext): void {
       const { fonts, styles, strings } = text;
       return {
         fonts,
-        model: (pointer) => strings.model(pointer),
+        model: (pointer) => strings.source(pointer),
         runs: (model, defaults) =>
           styledRuns({ read: ctx.read, send: ctx.send }, fonts, styles, model, defaults),
       };

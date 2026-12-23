@@ -1,6 +1,5 @@
 import { ColorComponents } from "../color-space";
-import { CMYK_COMPONENTS, cmykToRgba } from "../cmyk";
-import type { SpaceModel } from "../quartz-types";
+import type { ColorConversion, SpaceModel } from "../quartz-types";
 import { floatBits, WORD_BYTES } from "../../../ios/abi/scalars";
 export type RGBA = [number, number, number, number];
 export const ColorComponent = { Red: 0, Green: 1, Blue: 2, Alpha: 3 } as const;
@@ -27,6 +26,7 @@ export interface ColorMemory {
   write(pointer: number, bytes: Uint8Array): void;
   spaceComponents(pointer: number): number | undefined;
   spaceModel(pointer: number): SpaceModel | undefined;
+  spaceConversion(pointer: number): ColorConversion | undefined;
   createSpace(components: number): number;
   retainSpace(pointer: number): number;
   releaseSpace(pointer: number): Promise<void>;
@@ -34,10 +34,9 @@ export interface ColorMemory {
   releaseObject(pointer: number): Promise<void>;
 }
 const supportedComponents = (count: number | undefined, model: SpaceModel | undefined): boolean =>
-  model === "cmyk"
-    ? count === CMYK_COMPONENTS
-    : model === undefined &&
-      (count === ColorComponents.Monochrome || count === ColorComponents.RGB);
+  model === undefined
+    ? count === ColorComponents.Monochrome || count === ColorComponents.RGB
+    : model !== "pattern";
 export class Colors {
   readonly values = new Map<number, Color>();
   private readonly constants = new Map<string, Promise<number>>();
@@ -131,7 +130,8 @@ export class Colors {
   rgba(pointer: number): RGBA | undefined {
     const value = this.get(pointer);
     if (!value || value.pattern !== undefined) return undefined;
-    if (this.memory.spaceModel(value.space) === "cmyk") return cmykToRgba(value.components);
+    const convert = this.memory.spaceConversion(value.space);
+    if (convert) return convert(value.components);
     const red = value.components[0] ?? 0,
       alpha = this.alpha(pointer);
     return value.components.length === ColorComponents.Monochrome + 1

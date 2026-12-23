@@ -12,6 +12,7 @@ import type { Task } from "./types";
 
 const REDIRECT = "URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:";
 const TASK_CHALLENGE = "URLSession:task:didReceiveChallenge:completionHandler:";
+const BODY_STREAM = "URLSession:task:needNewBodyStream:";
 const SESSION_CHALLENGE = "URLSession:didReceiveChallenge:completionHandler:";
 const USE_CREDENTIAL = "useCredential:forAuthenticationChallenge:";
 /** The challenge sender's answers, by the disposition the delegate chose. */
@@ -51,12 +52,27 @@ export class TaskTransfers {
       await this.classes(task),
     );
     this.running.set(task, collection);
-    const request = await this.withBody(task);
-    try {
-      await collection.start(request);
-    } finally {
-      await this.ctx.release(request);
-    }
+    const start = async (request: number): Promise<void> => {
+      try {
+        await collection.start(request);
+      } finally {
+        await this.ctx.release(request);
+      }
+    };
+    const { delegate, pointer: session } = task.session;
+    if (!task.streamed || !(await responds(this.ctx, delegate, BODY_STREAM)))
+      return start(await this.withBody(task));
+    const block = this.blocks.create(async (args) => {
+      if (this.running.get(task) === collection) await start(await this.withStream(task, args(1)));
+    });
+    task.blocks.push(block);
+    await this.ctx.send(delegate, BODY_STREAM, [session, task.pointer, block]);
+  }
+  /** The task's request with a stream for its body, owned. */
+  private async withStream(task: Task, stream: number): Promise<number> {
+    const request = pointer(await this.ctx.send(task.current, "mutableCopy"));
+    await this.ctx.send(request, "setHTTPBodyStream:", [stream]);
+    return request;
   }
   async stop(task: Task): Promise<void> {
     const collection = this.running.get(task);

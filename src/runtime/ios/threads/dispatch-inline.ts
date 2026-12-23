@@ -9,23 +9,42 @@ import type { DispatchQueue } from "./dispatch-queues";
 const Register = { Argument: 0, Stack: 13, Link: 14 } as const;
 const ONCE_PENDING = 1;
 const FRAME_BYTES = 8;
-const IGNORED_VALUE = 0;
 
 export type HostGate = (
   identity: { library: string; name: string },
   handler: () => GuestJump,
 ) => number;
 
+/** A call whose function has not returned. */
+interface Frame {
+  readonly thread: number;
+  readonly stackPointer: number;
+  readonly finish: () => void;
+}
+
 /** Calls that run a guest function on the calling thread and return to the guest afterwards. */
 export class InlineCalls {
   #onceReturn = 0;
-  #syncReturn = 0;
+  #runReturn = 0;
+  #runs = 0;
+  readonly #frames = new Map<number, Frame>();
   constructor(
     private readonly context: DispatchContext,
     private readonly stackBottom: () => number,
     private readonly hostGate: HostGate | undefined,
   ) {}
 
+  /** Finishes the calls of the current thread that an exception left. */
+  unwound(stackPointer: number): void {
+    const thread = this.context.scheduler.caller();
+    for (const [run, frame] of [...this.#frames].reverse())
+      if (frame.thread === thread && frame.stackPointer <= stackPointer) this.#leave(run);
+  }
+  #leave(run: number): void {
+    const frame = this.#frames.get(run);
+    this.#frames.delete(run);
+    frame?.finish();
+  }
   /**
    * Leaves the original return address and callback state on this pthread's guest stack, so a
    * blocked function can yield back to the thread scheduler.
@@ -55,6 +74,22 @@ export class InlineCalls {
       cpu.setReg(Register.Link, link);
       return { jump: link };
     });
+  }
+
+  /** Runs a function on the calling thread, and `finish` once it returned. */
+  run(fn: number, arg: number, finish: () => void): GuestJump | Promise<void> {
+    if (!this.hostGate)
+      return this.context
+        .nested(fn, [arg])
+        .finally(finish)
+        .then(() => undefined);
+    this.#runReturn ||= this.#continuation("dispatch block return", (run) => this.#leave(run));
+    const { cpu, scheduler } = this.context,
+      jump = this.#invokeOnCaller(fn, arg, ++this.#runs, this.#runReturn);
+    this.#frames.set(this.#runs, {
+      ...{ thread: scheduler.caller(), stackPointer: cpu.getReg(Register.Stack), finish },
+    });
+    return jump;
   }
 
   once(at: number, fn: number, arg: number): HostWait | GuestJump | Promise<undefined> | undefined {
@@ -117,19 +152,8 @@ export class InlineCalls {
     arg: number,
     barrier: boolean,
   ): GuestJump | Promise<void> {
-    const { scheduler, nested } = this.context;
+    const { scheduler } = this.context;
     scheduler.enterInline(queue, barrier);
-    if (!this.hostGate)
-      return nested(fn, [arg]).then(
-        () => scheduler.leaveInline(),
-        (error: unknown) => {
-          scheduler.leaveInline();
-          throw error;
-        },
-      );
-    this.#syncReturn ||= this.#continuation("dispatch_sync block return", () => {
-      scheduler.leaveInline();
-    });
-    return this.#invokeOnCaller(fn, arg, IGNORED_VALUE, this.#syncReturn);
+    return this.run(fn, arg, () => scheduler.leaveInline(queue));
   }
 }

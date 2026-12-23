@@ -36,6 +36,16 @@ export function translationAheadEnabled(): boolean {
     return true;
   }
 }
+const FAULT_CHECKS_KEY = "retrove.faultChecks";
+/** A tester's choice for every app (`retrove.faultChecks=on` or `off`); see `FaultChecks`. */
+export function faultChecksSetting(): boolean | undefined {
+  try {
+    const setting = globalThis.localStorage?.getItem(FAULT_CHECKS_KEY);
+    return setting === "on" || (setting === "off" ? false : undefined);
+  } catch {
+    return undefined;
+  }
+}
 const CPU_KEY = "retrove.cpu";
 /** Guests run on translated code alone unless a tester picks Unicorn (`retrove.cpu=unicorn`). */
 export function ownCpuEnabled(): boolean {

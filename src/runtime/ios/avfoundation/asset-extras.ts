@@ -6,25 +6,32 @@ import { hasCharacteristic } from "./characteristics";
 import { AvClass, MediaType } from "./constants";
 import type { AvHost } from "./host";
 import { MEDIA_TYPES } from "./media-types";
+import { optional } from "./optional";
 import { writeTransform } from "./time";
 import type { AvRegistry } from "./state";
 import { IDENTITY_TRANSFORM } from "./track-probe";
 
 const EMPTY_LISTS = [
-  "commonMetadata",
-  "availableMetadataFormats",
-  "metadataForFormat:",
   "availableChapterLocales",
-  "availableMediaCharacteristicsWithMediaSelectionOptions",
   "chapterMetadataGroupsBestMatchingPreferredLanguages:",
   "chapterMetadataGroupsWithTitleLocale:containingItemsWithCommonKeys:",
   "trackGroups",
 ] as const;
-const ABSENT = ["creationDate", "lyrics", "mediaSelectionGroupForMediaCharacteristic:"] as const;
+/** What the file says about itself. */
+const METADATA = [
+  "commonMetadata",
+  "availableMetadataFormats",
+  "metadataForFormat:",
+  "creationDate",
+  "lyrics",
+] as const;
+/** Metadata that is one object or nil; the rest is lists. */
+const SINGLE: ReadonlySet<string> = new Set(["creationDate", "lyrics"]);
+const selection = () => import("./selection/selection");
 
 /** The media types the page's own elements can play, which is what assets are played with. */
 function playable(host: AvHost, pick: (type: (typeof MEDIA_TYPES)[number]) => string): number {
-  const video = host.createVideo();
+  const video = host.createSilentVideo();
   try {
     const types = MEDIA_TYPES.filter(({ mime }) => video.surface.canPlayType(mime) !== "");
     return host.array(types.map((type) => host.constant(pick(type))));
@@ -39,7 +46,7 @@ function installUrlAssets(host: AvHost): void {
   );
   host.method(AvClass.UrlAsset, true, "audiovisualTypes", () => playable(host, ({ uti }) => uti));
   host.method(AvClass.UrlAsset, true, "isPlayableExtendedMIMEType:", (_klass, args) => {
-    const video = host.createVideo();
+    const video = host.createSilentVideo();
     try {
       return Number(video.surface.canPlayType(host.text(args(Argument.First))) !== "");
     } finally {
@@ -50,12 +57,22 @@ function installUrlAssets(host: AvHost): void {
     host.method(AvClass.UrlAsset, false, name, () => 0);
 }
 
-/** AVAsset properties for metadata and media selection, which assets here never have. */
+/** AVAsset properties for metadata and for media selection. */
 export function installAssetExtras(host: AvHost, registry: AvRegistry): void {
   const method = (selector: string, implementation: HostMethod) =>
     host.method(AvClass.Asset, false, selector, implementation);
   for (const name of EMPTY_LISTS) method(name, () => host.array([]));
-  for (const name of ABSENT) method(name, () => 0);
+  for (const name of METADATA)
+    method(name, (self, args) => {
+      const pointer = name.endsWith(":") ? args(Argument.First) : 0,
+        format = pointer ? host.text(pointer) : "";
+      return optional(
+        host,
+        () => import("./metadata/asset-metadata"),
+        ({ assetMetadata }) => assetMetadata(host, registry, self, { name, format }),
+        () => (SINGLE.has(name) ? 0 : host.array([])),
+      );
+    });
   for (const name of ["isCompatibleWithSavedPhotosAlbum", "referenceRestrictions"])
     method(name, () => 0);
   method("cancelLoading", () => undefined);
@@ -69,6 +86,23 @@ export function installAssetExtras(host: AvHost, registry: AvRegistry): void {
       }),
     );
   });
+  method("mediaSelectionGroupForMediaCharacteristic:", (self, args) => {
+    const characteristic = host.text(args(Argument.First));
+    return optional(
+      host,
+      selection,
+      ({ selectionGroup }) => selectionGroup(host, registry, self, characteristic),
+      () => 0,
+    );
+  });
+  method("availableMediaCharacteristicsWithMediaSelectionOptions", (self) =>
+    optional(
+      host,
+      selection,
+      ({ selectionCharacteristics }) => selectionCharacteristics(host, registry, self),
+      () => host.array([]),
+    ),
+  );
   method("unusedTrackID", async (self) => {
     const info = await loaded(registry.asset(self));
     return Math.max(0, ...(info?.tracks.map((track) => track.id) ?? [])) + 1;

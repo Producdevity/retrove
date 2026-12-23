@@ -1,3 +1,4 @@
+import { allocatorDenied } from "./allocator";
 import {
   Argument,
   classPointer,
@@ -57,6 +58,11 @@ function bytesFromWords(a: (index: number) => number, first: number): Uint8Array
   return bytes;
 }
 
+/** The text of a CFUUID. */
+export function uuidText(host: Pick<CoreFoundationHost, "cpu">, pointer: number): string {
+  return formatted(host.cpu.read(pointer + UUID_OFFSET, UUID_BYTES));
+}
+
 export function uuidFunctions(host: CoreFoundationHost): Record<string, CoreFoundationFunction> {
   const { cpu, makeString } = host;
   const create = (bytes: Uint8Array): number => {
@@ -80,7 +86,7 @@ export function uuidFunctions(host: CoreFoundationHost): Record<string, CoreFoun
     host.method("CFUUID", false, selector, implementation);
   return {
     _CFUUIDCreate: (a) => {
-      if (a(0)) return 0;
+      if (allocatorDenied(host, a(0))) return 0;
       const bytes = crypto.getRandomValues(new Uint8Array(UUID_BYTES));
       bytes[UUID_VERSION_BYTE] =
         ((bytes[UUID_VERSION_BYTE] ?? 0) & UUID_VERSION_MASK) | UUID_VERSION_4;
@@ -88,14 +94,16 @@ export function uuidFunctions(host: CoreFoundationHost): Record<string, CoreFoun
         ((bytes[UUID_VARIANT_BYTE] ?? 0) & UUID_VARIANT_MASK) | UUID_VARIANT;
       return create(bytes);
     },
-    _CFUUIDCreateString: (a) => (a(0) || !a(1) ? 0 : makeString(formatted(bytesOf(a(1))))),
+    _CFUUIDCreateString: (a) =>
+      allocatorDenied(host, a(0)) || !a(1) ? 0 : makeString(formatted(bytesOf(a(1)))),
     _CFUUIDCreateFromString: (a) => {
       const bytes = a(Argument.Second) ? parsed(host.text(a(Argument.Second))) : undefined;
-      return a(0) || !bytes ? 0 : create(bytes);
+      return allocatorDenied(host, a(0)) || !bytes ? 0 : create(bytes);
     },
-    _CFUUIDCreateFromUUIDBytes: (a) => (a(0) ? 0 : create(bytesFromWords(a, Argument.Second))),
+    _CFUUIDCreateFromUUIDBytes: (a) =>
+      allocatorDenied(host, a(0)) ? 0 : create(bytesFromWords(a, Argument.Second)),
     _CFUUIDCreateWithBytes: (a) =>
-      a(0)
+      allocatorDenied(host, a(0))
         ? 0
         : create(
             Uint8Array.from({ length: UUID_BYTES }, (_, i) => a(Argument.Second + i) & BYTE_MASK),

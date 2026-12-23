@@ -1,3 +1,4 @@
+import { byteText } from "../byte-text";
 import { ExceptionName, GuestRaise } from "../exceptions";
 import { Argument, type GuestArguments } from "../../objc/host";
 import { BYTES_PER_WORD, DataField, NOT_FOUND } from "../host/constants";
@@ -53,6 +54,7 @@ export function installDataExtras(ctx: FoundationContext): void {
     const [a, b] = [bytesOf(self), bytesOf(other)];
     return a.length === b.length && a.every((byte, index) => byte === b[index]);
   };
+  method(DATA, false, "description", (self) => ctx.string(byteText(bytesOf(self))));
   method(DATA, false, "isEqualToData:", (self, args) =>
     Number(!!args(0) && sameBytes(self, args(0))),
   );

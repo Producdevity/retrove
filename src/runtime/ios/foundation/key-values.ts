@@ -1,90 +1,71 @@
-import { doubleFromBigInt, doubleWords, floatBits, floatFromBits } from "../abi/scalars";
+import { after, type Eventually } from "../libc/files/eventually";
 import { Argument, type HostResult } from "../objc/host";
 import { ExceptionName } from "./exceptions";
-import { instanceObjectOffset, storeInstanceObject } from "../objc/outlets";
-import { readString } from "../../memory/guest-memory";
+import {
+  assigned,
+  capitalized,
+  gotten,
+  keyVariable,
+  readVariable,
+  writeVariable,
+  type Assignment,
+} from "./key-value-accessors";
 import { installKeyValueDefaults } from "./key-value-errors";
 import { followKeyPath, installKeyValueOperators } from "./key-value-operators";
 import { installObjectCodingDefaults } from "./object-coding-defaults";
 import type { FoundationContext } from "./host/types";
 
-const OBJECT_TYPES = "@#";
-const CHAR_SHIFT = 24;
-/** Guest objects never live in the first page. */
-const FIRST_OBJECT_ADDRESS = 4096;
+const HEX = 16;
 const COUNT_KEY = "@count";
-const WIDE_TYPES = "qQ";
-const INTEGER_TYPES = "cCsSiIlLB";
 
-/** Boxes a getter's result by the type its method encoding declares, as key-value coding does. */
-function boxed(ctx: FoundationContext, result: HostResult, type: string): number {
-  if (typeof result === "bigint") {
-    return ctx.h.number(type === "d" ? doubleFromBigInt(result) : result);
-  }
-  if (typeof result !== "number") return 0;
-  if (OBJECT_TYPES.includes(type)) return result;
-  if (type === "f") return ctx.h.number(floatFromBits(result));
-  if (type === "c") return ctx.h.number((result << CHAR_SHIFT) >> CHAR_SHIFT);
-  return ctx.h.number("ILSCB".includes(type) ? result >>> 0 : result | 0);
-}
+const readsVariables = async (ctx: FoundationContext, self: number): Promise<boolean> =>
+  Boolean(await ctx.send(ctx.read(self), "accessInstanceVariablesDirectly"));
+
 async function property(ctx: FoundationContext, self: number, key: string): Promise<HostResult> {
-  for (const selector of [key, `is${key.charAt(0).toUpperCase()}${key.slice(1)}`]) {
-    const implementation = ctx.lookup(ctx.read(self), selector);
-    if (!implementation) continue;
-    const result = await ctx.send(self, selector);
-    if (typeof implementation === "number")
-      return boxed(ctx, result, ctx.returnType(self, selector));
-    const object =
-      typeof result === "number" &&
-      (!result || (result >= FIRST_OBJECT_ADDRESS && ctx.isKind(result, "NSObject")));
-    return boxed(ctx, result, object ? "@" : "i");
-  }
+  const name = capitalized(key);
+  for (const selector of [`get${name}`, key, `is${name}`])
+    if (ctx.lookup(ctx.read(self), selector)) return gotten(ctx, self, key, selector);
+  const variable = keyVariable(ctx, self, key);
+  if (variable && (await readsVariables(ctx, self))) return readVariable(ctx, self, variable);
   return ctx.send(self, "valueForUndefinedKey:", [ctx.string(key)]);
 }
-
-/** The argument words for a scalar setter of the encoded type. */
-function unboxed(ctx: FoundationContext, pointer: number, type: string): number[] | undefined {
-  const value = ctx.state.numbers.get(pointer);
-  if (value === undefined) return undefined;
-  if (type === "f") return [floatBits(Number(value))];
-  if (type === "d") return doubleWords(Number(value));
-  if (WIDE_TYPES.includes(type)) {
-    const words = new Uint32Array(new BigInt64Array([BigInt(value)]).buffer);
-    return [...words];
-  }
-  if (INTEGER_TYPES.includes(type)) return [Number(value) | 0];
-  throw new Error(`Key-value coding cannot set a value of type ${type}`);
-}
-async function setProperty(
+function setProperty(
   ctx: FoundationContext,
   self: number,
   key: string,
   value: number,
+): Eventually<HostResult> {
+  const finish = (result: Assignment): Eventually<HostResult> => {
+    if (result === "set") return undefined;
+    if (typeof result === "object") return result;
+    if (result === "nil") return ctx.send(self, "setNilValueForKey:", [ctx.string(key)]);
+    return ctx.h.raise(
+      ExceptionName.InvalidArgument,
+      `[<0x${self.toString(HEX)}> setValue:forKey:]: could not set a non-number value for the scalar key ${key}`,
+    );
+  };
+  const cls = ctx.read(self),
+    name = capitalized(key);
+  for (const selector of [`set${name}:`, `_set${name}:`])
+    if (ctx.lookup(cls, selector)) return after(assigned(ctx, self, key, selector, value), finish);
+  return setVariable(ctx, self, key, value, finish);
+}
+async function setVariable(
+  ctx: FoundationContext,
+  self: number,
+  key: string,
+  value: number,
+  finish: (result: Assignment) => Eventually<HostResult>,
 ): Promise<HostResult> {
-  const selector = `set${key.charAt(0).toUpperCase()}${key.slice(1)}:`;
-  if (ctx.lookup(ctx.read(self), selector)) {
-    const type = ctx.argumentType(self, selector);
-    if (!value && type !== undefined && !OBJECT_TYPES.includes(type))
-      return ctx.send(self, "setNilValueForKey:", [ctx.string(key)]);
-    if (type === undefined && ctx.state.numbers.has(value))
-      throw new Error(`Key-value coding does not know the type of ${key}`);
-    const args = OBJECT_TYPES.includes(type ?? "@") ? [value] : unboxed(ctx, value, type ?? "");
-    if (!args)
-      return ctx.h.raise(
-        ExceptionName.InvalidArgument,
-        `[${ctx.h.description(self)} setValue:forKey:]: could not set a non-number value for the scalar key ${key}`,
-      );
-    return ctx.send(self, selector, args);
-  }
-  const host = { ...ctx, cString: (pointer: number) => readString(ctx.cpu, pointer) };
-  const stored = ctx.string(key);
-  const sendChange = async (selector: string) => ctx.send(self, selector, [stored]);
-  if (instanceObjectOffset(host, self, key) === undefined)
+  const stored = ctx.string(key),
+    variable = keyVariable(ctx, self, key);
+  if (!variable || !(await readsVariables(ctx, self)))
     return ctx.send(self, "setValue:forUndefinedKey:", [value, stored]);
-  const before = await sendChange("willChangeValueForKey:");
+  const before = await ctx.send(self, "willChangeValueForKey:", [stored]);
   if (typeof before === "object") return before;
-  await storeInstanceObject(host, self, key, value);
-  return sendChange("didChangeValueForKey:");
+  const result = await finish(await writeVariable(ctx, self, variable, value));
+  if (typeof result === "object") return result;
+  return ctx.send(self, "didChangeValueForKey:", [stored]);
 }
 
 export function installKeyValues(ctx: FoundationContext): void {

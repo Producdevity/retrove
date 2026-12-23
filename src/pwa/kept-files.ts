@@ -10,6 +10,10 @@ export const KEPT_FILES: readonly string[] = [
   "libbz2-armv7.bin",
   "implemented-api.json",
 ];
+/** Starts the file names of scripts kept in the same way: the frameworks few apps use and what only those share. */
+export const KEPT_SCRIPT = "framework-";
+/** Whether a path of the site is such a script. */
+export const isKeptScript = (path: string): boolean => path.startsWith(`/assets/${KEPT_SCRIPT}`);
 export const KEPT_CACHE = "retrove.kept";
 const NOT_FOUND = 404;
 
@@ -18,7 +22,8 @@ export class DownloadError extends Error {
   override readonly name = "DownloadError";
 }
 
-async function keptCache(): Promise<Cache | undefined> {
+/** Where kept files are, if this browser has room for them. */
+export async function keptCache(): Promise<Cache | undefined> {
   // Development servers reuse a file's address for new contents.
   if (!import.meta.env.PROD) return undefined;
   try {

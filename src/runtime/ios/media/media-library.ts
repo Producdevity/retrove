@@ -1,3 +1,4 @@
+import { doubleBits } from "../abi/scalars";
 import { Argument } from "../objc/host";
 import { installInstanceValues } from "../objc/instance-values";
 import { pointerResult } from "../objc/runtime-types";
@@ -44,6 +45,12 @@ const ITEM_FILTERS = new Set<string>([
   ItemKey.ComposerPersistentID,
   ItemKey.PodcastPersistentID,
 ]);
+/** Properties of an item; no item has any here. */
+const ITEM_OBJECTS = [
+  ...["title", "artist", "albumTitle", "albumArtist", "composer", "genre", "podcastTitle"],
+  ...["artwork", "lastPlayedDate", "releaseDate", "mediaType", "playCount", "skipCount"],
+  ...["rating", "albumTrackNumber", "discNumber"],
+] as const;
 const PLAYLIST_FILTERS = new Set<string>(Object.values(PlaylistKey));
 
 /**
@@ -67,6 +74,9 @@ export function installMediaLibrary(host: ServiceHost): void {
   host.method(ITEM, true, "canFilterByProperty:", (_self, args) =>
     Number(ITEM_FILTERS.has(host.text(args(Argument.First)))),
   );
+  for (const name of ITEM_OBJECTS) host.method(ITEM, false, name, () => 0);
+  for (const name of ["playbackDuration", "bookmarkTime"])
+    host.method(ITEM, false, name, () => doubleBits(0));
   installCollections(host);
   installArtwork(host);
   installLibrary(host);

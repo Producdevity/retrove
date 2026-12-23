@@ -36,10 +36,11 @@ export class ObjectIndex<T> {
     if (entry.key !== undefined) this.keyed.set(entry.key, entry);
     return entry;
   }
-  remove(entry: Entry<T>): void {
-    this.all.delete(entry);
+  /** Whether the entry was still a member. */
+  remove(entry: Entry<T>): boolean {
     if (entry.key !== undefined && this.keyed.get(entry.key) === entry)
       this.keyed.delete(entry.key);
+    return this.all.delete(entry);
   }
   /** Moves a member to the end of the order. */
   touch(entry: Entry<T>): void {

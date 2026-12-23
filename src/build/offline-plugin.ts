@@ -3,7 +3,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import type { Plugin } from "vite-plus";
-import { KEPT_FILES } from "../pwa/kept-files";
+import { isKeptScript, KEPT_FILES } from "../pwa/kept-files";
+import { reached } from "./chunk-plugin";
 import { headersFile } from "./headers-file";
 const STATIC_FILES = [
   "app.webmanifest",
@@ -38,22 +39,40 @@ interface BuiltFile {
   readonly type: string;
   /** The source names of an asset. */
   readonly names?: readonly string[];
+  /** The source name of a chunk. */
+  readonly name?: string | undefined;
+  readonly isDynamicEntry?: boolean;
+  readonly imports?: readonly string[];
 }
+type Bundle = Readonly<Record<string, BuiltFile>>;
+
+/** A kept script and those that it needs with it. */
+function keptScripts(bundle: Bundle, script: string): string[] {
+  const imports = (path: string) => bundle[path]?.imports ?? [];
+  return [...reached([script], (path) => imports(path).filter(isKept))].map((path) => `/${path}`);
+}
+const isKept = (path: string): boolean => isKeptScript(`/${path}`);
+
 /** Splits a build into the shell every visitor installs and the files kept on first use. */
-export function offlineFiles(bundle: Readonly<Record<string, BuiltFile>>): {
+export function offlineFiles(bundle: Bundle): {
   shell: string[];
-  kept: Record<string, string>;
+  kept: Record<string, readonly string[]>;
 } {
   const shell: string[] = [],
-    kept: Record<string, string> = {};
-  for (const [path, { names = [] }] of Object.entries(bundle)) {
-    const name = KEPT_FILES.find((file) => names.includes(file));
-    if (name) kept[name] = `/${path}`;
-    else if (path !== SERVICE_WORKER) shell.push(`/${path}`);
+    kept: Record<string, readonly string[]> = {};
+  for (const [path, { names = [], name: chunk = "", isDynamicEntry }] of Object.entries(bundle)) {
+    const file = KEPT_FILES.find((name) => names.includes(name));
+    if (file) kept[file] = [`/${path}`];
+    else if (!isKept(path)) shell.push(`/${path}`);
+    // What frameworks share is listed with each of them.
+    else if (isDynamicEntry) kept[`${chunk}.js`] = keptScripts(bundle, path);
   }
   const absent = KEPT_FILES.filter((file) => !kept[file]);
   if (absent.length) throw new Error(`The build lacks ${absent.join(", ")}.`);
-  return { shell: shell.sort(), kept };
+  const listed = new Set(Object.values(kept).flat()),
+    lost = Object.keys(bundle).filter((path) => isKept(path) && !listed.has(`/${path}`));
+  if (lost.length) throw new Error(`No framework loads ${lost.join(", ")}.`);
+  return { shell: shell.filter((path) => path !== `/${SERVICE_WORKER}`).sort(), kept };
 }
 export function offlineAssets(): Plugin {
   return {

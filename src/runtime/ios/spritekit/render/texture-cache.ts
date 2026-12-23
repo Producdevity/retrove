@@ -1,4 +1,4 @@
-import type { TexturePixels } from "../textures/pixels";
+import type { LivePicture, TexturePixels } from "../textures/pixels";
 import { RenderTarget } from "./targets";
 
 interface Uploaded {
@@ -6,6 +6,8 @@ interface Uploaded {
   smooth: boolean | undefined;
   mipmaps: boolean;
   mipmapped: boolean;
+  /** The frame of a live picture that the copy shows. */
+  stamp: number | undefined;
 }
 export type TextureSource = TexturePixels | RenderTarget | undefined;
 
@@ -47,6 +49,7 @@ export class TextureCache {
     if (source instanceof RenderTarget) return gl.bindTexture(gl.TEXTURE_2D, source.texture);
     const uploaded = this.#uploaded.get(source) ?? this.#upload(source);
     gl.bindTexture(gl.TEXTURE_2D, uploaded.texture);
+    if (source.live) this.#refresh(uploaded, source.live);
     if (uploaded.smooth !== smooth || uploaded.mipmaps !== mipmaps)
       this.#filter(uploaded, source, smooth, mipmaps);
   }
@@ -70,13 +73,26 @@ export class TextureCache {
       new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength),
     );
     this.#clamp();
-    const uploaded: Uploaded = { texture, smooth: undefined, mipmaps: false, mipmapped: false };
+    const uploaded: Uploaded = {
+      texture,
+      smooth: undefined,
+      mipmaps: false,
+      mipmapped: false,
+      stamp: undefined,
+    };
     this.#uploaded.set(pixels, uploaded);
     pixels.onDispose(() => {
       if (this.#uploaded.delete(pixels)) gl.deleteTexture(texture);
     });
     pixels.drop();
     return uploaded;
+  }
+  #refresh(uploaded: Uploaded, { element, stamp }: LivePicture): void {
+    if (uploaded.stamp === stamp) return;
+    const { gl } = this;
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, element);
+    uploaded.stamp = stamp;
   }
   #filter(uploaded: Uploaded, pixels: TexturePixels, smooth: boolean, mipmaps: boolean): void {
     const { gl } = this;

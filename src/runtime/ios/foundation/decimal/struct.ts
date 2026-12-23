@@ -44,6 +44,37 @@ export function decimalWords(value: DecimalValue | undefined): number[] {
   return words;
 }
 
+/** The parts of an NSDecimal. */
+export interface DecimalFields {
+  readonly exponent: number;
+  /** How many shorts of the mantissa count. */
+  readonly length: number;
+  readonly negative: boolean;
+  readonly compact: boolean;
+  /** Little-endian shorts, the lowest first. */
+  readonly mantissa: Uint8Array;
+}
+export const MAXIMUM_LENGTH = MANTISSA_SHORTS;
+export const MANTISSA_BYTES = MANTISSA_SHORTS * Uint16Array.BYTES_PER_ELEMENT;
+
+export function decimalFields([flags = 0, ...mantissa]: readonly number[]): DecimalFields {
+  return {
+    exponent: (flags << EXPONENT_SIGN_SHIFT) >> EXPONENT_SIGN_SHIFT,
+    length: (flags >>> LENGTH_SHIFT) & LENGTH_MASK,
+    negative: (flags & NEGATIVE) !== 0,
+    compact: (flags & COMPACT) !== 0,
+    mantissa: new Uint8Array(Uint32Array.from(mantissa).buffer),
+  };
+}
+export function decimalFieldWords(fields: DecimalFields): number[] {
+  const flags =
+    (fields.exponent & EXPONENT_MASK) |
+    (fields.length << LENGTH_SHIFT) |
+    (fields.negative ? NEGATIVE : 0) |
+    (fields.compact ? COMPACT : 0);
+  return [flags, ...new Uint32Array(fields.mantissa.slice().buffer)];
+}
+
 /** undefined is NaN. */
 export function decimalFromWords(words: readonly number[]): DecimalValue | undefined {
   const flags = words[0] ?? 0;

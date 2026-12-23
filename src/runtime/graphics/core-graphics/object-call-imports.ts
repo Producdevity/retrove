@@ -56,7 +56,7 @@ function drawingImports(objects: QuartzObjects): Imports {
       draw,
       floats: (pointer, count) => objects.floats(pointer, count),
       spaceComponents,
-      isCmyk: (pointer) => objects.space(pointer)?.model === "cmyk",
+      spaceConversion: (pointer) => objects.space(pointer)?.toRgba,
       spaceChanged: (pointer, stroke, space) => {
         const object = objects.context(pointer);
         if (!object) return;
@@ -83,7 +83,10 @@ function bitmapHostImports(objects: QuartzObjects): Imports {
     write: (pointer, bytes) => cpu.write(pointer, bytes),
     allocate: (length) => heap.zero(length),
     free: (pointer) => heap.free(pointer),
-    components: (pointer) => objects.space(pointer)?.components,
+    components: (pointer) => {
+      const { components, model } = objects.space(pointer) ?? {};
+      return model === "indexed" || model === "lab" ? undefined : components;
+    },
     create: (bitmap, release) => {
       const pointer = objects.add(
         contextObject(bitmap.canvas, release ? { bitmap, release } : { bitmap }),

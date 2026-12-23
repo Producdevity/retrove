@@ -49,6 +49,23 @@ export class ViewAppearance {
   #subtree(view: number): number[] {
     return [view, ...this.ctx.kit.data(view).children.flatMap((child) => this.#subtree(child))];
   }
+  /** Keeps views alive while the app hears of their move, which may remove some of them. */
+  async #kept(views: readonly number[], work: () => Promise<void>): Promise<void> {
+    for (const view of views) this.ctx.retain(view);
+    try {
+      await work();
+    } finally {
+      for (const view of views) await this.ctx.releaseFromHost(view);
+    }
+  }
+  /** Gives the views that enter a window what UIAppearance holds for them, and their bar items. */
+  async #customize(views: readonly number[]): Promise<void> {
+    const { appearances, toolbars } = this.ctx.services;
+    for (const view of views) {
+      await appearances.get().apply(view);
+      for (const item of toolbars.get().elements(view)) await appearances.get().apply(item, view);
+    }
+  }
   /** UIView's willMove/didMove callbacks around a change of superview or window. */
   async #moving(
     view: number,
@@ -62,13 +79,17 @@ export class ViewAppearance {
     const subtree = entering === window ? [] : this.#subtree(view);
     const optional = (target: number, selector: string, args: number[]) =>
       send(target, selector, args, true);
-    if (previous && previous !== superview) await optional(previous, "willRemoveSubview:", [view]);
-    await optional(view, "willMoveToSuperview:", [superview]);
-    for (const moving of subtree) await optional(moving, "willMoveToWindow:", [window]);
-    await change();
-    if (superview) await optional(superview, "didAddSubview:", [view]);
-    await optional(view, "didMoveToSuperview", []);
-    for (const moved of subtree) await optional(moved, "didMoveToWindow", []);
+    await this.#kept(subtree.length ? subtree : [view], async () => {
+      if (previous && previous !== superview)
+        await optional(previous, "willRemoveSubview:", [view]);
+      await optional(view, "willMoveToSuperview:", [superview]);
+      for (const moving of subtree) await optional(moving, "willMoveToWindow:", [window]);
+      await change();
+      if (window) await this.#customize(subtree);
+      if (superview) await optional(superview, "didAddSubview:", [view]);
+      await optional(view, "didMoveToSuperview", []);
+      for (const moved of subtree) await optional(moved, "didMoveToWindow", []);
+    });
   }
   async attach(
     parent: number,
@@ -81,17 +102,25 @@ export class ViewAppearance {
   }
   async detach(view: number): Promise<void> {
     if (!this.ctx.kit.data(view).parent) return;
+    let parent = 0;
     await this.#moving(view, 0, 0, () =>
-      this.#change(view, false, () => this.ctx.kit.detach(view)),
+      this.#change(view, false, () => {
+        ({ parent } = this.ctx.kit.data(view));
+        this.ctx.kit.detach(view);
+      }),
     );
-    await this.ctx.releaseFromHost(view);
+    // The app may have removed the view itself when it heard of the change.
+    if (parent) await this.ctx.releaseFromHost(view);
   }
   async makeKey(window: number): Promise<void> {
     const { kit, send, state } = this.ctx;
     const subviews = state.window === window ? [] : this.#subtree(window).slice(1);
-    for (const view of subviews) await send(view, "willMoveToWindow:", [window], true);
-    await this.#change(window, true, () => kit.key(window));
-    for (const view of subviews) await send(view, "didMoveToWindow", [], true);
+    await this.#kept(subviews, async () => {
+      for (const view of subviews) await send(view, "willMoveToWindow:", [window], true);
+      await this.#change(window, true, () => kit.key(window));
+      if (subviews.length) await this.#customize([window, ...subviews]);
+      for (const view of subviews) await send(view, "didMoveToWindow", [], true);
+    });
   }
   forget(controller: number): void {
     this.#visible.delete(controller);
