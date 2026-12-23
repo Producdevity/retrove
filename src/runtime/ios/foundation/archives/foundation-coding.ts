@@ -24,25 +24,6 @@ function singleValue(key: string, getter: string, initializer: string): ObjectCo
   };
 }
 
-/** Codes a class through the object a factory makes from one archived value. */
-function factoryValue(
-  key: string,
-  getter: string,
-  className: string,
-  factory: string,
-  trailing: readonly number[] = [],
-): ObjectCoding {
-  return {
-    encode: (self, writer) => writer.property(self, getter, "object", key),
-    decode: async (self, reader) => {
-      const { host } = reader;
-      const value = await reader.object(key);
-      const made = await host.send(host.classNamed(className), factory, [value, ...trailing]);
-      return reader.replace(self, made);
-    },
-  };
-}
-
 const error: ObjectCoding = {
   async encode(self, writer) {
     await writer.property(self, "domain", "object", "NSDomain");
@@ -111,18 +92,6 @@ const sortDescriptor: ObjectCoding = {
         ...(await reader.words("flag", "NSAscending")),
         host.selector(selector || "compare:"),
       ]),
-    );
-  },
-};
-const expression: ObjectCoding = {
-  encode: (self, writer) => writer.property(self, "description", "object", "NSExpressionFormat"),
-  async decode(self, reader) {
-    const { host } = reader;
-    const format = await reader.object("NSExpressionFormat");
-    const cls = host.classNamed("NSExpression");
-    return reader.replace(
-      self,
-      await host.send(cls, "expressionWithFormat:argumentArray:", [format, host.array([])]),
     );
   },
 };
@@ -261,14 +230,6 @@ const CODINGS: Readonly<Record<string, ObjectCoding>> = {
   NSTimeZone: singleValue("NS.name", "name", "initWithName:"),
   NSUUID: uuid,
   NSDecimalNumber: decimalCoding,
-  NSExpression: expression,
-  NSPredicate: factoryValue(
-    "NSPredicateFormat",
-    "predicateFormat",
-    "NSPredicate",
-    "predicateWithFormat:argumentArray:",
-    [0],
-  ),
   NSDateComponents: dateComponentsCoding,
   NSCalendar: {
     async encode(self, writer) {

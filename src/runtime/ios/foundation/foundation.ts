@@ -113,7 +113,7 @@ function installAll(ctx: FoundationContext) {
   ctx.method("NSObject", false, "description", (self) =>
     after(ctx.h.objectDescription(self), ctx.string),
   );
-  installPredicates(ctx);
+  const predicates = installPredicates(ctx);
   installRegularExpressions(ctx);
   installNullAndJson(ctx);
   const locales = installLocales(ctx);
@@ -139,14 +139,14 @@ function installAll(ctx: FoundationContext) {
   const { threadIdentity } = installThreads(ctx);
   installNotifications(ctx);
   installNotificationQueue(ctx);
-  return { operations, connections, threadIdentity };
+  return { operations, connections, threadIdentity, predicates };
 }
 
 /** Foundation objects shared by the guest's UIKit bootstrap and property lists. */
 export function foundation(params: FoundationParams) {
   const base = createBase(params);
   const ctx: FoundationContext = { ...base, h: createHelpers(base) };
-  const { operations, connections, threadIdentity } = installAll(ctx);
+  const { operations, connections, threadIdentity, predicates } = installAll(ctx);
   const { h, state } = ctx;
   const loopSources = new LoopSources();
   loopSources.add(connections);
@@ -162,6 +162,7 @@ export function foundation(params: FoundationParams) {
     threadIdentity,
     /** The methods that need every Foundation class to exist. */
     installConveniences: () => installConveniences(ctx),
+    predicates,
     /** The value of a plain NSNumber; a decimal number has a layout of its own. */
     archiveNumber: (pointer: number) =>
       ctx.late.decimals.get().isDecimal(pointer) ? undefined : state.numbers.get(pointer),

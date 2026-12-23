@@ -1501,6 +1501,16 @@
       "instance": "areWirelessRoutesAvailable dealloc isWirelessRouteActive maximumVolumeSliderImageForState: minimumVolumeSliderImageForState: routeButtonImageForState: routeButtonRectForBounds: setMaximumVolumeSliderImage:forState: setMinimumVolumeSliderImage:forState: setRouteButtonImage:forState: setShowsRouteButton: setShowsVolumeSlider: setVolumeThumbImage:forState: setVolumeWarningSliderImage: showsRouteButton showsVolumeSlider volumeSliderRectForBounds: volumeThumbImageForState: volumeThumbRectForBounds:volumeSliderRect:value: volumeWarningSliderImage",
       "class": ""
     },
+    "NSAggregateExpression": {
+      "parent": "NSExpression",
+      "instance": "encodeWithCoder: initWithCoder:",
+      "class": "supportsSecureCoding"
+    },
+    "NSAnyKeyExpression": {
+      "parent": "NSExpression",
+      "instance": "encodeWithCoder: initWithCoder:",
+      "class": "supportsSecureCoding"
+    },
     "NSArray": {
       "parent": "NSObject",
       "instance": "addObserver:forKeyPath:options:context: addObserver:toObjectsAtIndexes:forKeyPath:options:context: arrayByAddingObject: arrayByAddingObjectsFromArray: componentsJoinedByString: containsObject: copy copyWithZone: count countByEnumeratingWithState:objects:count: dealloc descriptionWithLocale: descriptionWithLocale:indent: encodeWithCoder: enumerateObjectsAtIndexes:options:usingBlock: enumerateObjectsUsingBlock: enumerateObjectsWithOptions:usingBlock: filteredArrayUsingPredicate: firstObject firstObjectCommonWithArray: getObjects: getObjects:range: hash indexOfObject: indexOfObject:inRange: indexOfObject:inSortedRange:options:usingComparator: indexOfObjectAtIndexes:options:passingTest: indexOfObjectIdenticalTo: indexOfObjectIdenticalTo:inRange: indexOfObjectPassingTest: indexOfObjectWithOptions:passingTest: indexesOfObjectsAtIndexes:options:passingTest: indexesOfObjectsPassingTest: indexesOfObjectsWithOptions:passingTest: initWithArray: initWithArray:copyItems: initWithCoder: initWithContentsOfFile: initWithContentsOfURL: initWithObjects: initWithObjects:count: isEqual: isEqualToArray: lastObject makeObjectsPerformSelector: makeObjectsPerformSelector:withObject: mutableCopy mutableCopyWithZone: objectAtIndex: objectAtIndexedSubscript: objectEnumerator objectsAtIndexes: pathsMatchingExtensions: removeObserver:forKeyPath: removeObserver:forKeyPath:context: removeObserver:fromObjectsAtIndexes:forKeyPath: removeObserver:fromObjectsAtIndexes:forKeyPath:context: reverseObjectEnumerator setValue:forKey: sortedArrayHint sortedArrayUsingComparator: sortedArrayUsingDescriptors: sortedArrayUsingFunction:context: sortedArrayUsingFunction:context:hint: sortedArrayUsingSelector: sortedArrayWithOptions:usingComparator: subarrayWithRange: valueForKey: valueForKeyPath: writeToFile:atomically: writeToURL:atomically:",
@@ -1521,15 +1531,30 @@
       "instance": "addObject: dealloc drain init",
       "class": "addObject:"
     },
+    "NSBetweenPredicateOperator": {
+      "parent": "NSPredicateOperator",
+      "instance": "",
+      "class": ""
+    },
     "NSBlock": {
       "parent": "NSObject",
       "instance": "copy copyWithZone:",
       "class": ""
     },
+    "NSBlockExpression": {
+      "parent": "NSExpression",
+      "instance": "encodeWithCoder: initWithCoder:",
+      "class": "supportsSecureCoding"
+    },
     "NSBlockOperation": {
       "parent": "NSOperation",
       "instance": "addExecutionBlock: executionBlocks main",
       "class": "blockOperationWithBlock:"
+    },
+    "NSBlockPredicate": {
+      "parent": "NSPredicate",
+      "instance": "encodeWithCoder: initWithCoder:",
+      "class": "supportsSecureCoding"
     },
     "NSBundle": {
       "parent": "NSObject",
@@ -1568,13 +1593,18 @@
     },
     "NSComparisonPredicate": {
       "parent": "NSPredicate",
-      "instance": "comparisonPredicateModifier customSelector initWithLeftExpression:rightExpression:customSelector: initWithLeftExpression:rightExpression:modifier:type:options: leftExpression options predicateOperatorType rightExpression",
-      "class": "predicateWithLeftExpression:rightExpression:customSelector: predicateWithLeftExpression:rightExpression:modifier:type:options:"
+      "instance": "comparisonPredicateModifier customSelector encodeWithCoder: initWithCoder: initWithLeftExpression:rightExpression:customSelector: initWithLeftExpression:rightExpression:modifier:type:options: leftExpression options predicateOperatorType rightExpression",
+      "class": "predicateWithLeftExpression:rightExpression:customSelector: predicateWithLeftExpression:rightExpression:modifier:type:options: supportsSecureCoding"
+    },
+    "NSComparisonPredicateOperator": {
+      "parent": "NSPredicateOperator",
+      "instance": "",
+      "class": ""
     },
     "NSCompoundPredicate": {
       "parent": "NSPredicate",
-      "instance": "compoundPredicateType initWithType:subpredicates: subpredicates",
-      "class": "andPredicateWithSubpredicates: notPredicateWithSubpredicate: orPredicateWithSubpredicates:"
+      "instance": "compoundPredicateType encodeWithCoder: initWithCoder: initWithType:subpredicates: subpredicates",
+      "class": "andPredicateWithSubpredicates: notPredicateWithSubpredicate: orPredicateWithSubpredicates: supportsSecureCoding"
     },
     "NSCondition": {
       "parent": "NSObject",
@@ -1591,10 +1621,20 @@
       "instance": "",
       "class": ""
     },
+    "NSConstantValueExpression": {
+      "parent": "NSExpression",
+      "instance": "encodeWithCoder: initWithCoder:",
+      "class": "supportsSecureCoding"
+    },
     "NSCountedSet": {
       "parent": "NSMutableSet",
       "instance": "addObject: copy copyWithZone: countForObject: dealloc encodeWithCoder: initWithArray: initWithCoder: initWithSet: mutableCopy mutableCopyWithZone: removeAllObjects removeObject:",
       "class": "setWithArray: setWithObject: setWithObjects: setWithSet: supportsSecureCoding"
+    },
+    "NSCustomPredicateOperator": {
+      "parent": "NSPredicateOperator",
+      "instance": "",
+      "class": ""
     },
     "NSData": {
       "parent": "NSObject",
@@ -1646,6 +1686,11 @@
       "instance": "allObjects countByEnumeratingWithState:objects:count: dealloc nextObject",
       "class": ""
     },
+    "NSEqualityPredicateOperator": {
+      "parent": "NSPredicateOperator",
+      "instance": "",
+      "class": ""
+    },
     "NSError": {
       "parent": "NSObject",
       "instance": "code copy copyWithZone: dealloc description domain encodeWithCoder: hash helpAnchor initWithCoder: initWithDomain:code:userInfo: isEqual: localizedDescription localizedFailureReason localizedRecoveryOptions localizedRecoverySuggestion recoveryAttempter userInfo",
@@ -1660,6 +1705,11 @@
       "parent": "NSObject",
       "instance": "allowEvaluation arguments collection constantValue copy copyWithZone: dealloc description encodeWithCoder: expressionBlock expressionType expressionValueWithObject:context: function hash initWithCoder: isEqual: keyPath leftExpression operand predicate predicateFormat rightExpression variable",
       "class": "expressionForAggregate: expressionForAnyKey expressionForBlock:arguments: expressionForConstantValue: expressionForEvaluatedObject expressionForFunction:arguments: expressionForFunction:selectorName:arguments: expressionForIntersectSet:with: expressionForKeyPath: expressionForMinusSet:with: expressionForSubquery:usingIteratorVariable:predicate: expressionForUnionSet:with: expressionForVariable: expressionWithFormat: expressionWithFormat:argumentArray: expressionWithFormat:arguments: supportsSecureCoding"
+    },
+    "NSFalsePredicate": {
+      "parent": "NSPredicate",
+      "instance": "encodeWithCoder: initWithCoder:",
+      "class": "supportsSecureCoding"
     },
     "NSFileCoordinator": {
       "parent": "NSObject",
@@ -1696,6 +1746,11 @@
       "instance": "attributedStringForObjectValue:withDefaultAttributes: editingStringForObjectValue: getObjectValue:forString:errorDescription: isPartialStringValid:newEditingString:errorDescription: isPartialStringValid:proposedSelectedRange:originalString:originalSelectedRange:errorDescription: stringForObjectValue:",
       "class": ""
     },
+    "NSFunctionExpression": {
+      "parent": "NSExpression",
+      "instance": "encodeWithCoder: initWithCoder:",
+      "class": "supportsSecureCoding"
+    },
     "NSGlobalBlock": {
       "parent": "NSBlock",
       "instance": "",
@@ -1720,6 +1775,11 @@
       "parent": "NSObject",
       "instance": "addObject: allObjects anyObject containsObject: copy copyWithZone: count countByEnumeratingWithState:objects:count: dealloc init initWithOptions: initWithOptions:capacity: initWithPointerFunctions:capacity: intersectHashTable: intersectsHashTable: isEqualToHashTable: isSubsetOfHashTable: member: minusHashTable: objectEnumerator pointerFunctions removeAllObjects removeObject: setRepresentation unionHashTable:",
       "class": "hashTableWithOptions: hashTableWithWeakObjects weakObjectsHashTable"
+    },
+    "NSInPredicateOperator": {
+      "parent": "NSPredicateOperator",
+      "instance": "",
+      "class": ""
     },
     "NSIndexPath": {
       "parent": "NSObject",
@@ -1750,6 +1810,16 @@
       "parent": "NSObject",
       "instance": "",
       "class": "JSONObjectWithData:options:error: JSONObjectWithStream:options:error: dataWithJSONObject:options:error: isValidJSONObject: writeJSONObject:toStream:options:error:"
+    },
+    "NSKeyPathExpression": {
+      "parent": "NSFunctionExpression",
+      "instance": "encodeWithCoder: initWithCoder:",
+      "class": "supportsSecureCoding"
+    },
+    "NSKeyPathSpecifierExpression": {
+      "parent": "NSExpression",
+      "instance": "encodeWithCoder: initWithCoder:",
+      "class": "supportsSecureCoding"
     },
     "NSKeyValueMutableArray": {
       "parent": "NSMutableArray",
@@ -1786,6 +1856,11 @@
       "instance": "CGGlyphAtIndex: CGGlyphAtIndex:isValidIndex: addTextContainer: allowsNonContiguousLayout attachmentSizeForGlyphAtIndex: boundingRectForGlyphRange:inTextContainer: characterIndexForGlyphAtIndex: characterIndexForPoint:inTextContainer:fractionOfDistanceBetweenInsertionPoints: characterRangeForGlyphRange:actualGlyphRange: dealloc delegate drawBackgroundForGlyphRange:atPoint: drawGlyphsForGlyphRange:atPoint: drawStrikethroughForGlyphRange:strikethroughType:baselineOffset:lineFragmentRect:lineFragmentGlyphRange:containerOrigin: drawUnderlineForGlyphRange:underlineType:baselineOffset:lineFragmentRect:lineFragmentGlyphRange:containerOrigin: drawsOutsideLineFragmentForGlyphAtIndex: ensureGlyphsForCharacterRange: ensureGlyphsForGlyphRange: ensureLayoutForBoundingRect:inTextContainer: ensureLayoutForCharacterRange: ensureLayoutForGlyphRange: ensureLayoutForTextContainer: enumerateEnclosingRectsForGlyphRange:withinSelectedGlyphRange:inTextContainer:usingBlock: enumerateLineFragmentsForGlyphRange:usingBlock: extraLineFragmentRect extraLineFragmentTextContainer extraLineFragmentUsedRect fillBackgroundRectArray:count:forCharacterRange:color: firstUnlaidCharacterIndex firstUnlaidGlyphIndex fractionOfDistanceThroughGlyphForPoint:inTextContainer: getFirstUnlaidCharacterIndex:glyphIndex: getGlyphsInRange:glyphs:properties:characterIndexes:bidiLevels: getLineFragmentInsertionPointsForCharacterAtIndex:alternatePositions:inDisplayOrder:positions:characterIndexes: glyphAtIndex: glyphAtIndex:isValidIndex: glyphIndexForCharacterAtIndex: glyphIndexForPoint:inTextContainer: glyphIndexForPoint:inTextContainer:fractionOfDistanceThroughGlyph: glyphRangeForBoundingRect:inTextContainer: glyphRangeForBoundingRectWithoutAdditionalLayout:inTextContainer: glyphRangeForCharacterRange:actualCharacterRange: glyphRangeForTextContainer: hasNonContiguousLayout hyphenationFactor init insertTextContainer:atIndex: invalidateGlyphsForCharacterRange:changeInLength:actualCharacterRange: invalidateLayoutForCharacterRange:actualCharacterRange: isValidGlyphIndex: lineFragmentRectForGlyphAtIndex:effectiveRange: lineFragmentUsedRectForGlyphAtIndex:effectiveRange: locationForGlyphAtIndex: notShownAttributeForGlyphAtIndex: numberOfGlyphs processEditingForTextStorage:edited:range:changeInLength:invalidatedRange: propertyForGlyphAtIndex: rangeOfNominallySpacedGlyphsContainingIndex: removeTextContainerAtIndex: setAllowsNonContiguousLayout: setDelegate: setHyphenationFactor: setShowsControlCharacters: setShowsInvisibleCharacters: setTextStorage: setUsesFontLeading: showsControlCharacters showsInvisibleCharacters strikethroughGlyphRange:strikethroughType:lineFragmentRect:lineFragmentGlyphRange:containerOrigin: textContainerChangedGeometry: textContainerForGlyphAtIndex:effectiveRange: textContainers textStorage truncatedGlyphRangeInLineFragmentForGlyphAtIndex: underlineGlyphRange:underlineType:lineFragmentRect:lineFragmentGlyphRange:containerOrigin: usedRectForTextContainer: usesFontLeading",
       "class": ""
     },
+    "NSLikePredicateOperator": {
+      "parent": "NSMatchingPredicateOperator",
+      "instance": "",
+      "class": ""
+    },
     "NSLocale": {
       "parent": "NSObject",
       "instance": "displayNameForKey:value: encodeWithCoder: hash initWithCoder: initWithLocaleIdentifier: isEqual: localeIdentifier objectForKey:",
@@ -1810,6 +1885,11 @@
       "parent": "NSObject",
       "instance": "copy copyWithZone: count countByEnumeratingWithState:objects:count: dealloc dictionaryRepresentation init initWithKeyOptions:valueOptions:capacity: initWithKeyPointerFunctions:valuePointerFunctions:capacity: keyEnumerator keyPointerFunctions objectEnumerator objectForKey: removeAllObjects removeObjectForKey: setObject:forKey: valuePointerFunctions",
       "class": "mapTableWithKeyOptions:valueOptions: mapTableWithStrongToStrongObjects mapTableWithStrongToWeakObjects mapTableWithWeakToStrongObjects mapTableWithWeakToWeakObjects strongToStrongObjectsMapTable strongToWeakObjectsMapTable weakToStrongObjectsMapTable weakToWeakObjectsMapTable"
+    },
+    "NSMatchingPredicateOperator": {
+      "parent": "NSStringPredicateOperator",
+      "instance": "",
+      "class": ""
     },
     "NSMetadataItem": {
       "parent": "NSObject",
@@ -1976,6 +2056,11 @@
       "instance": "allowEvaluation copy copyWithZone: dealloc description encodeWithCoder: evaluateWithObject: evaluateWithObject:substitutionVariables: hash initWithCoder: isEqual: predicateFormat predicateWithSubstitutionVariables:",
       "class": "predicateWithBlock: predicateWithFormat: predicateWithFormat:argumentArray: predicateWithFormat:arguments: predicateWithValue: supportsSecureCoding"
     },
+    "NSPredicateOperator": {
+      "parent": "NSObject",
+      "instance": "dealloc encodeWithCoder: initWithCoder:",
+      "class": "supportsSecureCoding"
+    },
     "NSProcessInfo": {
       "parent": "NSObject",
       "instance": "activeProcessorCount arguments beginActivityWithOptions:reason: endActivity: environment globallyUniqueString hostName operatingSystem operatingSystemName operatingSystemVersionString performActivityWithOptions:reason:usingBlock: physicalMemory processIdentifier processName processorCount setProcessName: systemUptime",
@@ -2021,10 +2106,20 @@
       "instance": "caseSensitive charactersToBeSkipped dealloc initWithString: isAtEnd locale scanCharactersFromSet:intoString: scanDecimal: scanDouble: scanFloat: scanHexDouble: scanHexFloat: scanHexInt: scanHexLongLong: scanInt: scanInteger: scanLocation scanLongLong: scanString:intoString: scanUnsignedLongLong: scanUpToCharactersFromSet:intoString: scanUpToString:intoString: setCaseSensitive: setCharactersToBeSkipped: setLocale: setScanLocation: string",
       "class": "localizedScannerWithString: scannerWithString:"
     },
+    "NSSelfExpression": {
+      "parent": "NSExpression",
+      "instance": "encodeWithCoder: initWithCoder:",
+      "class": "supportsSecureCoding"
+    },
     "NSSet": {
       "parent": "NSObject",
       "instance": "addObserver:forKeyPath:options:context: allObjects anyObject containsObject: copy copyWithZone: count countByEnumeratingWithState:objects:count: dealloc descriptionWithLocale: descriptionWithLocale:indent: encodeWithCoder: enumerateObjectsUsingBlock: enumerateObjectsWithOptions:usingBlock: filteredSetUsingPredicate: hash initWithArray: initWithCoder: initWithObjects: initWithObjects:count: initWithSet: initWithSet:copyItems: intersectsSet: isEqual: isEqualToSet: isSubsetOfSet: makeObjectsPerformSelector: makeObjectsPerformSelector:withObject: member: mutableCopy mutableCopyWithZone: objectEnumerator objectsPassingTest: objectsWithOptions:passingTest: removeObserver:forKeyPath: removeObserver:forKeyPath:context: setByAddingObject: setByAddingObjectsFromArray: setByAddingObjectsFromSet: setValue:forKey: sortedArrayUsingDescriptors: valueForKey: valueForKeyPath:",
       "class": "set setWithArray: setWithObject: setWithObjects: setWithObjects:count: setWithSet: supportsSecureCoding"
+    },
+    "NSSetExpression": {
+      "parent": "NSExpression",
+      "instance": "encodeWithCoder: initWithCoder:",
+      "class": "supportsSecureCoding"
     },
     "NSShadow": {
       "parent": "NSObject",
@@ -2059,6 +2154,21 @@
     "NSStringDrawingContext": {
       "parent": "NSObject",
       "instance": "actualScaleFactor actualTrackingAdjustment dealloc init minimumScaleFactor minimumTrackingAdjustment setMinimumScaleFactor: setMinimumTrackingAdjustment: totalBounds",
+      "class": ""
+    },
+    "NSStringPredicateOperator": {
+      "parent": "NSPredicateOperator",
+      "instance": "",
+      "class": ""
+    },
+    "NSSubqueryExpression": {
+      "parent": "NSExpression",
+      "instance": "encodeWithCoder: initWithCoder:",
+      "class": "supportsSecureCoding"
+    },
+    "NSSubstringPredicateOperator": {
+      "parent": "NSStringPredicateOperator",
+      "instance": "",
       "class": ""
     },
     "NSTextAttachment": {
@@ -2100,6 +2210,11 @@
       "parent": "NSObject",
       "instance": "dealloc fire fireDate initWithFireDate:interval:target:selector:userInfo:repeats: invalidate isValid setFireDate: setTolerance: timeInterval tolerance userInfo",
       "class": "scheduledTimerWithTimeInterval:invocation:repeats: scheduledTimerWithTimeInterval:target:selector:userInfo:repeats: timerWithTimeInterval:invocation:repeats: timerWithTimeInterval:target:selector:userInfo:repeats:"
+    },
+    "NSTruePredicate": {
+      "parent": "NSPredicate",
+      "instance": "encodeWithCoder: initWithCoder:",
+      "class": "supportsSecureCoding"
     },
     "NSURL": {
       "parent": "NSObject",
@@ -2220,6 +2335,11 @@
       "parent": "NSObject",
       "instance": "reverseTransformedValue: transformedValue:",
       "class": "allowsReverseTransformation setValueTransformer:forName: transformedValueClass valueTransformerForName: valueTransformerNames"
+    },
+    "NSVariableExpression": {
+      "parent": "NSExpression",
+      "instance": "encodeWithCoder: initWithCoder:",
+      "class": "supportsSecureCoding"
     },
     "NSXMLParser": {
       "parent": "NSObject",
@@ -3255,6 +3375,11 @@
       "parent": "NSValueTransformer",
       "instance": "reverseTransformedValue: transformedValue:",
       "class": "allowsReverseTransformation transformedValueClass"
+    },
+    "_NSPredicateUtilities": {
+      "parent": "NSObject",
+      "instance": "",
+      "class": ""
     },
     "_NSUnarchiveFromDataTransformer": {
       "parent": "NSValueTransformer",

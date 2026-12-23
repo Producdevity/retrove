@@ -4,45 +4,32 @@ import { invalid } from "./guest-calls";
 import { PredicateClass, type PredicateObjects } from "./objects";
 import {
   Option,
-  COMPARISONS,
   type Comparison,
   type CompareExpression,
   type Expression,
   type Quantifier,
 } from "./nodes";
 
+import {
+  comparisonOf,
+  CompoundType,
+  compoundOf,
+  CUSTOM_SELECTOR,
+  isModifier,
+  modifierOf,
+  OperatorType,
+  quantifierOf,
+} from "./operator-types";
+
 const { Comparison: COMPARISON, Compound: COMPOUND } = PredicateClass;
-/** NSPredicateOperatorType. */
-const OperatorType: Readonly<Record<Comparison, number>> = {
-  "<": 0,
-  "<=": 1,
-  ">": 2,
-  ">=": 3,
-  "==": 4,
-  "!=": 5,
-  MATCHES: 6,
-  LIKE: 7,
-  BEGINSWITH: 8,
-  ENDSWITH: 9,
-  IN: 10,
-  CONTAINS: 99,
-  BETWEEN: 100,
-};
-const CUSTOM_SELECTOR = 11;
-/** NSComparisonPredicateModifier. */
-const Modifier = { Direct: 0, All: 1, Any: 2 } as const;
-/** NSCompoundPredicateType. */
-const CompoundType = { Not: 0, And: 1, Or: 2 } as const;
 const ALL_OPTIONS = Option.Case | Option.Diacritic | Option.Normalized | Option.Locale;
 
 function quantifierFor(modifier: number): Quantifier | undefined {
-  if (modifier === Modifier.Direct) return undefined;
-  if (modifier === Modifier.All) return "ALL";
-  if (modifier === Modifier.Any) return "ANY";
+  if (isModifier(modifier)) return quantifierOf(modifier);
   throw invalid(`Bad comparison predicate modifier ${modifier}`);
 }
 function operatorFor(type: number): Comparison {
-  const operator = COMPARISONS.find((candidate) => OperatorType[candidate] === type);
+  const operator = comparisonOf(type);
   if (!operator) throw invalid(`Bad predicate operator type ${type}`);
   return operator;
 }
@@ -94,20 +81,19 @@ function installComparisons(objects: PredicateObjects): void {
   accessor("customSelector", ({ operator }) =>
     typeof operator === "object" ? ctx.selector(operator.selector) : 0,
   );
-  accessor("comparisonPredicateModifier", ({ quantifier }) =>
-    quantifier === undefined ? Modifier.Direct : quantifier === "ALL" ? Modifier.All : Modifier.Any,
-  );
+  accessor("comparisonPredicateModifier", ({ quantifier }) => modifierOf(quantifier));
 }
 function installCompounds(objects: PredicateObjects): void {
   const { ctx } = objects;
   const compound = (type: number, predicates: readonly number[]): Expression => {
     const children = predicates.map((pointer): Expression => ({ kind: "guest", pointer })),
-      [child] = children;
-    if (type === CompoundType.And) return { kind: "and", children };
-    if (type === CompoundType.Or) return { kind: "or", children };
-    if (type !== CompoundType.Not) throw invalid(`Bad compound predicate type ${type}`);
-    if (!child || children.length > 1) throw invalid("A NOT predicate has one subpredicate");
-    return { kind: "not", child };
+      node = compoundOf(type, children);
+    if (node) return node;
+    throw invalid(
+      type === CompoundType.Not
+        ? "A NOT predicate has one subpredicate"
+        : `Bad compound predicate type ${type}`,
+    );
   };
   const listed = (array: number) => (array ? ctx.items(array) : []);
   objects.method(COMPOUND, false, "initWithType:subpredicates:", (self, args) =>

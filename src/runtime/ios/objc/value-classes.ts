@@ -2,6 +2,7 @@ import { WORD_BYTES } from "../abi/scalars";
 import { installCharacterSetCoding } from "../foundation/archives/character-set-coding";
 import { installCollectionCoding } from "../foundation/archives/collection-coding";
 import { installFoundationCoding } from "../foundation/archives/foundation-coding";
+import { installPredicateCoding } from "../foundation/archives/predicate-coding";
 import type { CodingHost } from "../foundation/archives/object-coding";
 import type { ServiceHost } from "../services/host";
 import { installValueCoding } from "../services/value-coding";
@@ -85,6 +86,7 @@ export function installValueClasses(
   installFoundationCoding(host);
   installCollectionCoding(host);
   installCharacterSetCoding(host, characterSets);
+  installPredicateCoding(host, foundation.predicates);
   installValueCoding(host, {
     rgba: colors.rgba,
     png: (image) => late.input().images.encode(image, "image/png"),
