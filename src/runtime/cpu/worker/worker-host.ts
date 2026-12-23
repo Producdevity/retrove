@@ -1,6 +1,7 @@
 import type { GraphicsLink } from "../../graphics/remote/graphics-link";
 import { GuestState } from "../own/guest-state";
-import { StateBytes, stateLayout, type ArenaRegion } from "../translation/layout";
+import type { GuestPages } from "../translation/guest-pages";
+import { StateBytes, stateLayout } from "../translation/layout";
 import { MaxWorkerThreads, ThreadChannel } from "./channel";
 import { startGraphics, type GraphicsOptions } from "./graphics-start";
 import { HeapReserve, type CacheHeap } from "./heap-cache";
@@ -105,7 +106,7 @@ export class WorkerThreads {
     private readonly cpu: WorkerCpu & { readonly traps: readonly TrapRange[] },
     private readonly registry: ModuleRegistry,
     private readonly memory: WebAssembly.Memory,
-    private readonly arena: { readonly arena: number; readonly region: ArenaRegion },
+    private readonly pages: Pick<GuestPages, "arena" | "region" | "mappedPages">,
   ) {}
   get graphics(): GraphicsLink | undefined {
     return this.#graphics?.link;
@@ -162,6 +163,7 @@ export class WorkerThreads {
       until: start.returnAddress,
       traps: this.cpu.traps,
       layout: foreign ? { arena, mask, index: code, foreign } : { arena, mask, index: code },
+      mapped: this.pages.mappedPages,
       thread: start.id,
       imports: this.localGates(),
       timeOrigin: performance.timeOrigin,
@@ -239,7 +241,7 @@ export class WorkerThreads {
   }
   /** Writes the thread's first registers into its state block. */
   #initialize(index: number, start: ThreadStart): number {
-    const base = this.arena.arena + this.arena.region.state + StateBytes * (index + 1),
+    const base = this.pages.arena + this.pages.region.state + StateBytes * (index + 1),
       L = stateLayout(base, this.cpu.layout, this.cpu.layout.index),
       view = this.cpu.view;
     new Uint8Array(view.buffer, base, StateBytes).fill(0);

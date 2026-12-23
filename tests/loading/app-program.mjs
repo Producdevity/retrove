@@ -7,14 +7,16 @@ export const LIBRARIES = ['Foundation', 'UIKit'].map(linked);
 
 /**
  * An app of Objective-C classes that leaves a trail of digits, which is its exit status. `selectors`, `classes` and
- * `words` name what its code uses; `blocks` and `functions` map names to what the guest blocks and the functions of those names do.
+ * `words` name what its code uses and `areas` the bytes it needs. `blocks` and `functions` map names to what the guest blocks
+ * and the functions of those names do.
  */
-export function appProgram({selectors, classes, words}, main, {blocks = {}, functions = {}}) {
+export function appProgram({selectors, classes, words, areas = {}}, main, {blocks = {}, functions = {}}) {
   const variables = {
     ...Object.fromEntries([...OWN_WORDS, ...words].map(name => [name, {bytes: 4}])),
+    ...Object.fromEntries(Object.entries(areas).map(([name, bytes]) => [name, {bytes}])),
     ...Object.fromEntries(Object.keys(blocks).map(name => [`block ${name}`, {bytes: 20}])),
     ...Object.fromEntries([...classes, 'Made', 'Sub', 'text', 'kCFRunLoopDefaultMode'].map(name => [name, {text: name}])),
-    types: {text: 'i@:'},
+    types: {text: 'i@:'}, 'object types': {text: '@@:'},
   };
   return guestProgram({selectors, variables}, out => {
     const {a, call, address, load, store, selector} = out;
@@ -22,6 +24,8 @@ export function appProgram({selectors, classes, words}, main, {blocks = {}, func
     out.cls = name => { address(0, name); call('_objc_getClass'); };
     /** The word r0 becomes the last digit of the trail. */
     out.digit = () => { a.mov(3, 0); load(0, 'trail'); a.movImm(1, 10).mul(2, 0, 1).add(0, 2, 3); store(0, 'trail'); };
+    /** Whether r0 is zero becomes the last digit. */
+    out.test = () => { const at = a.pc; a.mov(6, 0).movImm(0, 1).cmpImm(6, 0).b(`zero${at}`, Cond.EQ).movImm(0, 0).label(`zero${at}`); out.digit(); };
     out.mark = value => { a.movImm(0, value); out.digit(); };
     out.set = (name, value = 1) => { a.movImm(0, value); store(0, name); };
     out.pause = microseconds => { a.li(0, microseconds); call('_usleep'); };
@@ -32,12 +36,12 @@ export function appProgram({selectors, classes, words}, main, {blocks = {}, func
       a.cmpImm(0, 0).b(`set${at}`, Cond.NE).subsImm(8, 8, 1).b(`until${at}`, Cond.NE);
       out.mark(8); a.label(`set${at}`);
     };
-    /** Makes a class whose methods, or class methods, are functions. */
-    out.define = (word, name, parent, methods, onClass = false) => {
+    /** Makes a class whose methods, or class methods, are functions that return an integer, or with `object types` an object. */
+    out.define = (word, name, parent, methods, onClass = false, types = 'types') => {
       parent(); address(1, name); a.movImm(2, 0); call('_objc_allocateClassPair'); store(0, word);
       for (const [method, code] of Object.entries(methods)) {
         load(0, word); if (onClass) call('_object_getClass');
-        selector(1, method); a.la(2, code); address(3, 'types'); call('_class_addMethod');
+        selector(1, method); a.la(2, code); address(3, types); call('_class_addMethod');
       }
       load(0, word); call('_objc_registerClassPair');
     };

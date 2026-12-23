@@ -1,3 +1,4 @@
+import { firstUnmapped, UnmappedAccess } from "../../memory/unmapped-access";
 import { guestRange } from "../own/guest-mappings";
 import { COPY_CHUNK, type UnicornParts } from "./setup";
 
@@ -92,12 +93,22 @@ export class UnicornMemory {
       const chunk = bytes.subarray(i, i + COPY_CHUNK);
       uc.HEAPU8.set(chunk, transfer);
       const code = uc._uc_mem_write(handle, BigInt(address + i), transfer, BigInt(chunk.length));
-      if (code !== uc.ERR_OK) throw new Error(`Guest memory write failed: ${uc.strerror(code)}`);
+      if (code !== uc.ERR_OK) throw this.#unmapped("write", address, bytes.length, code);
       const invalidation = uc._retrove_tci_invalidate(handle, address + i, chunk.length);
       if (invalidation !== uc.ERR_OK)
         throw new Error(`Guest code invalidation failed: ${uc.strerror(invalidation)}`);
       tier?.invalidate(address + i, chunk.length);
     }
+  }
+  #unmapped(kind: "read" | "write", address: number, size: number, code: number): UnmappedAccess {
+    const { uc, handle, transfer } = this.#parts,
+      mapped = (at: number): boolean =>
+        uc._uc_mem_read(handle, BigInt(at), transfer, BigInt(1)) === uc.ERR_OK;
+    return new UnmappedAccess(
+      kind,
+      firstUnmapped(address, size, mapped),
+      `Guest memory ${kind} failed: ${uc.strerror(code)}`,
+    );
   }
   read(address: number, length: number): Uint8Array {
     guestRange(address, length);
@@ -107,7 +118,7 @@ export class UnicornMemory {
     for (let i = 0; i < length; i += COPY_CHUNK) {
       const count = Math.min(COPY_CHUNK, length - i);
       const code = uc._uc_mem_read(handle, BigInt(address + i), transfer, BigInt(count));
-      if (code !== uc.ERR_OK) throw new Error(`Guest memory read failed: ${uc.strerror(code)}`);
+      if (code !== uc.ERR_OK) throw this.#unmapped("read", address, length, code);
       bytes.set(uc.HEAPU8.subarray(transfer, transfer + count), i);
     }
     return bytes;

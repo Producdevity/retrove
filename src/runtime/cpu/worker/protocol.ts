@@ -39,6 +39,8 @@ export interface StartMessage {
   readonly until: number;
   readonly traps: readonly TrapRange[];
   readonly layout: SharedLayout;
+  /** By page, 1 where guest memory is mapped (`GuestPages`). */
+  readonly mapped: Uint8Array;
   /** Guest thread id (pthread_t). */
   readonly thread: number;
   /** Import gates the worker answers itself, by symbol (see `LOCAL_IMPORT_NAMES`). */
@@ -140,6 +142,7 @@ function startMessage(
     Array.isArray(value.traps) &&
     value.traps.every(trapRange) &&
     sharedLayout(value.layout) &&
+    value.mapped instanceof Uint8Array &&
     integer(value.thread) &&
     Array.isArray(value.imports) &&
     value.imports.every(gateName) &&

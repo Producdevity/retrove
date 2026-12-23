@@ -179,8 +179,26 @@ describe("a handler that returns to its fault", () => {
     guest.catches(Signal.Segment);
     let turn = 0;
     expect(repeat(guest, 3 * FAULT_RETRIES, () => guest.cpu.setReg(4, ++turn))).toBe(true);
-    const called = (): void => guest.delivery.called(MAIN_THREAD);
+    const called = (): void => guest.delivery.called(MAIN_THREAD, RETURN);
     expect(repeat(guest, 3 * FAULT_RETRIES, called)).toBe(true);
+  });
+  test("in a host function is reported although the thread calls that one again", async () => {
+    const guest = await setup();
+    guest.cpu.cpsr = USER_MODE;
+    guest.cpu.setReg(PC, CALLER);
+    guest.catches(Signal.Segment);
+    const called = (): void => guest.delivery.called(MAIN_THREAD, CALLER);
+    expect(repeat(guest, FAULT_RETRIES, called)).toBe(true);
+    expect(repeat(guest, 1)).toBe(false);
+    const twice = (): void => [0, 1].forEach(called);
+    expect(repeat(guest, 3 * FAULT_RETRIES, twice)).toBe(true);
+  });
+  test("ends the run where the thread cannot start again", async () => {
+    const { catches, delivery } = await setup(),
+      error = new Error("cannot start again");
+    catches(Signal.Segment);
+    expect(delivery.fault(CALLER, fault, error)).toBe(HANDLER);
+    expect(() => delivery.finish()).toThrow(error);
   });
   test("may go on elsewhere and come back to the same fault", async () => {
     const { cpu, catches, delivery } = await setup();
