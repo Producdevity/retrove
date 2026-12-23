@@ -3,10 +3,11 @@ import { ThreadAttributes } from "./attributes";
 import { CooperativeScheduler, type SchedulerTurns } from "./cooperative-scheduler";
 import { semaphoreImports } from "./mach-semaphores";
 import { attributeAccessImports } from "./pthread-attribute-imports";
-import { attributeImports, keyImports, lifecycleImports } from "./pthread-imports";
+import { attributeImports, keyImports, lifecycleImports, threadCreator } from "./pthread-imports";
 import { RemoteService, type Connection } from "./remote-service";
 import { RwlockAttributes, rwlockImports } from "./rwlock";
 import { Scheduling } from "./scheduling";
+import { schedulingImports } from "./scheduling-imports";
 import { conditionImports, guestMutexes, mutexImports, sleepImports } from "./sync-imports";
 import { SyncAttributes } from "./sync-attributes";
 import { threadFunctions } from "./thread-code";
@@ -23,15 +24,17 @@ export type { NestedCall, Step, StepResult, ThreadCpu, WaitPoll } from "./thread
 export interface ThreadOptions {
   readonly scheduling?: Scheduling;
 }
-function threadImportFunctions(cpu: ThreadCpu, table: ThreadTable) {
+function threadImportFunctions(cpu: ThreadCpu, table: ThreadTable, control: ThreadControl) {
   const attrs = new ThreadAttributes(),
     mutexes = guestMutexes(cpu),
     syncAttributes = new SyncAttributes(),
-    rwlockAttributes = new RwlockAttributes();
+    rwlockAttributes = new RwlockAttributes(),
+    create = threadCreator(cpu, table, attrs);
   return {
     ...attributeImports(cpu, table, attrs),
     ...attributeAccessImports(cpu, attrs),
-    ...lifecycleImports(cpu, table, attrs),
+    ...lifecycleImports(cpu, table, create),
+    ...schedulingImports(table, control, create),
     ...identityImports(cpu, table),
     ...keyImports(cpu, table),
     ...mutexImports(table, mutexes, syncAttributes),
@@ -79,12 +82,12 @@ export function threadImports(
   { scheduling = Scheduling.Slices }: ThreadOptions = {},
 ): GuestThreads {
   const table = new ThreadTable(cpu, heap, returnAddress);
-  const funcs = threadImportFunctions(cpu, table);
   const nativeFunctions = threadFunctions(cpu, heap);
   const exits = new ThreadExits(table);
   const remote = cpu.workers;
   const registers = new ThreadRegisters(cpu, table, returnAddress);
   const control = new ThreadControl(table, registers, remote);
+  const funcs = threadImportFunctions(cpu, table, control);
   exits.add((id) => {
     control.forget(id);
   });

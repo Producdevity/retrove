@@ -1,4 +1,4 @@
-import { write32, type GuestMemory } from "../../../memory/guest-memory";
+import { read32, write32, type GuestMemory } from "../../../memory/guest-memory";
 import type { HostWait } from "../guest-imports";
 import type { SystemImport } from "../system/types";
 import { Disposition, MessageStatus as Status, Right } from "./constants";
@@ -24,7 +24,6 @@ const Arg = {
 const COMPLEX = 0x8000_0000;
 const DISPOSITION_MASK = 0x1f;
 const LOCAL_SHIFT = 8;
-const DEFAULT_QUEUE_LIMIT = 5;
 const WORD_MASK = 3;
 /** The trailer the receiver asked for grows with each element; every one starts type 0, size. */
 const TRAILER_SIZES: readonly number[] = Object.values({
@@ -44,7 +43,8 @@ const NOTIFICATION_NDR = 28;
 /** The low bytes of NDR_record that say little-endian integers and ASCII text. */
 const LITTLE_ENDIAN_NDR = 1;
 
-const received = (disposition: number): number =>
+/** The right a receiver gets from the disposition a sender passed. */
+export const received = (disposition: number): number =>
   disposition === Disposition.MakeSendOnce || disposition === Disposition.MoveSendOnce
     ? Disposition.MoveSendOnce
     : disposition && Disposition.MoveSend;
@@ -94,6 +94,32 @@ export class MachMessages {
     };
   };
 
+  /** mach_msg_send and mach_msg_receive, whose header says how large the buffer is and which port it is for. */
+  readonly send: SystemImport = (a) => {
+    const at = a(Arg.Message);
+    return this.#send(at, Option.Send, read32(this.cpu, at + Header.Size), 0);
+  };
+  readonly receive: SystemImport = (a) => {
+    const at = a(Arg.Message),
+      room = read32(this.cpu, at + Header.Size),
+      name = read32(this.cpu, at + Header.Local);
+    return this.#receive(at, Option.Receive, room, name, 0);
+  };
+  /** Gives up the reply right a message that is not answered or not sent holds. */
+  readonly destroy: SystemImport = (a) => {
+    const at = a(Arg.Message),
+      bits = read32(this.cpu, at),
+      remote = read32(this.cpu, at + Header.Remote);
+    if (bits & COMPLEX) throw new Error("Guest destroyed a Mach message with rights or memory");
+    const right = received(bits & DISPOSITION_MASK);
+    if (remote && right)
+      this.ports.modify(
+        remote,
+        right === Disposition.MoveSendOnce ? Right.SendOnce : Right.Send,
+        -1,
+      );
+  };
+
   /** Waits for `poll`, or until the option's timeout calls `late`. */
   #until(poll: () => number | undefined, timed: boolean, timeout: number, late: () => number) {
     const deadline = timed ? performance.now() + timeout : Infinity;
@@ -122,7 +148,7 @@ export class MachMessages {
     const once = received(remote) === Disposition.MoveSendOnce;
     const enqueue = (): number | undefined => {
       if (!port.alive) return Status.SendInvalidDest;
-      if (!once && port.queue.length >= DEFAULT_QUEUE_LIMIT) return undefined;
+      if (!once && port.queue.length >= port.queueLimit) return undefined;
       port.queue.push({ bytes });
       this.ports.modify(target, once ? Right.SendOnce : Right.Send, -1);
       return 0;

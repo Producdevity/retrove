@@ -6,7 +6,7 @@ import type { GuestHeap, GuestImport } from "./guest-imports";
 import { Environment, environmentImports } from "./system/environment";
 import { programImports } from "./system/program-imports";
 import { ResourceLimits, rlimitImports } from "./rlimits";
-import { sysctlImports } from "./sysctl";
+import { sysctlImports } from "./sysctl/sysctl";
 import { unameImports } from "./uname";
 
 const DOMAIN_NAME = "";
@@ -60,7 +60,7 @@ export function darwinSystem(
           return failure(Errno.Invalid);
       }
     },
-    ...sysctlImports(cpu, failure),
+    ...sysctlImports(cpu, executablePath.split("/").pop() ?? "", failure),
     ...rlimitImports(cpu, limits, failure),
     _getdtablesize: () => limits.openFiles(),
     ...environmentImports(cpu, environment, failure),

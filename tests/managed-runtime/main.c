@@ -14,5 +14,8 @@ int main(void) {
   checkCollector();
   checkSignals();
   checkFaults();
+  checkSystem();
+  checkMessages();
+  checkTiming();
   return failures;
 }

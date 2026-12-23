@@ -1,6 +1,7 @@
 import { write32 } from "../../../memory/guest-memory";
 import type { ThreadControl } from "../../threads/thread-control";
 import type { ThreadCpu } from "../../threads/thread-types";
+import { IntervalTimers } from "./timers";
 import type { HostGate } from "../../objc/runtime-types";
 import type { SystemImport } from "../system/types";
 import { SignalDelivery } from "./delivery";
@@ -26,6 +27,7 @@ export function guestSignals(
   });
   const stacks = new SignalStacks(cpu);
   const gate = hostGate({ name: "signal return", library: "Retrove" }, () => delivery.finish());
+  const timers = new IntervalTimers();
   const delivery: SignalDelivery = new SignalDelivery({
     cpu,
     control,
@@ -33,6 +35,7 @@ export function guestSignals(
     stacks,
     errno,
     returnAddress: gate,
+    timers,
   });
   const fail = (code: number): number => {
     write32(cpu, errno, code);
@@ -58,6 +61,7 @@ export function guestSignals(
       ...actionImports(services, fail),
       ...sendImports(services, fail),
       ...waitImports(services, fail),
+      ...timers.imports(cpu, fail),
       ...stacks.imports(errno, () => control.current.id),
     },
   };

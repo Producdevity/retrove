@@ -6,6 +6,7 @@ import type { GuestThread, ThreadCpu, WaitPoll } from "../../threads/thread-type
 import type { GuestResume } from "../../objc/host";
 import { Errno } from "../bsd-errno";
 import type { SystemValue } from "../system/types";
+import type { IntervalTimers } from "./timers";
 import { enterHandler, leaveHandler, SENT, type SignalCause } from "./frame";
 import type { SignalStacks } from "./stacks";
 import { ActionFlag, Signal, signalBit, type SignalTable } from "./table";
@@ -33,6 +34,7 @@ interface DeliveryParts {
   readonly stacks: SignalStacks;
   readonly errno: number;
   readonly returnAddress: number;
+  readonly timers: IntervalTimers;
 }
 
 /** Starts signal handlers on the threads that catch signals, as the kernel does on a return to user mode. */
@@ -93,6 +95,21 @@ export class SignalDelivery {
     if (!table.ignores(number)) table.post(number);
     return 0;
   }
+  /**
+   * Sends the signals of timers that ran out, while the current thread stands between two
+   * instructions. One that blocks them leaves them to any other thread.
+   */
+  tick(): void {
+    const { control, table } = this,
+      thread = control.current;
+    for (const number of this.parts.timers.expired()) {
+      if (!this.#caught(number)) continue;
+      table.post(number);
+      if (table.blocks(thread.id, number) || !control.interruptible(thread)) continue;
+      table.take(thread.id, signalBit(number));
+      this.#start(thread, number, programCounter(this.cpu), SENT, true);
+    }
+  }
   /** Starts the handler for a fault at `pc`; undefined when the guest does not catch it. */
   fault(pc: number, { address, access }: MemoryAccess): number | undefined {
     const { table, control } = this,
@@ -138,11 +155,18 @@ export class SignalDelivery {
     if (!table.handler(number)) throw new Error(`Guest received Darwin signal ${number}`);
     return true;
   }
-  #start(thread: GuestThread, number: number, pc: number, cause: SignalCause): number {
+  /** `aside` when the thread's own code is not what asks, so that a wait it is in ends. */
+  #start(
+    thread: GuestThread,
+    number: number,
+    pc: number,
+    cause: SignalCause,
+    aside = thread !== this.control.current,
+  ): number {
     const { table, cpu } = this,
       { id } = thread,
       { handler, flags, mask } = table.action(number),
-      wait = this.#interrupt(thread, number),
+      wait = aside ? this.#interrupt(thread, number) : undefined,
       previous = this.#replaced.get(id) ?? table.mask(id);
     this.#replaced.delete(id);
     const active = this.parts.stacks.active(id),
@@ -171,7 +195,7 @@ export class SignalDelivery {
   /** Ends the thread's wait, or takes it away until the handler returned; the latter is the result. */
   #interrupt(thread: GuestThread, number: number): WaitPoll | undefined {
     const { wait } = thread;
-    if (!wait || thread === this.control.current) return undefined;
+    if (!wait) return undefined;
     // The scheduler puts a wait's value in r0, where the handler expects the signal.
     thread.wait = () => number;
     if (!wait.interrupted) return wait;

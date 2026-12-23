@@ -28,6 +28,8 @@ export interface SpawnOptions {
   readonly detached?: boolean;
   /** Lowest address of a guest-supplied stack of `size` bytes. */
   readonly stackAddress?: number;
+  /** Keeps a worker from running it until the thread is suspended. */
+  readonly suspended?: boolean;
 }
 export interface StackBounds {
   /** Highest address of the stack, where it starts to grow down. */
@@ -150,7 +152,16 @@ export class ThreadTable {
     if (remote) {
       const { sp } = thread,
         returnAddress = this.returnAddress;
-      thread.remote = remote.place({ id, pc, args: thread.args, sp, pointer, returnAddress });
+      const suspended = Boolean(options.suspended);
+      thread.remote = remote.place({
+        id,
+        pc,
+        args: thread.args,
+        sp,
+        pointer,
+        returnAddress,
+        suspended,
+      });
     }
     return id;
   }

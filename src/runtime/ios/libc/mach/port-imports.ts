@@ -2,6 +2,7 @@ import { write32, type GuestMemory } from "../../../memory/guest-memory";
 import type { GuestArguments } from "../../objc/host";
 import type { SystemImport } from "../system/types";
 import { Disposition, Kern, Right, TASK_PORT } from "./constants";
+import { attributeImports } from "./port-attributes";
 import { MachMessages, noSendersMessage } from "./messages";
 import { PortSpace, type MachPort } from "./port-space";
 
@@ -54,6 +55,10 @@ export function portImports(cpu: GuestMemory): PortImports {
     ports,
     imports: {
       _mach_msg: messages.call,
+      _mach_msg_send: messages.send,
+      _mach_msg_receive: messages.receive,
+      _mach_msg_destroy: messages.destroy,
+      ...attributeImports(cpu, own, ports),
       _mach_reply_port: () => ports.allocate(false),
       _mach_port_allocate: own((a) => {
         const name = allocate(a(1));

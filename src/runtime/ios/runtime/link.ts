@@ -7,6 +7,7 @@ import { read32, write32 } from "../../memory/guest-memory";
 import { vfpBuiltins } from "../compiler-rt/vfp";
 import { fenvFunctions } from "../libc/fenv";
 import { guestLibc } from "../libc/guest-libc";
+import { messageServerFunctions } from "../libc/mach/message-server";
 import type { Binding } from "../macho/fixups";
 import { loadMachO, prepareStartup, type LoadedImage, type MachOMemory } from "../macho/load";
 import { initialized } from "../objc/runtime-types";
@@ -107,7 +108,12 @@ function nativeLeaves(context: ImportContext, funcs: Functions, words: GraphicsW
           bindTexture: gl("_glBindTexture"),
         })
       : new Map<string, number>();
-  return { libc, vfp, fenv, mutexes, bindings, errorCheck };
+  const messageServer = messageServerFunctions(cpu, heap, {
+    message: libSystem("_mach_msg"),
+    calloc: libSystem("_calloc"),
+    free: libSystem("_free"),
+  });
+  return { libc, vfp, fenv, mutexes, bindings, errorCheck, messageServer };
 }
 
 /** What an import name binds to: guest-visible data or code, a host function, or nothing. */
@@ -132,6 +138,7 @@ function importLookup(context: ImportContext, layers: Layers): ImportLookup {
     native.vfp,
     native.fenv,
     native.mutexes,
+    native.messageServer,
     threads.nativeFunctions,
   ];
   const first = (tables: readonly ReadonlyMap<string, number>[], name: string) =>

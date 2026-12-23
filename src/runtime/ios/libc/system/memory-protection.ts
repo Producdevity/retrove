@@ -94,6 +94,7 @@ export function memoryProtectionImports(
       return status;
     },
     _sys_icache_invalidate: (a) => invalidateCode(cpu, a(0), a(1)),
+    ___clear_cache: (a) => invalidateCode(cpu, a(0), a(1) - a(0)),
     _sys_dcache_flush: () => undefined,
     _sys_cache_control: (a) => {
       if (a(0) === CacheFunction.PrepareForExecution) invalidateCode(cpu, a(1), a(Arg.Third));

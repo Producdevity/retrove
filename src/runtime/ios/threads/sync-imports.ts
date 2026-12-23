@@ -59,19 +59,27 @@ export function conditionImports(
     if (!waiters) conditions.set(p, (waiters = []));
     return waiters;
   };
-  const waitCond = (a: GuestArguments, timed: boolean) => {
+  /** The timespec at `t` in milliseconds, or undefined when it is not one. */
+  const timespec = (t: number): number | undefined => {
+    const ns = read32(cpu, t + WORD_BYTES);
+    if (ns >= NS_PER_SECOND) return undefined;
+    return (read32(cpu, t) | 0) * MS_PER_SECOND + ns / NS_PER_MS;
+  };
+  const absolute = (t: number): number | undefined => {
+    const deadline = timespec(t);
+    return deadline && (deadline > Date.now() ? deadline + CLOCK_STEP_MS : deadline);
+  };
+  const relative = (t: number): number | undefined => {
+    const left = timespec(t);
+    return left === undefined ? undefined : Date.now() + left;
+  };
+  const waitCond = (a: GuestArguments, until?: (timespec: number) => number | undefined) => {
     const q = cond(a(0)),
       pointer = a(1),
       id = table.current.id;
     if (!mutexes.ownsOnce(pointer, id)) return ThreadError.Invalid;
-    let deadline = Infinity;
-    if (timed) {
-      const t = a(Arg.Third),
-        ns = read32(cpu, t + WORD_BYTES);
-      if (ns >= NS_PER_SECOND) return ThreadError.Invalid;
-      deadline = (read32(cpu, t) | 0) * MS_PER_SECOND + ns / NS_PER_MS;
-      if (deadline > Date.now()) deadline += CLOCK_STEP_MS;
-    }
+    const deadline = until ? until(a(Arg.Third)) : Infinity;
+    if (deadline === undefined) return ThreadError.Invalid;
     const waiter: Waiter = { signaled: false };
     q.push(waiter);
     mutexes.unlock(pointer, id);
@@ -93,8 +101,9 @@ export function conditionImports(
       conditions.delete(a(0));
       return 0;
     },
-    _pthread_cond_wait: (a: GuestArguments) => waitCond(a, false),
-    _pthread_cond_timedwait: (a: GuestArguments) => waitCond(a, true),
+    _pthread_cond_wait: (a: GuestArguments) => waitCond(a),
+    _pthread_cond_timedwait: (a: GuestArguments) => waitCond(a, absolute),
+    _pthread_cond_timedwait_relative_np: (a: GuestArguments) => waitCond(a, relative),
     _pthread_cond_signal: (a: GuestArguments) => {
       const w = cond(a(0)).find((x) => !x.signaled);
       if (w) w.signaled = true;

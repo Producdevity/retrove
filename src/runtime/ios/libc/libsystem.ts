@@ -252,7 +252,9 @@ export function systemImports(
     ...darwinSystem(cpu, heap, errno, executablePath(ipa)),
     ...darwinAlgorithms(cpu, callGuest),
     ...scanImports(cpu, heap, scanFiles(cpu, files, data)),
-    ...backtraceImports(cpu, heap, errno, image, executableName(ipa)),
+    ...backtraceImports(cpu, heap, errno, image, executableName(ipa), (fd, bytes) =>
+      files.writeBytes(fd, bytes),
+    ),
     ...dynamicLoaderImports(cpu, heap, callGuest, image, executablePath(ipa)),
     ...networkServices(cpu, heap, errno, files, data),
     ...calendarImports(cpu, heap, errno, threadID),

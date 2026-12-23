@@ -53,6 +53,11 @@ export function dlImports(
       if (isSystemPath(path)) return open(path);
       return fail(`dlopen(${path}, ${a(1) | 0}): image not found`);
     },
+    _dlopen_preflight: (a) => {
+      const path = readString(cpu, a(0));
+      if (isSystemPath(path)) return 1;
+      return fail(`dlopen_preflight(${path}): image not found`);
+    },
     _dlclose: (a) => (handles.has(a(0)) ? 0 : (fail("invalid handle"), -1)),
     _dlsym: (a) => {
       const handle = a(0) | 0;

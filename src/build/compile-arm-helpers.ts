@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 const ROOTS = [
   "src/runtime/ios/libc/guest-libc",
+  "src/runtime/ios/libc/mach/message-server",
   "src/runtime/ios/threads/guest-mutex",
   "src/runtime/ios/compiler-rt/vfp",
   "src/runtime/graphics/guest-bindings",

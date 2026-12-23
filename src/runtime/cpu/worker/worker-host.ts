@@ -38,6 +38,8 @@ export interface ThreadStart extends ThreadCandidate {
   /** Guest thread pointer (TPIDRURO). */
   readonly pointer: number;
   readonly returnAddress: number;
+  /** Held until the main thread releases it. */
+  readonly suspended?: boolean;
 }
 export interface WorkerThreadOptions {
   /** Overrides the app profile's placement (tests and experiments); `true` means any worker. */
@@ -133,6 +135,7 @@ export class WorkerThreads {
       base = this.#initialize(index, start),
       channel = new ThreadChannel(this.registry.control);
     channel.park.pc = start.pc;
+    if (start.suspended) channel.park.hold();
     const thread = new RemoteThread(
       this.cpu,
       this.registry,

@@ -60,6 +60,10 @@ export class ThreadControl {
     const thread = this.table.workers.get(id);
     return thread?.done ? undefined : thread;
   }
+  /** The thread the guest created last. */
+  newest(): GuestThread | undefined {
+    return [...this.table.workers.values()].at(-1);
+  }
   /** Threads that have not ended, the main one first. */
   live(): GuestThread[] {
     return [this.table.main, ...[...this.table.workers.values()].filter((thread) => !thread.done)];

@@ -207,6 +207,7 @@ export class GuestRunner {
     const { threads } = this,
       { parts } = this.report.state;
     this.#lastService = performance.now();
+    this.signals?.tick();
     await threads.advance(this.step, this.nested, workerBudgetMs);
     await parts.audio?.pump();
     if (mainRunLoopTurn && threads.funcs._pthread_main_np()) {
