@@ -5,7 +5,7 @@ import type { SpawnedThread } from "./thread-types";
 /** How long a turn lasts at most in guest code that a host call runs. */
 const TURN_MS = 8;
 /** The same for an urgent thread, which others cannot interrupt before. */
-const URGENT_TURN_MS = 50;
+const URGENT_TURN_MS = 20;
 interface Turn {
   readonly end: () => void;
   readonly fail: (error: unknown) => void;
