@@ -31,29 +31,47 @@ export async function readFile(fs: FileSystem, path: string): Promise<Uint8Array
   });
 }
 
-async function writableInode(fs: FileSystem, stores: SaveStores, home: string): Promise<number> {
-  const { paths, inodes } = stores,
-    entry = await paths.get(home);
+function savedPath(fs: FileSystem, path: string): string {
+  const { home } = fs.resolve(path);
+  if (home === undefined) raise(Errno.ReadOnly);
+  return home || raise(Errno.IsDirectory);
+}
+
+/** The inode of a file that may be written, undefined for one that may be created. */
+async function writableInode(
+  fs: FileSystem,
+  { paths, inodes }: SaveStores,
+  home: string,
+): Promise<number | undefined> {
+  const entry = await paths.get(home);
   if (entry?.dir) raise(Errno.IsDirectory);
-  if (entry) {
-    const id = entryInode(entry),
-      { permissions = Mode.FileDefault } = await storedInode(inodes, id);
-    return permissions & Mode.OwnerWrite ? id : raise(Errno.Access);
+  if (!entry) {
+    await fs.requireParent(paths, home);
+    return undefined;
   }
-  await fs.requireParent(paths, home);
+  const id = entryInode(entry),
+    { permissions = Mode.FileDefault } = await storedInode(inodes, id);
+  return permissions & Mode.OwnerWrite ? id : raise(Errno.Access);
+}
+
+async function createInode({ paths, inodes }: SaveStores, home: string): Promise<number> {
   const inode = await inodes.add({ size: 0, refs: 0, linked: true, created: Date.now() });
   await paths.put(home, { inode });
   return inode;
 }
 
+/** Raises what `replaceFile` would, without writing. */
+export async function checkWritable(fs: FileSystem, path: string): Promise<void> {
+  const home = savedPath(fs, path);
+  await fs.run("readonly", (stores) => writableInode(fs, stores, home));
+}
+
 /** Gives a file new contents in one transaction, so that a crash leaves the old or the new ones. */
 export async function replaceFile(fs: FileSystem, path: string, bytes: Uint8Array): Promise<void> {
-  const { home } = fs.resolve(path);
-  if (home === undefined) raise(Errno.ReadOnly);
-  if (!home) raise(Errno.IsDirectory);
+  const home = savedPath(fs, path);
   await fs.run("readwrite", async (stores) => {
     const { inodes, chunks } = stores,
-      id = await writableInode(fs, stores, home),
+      id = (await writableInode(fs, stores, home)) ?? (await createInode(stores, home)),
       node = await storedInode(inodes, id);
     await chunks.deleteInode(id);
     for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES)

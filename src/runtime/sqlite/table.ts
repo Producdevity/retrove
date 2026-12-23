@@ -88,6 +88,7 @@ async function getTable(objects: SqliteObjects, a: GuestArguments): Promise<numb
   } finally {
     engine.free(source);
   }
+  await objects.persist(connection);
   if (code !== SqliteCode.Ok) {
     for (const pointer of cells) if (pointer) host.free(pointer);
     if (errorOutput)
@@ -103,7 +104,6 @@ async function getTable(objects: SqliteObjects, a: GuestArguments): Promise<numb
   host.write(output, block + WORD);
   if (rowsOutput) host.write(rowsOutput, rows);
   if (columnsOutput) host.write(columnsOutput, columns);
-  await objects.persist(connection);
   return SqliteCode.Ok;
 }
 const NULL_TYPE = 5;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { guest } from "./test-host";
 
-const Code = { Ok: 0, CannotOpen: 14, Row: 100, Done: 101 } as const;
+const Code = { Ok: 0, ReadOnly: 8, CannotOpen: 14, Row: 100, Done: 101 } as const;
 
 describe("libsqlite3", () => {
   it("stores rows in the guest file and reads them back after reopening", async () => {
@@ -112,6 +112,49 @@ describe("libsqlite3", () => {
     const reopened = guest(files);
     await reopened.scalar(await reopened.open(path), "SELECT * FROM scores");
     expect(reopened.disk.writes).toBe(0);
+  });
+  it("keeps another connection's rows when only the schema changes", async () => {
+    const path = "/Documents/game.db",
+      files = new Map<string, Uint8Array>(),
+      memory = guest(files),
+      first = await memory.open(path);
+    await memory.exec(first, "CREATE TABLE s (n)");
+    const second = await memory.open(path);
+    await memory.exec(first, "INSERT INTO s VALUES (1), (2)");
+    await memory.exec(second, "PRAGMA user_version = 5; CREATE INDEX i ON s (n); VACUUM; ANALYZE");
+    const reopened = guest(files);
+    const count = await reopened.scalar(await reopened.open(path), "SELECT count(*) FROM s");
+    expect(count.integer).toBe(2);
+  });
+  it("answers read-only for a database it cannot write", async () => {
+    const path = "/App.app/levels.db",
+      files = new Map<string, Uint8Array>(),
+      memory = guest(files);
+    await memory.exec(await memory.open(path), "CREATE TABLE s (n); INSERT INTO s VALUES (1)");
+    const stored = files.get(path);
+    memory.disk.readOnly = true;
+    const db = await memory.open(path);
+    expect(await memory.exec(db, "CREATE TABLE IF NOT EXISTS s (n)")).toBe(Code.Ok);
+    expect(await memory.exec(db, "INSERT INTO s VALUES (2)")).toBe(Code.ReadOnly);
+    expect((await memory.scalar(db, "SELECT count(*) FROM s")).integer).toBe(1);
+    expect(files.get(path)).toBe(stored);
+    const slot = memory.allocate(4);
+    expect(await memory.call("_sqlite3_open", memory.text("/Missing/new.db"), slot)).toBe(
+      Code.CannotOpen,
+    );
+  });
+  it("saves what a script committed before its failing statement", async () => {
+    const path = "/Documents/game.db",
+      files = new Map<string, Uint8Array>(),
+      memory = guest(files),
+      db = await memory.open(path);
+    expect(await memory.exec(db, "CREATE TABLE s (n); INSERT INTO s VALUES (1); OOPS")).toBe(1);
+    const insert = await memory.prepare(db, "INSERT INTO s VALUES (2) RETURNING n");
+    expect(await memory.call("_sqlite3_step", insert)).toBe(Code.Row);
+    await memory.call("_sqlite3_reset", insert);
+    const reopened = guest(files);
+    const count = await reopened.scalar(await reopened.open(path), "SELECT count(*) FROM s");
+    expect(count.integer).toBe(2);
   });
   it("fails to open a file it cannot read, and leaves it alone", async () => {
     const path = "/Documents/game.db",

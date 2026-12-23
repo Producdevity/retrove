@@ -109,8 +109,15 @@ test("a missing file differs from one that cannot be read", async () => {
 test("what cannot be replaced says why", async () => {
   const { files } = saves(),
     bytes = Uint8Array.of(1);
-  expect(await files.replaceFile("/Documents/Missing/game.db", bytes)).toBe(Errno.NoEntry);
-  expect(await files.replaceFile("/Documents", bytes)).toBe(Errno.IsDirectory);
-  expect(await files.replaceFile("/Payload/Test.app/game.db", bytes)).toBe(Errno.ReadOnly);
-  expect(await files.replaceFile("/Documents/../private", bytes)).toBe(Errno.Access);
+  for (const [path, errno] of [
+    ["/Documents/Missing/game.db", Errno.NoEntry],
+    ["/Documents", Errno.IsDirectory],
+    ["/Payload/Test.app/game.db", Errno.ReadOnly],
+    ["/Documents/../private", Errno.Access],
+  ] as const) {
+    expect(await files.checkWritable(path)).toBe(errno);
+    expect(await files.replaceFile(path, bytes)).toBe(errno);
+  }
+  expect(await files.checkWritable(PATH)).toBe(0);
+  expect(await files.readFile(PATH)).toBe(Errno.NoEntry);
 });

@@ -138,12 +138,21 @@ function connectionNumbers(
 
 /** sqlite3_exec: runs each statement, passing rows to the guest callback as C strings. */
 async function exec(ready: () => SqliteObjects, a: GuestArguments): Promise<number> {
-  const objects = ready(),
-    { engine, host } = objects;
+  const objects = ready();
   const connection = objects.connection(a(Arg.First));
-  const errorOutput = a(Arg.Fifth);
-  if (errorOutput) host.write(errorOutput, 0);
+  if (a(Arg.Fifth)) objects.host.write(a(Arg.Fifth), 0);
   if (!connection) return SqliteCode.Misuse;
+  const code = await execute(objects, connection, a);
+  await objects.persist(connection);
+  return code;
+}
+async function execute(
+  objects: SqliteObjects,
+  connection: Connection,
+  a: GuestArguments,
+): Promise<number> {
+  const { engine, host } = objects;
+  const errorOutput = a(Arg.Fifth);
   const fail = (code: number) => {
     objects.reportFailure("exec", connection, code);
     if (errorOutput && code !== SqliteCode.Ok)
@@ -170,7 +179,6 @@ async function exec(ready: () => SqliteObjects, a: GuestArguments): Promise<numb
       if (code === SqliteCode.Abort) return SqliteCode.Abort;
       if (code !== SqliteCode.Done) return fail(code);
     }
-    await objects.persist(connection);
     return SqliteCode.Ok;
   } finally {
     engine.free(source);
