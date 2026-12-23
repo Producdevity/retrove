@@ -8,6 +8,7 @@ import {
   WORD_BYTES,
 } from "./constants";
 import { Errno, FileError, raise } from "./errno";
+import { after, recover, type Eventually } from "./eventually";
 import type { FileSystem } from "./file-system";
 import { closeDescriptor, immediate, readDescriptor, writeDescriptor } from "./transfer";
 import type { GuestStream } from "./types";
@@ -50,12 +51,12 @@ export function installStandardStreams(fs: FileSystem, data: Map<string, number>
   }
 }
 
-export async function streamRead(
+export function streamRead(
   fs: FileSystem,
   stream: GuestStream,
   destination: number,
   count: number,
-): Promise<number> {
+): Eventually<number> {
   if (!count) return 0;
   let copied = 0;
   if (stream.pushback !== undefined) {
@@ -63,8 +64,9 @@ export async function streamRead(
     delete stream.pushback;
     copied = 1;
   }
-  return (
-    copied + immediate(await readDescriptor(fs, stream.fd, destination + copied, count - copied))
+  return after(
+    readDescriptor(fs, stream.fd, destination + copied, count - copied),
+    (result) => copied + immediate(result),
   );
 }
 
@@ -129,19 +131,29 @@ export async function writeBytes(fs: FileSystem, fd: number, bytes: Uint8Array):
 }
 
 /** Reads one byte, or -1 at end of file; a failed read leaves the stream's error flag set. */
-export async function readCharacter(fs: FileSystem, pointer: number): Promise<number> {
+export function readCharacter(fs: FileSystem, pointer: number): Eventually<number> {
   const stream = fs.streamFor(pointer);
   const scratch = pointer + Stream.Scratch;
-  try {
-    if (await streamRead(fs, stream, scratch, 1)) return fs.cpu.read(scratch, 1)[0] ?? 0;
-    stream.eof = true;
-  } catch (error) {
+  return watched(fs, pointer, stream, () =>
+    after(streamRead(fs, stream, scratch, 1), (count) => {
+      if (!count) stream.eof = true;
+      setStreamStatus(fs, pointer, stream);
+      return count ? (fs.cpu.read(scratch, 1)[0] ?? 0) : -1;
+    }),
+  );
+}
+/** Runs one stream call; a failure leaves the stream's error flag set. */
+export function watched(
+  fs: FileSystem,
+  pointer: number,
+  stream: GuestStream,
+  work: () => Eventually<number>,
+): Eventually<number> {
+  return recover(work, (error) => {
     stream.error = true;
-    throw error;
-  } finally {
     setStreamStatus(fs, pointer, stream);
-  }
-  return -1;
+    throw error;
+  });
 }
 
 /** Puts one byte back in front of a stream; -1 when one waits there already. */

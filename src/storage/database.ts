@@ -5,17 +5,28 @@ export function requestResult<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
+export interface TransactionOptions {
+  readonly durability?: IDBTransactionDurability;
+  /** Called as the transaction ends, before anything that waits for it goes on. */
+  readonly ended?: (committed: boolean) => void;
+}
 export async function transaction<T>(
   db: IDBDatabase,
   stores: string[],
   mode: IDBTransactionMode,
   operation: (transaction: IDBTransaction) => Promise<T>,
+  { durability = "strict", ended }: TransactionOptions = {},
 ): Promise<T> {
-  const tx = db.transaction(stores, mode, { durability: "strict" });
+  const tx = db.transaction(stores, mode, { durability });
   const finished = new Promise<void>((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = tx.onabort = () =>
+    tx.oncomplete = () => {
+      ended?.(true);
+      resolve();
+    };
+    tx.onerror = tx.onabort = () => {
+      ended?.(false);
       reject(tx.error ?? new Error("The storage transaction was interrupted."));
+    };
   });
   const completion = finished.then(
     () => ({ ok: true as const }),

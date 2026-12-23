@@ -8,7 +8,9 @@ import {
   Whence,
   ZERO,
 } from "./constants";
+import type { BlockSource } from "../../../storage/bundle-blocks";
 import { Errno, raise } from "./errno";
+import { after, type Eventually } from "./eventually";
 import type { FileSystem } from "./file-system";
 import { descriptorStat } from "./stat";
 import { storedInode } from "./stored";
@@ -19,15 +21,24 @@ function savedInode(file: OpenFile): number {
   return file.inode;
 }
 
-async function readAsset(
+function readAsset(
   fs: FileSystem,
   asset: LargeAsset,
   offset: number,
   pointer: number,
   count: number,
-): Promise<number> {
+): Eventually<number> {
+  const write = (done: number, bytes: Uint8Array): void => fs.cpu.write(pointer + done, bytes);
+  const { source } = asset;
+  const cached = source && fs.blocks.cached(asset.path, source.size, offset, count, write);
+  if (cached !== undefined) return cached;
+  return loadAsset(asset).then((loaded) =>
+    fs.blocks.read(asset.path, loaded, offset, count, write),
+  );
+}
+async function loadAsset(asset: LargeAsset): Promise<BlockSource> {
   const blob = await (asset.blob ??= asset.load());
-  const source = (asset.source ??= {
+  return (asset.source ??= {
     size: blob.size,
     slice(start, end) {
       gauges.add(Gauge.BundleReads, 1);
@@ -35,82 +46,58 @@ async function readAsset(
       return blob.slice(start, end);
     },
   });
-  return fs.blocks.read(asset.path, source, offset, count, (done, bytes) => {
-    fs.cpu.write(pointer + done, bytes);
-  });
 }
 
-async function readBundle(
+function readBundle(
   fs: FileSystem,
   file: OpenFile,
   bundle: string,
   offset: number,
   pointer: number,
   n: number,
-): Promise<number> {
+): Eventually<number> {
   if (file.asset) return readAsset(fs, file.asset, offset, pointer, n);
-  if (!file.data) {
-    file.data = await fs.ipa.read(bundle);
-    gauges.add(Gauge.FileCacheBytes, file.data.length);
-  }
-  const bytes = file.data.subarray(offset, offset + n);
-  if (bytes.length) fs.cpu.write(pointer, bytes);
-  return bytes.length;
+  const copy = (data: Uint8Array): number => {
+    const bytes = data.subarray(offset, offset + n);
+    if (bytes.length) fs.cpu.write(pointer, bytes);
+    return bytes.length;
+  };
+  return file.data ? copy(file.data) : loadBundle(fs, file, bundle).then(copy);
 }
-
-async function readSave(
-  fs: FileSystem,
-  file: OpenFile,
-  offset: number,
-  pointer: number,
-  n: number,
-): Promise<number> {
-  const id = savedInode(file);
-  return fs.run("readonly", async ({ inodes, chunks }) => {
-    const size = (await storedInode(inodes, id)).size ?? 0;
-    const total = Math.max(0, Math.min(size - offset, n));
-    for (let done = 0; done < total;) {
-      const pos = offset + done,
-        local = pos % CHUNK_BYTES;
-      const count = Math.min(CHUNK_BYTES - local, total - done);
-      const block = await chunks.get([id, Math.floor(pos / CHUNK_BYTES)]);
-      fs.cpu.write(
-        pointer + done,
-        block ? block.subarray(local, local + count) : new Uint8Array(count),
-      );
-      done += count;
-    }
-    return total;
-  });
+async function loadBundle(fs: FileSystem, file: OpenFile, bundle: string): Promise<Uint8Array> {
+  const data = await fs.ipa.read(bundle);
+  if (!file.data) gauges.add(Gauge.FileCacheBytes, data.length);
+  return (file.data ??= data);
 }
 
 /** Reads from a bundle or saved file at an explicit offset, leaving its position alone. */
-export async function readAt(
+export function readAt(
   fs: FileSystem,
   file: OpenFile,
   offset: number,
   pointer: number,
   n: number,
-): Promise<number> {
+): Eventually<number> {
   if (file.mode === Open.WriteOnly) raise(Errno.BadDescriptor);
   if (file.directory) raise(Errno.IsDirectory);
   if (!n) return 0;
   if (file.bundle) return readBundle(fs, file, file.bundle, offset, pointer, n);
-  return readSave(fs, file, offset, pointer, n);
+  return fs.readSaved(savedInode(file), offset, pointer, n);
 }
 
-export async function readDescriptor(
+export function readDescriptor(
   fs: FileSystem,
   fd: number,
   pointer: number,
   n: number,
-): Promise<TransferResult> {
+): Eventually<TransferResult> {
   if (fd === Standard.Input && !fs.fds.has(fd) && !fs.closedStandard.has(Standard.Input)) return 0;
   const file = fs.fdFor(fd);
   if (file.device) return file.device.read(pointer, n);
-  const count = await readAt(fs, file, file.offset, pointer, n);
-  file.offset += count;
-  return count;
+  return after(readAt(fs, file, file.offset, pointer, n), (count) => {
+    file.offset += count;
+    return count;
+  });
 }
 
 /** Writes a saved file at an offset, or at its end when none is given, and returns the end position. */
@@ -170,12 +157,12 @@ export async function writeDescriptor(
   return n;
 }
 
-export async function seekDescriptor(
+export function seekDescriptor(
   fs: FileSystem,
   fd: number,
   distance: bigint,
   origin: number,
-): Promise<bigint> {
+): Eventually<bigint> {
   if (fd < FIRST_FILE_DESCRIPTOR && !fs.fds.has(fd)) raise(Errno.IllegalSeek);
   const file = fs.fdFor(fd);
   if (origin > Whence.End) raise(Errno.Invalid);
@@ -183,17 +170,15 @@ export async function seekDescriptor(
     if (!file.device.seek) raise(Errno.IllegalSeek);
     return file.device.seek(distance, origin);
   }
-  const start =
-    origin === Whence.End
-      ? ((await descriptorStat(fs, fd)).size ?? 0)
-      : origin === Whence.Current
-        ? file.offset
-        : 0;
-  const pos = BigInt(start) + distance;
-  if (pos < ZERO) raise(Errno.Invalid);
-  if (pos > BigInt(Number.MAX_SAFE_INTEGER)) raise(Errno.Overflow);
-  file.offset = Number(pos);
-  return pos;
+  const move = (start: number): bigint => {
+    const pos = BigInt(start) + distance;
+    if (pos < ZERO) raise(Errno.Invalid);
+    if (pos > BigInt(Number.MAX_SAFE_INTEGER)) raise(Errno.Overflow);
+    file.offset = Number(pos);
+    return pos;
+  };
+  if (origin === Whence.End) return after(descriptorStat(fs, fd), ({ size }) => move(size ?? 0));
+  return move(origin === Whence.Current ? file.offset : 0);
 }
 
 export async function closeDescriptor(fs: FileSystem, fd: number): Promise<number> {
