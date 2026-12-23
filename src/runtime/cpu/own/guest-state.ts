@@ -8,6 +8,12 @@ const WORD_BYTES = 4;
 const FLAG_COUNT = 4;
 const FLAG_TOP_BIT = 31;
 const PC = 15;
+/** Checks a register's number, which guest code or its libraries may have made up. */
+export function guestRegister(register: number): number {
+  if (!Number.isInteger(register) || register < 0 || register > PC)
+    throw new RangeError("Expected register r0–r15");
+  return register;
+}
 /** Core, flag and VFP registers occupy the first 512 bytes of the state block. */
 const STATE_SPAN = 512;
 const Cpsr = { User: 0x10, Thumb: 0x20, NonFlags: CpsrBase } as const;
@@ -19,8 +25,8 @@ const FP_FLAGS = 0xf000_0000;
 
 export interface SavedState {
   readonly bytes: Uint8Array;
-  readonly pc: number;
-  readonly cpsrBase: number;
+  pc: number;
+  cpsrBase: number;
 }
 
 /** Guest registers kept only in the translator's state block; translated code reads them in place. */
@@ -28,6 +34,10 @@ export class GuestState {
   /** Guest PC with the Thumb bit. */
   pc = 0;
   #cpsrBase: number = Cpsr.User;
+  /** The state block's registers as bytes. */
+  #live: Uint8Array = new Uint8Array();
+  /** Saved states nobody needs any more: a new array for each costs more than the copy. */
+  readonly #free: SavedState[] = [];
   constructor(
     private readonly layout: () => StateLayout,
     private readonly view: () => DataView,
@@ -80,6 +90,10 @@ export class GuestState {
   set it(value: number) {
     this.view().setUint32(this.layout().it, value, true);
   }
+  /** Forgets the IT block the stopped code is in. */
+  leaveBlock(): void {
+    this.it = 0;
+  }
   get vfp(): Uint32Array {
     const view = this.view(),
       L = this.layout(),
@@ -89,7 +103,7 @@ export class GuestState {
     words[VFP_WORDS] = ((view.getUint32(L.fpscr, true) & ~FP_FLAGS) | this.#flags(L.fpFlags)) >>> 0;
     return words;
   }
-  set vfp(words: Uint32Array) {
+  writeVfp(words: Uint32Array): void {
     const view = this.view(),
       L = this.layout(),
       fpscr = words[VFP_WORDS] ?? 0;
@@ -104,10 +118,23 @@ export class GuestState {
   set threadPointer(address: number) {
     this.view().setUint32(this.layout().tls, address >>> 0, true);
   }
+  get #bytes(): Uint8Array {
+    const { buffer } = this.view(),
+      base = this.layout().registers;
+    if (this.#live.buffer !== buffer || this.#live.byteOffset !== base)
+      this.#live = new Uint8Array(buffer, base, STATE_SPAN);
+    return this.#live;
+  }
   save(): SavedState {
-    const base = this.layout().registers,
-      bytes = new Uint8Array(this.view().buffer, base, STATE_SPAN).slice();
-    return { bytes, pc: this.pc, cpsrBase: this.#cpsrBase };
+    const saved = this.#free.pop() ?? { bytes: new Uint8Array(STATE_SPAN), pc: 0, cpsrBase: 0 };
+    saved.bytes.set(this.#bytes);
+    saved.pc = this.pc;
+    saved.cpsrBase = this.#cpsrBase;
+    return saved;
+  }
+  /** Takes a saved state that is not restored again. */
+  release(saved: SavedState): void {
+    this.#free.push(saved);
   }
   /** Takes the registers of another thread's state block (an execution worker's) at `base`. */
   adopt(base: number, pc: number): void {
@@ -125,7 +152,7 @@ export class GuestState {
   }
   /** A thread switch clears the exclusive monitor, as the kernel does with CLREX. */
   restore(saved: SavedState): void {
-    new Uint8Array(this.view().buffer, this.layout().registers, STATE_SPAN).set(saved.bytes);
+    this.#bytes.set(saved.bytes);
     this.view().setUint32(this.layout().exclusiveAddress, 0, true);
     this.pc = saved.pc;
     this.#cpsrBase = saved.cpsrBase;

@@ -75,12 +75,13 @@ export interface GuestThreads {
   idle<T>(promise: Promise<T>, served?: () => void): Promise<T>;
   /**
    * The performance.now() time from which a guest-created thread can use a turn even if nothing
-   * wakes it. A wait that was to end by `served`, the time of the last turns, has something else
-   * to wait for.
+   * wakes it.
    */
-  wakesAt(served?: number): number;
+  wakesAt(): number;
   spawnDetached(pc: number, args: readonly number[], onExit?: (value: number) => unknown): number;
   onExit(handler: ExitHandler): void;
+  /** Takes the cleanup handlers the current thread has to call as it exits. */
+  cleanups(): Iterable<readonly [routine: number, argument: number]>;
   /** Whether `id` names the main thread or a thread the guest created that is not yet joined. */
   exists(id: number): boolean;
   /** Whether a guest-created thread is still running. */
@@ -90,8 +91,11 @@ export interface GuestThreads {
    * and nothing suspends it. The main thread cannot: whoever waits on it has to serve the others.
    */
   pause(): Promise<void> | undefined;
-  /** When the current thread should let the others go on; undefined for the main one. */
-  turnEnds(): number | undefined;
+  /**
+   * When the current thread, which may have `spent` a slice's instructions, should let the others
+   * go on; undefined for the main one.
+   */
+  turnEnds(spent: boolean): number | undefined;
   /** The current thread's top SjLj function context. */
   unwindTop: number;
   /** Tells that an exception left every frame of the current thread up to `stackPointer`. */
@@ -121,7 +125,7 @@ export function threadImports(
   exits.add((id) => {
     control.forget(id);
   });
-  const turns = new ThreadTurns(registers);
+  const turns = new ThreadTurns(registers, scheduling);
   const parts = [cpu, table, exits, registers, control, turns] as const;
   const service = new RemoteService(...parts, remote);
   const scheduler = new CooperativeScheduler(...parts, service, scheduling);
@@ -141,23 +145,21 @@ export function threadImports(
       if (!remote) return promise;
       return remote.idle(promise, served ? () => service.service().then(served) : service.service);
     },
-    wakesAt(served = -Infinity) {
-      const threads = [...table.workers.values()].filter((t) => !control.holds(t));
-      return turns.wakesAt(threads, served);
-    },
+    wakesAt: () => turns.wakesAt([...table.workers.values()].filter((t) => !control.holds(t))),
     exists: (id) => table.exists(id),
     running: () => table.running,
     spawnDetached: (pc, args, onExit) => table.spawn(pc, args, { detached: true }, onExit),
     onExit(handler) {
       exits.add(handler);
     },
+    cleanups: () => table.cleanups(),
     pause() {
       const thread = table.workers.get(table.current.id);
       return thread && turns.pause(thread);
     },
-    turnEnds() {
+    turnEnds(spent) {
       const thread = table.workers.get(table.current.id);
-      return thread && turns.ends(thread);
+      return thread && turns.ends(thread, spent);
     },
     unwound(stackPointer) {
       for (const listener of unwindListeners) listener(stackPointer);

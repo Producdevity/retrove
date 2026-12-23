@@ -124,13 +124,17 @@ static void otherThreads(void) {
     signal(SIGALRM, handled ? ringHere : SIG_DFL);
     CHECK(pthread_create(&thread, NULL, take, &taker) == 0);
     awaitFlag(&taker.waits);
-    usleep(2000);
-    CHECK(ualarm(2000, 0) == 0);
-    for (double start = now(); !taker.done && now() - start < 5;) usleep(1000);
+    usleep(SETTLE);
+    /* A signal that comes before the thread waits, on a busy computer, does not end the wait: send another. */
+    for (double start = now(); !taker.done && now() - start < 5;) {
+      ualarm(2000, 0);
+      for (double sent = now(); !taker.done && now() - sent < 0.5;) usleep(1000);
+    }
     CHECK(taker.done);
     if (!taker.done) return;
     CHECK(pthread_join(thread, NULL) == 0);
-    CHECK(rang == before + handled && (!handled || pthread_equal(rangOn, thread)));
+    CHECK(handled ? rang > before : rang == before);
+    CHECK((!handled || pthread_equal(rangOn, thread)));
   }
   CHECK(semaphore_destroy(mach_task_self(), never) == 0);
   CHECK(sigprocmask(SIG_UNBLOCK, &set, NULL) == 0);

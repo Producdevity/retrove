@@ -1,6 +1,6 @@
 import { write32, type GuestMemory } from "../../../memory/guest-memory";
 import { GuestProcess } from "../../platform";
-import { Errno } from "../bsd-errno";
+import { Errno, type ErrnoAddress } from "../bsd-errno";
 import type { SystemImport } from "./types";
 
 const MOBILE = 501;
@@ -8,9 +8,12 @@ const UNCHANGED = -1;
 const OWN = 0;
 
 /** Changing who the process is: an app may only keep the user, group and session it has. */
-export function credentialImports(cpu: GuestMemory, errno: number): Record<string, SystemImport> {
+export function credentialImports(
+  cpu: GuestMemory,
+  errno: ErrnoAddress,
+): Record<string, SystemImport> {
   const fail = (code: number): number => {
-    write32(cpu, errno, code);
+    write32(cpu, errno(), code);
     return -1;
   };
   const keep: SystemImport = (a) => (a(0) === MOBILE ? 0 : fail(Errno.NotPermitted));

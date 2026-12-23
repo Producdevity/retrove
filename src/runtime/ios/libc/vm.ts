@@ -1,3 +1,4 @@
+import type { ErrnoAddress } from "./bsd-errno";
 import type { GuestArguments } from "../objc/host";
 import { GuestLayout } from "../../memory/guest-layout";
 import { write32, type GuestMemory } from "../../memory/guest-memory";
@@ -47,10 +48,10 @@ export function anonymousMappings(imports: MappingImports): Mappings {
   };
 }
 
-export function virtualMemoryImports(cpu: VirtualMemoryCpu, errno: number): MappingImports {
+export function virtualMemoryImports(cpu: VirtualMemoryCpu, errno: ErrnoAddress): MappingImports {
   let areas: Area[] = []; // Sorted, disjoint half-open anonymous mappings.
   function fail(code: number): number {
-    write32(cpu, errno, code);
+    write32(cpu, errno(), code);
     return MAP_FAILED;
   }
   function gap(from: number, size: number): number {

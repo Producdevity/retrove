@@ -28,12 +28,8 @@ export class SignalStacks {
   next(thread: GuestThread): StackMemory | undefined {
     return this.active(thread) ? undefined : thread.signalStack;
   }
-  imports(errno: number): Record<string, SystemImport> {
+  imports(fail: (code: number) => number): Record<string, SystemImport> {
     const { cpu } = this;
-    const fail = (code: number): number => {
-      write32(cpu, errno, code);
-      return -1;
-    };
     return {
       _sigaltstack: (a) => {
         const thread = this.control.current,

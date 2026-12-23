@@ -13,7 +13,7 @@ const Callback = { Cookie: 0, Read: 1, Write: 2, Seek: 3, Close: 4 } as const;
 
 /** Guest errno after a callback that returned a negative result; EIO when it left none. */
 function callbackFailure(fs: FileSystem): never {
-  return raise(read32(fs.cpu, fs.errno) || Errno.Io);
+  return raise(read32(fs.cpu, fs.errno()) || Errno.Io);
 }
 
 function callbackDevice(fs: FileSystem, callGuest: CallGuest, a: (n: number) => number) {

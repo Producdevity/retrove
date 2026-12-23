@@ -1,5 +1,5 @@
 import { readCStringBytes, write32, type GuestMemory } from "../../memory/guest-memory";
-import { Errno } from "./bsd-errno";
+import { Errno, type ErrnoAddress } from "./bsd-errno";
 import type { GuestHeap, GuestImport } from "./guest-imports";
 
 const MAX_PATH_BYTES = 1024;
@@ -28,13 +28,13 @@ export function dirName(path: string): string {
 export function pathNameImports(
   cpu: GuestMemory,
   heap: Pick<GuestHeap, "zero">,
-  errno: number,
+  errno: ErrnoAddress,
 ): Record<string, GuestImport> {
   let buffer = 0;
   const publish = (name: string): number => {
     const bytes = new TextEncoder().encode(name + "\0");
     if (bytes.length > MAX_PATH_BYTES) {
-      write32(cpu, errno, Errno.NameTooLong);
+      write32(cpu, errno(), Errno.NameTooLong);
       return 0;
     }
     buffer ||= heap.zero(MAX_PATH_BYTES);

@@ -21,5 +21,7 @@ int main(void) {
   checkConditional();
   checkCallbacks();
   checkPausing();
+  checkExits();
+  checkArrivals();
   return failures;
 }

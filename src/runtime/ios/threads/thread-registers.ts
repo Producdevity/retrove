@@ -1,4 +1,3 @@
-import { ItBits } from "../../cpu/translation/guest-it";
 import type { ThreadTable } from "./thread-table";
 import { endingBy } from "./timed-wait";
 import type { GuestThread, SpawnedThread, ThreadCpu, WaitPoll } from "./thread-types";
@@ -13,12 +12,6 @@ export function programCounter(cpu: Pick<ThreadCpu, "getReg" | "cpsr">): number 
 }
 export function setProgramCounter(cpu: Pick<ThreadCpu, "setReg">, pc: number): void {
   cpu.setReg(Register.Pc, pc);
-}
-
-/** Forgets the IT block the interrupted code is in, for a function that starts in its registers. */
-export function leaveBlock(cpu: Pick<ThreadCpu, "cpsr">): void {
-  const { cpsr } = cpu;
-  if (cpsr & ItBits.CpsrMask) cpu.cpsr = (cpsr & ~ItBits.CpsrMask) >>> 0;
 }
 
 /**
@@ -88,7 +81,7 @@ export class ThreadRegisters {
       return;
     }
     cpu.threadPointer = thread.pointer;
-    leaveBlock(cpu);
+    cpu.leaveBlock();
     for (let i = 0; i < GENERAL_REGISTERS; i++) cpu.setReg(i, 0);
     thread.args.forEach((value, i) => cpu.setReg(i, value));
     cpu.setReg(Register.Sp, thread.sp);

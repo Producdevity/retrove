@@ -1,4 +1,4 @@
-import {test} from 'vite-plus/test';
+import {test, vi} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {openIPA} from '../src/runtime/ios/package/ipa.ts';
@@ -27,16 +27,19 @@ test('ARM SJLJ leaves keep independent context chains across thread preemption',
     assert.equal(cpu.run(ts.nativeFunctions.get(name), {until: done}).reason, 'until');
     return cpu.getReg(0);
   }
-  assert.equal(call('_pthread_self'), 1);
+  const self = () => ts.control.current.pointer, mainSelf = self();
+  assert.equal(call('_pthread_self'), mainSelf);
   call(enter, main);
-  const workerId = ts.spawnDetached(0x1240, []);
+  ts.spawnDetached(0x1240, []);
   await ts.advance(async () => {
-    assert.equal(call('_pthread_self'), workerId);
+    assert.equal(call('_pthread_self'), self());
+    assert.notEqual(self(), mainSelf);
+    assert.equal(call('___error'), ts.control.errno());
     call(enter, worker);
     assert.equal(read32(cpu, worker), 0);
     return {budget:true, pc:0x1244};
   });
-  assert.equal(call('_pthread_self'), 1);
+  assert.equal(call('_pthread_self'), mainSelf);
   call(enter, nested);
   assert.equal(read32(cpu, nested), main);
   call(leave, nested);
@@ -129,6 +132,9 @@ test('with block scheduling a thread keeps running through budget slices until i
   cpu.map(done, 4096, 5);
   const ts = threadImports(cpu, heap, done, {scheduling: 'blocks'});
   ts.spawnDetached(0x1240, []);
+  // A turn also ends after 8 ms, which a busy computer may take over one slice.
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  t.onTestFinished(() => clock.mockRestore());
   const slicesBeforeBlock = 20;
   let slices = 0;
   await ts.advance(async () => ++slices < slicesBeforeBlock ? {budget: true, pc: 0x1244} : {wait: () => undefined, pc: 0x1244});

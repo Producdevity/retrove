@@ -1,6 +1,6 @@
 import { write32, type GuestMemory } from "../../memory/guest-memory";
 import type { GuestArguments } from "../objc/host";
-import { Errno } from "./bsd-errno";
+import { Errno, type ErrnoAddress } from "./bsd-errno";
 import { UINT32_MAX } from "./guest-imports";
 import { asciiLower, asciiUpper, runeFlags } from "./rune-locale";
 import { StringNumbers, type IntegerFormat } from "./string-numbers";
@@ -34,7 +34,7 @@ function memsetPattern(cpu: GuestMemory): StringImport {
   };
 }
 
-function multibyte(cpu: GuestMemory, errno: number, strings: GuestStrings): StringImport {
+function multibyte(cpu: GuestMemory, errno: ErrnoAddress, strings: GuestStrings): StringImport {
   return (a) => {
     const dest = a(0),
       capacity = dest ? a(Arg.Third) : Infinity;
@@ -42,7 +42,7 @@ function multibyte(cpu: GuestMemory, errno: number, strings: GuestStrings): Stri
     let n = 0;
     for (const c of strings.units(a(1), Width.Wide)) {
       if (c < 0 || c >= ASCII_LIMIT) {
-        write32(cpu, errno, Errno.IllegalSequence);
+        write32(cpu, errno(), Errno.IllegalSequence);
         return UINT32_MAX;
       }
       if (dest) cpu.write(dest + n, Uint8Array.of(c));
@@ -117,7 +117,7 @@ function familyImports(
   };
 }
 
-function numberImports(cpu: GuestMemory, errno: number): Record<string, StringImport> {
+function numberImports(cpu: GuestMemory, errno: ErrnoAddress): Record<string, StringImport> {
   const numbers = new StringNumbers(cpu, errno);
   const integer = (a: GuestArguments, width: number, format: IntegerFormat) =>
     numbers.integer(a(0), a(1), a(Arg.Third), width, format);
@@ -148,7 +148,7 @@ function numberImports(cpu: GuestMemory, errno: number): Record<string, StringIm
 }
 
 /** C string and wide-string imports over guest memory; `errno` is the guest address strtol-style functions set. */
-export function stringImports(cpu: GuestMemory, errno: number): Record<string, StringImport> {
+export function stringImports(cpu: GuestMemory, errno: ErrnoAddress): Record<string, StringImport> {
   const strings = new GuestStrings(cpu);
   return {
     ...numberImports(cpu, errno),

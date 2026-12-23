@@ -7,7 +7,7 @@ import {memoryStorage} from '../memory-storage.mjs';
 export async function withFiles(t, call, options = {}) {
   const x = await fixture(t, call, undefined, (cpu, heap) => {
     const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {CFBundleIdentifier: 'com.test.fixture'}, has: () => false, entries: new Map()};
-    return {...options, sys: {protection: async () => undefined, setMetadata: async () => 0, funcs: {...fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage()), ___error: () => errno}}};
+    return {...options, sys: {protection: async () => undefined, setMetadata: async () => 0, funcs: {...fileImports(cpu, ipa, heap, () => errno, () => {}, memoryStorage()), ___error: () => errno}}};
   });
   const values = guestValues(x), out = x.heap.zero(4);
   const bytesOf = value => {const at = x.heap.zero(value.length + 1);x.cpu.write(at, new TextEncoder().encode(value));return at;};

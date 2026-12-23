@@ -14,7 +14,7 @@ const OPTION = {mipmaps: 'GLKTextureLoaderGenerateMipmaps', bottomLeft: 'GLKText
 async function loader(t, {context = true, errors = [], files = new Map()} = {}) {
   const withFiles = (cpu, heap) => {
     const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {CFBundleIdentifier: 'com.test.fixture'}, has: p => files.has(p), read: async p => files.get(p), entries: new Map([...files].map(([name, bytes]) => [name, {size: bytes.length}]))};
-    return {sys: {funcs: {...fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage()), ___error: () => errno}}};
+    return {sys: {funcs: {...fileImports(cpu, ipa, heap, () => errno, () => {}, memoryStorage()), ___error: () => errno}}};
   };
   const x = await fixture(t, () => 0, files, withFiles), values = guestValues(x), gl = fakeGl(x, {errors});
   x.objc.attachGraphicsCalls(gl.invoke);

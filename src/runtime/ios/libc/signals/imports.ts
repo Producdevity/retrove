@@ -18,7 +18,6 @@ const ALL_PROCESSES = -1;
 
 export interface SignalServices {
   readonly cpu: ThreadCpu;
-  readonly errno: number;
   readonly control: ThreadControl;
   readonly table: SignalTable;
   readonly delivery: SignalDelivery;
@@ -84,7 +83,7 @@ export function maskImports(services: SignalServices, fail: Fail): Record<string
 }
 
 export function actionImports(
-  { cpu, errno, table }: SignalServices,
+  { cpu, table }: SignalServices,
   fail: Fail,
 ): Record<string, SystemImport> {
   const catchable = (number: number): boolean =>
@@ -96,7 +95,7 @@ export function actionImports(
   };
   const legacy: SystemImport = (a) => {
     if (!catchable(a(0)) || a(1) === Disposition.Error) {
-      write32(cpu, errno, Errno.Invalid);
+      fail(Errno.Invalid);
       return Disposition.Error;
     }
     return install(a(0), a(1), ActionFlag.Restart);
@@ -157,7 +156,7 @@ export function sendImports(
     _killpg: (a) => ((a(0) | 0) === 1 ? fail(Errno.Invalid) : kill(-(a(0) | 0), a(1) | 0)),
     _raise: (a) => (validSignal(a(0)) ? delivery.send(control.current, a(0)) : fail(Errno.Invalid)),
     _pthread_kill: (a) => {
-      const thread = control.find(a(0));
+      const thread = control.named(a(0));
       if (!thread) return Errno.NoSuchProcess;
       if (a(1) > MAX_SIGNAL) return Errno.Invalid;
       return a(1) ? delivery.send(thread, a(1)) : 0;
@@ -166,14 +165,16 @@ export function sendImports(
 }
 
 /** sigsuspend and its relatives, which wait for a signal. */
-export function waitImports(
-  { cpu, table, delivery, control }: SignalServices,
-  fail: Fail,
-): Record<string, SystemImport> {
+export function waitImports({
+  cpu,
+  table,
+  delivery,
+  control,
+}: SignalServices): Record<string, SystemImport> {
   /** Waits under `mask` until a handler ran, which always counts as an interrupted call. */
   const suspend = (mask: number): SystemValue => {
     delivery.replaceMask(mask);
-    const settled = delivery.settle(fail(Errno.Interrupted));
+    const settled = delivery.settle(-1, { failed: true });
     if (typeof settled !== "number") return settled;
     const wait = Object.assign((): undefined => undefined, { interrupted: () => -1 });
     return { wait };

@@ -1,3 +1,4 @@
+import type { ErrnoAddress } from "../bsd-errno";
 import type { GuestMemory } from "../../../memory/guest-memory";
 import type { FileImports } from "../files";
 import type { GuestHeap, GuestImport } from "../guest-imports";
@@ -12,7 +13,7 @@ import { GzTable } from "./table";
 export function gzipImports(
   cpu: GuestMemory,
   heap: Pick<GuestHeap, "alloc" | "free" | "zero" | "string">,
-  errno: number,
+  errno: ErrnoAddress,
   files: FileImports,
 ): Record<string, GuestImport> {
   const context: GzContext = {

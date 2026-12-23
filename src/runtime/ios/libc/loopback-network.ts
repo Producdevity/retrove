@@ -1,5 +1,5 @@
 import { readString, write32, type GuestMemory } from "../../memory/guest-memory";
-import { Errno } from "./bsd-errno";
+import { Errno, type ErrnoAddress } from "./bsd-errno";
 import type { DescriptorDevice } from "./files/types";
 import type { HostWait } from "./guest-imports";
 import { isLoopbackIp, LOCAL_ADDRESS, type SocketAddress } from "./network-addresses";
@@ -96,12 +96,12 @@ export class LoopbackNetwork {
   private nextPort = FIRST_EPHEMERAL_PORT;
   constructor(
     private readonly cpu: GuestMemory,
-    private readonly errno: number,
+    private readonly errno: ErrnoAddress,
     readonly table: DescriptorTable,
   ) {}
 
   fail(code: number): number {
-    write32(this.cpu, this.errno, code);
+    write32(this.cpu, this.errno(), code);
     return -1;
   }
 

@@ -57,7 +57,8 @@ function connected() {
       return fd;
     },
   };
-  const funcs = networkImports(x.cpu, x.heap, x.heap.zero(4), table);
+  const errno = x.heap.zero(4);
+  const funcs = networkImports(x.cpu, x.heap, () => errno, table);
   const call = (name, ...args) => funcs[name]((index) => args[index] ?? 0);
   const address = x.heap.zero(16);
   x.cpu.write(address, Uint8Array.of(16, AF_INET, 0x5a, 1, 127, 0, 0, 1));

@@ -7,7 +7,8 @@ import type { SignalDelivery } from "../libc/signals/delivery";
 import type { Startup } from "../macho/load";
 import type { MachOImage } from "../macho/macho";
 import { initialized } from "../objc/runtime-types";
-import { leaveBlock, programCounter } from "../threads/thread-registers";
+import { ThreadExit } from "../threads/thread-exit";
+import { programCounter } from "../threads/thread-registers";
 import { type FaultStep, type Step, type StepResult } from "../threads/thread-types";
 import type { GuestThreads } from "../threads/threads";
 import type { GuestReport } from "./guest-report";
@@ -47,7 +48,6 @@ export class GuestRunner {
   signals: SignalDelivery | undefined;
   #startup: Startup | undefined;
   #lastYield = 0;
-  #lastService = 0;
   /** When busy guest code next gives the other threads a turn. */
   #nextService = 0;
   readonly #pumps: readonly Pump[] = [
@@ -89,7 +89,6 @@ export class GuestRunner {
   begin(startup: Startup): void {
     this.#startup = startup;
     this.#lastYield = performance.now();
-    this.#lastService = this.#lastYield;
   }
   get #objc() {
     return initialized(this.report.state.parts.objc, "objc");
@@ -118,7 +117,14 @@ export class GuestRunner {
         let result = this.step(pc);
         if (result instanceof Promise) result = await result;
         if (!result.done && result.unwind) throw result.unwind;
-        if (result.done) return result.value;
+        if (result.done) {
+          if (!result.exits) return result.value;
+          // Here, as their records are in frames that the host calls below this one leave.
+          for (const [routine, argument] of threads.cleanups())
+            await this.nested(routine, [argument]);
+          if (raw) return result.value;
+          throw new ThreadExit(result.value);
+        }
         pc = result.pc;
         // Another thread can read and change this one's registers while it is served.
         const { wait } = result;
@@ -128,7 +134,8 @@ export class GuestRunner {
           pc = await this.#waits.outside(pc, threads.serviceRemote);
           this.#planService();
         }
-        if (result.budget || performance.now() > this.#nextService) pc = await this.#share(pc);
+        if (result.budget || performance.now() > this.#nextService)
+          pc = await this.#share(pc, result.budget);
         if (this.#turnDue()) pc = await this.#waits.outside(pc, this.#turn);
       } catch (error) {
         // A C++ throw can cross a guest callback invoked from a host import. Pass the transfer
@@ -145,9 +152,9 @@ export class GuestRunner {
     }
   }
   /** Lets the other threads run when it is time; returns where this one goes on. */
-  #share(pc: number): number | Promise<number> {
+  #share(pc: number, spent = false): number | Promise<number> {
     const { threads } = this,
-      ends = threads.turnEnds();
+      ends = threads.turnEnds(spent);
     if (ends !== undefined) {
       this.#nextService = ends;
       if (performance.now() < ends) return pc;
@@ -155,8 +162,9 @@ export class GuestRunner {
       return this.#waits.outside(pc, () => this.#waits.pause());
     }
     if (threads.ready() || this.signals?.due) return this.#waits.outside(pc, this.service);
-    const serving = this.service();
-    return serving ? serving.then(() => pc) : pc;
+    // Not `service`: a wait may end meanwhile, and nobody else runs while this thread is in a call.
+    const pumping = this.#pump(false);
+    return pumping ? pumping.then(() => pc) : pc;
   }
   /** The page's turn if it had none for a while. `call` takes it only between slices, so a run of short calls must. */
   dueTurn(intervalMs = YIELD_INTERVAL_MS): Promise<void> | undefined {
@@ -172,7 +180,7 @@ export class GuestRunner {
   /** Sets the registers and stack a function called at `sp` finds. */
   #enter(args: readonly number[], sp: number): void {
     const { cpu } = this;
-    leaveBlock(cpu);
+    cpu.leaveBlock();
     cpu.setReg(Register.Sp, sp);
     cpu.setReg(Register.Lr, RETURN);
     for (const [i, arg] of args.entries()) {
@@ -185,7 +193,7 @@ export class GuestRunner {
       { sliceStarted } = calls,
       sp = nestedStack(this, args),
       state = cpu.saveState(),
-      returned = threads.control.callback();
+      thread = threads.control.callback();
     try {
       this.#enter(args, sp);
       for (let pc = entry; ;) {
@@ -194,7 +202,11 @@ export class GuestRunner {
           result.catch(() => undefined);
           throw Error("Guest callback needed to wait inside a synchronous host call");
         }
-        if (result.done) return result.value;
+        if (result.done) {
+          if (!result.exits) return result.value;
+          for (const [routine, argument] of threads.cleanups()) this.#callSync(routine, [argument]);
+          throw new ThreadExit(result.value);
+        }
         if (result.unwind) {
           if (threads.leaves(sp, result.unwind.sp)) throw result.unwind;
           pc = result.unwind.restore(cpu);
@@ -204,23 +216,23 @@ export class GuestRunner {
         pc = result.pc;
       }
     } finally {
-      returned();
+      threads.control.returned(thread);
       cpu.restoreState(state);
       cpu.freeState(state);
       calls.resumeSlice(sliceStarted);
     }
   }
   readonly service = (workerBudgetMs = 0, mainRunLoopTurn = false): Promise<void> | undefined => {
-    this.#lastService = performance.now();
     const running = this.threads.advance(this.step, this.nested, workerBudgetMs);
     return running ? running.then(() => this.#pump(mainRunLoopTurn)) : this.#pump(mainRunLoopTurn);
   };
   #planService(): void {
-    const last = this.#lastService,
+    // From now on, however long the others took: this thread has work of its own.
+    const now = performance.now(),
       // Zero for a thread that can run now, which waits for its share of the time.
-      wakes = this.threads.wakesAt(last) || Infinity;
+      wakes = this.threads.wakesAt() || Infinity;
     this.#nextService =
-      last + Math.min(SERVICE_INTERVAL_MS, Math.max(WAKE_INTERVAL_MS, wakes - last));
+      now + Math.min(SERVICE_INTERVAL_MS, Math.max(WAKE_INTERVAL_MS, wakes - now));
   }
   #pump(mainRunLoopTurn: boolean): Promise<void> | undefined {
     this.#planService();

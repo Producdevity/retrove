@@ -2601,6 +2601,11 @@
       "instance": "",
       "class": ""
     },
+    "NSSymbolicExpression": {
+      "parent": "NSExpression",
+      "instance": "encodeWithCoder: initWithCoder:",
+      "class": "supportsSecureCoding"
+    },
     "NSTextAttachment": {
       "parent": "NSObject",
       "instance": "attachmentBoundsForTextContainer:proposedLineFragment:glyphPosition:characterIndex: bounds contents dealloc fileType fileWrapper image imageForBounds:textContainer:characterIndex: initWithData:ofType: setBounds: setContents: setFileType: setFileWrapper: setImage:",

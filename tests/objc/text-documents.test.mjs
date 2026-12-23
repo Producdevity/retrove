@@ -10,7 +10,7 @@ import {floatFromBits} from '../../src/runtime/ios/abi/scalars.ts';
 const PATH = '/Documents/note.rtf', OPTIONS = 'options:documentAttributes:error:';
 const withFiles = (cpu, heap) => {
   const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {CFBundleIdentifier: 'com.test.fixture'}, has: () => false, entries: new Map()};
-  return {sys: {funcs: {...fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage()), ___error: () => errno}}};
+  return {sys: {funcs: {...fileImports(cpu, ipa, heap, () => errno, () => {}, memoryStorage()), ___error: () => errno}}};
 };
 const setup = async t => {
   const x = await fixture(t, undefined, undefined, withFiles), values = guestValues(x), {send, cls, heap, cpu, read} = x;

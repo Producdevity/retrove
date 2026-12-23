@@ -1,3 +1,4 @@
+import type { ErrnoAddress } from "./bsd-errno";
 import type { GuestArguments } from "../objc/host";
 import { read32, write32, type GuestMemory, type Heap } from "../../memory/guest-memory";
 
@@ -70,7 +71,7 @@ export function guestStack(
 export function backtraceImports(
   cpu: BacktraceCpu,
   heap: Pick<Heap, "alloc">,
-  errno: number,
+  errno: ErrnoAddress,
   image?: BacktraceImage,
   executable = "guest",
   writeBytes?: (fd: number, bytes: Uint8Array) => Promise<number>,
@@ -112,7 +113,7 @@ export function backtraceImports(
       }
       const out = heap.alloc(length);
       if (!out) {
-        write32(cpu, errno, ENOMEM);
+        write32(cpu, errno(), ENOMEM);
         return 0;
       }
       let text = out + WORD_BYTES * count;

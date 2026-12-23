@@ -19,7 +19,7 @@ const files = new Map(Object.entries({
 const symbols = {resolve: (name, scope) => scope === 'app' ? ({_answer: 0x4001, _table: 0x5000})[name] : ({_answer: 0x6001})[name]};
 const withFiles = (cpu, heap) => {
   const errno = heap.zero(4), ipa = {bundlePath: ROOT, info: {CFBundleIdentifier: 'com.test.fixture'}, has: p => files.has(p), entries: files};
-  return {sys: {funcs: {...fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage()), ...dlImports(cpu, heap, symbols), ___error: () => errno}}};
+  return {sys: {funcs: {...fileImports(cpu, ipa, heap, () => errno, () => {}, memoryStorage()), ...dlImports(cpu, heap, symbols), ___error: () => errno}}};
 };
 async function setup(t) {
   const x = await fixture(t, undefined, files, withFiles);

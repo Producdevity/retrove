@@ -1,6 +1,6 @@
 import { write32, type GuestMemory } from "../../memory/guest-memory";
 import { Argument } from "../objc/host";
-import { Errno } from "./bsd-errno";
+import { Errno, type ErrnoAddress } from "./bsd-errno";
 import { formatDarwinWide } from "./format";
 import { variadicList } from "./variadic";
 import { wideCharacters } from "./format-text";
@@ -23,11 +23,11 @@ function localeBytes(text: string): Uint8Array | undefined {
 export function wideFormatImports(
   cpu: GuestMemory,
   heap: Pick<GuestHeap, "alloc" | "free">,
-  errno: number,
+  errno: ErrnoAddress,
   fwrite: GuestImport,
 ): Record<string, GuestImport> {
   const fail = (code: number): number => {
-    write32(cpu, errno, code);
+    write32(cpu, errno(), code);
     return FAILED;
   };
   const store = (destination: number, bytes: Uint8Array): void => {

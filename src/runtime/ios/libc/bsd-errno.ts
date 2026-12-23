@@ -1,3 +1,5 @@
+/** The address of the current thread's errno. */
+export type ErrnoAddress = () => number;
 export const Errno = {
   NotPermitted: 1,
   NoEntry: 2,

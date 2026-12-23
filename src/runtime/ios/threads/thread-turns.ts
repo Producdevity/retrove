@@ -1,7 +1,8 @@
+import { Scheduling } from "./scheduling";
 import type { ThreadRegisters } from "./thread-registers";
 import type { SpawnedThread } from "./thread-types";
 
-/** How long a turn lasts in guest code that a host call runs. */
+/** How long a turn lasts at most in guest code that a host call runs. */
 const TURN_MS = 8;
 interface Turn {
   readonly end: () => void;
@@ -18,24 +19,32 @@ export class ThreadTurns {
   readonly #turns = new Map<SpawnedThread, Turn>();
   /** What goes on with each paused host call. */
   readonly #paused = new Map<SpawnedThread, () => void>();
-  constructor(private readonly registers: ThreadRegisters) {}
+  constructor(
+    private readonly registers: ThreadRegisters,
+    private readonly scheduling: Scheduling,
+  ) {}
   /** Whether a host call of the thread waits, which it may still do as the thread exits. */
   paused(thread: SpawnedThread): boolean {
     return this.#paused.has(thread);
   }
-  /** The first end of a wait after `served`, or zero when one of the threads can run now. */
-  wakesAt(threads: readonly SpawnedThread[], served: number): number {
+  /** The first end of a wait, or zero when one of the threads can run now. */
+  wakesAt(threads: readonly SpawnedThread[]): number {
     let earliest = Infinity;
     for (const t of threads) {
       const { wait } = t;
       if (!wait && (this.paused(t) || !(t.done || t.remote))) return 0;
       const until = wait?.until ?? Infinity;
-      if (until > served && until < earliest) earliest = until;
+      // One that went on past its end has something else to wait for.
+      if (wait !== t.overdue && until < earliest) earliest = until;
     }
     return earliest;
   }
-  /** When the thread's turn is to end, measured from the first time someone asks. */
-  ends(thread: SpawnedThread): number | undefined {
+  /**
+   * When the thread's turn is to end, measured from the first time someone asks; zero when it
+   * `spent` its instructions, as that ends the turns the scheduler gives.
+   */
+  ends(thread: SpawnedThread, spent: boolean): number | undefined {
+    if (spent && this.scheduling === Scheduling.Slices) return 0;
     const turn = this.#turns.get(thread);
     return turn && (turn.ends ??= performance.now() + TURN_MS);
   }
@@ -67,12 +76,14 @@ export class ThreadTurns {
   #turn(thread: SpawnedThread, go: () => void): Promise<void> {
     return new Promise((end, fail) => {
       this.#turns.set(thread, { end, fail });
+      thread.running = true;
       go();
     });
   }
   #take(thread: SpawnedThread): Turn | undefined {
     const turn = this.#turns.get(thread);
     this.#turns.delete(thread);
+    thread.running = false;
     return turn;
   }
 }

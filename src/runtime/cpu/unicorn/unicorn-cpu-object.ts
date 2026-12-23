@@ -1,3 +1,4 @@
+import { ItBits } from "../translation/guest-it";
 import type { TrapHandler } from "../own/traps";
 import type { RunLimits, UnicornCpu, UnicornState } from "./unicorn-cpu";
 
@@ -56,6 +57,10 @@ export function unicornCpuObject(unicorn: UnicornCpu) {
     trapRange: (first: number, last: number, fn: TrapHandler) => unicorn.trapRange(first, last, fn),
     run: (startPC?: number, limits?: RunLimits) => unicorn.run(startPC, limits),
     saveState: () => unicorn.saveState(),
+    leaveBlock: () => {
+      const { cpsr } = unicorn;
+      if (cpsr & ItBits.CpsrMask) unicorn.cpsr = (cpsr & ~ItBits.CpsrMask) >>> 0;
+    },
     restoreState: (saved: UnicornState) => unicorn.restoreState(saved),
     freeState: (saved: UnicornState) => unicorn.freeState(saved),
     close: () => unicorn.close(),

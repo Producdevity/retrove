@@ -19,7 +19,6 @@ export interface GuestSignals {
 export function guestSignals(
   cpu: ThreadCpu,
   control: ThreadControl,
-  errno: number,
   hostGate: HostGate,
 ): GuestSignals {
   const table = new SignalTable((thread, mask) => {
@@ -33,15 +32,14 @@ export function guestSignals(
     control,
     table,
     stacks,
-    errno,
     returnAddress: gate,
     timers,
   });
   const fail = (code: number): number => {
-    write32(cpu, errno, code);
+    write32(cpu, control.errno(), code);
     return -1;
   };
-  const services = { cpu, errno, control, table, delivery };
+  const services = { cpu, control, table, delivery };
   control.watch({
     started: (thread, creator) => {
       table.inherit(thread, creator);
@@ -59,9 +57,9 @@ export function guestSignals(
       ...maskImports(services, fail),
       ...actionImports(services, fail),
       ...sendImports(services, fail),
-      ...waitImports(services, fail),
+      ...waitImports(services),
       ...timers.imports(cpu, fail),
-      ...stacks.imports(errno),
+      ...stacks.imports(fail),
     },
   };
 }

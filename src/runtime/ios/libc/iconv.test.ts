@@ -29,7 +29,7 @@ function setup() {
       return at;
     },
   };
-  const imports = iconvImports(cpu, heap, ERRNO);
+  const imports = iconvImports(cpu, heap, () => ERRNO);
   const call = (name: string, ...args: number[]): number => {
     const result = imports[name]?.((index) => args[index] ?? 0);
     return typeof result === "number" ? result : Number.NaN;

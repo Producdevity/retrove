@@ -22,7 +22,7 @@ function memory() {
 const args=(...words)=>i=>words[i]??0;
 
 test('Darwin iPhone profile reports guest memory and preserves sysctl size semantics',()=>{
-  const {cpu,heap}=memory(),errno=heap.zero(4),f={...darwinSystem(cpu,heap,errno),...machImports({cpu,heap,threadID:()=>1,threadExists:id=>id===1,mappings:{}})};
+  const {cpu,heap}=memory(),errno=heap.zero(4),f={...darwinSystem(cpu,heap,() => errno),...machImports({cpu,heap,threadID:()=>1,threadExists:id=>id===1,mappings:{}})};
   const out=heap.zero(128),size=heap.zero(4),machine=heap.string('hw.machine');
   assert.equal(f._sysconf(args(29)),4096);
   assert.equal(f._sysctlbyname(args(machine,0,size)),0);
@@ -39,7 +39,7 @@ test('Darwin iPhone profile reports guest memory and preserves sysctl size seman
 });
 
 test('variadic Darwin printf handles packed 32-bit slots, 64-bit values, width, truncation and ObjC strings',()=>{
-  const {cpu,heap}=memory(),errno=heap.zero(4),f=formatImports(cpu,heap,errno);
+  const {cpu,heap}=memory(),errno=heap.zero(4),f=formatImports(cpu,heap,() => errno);
   const out=heap.zero(128), fmt=heap.string('%s:%#08x:%+04d:%.2f:%llu:%%'), arg=heap.string('test');
   const words=[arg,47,-2,0,0x3ff80000,0xffffffff,1];
   const expected='test:0x00002f:-002:1.50:8589934591:%';
@@ -52,13 +52,13 @@ test('variadic Darwin printf handles packed 32-bit slots, 64-bit values, width, 
 });
 
 test('asprintf gives the guest a string sized to the formatted text',()=>{
-  const {cpu,heap}=memory(),errno=heap.zero(4),f=formatImports(cpu,heap,errno),out=heap.zero(4);
+  const {cpu,heap}=memory(),errno=heap.zero(4),f=formatImports(cpu,heap,() => errno),out=heap.zero(4);
   assert.equal(f._asprintf(args(out,heap.string('%s-%03d'),heap.string('slot'),7)),8);
   assert.equal(readString(cpu,read32(cpu,out)),'slot-007');
   const ap=heap.zero(4);write32(cpu,ap,42);
   assert.equal(f._vasprintf(args(out,heap.string('%d'),ap)),2);
   assert.equal(readString(cpu,read32(cpu,out)),'42');
-  const full=formatImports(cpu,{...heap,alloc:()=>0},errno);
+  const full=formatImports(cpu,{...heap,alloc:()=>0},() => errno);
   assert.equal(full._asprintf(args(out,heap.string('x'))),-1);assert.equal(read32(cpu,errno),12);
 });
 
@@ -105,7 +105,7 @@ test('guest BSD sockets exchange bytes over loopback and report unreachable exte
   const {cpu,heap}=memory(),states=new Map(),errno=heap.zero(4),sa=heap.zero(16);
   const table={get:fd=>states.get(fd),exists:fd=>states.has(fd),
     install:device=>{const fd=3+states.size;states.set(fd,{device});return fd;}};
-  const f=networkImports(cpu,heap,errno,table);
+  const f=networkImports(cpu,heap,() => errno,table);
   const listen=f._socket(args(2,1,0)),client=f._socket(args(2,1,0));
   cpu.write(sa,Uint8Array.of(16,2,0x5a,0xc1,127,0,0,1));
   assert.equal(f._bind(args(listen,sa,16)),0);assert.equal(f._listen(args(listen,5)),0);
@@ -139,7 +139,7 @@ test('narrow and wide scanf return assignment counts and packed ARM fields',asyn
 test('Darwin calendar exposes time_t32 and tm offsets plus C-locale strftime',async()=>{
   const {calendarImports}=await import('../src/runtime/ios/libc/calendar.ts');
   const {cpu,heap}=memory(),err=heap.zero(4),p=heap.zero(4),out=heap.zero(100);
-  const f=calendarImports(cpu,heap,err,()=>1);
+  const f=calendarImports(cpu,heap,()=>err,()=>1);
   write32(cpu,p,946684800);const time=f._gmtime(args(p));
   assert.equal(read32(cpu,time+20),100);assert.equal(read32(cpu,time+24),6);
   assert.equal(f._strftime(args(out,100,heap.string('%F %T %a %z'),time)),29);
@@ -155,7 +155,7 @@ test('ARMv7 backtrace walks the r7 chain and returns one freeable symbol buffer'
   cpu.getReg=r=>({7:2000,13:1900,14:0x1005})[r];
   write32(cpu,2000,2016);write32(cpu,2004,0x1021);
   write32(cpu,2016,0);write32(cpu,2020,0x1048);
-  const f=backtraceImports(cpu,heap,64,{segments:[{address:0x1000,size:0x100,protection:5}],symbolAt:p=>({name:'fun',offset:p-0x1000})},'game');
+  const f=backtraceImports(cpu,heap,()=>64,{segments:[{address:0x1000,size:0x100,protection:5}],symbolAt:p=>({name:'fun',offset:p-0x1000})},'game');
   const out=heap.zero(24);
   assert.equal(f._backtrace(args(out,6)),3);
   assert.deepEqual([0,1,2].map(i=>read32(cpu,out+i*4)),[0x1005,0x1021,0x1048]);
@@ -166,7 +166,7 @@ test('ARMv7 backtrace walks the r7 chain and returns one freeable symbol buffer'
 });
 
 test('Darwin uname writes the complete native five-field structure and preserves adjacent memory',()=>{
- const {cpu,heap}=memory(),errno=heap.zero(4),f=darwinSystem(cpu,heap,errno),p=4096;cpu.write(p-1,new Uint8Array(1282).fill(0xab));
+ const {cpu,heap}=memory(),errno=heap.zero(4),f=darwinSystem(cpu,heap,() => errno),p=4096;cpu.write(p-1,new Uint8Array(1282).fill(0xab));
  assert.equal(f._uname(args(p)),0);
  assert.deepEqual(Array.from({length:5},(_,i)=>readString(cpu,p+i*256)),['Darwin','localhost','14.0.0','Retrove iOS compatibility runtime','iPhone5,1']);
  assert.equal(cpu.read(p-1,1)[0],0xab);assert.equal(cpu.read(p+1280,1)[0],0xab);
@@ -200,7 +200,7 @@ test('sockets report their names, and interface requests describe the loopback d
   const table={get:fd=>states.get(fd),exists:fd=>states.has(fd),
     setNonblocking:(fd,value)=>{states.get(fd).nonblocking=value;},
     install:device=>{const fd=3+states.size;states.set(fd,{device});return fd;}};
-  const f=networkImports(cpu,heap,errno,table),listen=f._socket(args(2,1,0)),client=f._socket(args(2,1,0));
+  const f=networkImports(cpu,heap,() => errno,table),listen=f._socket(args(2,1,0)),client=f._socket(args(2,1,0));
   assert.equal(f._getpeername(args(client,sa,size)),-1);assert.equal(read32(cpu,errno),57);
   cpu.write(sa,Uint8Array.of(16,2,0x5a,0xc1,127,0,0,1));
   f._bind(args(listen,sa,16));f._listen(args(listen,5));f._connect(args(client,sa,16));

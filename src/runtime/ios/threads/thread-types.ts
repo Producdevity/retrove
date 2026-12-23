@@ -40,6 +40,8 @@ export interface ThreadWait {
 export interface StepExit {
   readonly done: true;
   readonly value: number;
+  /** Whether the thread ends, and not only the function that ran. */
+  readonly exits?: boolean;
 }
 export interface StepContinue {
   readonly done?: false;
@@ -64,6 +66,7 @@ export type ThreadCpu = Pick<
   | "getReg"
   | "setReg"
   | "cpsr"
+  | "leaveBlock"
   | "saveState"
   | "restoreState"
   | "freeState"
@@ -86,6 +89,12 @@ export function onStack({ address, size }: StackMemory, sp: number): boolean {
   const offset = sp - address;
   return offset > 0 && offset <= size;
 }
+/** A host call that runs a guest function: what it waits for once that returned, and what it runs in. */
+export interface OuterCall {
+  wait: WaitPoll | undefined;
+  readonly between: boolean;
+  readonly caller: OuterCall | undefined;
+}
 /** The application's main thread: it runs on the CPU the runtime drives. */
 export interface GuestThread {
   readonly id: number;
@@ -93,10 +102,14 @@ export interface GuestThread {
   readonly stackBottom: number;
   /** The stack sigaltstack gave its signal handlers. */
   signalStack: StackMemory | undefined;
-  /** pthread_self's word; zero once the thread's memory is freed. */
+  /** The thread's pthread_t; zero once its memory is freed. */
   pointer: number;
   /** What the thread waits for in a host call. */
   wait: WaitPoll | undefined;
+  /** Whether the thread stands between two instructions while others run. */
+  between: boolean;
+  /** The innermost host call that runs a guest function on the thread. */
+  caller: OuterCall | undefined;
 }
 /** A thread the guest created; it runs on the cooperative scheduler or an execution worker. */
 export interface SpawnedThread extends GuestThread {
@@ -108,7 +121,10 @@ export interface SpawnedThread extends GuestThread {
   readonly stackBytes: number;
   /** False when the guest passed its own stack through pthread_attr_setstack. */
   readonly ownsStack: boolean;
+  /** Whether it has its turn, in its own code or in a host call's. */
   running: boolean;
+  /** The wait that did not end by its `until`. */
+  overdue: WaitPoll | undefined;
   done: boolean;
   detached: boolean;
   joining?: boolean;

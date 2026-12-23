@@ -25,12 +25,12 @@ async function setup(t) {
     return pc === Retain ? args[0] : 0;
   }, new Map(), (cpu, heap) => {
     const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {CFBundleIdentifier: 'com.test.fixture'}, has: () => false, entries: new Map()};
-    files = fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage());
+    files = fileImports(cpu, ipa, heap, () => errno, () => {}, memoryStorage());
     table = {
       get: fd => { const file = files.descriptors.get(fd); return file && {...(file.device instanceof LoopbackSocket ? {device: file.device} : {}), readiness: file.device, nonblocking: file.nonblocking}; },
       exists: fd => files.descriptors.exists(fd), install: device => files.descriptors.install(device), close: fd => files.descriptors.close(fd),
     };
-    funcs = {...files, ...networkImports(cpu, heap, errno, table), ___error: () => errno};
+    funcs = {...files, ...networkImports(cpu, heap, () => errno, table), ___error: () => errno};
     return {
       sys: {funcs, device: fd => files.descriptors.get(fd)?.device},
       hostGate: (_, fn) => { gates.push(fn); return Gate + gates.length * 4; },

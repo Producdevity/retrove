@@ -16,10 +16,14 @@ void checkStacks(void);
 void checkConditional(void);
 void checkCallbacks(void);
 void checkPausing(void);
+void checkExits(void);
+void checkArrivals(void);
 
 /* thread_act calls whose header declarations iOS leaves out of some SDKs. */
 kern_return_t thread_suspend(thread_act_t thread);
 kern_return_t thread_resume(thread_act_t thread);
 
+/* Microseconds for a thread to get from its last sign of life into a call that waits, on a busy computer too. */
+#define SETTLE 50000
 /* Waits until another thread stores a non-zero value. */
 void awaitFlag(volatile int *flag);

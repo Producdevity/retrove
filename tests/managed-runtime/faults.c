@@ -1,5 +1,6 @@
 /* Bad memory accesses that a signal handler turns into recovered errors, as Mono turns them into exceptions. */
 #include <setjmp.h>
+#include <libkern/OSCacheControl.h>
 #include <signal.h>
 #include <stddef.h>
 #include <string.h>
@@ -158,6 +159,35 @@ static void probing(void) {
   CHECK(sigaction(SIGSEGV, &old, NULL) == 0);
 }
 
+/* A handler that returns twice without any effect, and only then maps the code that was called. */
+#define PATIENCE 3
+static vm_address_t missing;
+static void repairLate(int number, siginfo_t *info, void *context) {
+  if (++last.count % PATIENCE) return;
+  CHECK((unsigned)info->si_addr == missing);
+  CHECK(vm_allocate(mach_task_self(), &missing, vm_page_size, VM_FLAGS_FIXED) == KERN_SUCCESS);
+  *(unsigned *)missing = 0xe12fff1e; /* bx lr */
+  CHECK(vm_protect(mach_task_self(), missing, vm_page_size, 0, VM_PROT_READ | VM_PROT_EXECUTE) == KERN_SUCCESS);
+  sys_icache_invalidate((void *)missing, 4);
+}
+static void repairing(void) {
+  struct sigaction action, old;
+  last.count = 0;
+  action.sa_sigaction = repairLate;
+  action.sa_flags = SA_SIGINFO;
+  sigemptyset(&action.sa_mask);
+  CHECK(sigaction(SIGSEGV, &action, &old) == 0);
+  CHECK(vm_allocate(mach_task_self(), &missing, vm_page_size, VM_FLAGS_ANYWHERE) == KERN_SUCCESS);
+  /* Enough turns that the run would end if each did not start anew. */
+  for (int turn = 1; turn <= 60; turn++) {
+    CHECK(vm_deallocate(mach_task_self(), missing, vm_page_size) == KERN_SUCCESS);
+    CHECK(((int (*)(int))missing)(turn) == turn);
+    CHECK(last.count == PATIENCE * turn);
+  }
+  CHECK(vm_deallocate(mach_task_self(), missing, vm_page_size) == KERN_SUCCESS);
+  CHECK(sigaction(SIGSEGV, &old, NULL) == 0);
+}
+
 static void withHandlers(void) {
   stack_t stack = {alternate, sizeof alternate, 0}, off = {NULL, 0, SS_DISABLE};
   everyAccess(0);
@@ -166,6 +196,7 @@ static void withHandlers(void) {
   probing();
   everyAccess(1);
   CHECK(sigaltstack(&off, NULL) == 0);
+  repairing();
 }
 static void *onThread(void *unused) { return withHandlers(), unused; }
 

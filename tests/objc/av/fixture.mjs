@@ -25,7 +25,7 @@ export async function avFixture(t, files = {}, {video = () => new DeafVideo(), m
   const ipaParts = {entries: new Map([...bundle].map(([path, bytes]) => [path, {size: bytes.length}])), assetBlob: async path => new Blob([bundle.get(path)])};
   const x = await mediaFixture(t, (cpu, heap) => {
     const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {}, has: path => bundle.has(path), read: async path => bundle.get(path), ...ipaParts};
-    const files = fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage());
+    const files = fileImports(cpu, ipa, heap, () => errno, () => {}, memoryStorage());
     return {mediaHost, sys: {readFile: files.readFile, replaceFile: files.replaceFile, checkWritable: files.checkWritable, funcs: {...files, ___error: () => errno}}};
   }, {bundle, ipaParts, cpu});
   const quartz = coreGraphics(x.cpu, x.heap, x.objc);

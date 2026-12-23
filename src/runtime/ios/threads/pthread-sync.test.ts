@@ -104,7 +104,7 @@ test("mutex, condition and rwlock attributes validate and report values", async 
 
 test("thread identity reports the main stack, names, cancel state and concurrency", async () => {
   const { cpu, heap, threads, call } = await fixture();
-  const self = 1,
+  const self = threads.control.current.pointer,
     buffer = heap.zero(128),
     out = heap.zero(8);
   expect(call("_pthread_get_stackaddr_np", self)).toBe(GuestLayout.StackTop);
