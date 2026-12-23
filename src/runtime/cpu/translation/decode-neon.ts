@@ -1,6 +1,7 @@
 import { bit, field, flag } from "./bits";
 import { ArmBit, ArmField, vfpRegister } from "./decode-fields";
 import { decodeSimdData } from "./decode-neon-data";
+import { decodeStructureLane, decodeStructures } from "./decode-simd-structure";
 import { decodeArmSync } from "./decode-exclusive";
 import { Condition, nop, unsupported, type Instruction } from "./instruction";
 
@@ -17,9 +18,7 @@ const Field = {
   Type: { shift: 8, width: 4 },
   Size: { shift: 6, width: 2 },
 } as const;
-const Element = { Word: 0b10, AllLanes: 0b1100, OneLane: 0b1000, LaneIndex: 7, Count: 5 } as const;
-/** One 16-bit lane: type 0b0100, lane index in bits 7:6. */
-const HalfLane = { Type: 0b0100, Index: { shift: 6, width: 2 } } as const;
+const WORD_SIZE = 0b10;
 const MultipleCounts: Partial<Record<number, number>> = {
   0b0111: 1,
   0b1010: 2,
@@ -66,7 +65,7 @@ export function decodeUnconditional(w: number, pc = 0): Instruction {
   };
   if (masked(w, Encoding.MultipleMask) === Encoding.Multiple && !flag(w, ArmBit.Up))
     return decodeElementMultiple(w, registers.d);
-  if (masked(w, Encoding.LaneMask) === Encoding.Lane) return decodeElementLane(w, registers.d);
+  if (masked(w, Encoding.LaneMask) === Encoding.Lane) return decodeStructureLane(w, registers.d);
   if (w >>> Encoding.Top === Encoding.BranchExchange) {
     const offset = (w << Branch.Left) >> Branch.Right;
     const half = bit(w, ArmBit.Link) << Branch.HalfShift;
@@ -81,6 +80,7 @@ export function decodeUnconditional(w: number, pc = 0): Instruction {
   return decodeSimdData(w, registers);
 }
 
+/** VLD1 and VST1 of whole registers; other lists hold structures. */
 function decodeElementMultiple(w: number, d: number): Instruction {
   const cond = Condition.Unconditional;
   const type = field(w, Field.Type),
@@ -89,29 +89,8 @@ function decodeElementMultiple(w: number, d: number): Instruction {
     rm = field(w, ArmField.Rm);
   const count = MultipleCounts[type],
     form = PairForms[type];
-  if (form)
-    return field(w, Field.Size) === Element.Word
-      ? { cond, kind: "vld2", load, d, form, rn, rm }
-      : unsupported(cond);
-  if (!count) return unsupported(cond);
+  if (form && field(w, Field.Size) === WORD_SIZE)
+    return { cond, kind: "vld2", load, d, form, rn, rm };
+  if (!count) return decodeStructures(w, d);
   return { cond, kind: "vldst", load, d, count, rn, rm };
-}
-
-function decodeElementLane(w: number, d: number): Instruction {
-  const cond = Condition.Unconditional;
-  const type = field(w, Field.Type),
-    load = flag(w, ArmBit.Writeback),
-    rn = field(w, ArmField.Rn),
-    rm = field(w, ArmField.Rm);
-  if (type === Element.AllLanes && load && field(w, Field.Size) === Element.Word) {
-    const count = bit(w, Element.Count) + 1;
-    return { cond, kind: "vlane", load, d, index: 0, all: true, count, rn, rm };
-  }
-  if (type === HalfLane.Type)
-    return { cond, kind: "vlane16", load, d, index: field(w, HalfLane.Index), rn, rm };
-  if (type === Element.OneLane && !flag(w, ArmBit.Q)) {
-    const index = bit(w, Element.LaneIndex);
-    return { cond, kind: "vlane", load, d, index, all: false, count: 1, rn, rm };
-  }
-  return unsupported(cond);
 }

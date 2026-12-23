@@ -4,12 +4,7 @@ import { Gauge, gauges } from "../../diagnostics/gauges";
 import { runTranslated, type TranslatedRun } from "../translation/runner";
 import { arenaReservation } from "../translation/guest-pages";
 import type { StateLayout } from "../translation/layout";
-import {
-  codeReclaimEnabled,
-  codeReclaimTuning,
-  sharedMemoryEnabled,
-  workerThreadsEnabled,
-} from "../translation/settings";
+import { codeReclaim, sharedMemoryEnabled, workerThreadsEnabled } from "../translation/settings";
 import { TranslatedTier, type PlannedCode } from "../translation/tier";
 import type { ForeignModule } from "../translation/module-installer";
 import type { TranslationProfile } from "../translation/translation-profile";
@@ -97,7 +92,7 @@ export class OwnCpu implements WorkerCpu {
       ...options,
       ahead: false,
       modules,
-      reclaim: !modules && codeReclaimEnabled() ? codeReclaimTuning() : undefined,
+      reclaim: modules ? undefined : codeReclaim(),
       host: this.#host.call,
     });
     this.workers =
@@ -238,7 +233,8 @@ export class OwnCpu implements WorkerCpu {
       tier = this.tier;
     let pc = start,
       budget = count,
-      tries = 0;
+      tries = 0,
+      lostIn = 0;
     for (;;) {
       state.pc = pc;
       const trap = this.#trapAt(pc);
@@ -248,16 +244,16 @@ export class OwnCpu implements WorkerCpu {
         return { reason: "trap", address, pc: state.pc };
       }
       if (until && (pc & ~1) === (until & ~1)) return { reason: "until", pc };
-      if (!tier.entry(pc) || tries > 0) {
-        this.#ensure(pc, tries);
+      if (!tier.entry(pc) || tries > 0 || lostIn) {
+        this.#ensure(pc, tries, lostIn);
         // A retry continues: the next run would start again with no tries counted.
         if (tries === 0 && performance.now() > translatingUntil) return { reason: "budget", pc };
       }
       const result = this.#translated(pc, until, budget);
       if (result.reason !== "fallback") return result;
       budget = Math.max(1, tier.pages.view.getInt32(tier.layout.budget, true));
-      tries = result.pc === pc ? tries + 1 : 0;
-      pc = result.pc;
+      tries = result.pc === pc && !this.runsCode(pc) ? tries + 1 : 0;
+      ({ pc, lostIn } = result);
     }
   }
   #translated(pc: number, until: number, budget: number): TranslatedRun {
@@ -269,9 +265,10 @@ export class OwnCpu implements WorkerCpu {
     }
   }
   /** Translates the code at `pc` on this thread, or throws the fault the run loop would. */
-  #ensure(pc: number, tries: number, forWorker = false): void {
+  #ensure(pc: number, tries: number, lostIn: number, forWorker = false): void {
     if (this.tier.pages.word(pc & ~(FETCH_BYTES - 1)) === undefined) throw new GuestFetchFault(pc);
-    if (tries >= RETRIES || !this.tier.translateNow(pc, forWorker)) throw new GuestCodeError(pc);
+    if (tries >= RETRIES || !this.tier.translateNow(pc, lostIn, forWorker))
+      throw new GuestCodeError(pc);
   }
   get layout(): StateLayout {
     return this.tier.layout;
@@ -285,10 +282,13 @@ export class OwnCpu implements WorkerCpu {
   hasCode(pc: number): boolean {
     return this.tier.entry(pc) !== 0;
   }
+  runsCode(pc: number): boolean {
+    return this.tier.windows.runs(pc);
+  }
   /** A worker thread's code miss, handled as this CPU's run loop handles its own, minus the instance. */
-  prepareCode(pc: number, tries: number, missing: boolean): number {
+  prepareCode(pc: number, tries: number, missing: boolean, lostIn: number): number {
     if (missing) this.tier.discoveredEntry(pc);
-    if (!this.tier.entry(pc) || tries > 0) this.#ensure(pc, tries, true);
+    if (!this.tier.entry(pc) || tries > 0 || lostIn) this.#ensure(pc, tries, lostIn, true);
     const entry = this.tier.entry(pc);
     if (!entry) throw new GuestCodeError(pc);
     return entry - 1;

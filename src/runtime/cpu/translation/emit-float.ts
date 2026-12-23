@@ -111,8 +111,8 @@ export function flushedDouble(e: Emitter, d: number): void {
   c.op(Op.I64Eqz).op(Op.Select).op(Op.F64ReinterpretI64);
 }
 
-/** Stores an f64 on the stack into D register `d`, replacing NaN with the default NaN. */
-export function storeDouble(e: Emitter, d: number): void {
+/** Stores an f64 on the stack into D register `d`, replacing NaN with the default NaN; VNMUL negates even that. */
+export function storeDouble(e: Emitter, d: number, negate = false): void {
   const { c } = e,
     [, , value] = e.f,
     [, bits] = e.x;
@@ -121,6 +121,7 @@ export function storeDouble(e: Emitter, d: number): void {
   c.get(bits).op(Op.I32WrapI64);
   setLane(e, Lanes.PerDouble * d);
   c.get(bits).i64(Double.HighShift).op(Op.I64ShrU).op(Op.I32WrapI64);
+  if (negate) c.i32(Word.Sign).op(Op.I32Xor);
   setLane(e, Lanes.PerDouble * d + 1);
 }
 
@@ -140,8 +141,7 @@ export function doubleArithmetic(
   // flush-to-zero would give zero: no interpreter decides that case, and it only differs there.
   c.get(r).op(Op.F64Abs).f64(Double.Minimum).op(Op.F64Lt).op(Op.If, Type.F64);
   c.get(r).f64(0).op(Op.F64Mul).op(Op.Else).get(r).op(Op.End);
-  if (op === "nmul") c.op(Op.F64Neg);
-  storeDouble(e, d);
+  storeDouble(e, d, op === "nmul");
 }
 
 export function singleConvert(

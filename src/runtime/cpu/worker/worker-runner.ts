@@ -7,7 +7,13 @@ function translatedEntry(value: unknown): value is TranslatedEntry {
 }
 export type WorkerSlice =
   | { readonly reason: "budget" | "until"; readonly pc: number }
-  | { readonly reason: "fallback"; readonly pc: number; readonly missing: boolean };
+  | {
+      readonly reason: "fallback";
+      readonly pc: number;
+      readonly missing: boolean;
+      /** Start of the function that left because it does not translate the instruction at `pc`, or 0. */
+      readonly lostIn: number;
+    };
 
 /**
  * `runTranslated` for a worker's table: runs translated functions until the budget expires,
@@ -23,6 +29,7 @@ export function runWorkerSlice(
   budget: number,
 ): WorkerSlice {
   view.setUint32(L.stopped, StopState.Running, true);
+  view.setUint32(L.lostIn, 0, true);
   view.setUint32(L.depth, 0, true);
   view.setInt32(L.budget, budget, true);
   let pc = start,
@@ -42,5 +49,6 @@ export function runWorkerSlice(
     }
     if (pc === until) return { reason: "until", pc };
   }
-  return pc === until ? { reason: "until", pc } : { reason: "fallback", pc, missing };
+  if (pc === until) return { reason: "until", pc };
+  return { reason: "fallback", pc, missing, lostIn: view.getUint32(L.lostIn, true) };
 }

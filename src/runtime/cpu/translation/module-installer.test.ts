@@ -42,7 +42,6 @@ function installer() {
       memory,
       table: new WebAssembly.Table({ element: "anyfunc", initial: 0 }),
       pages,
-      state: pages.mainState,
       layout: () => layout,
       labels,
       budget: new CodeBudget(undefined),

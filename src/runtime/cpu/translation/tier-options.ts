@@ -21,6 +21,8 @@ export interface PlannedCode {
   readonly pc: number;
   /** The function the job translates; undefined for a page of code outside the executable. */
   readonly range: FunctionRange | undefined;
+  /** Whether the range is a window; see `CodeWindows`. */
+  readonly window: boolean;
   readonly job: TranslationJob;
   /** The tier's epoch when planned; a flush or code write since makes the plan stale. */
   readonly epoch: number;

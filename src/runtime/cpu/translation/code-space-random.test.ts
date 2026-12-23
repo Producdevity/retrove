@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { CodeSpace } from "./code-space";
+import { DEMAND_WINDOW_BYTES } from "./code-range";
+import { CodeWindows } from "./code-windows";
 import { LabelAreas } from "./label-areas";
 import { arenaRegion, PageBytes } from "./layout";
 import { parseReclaimTuning } from "./reclaim-tuning";
@@ -13,6 +15,9 @@ const Code = 0x10000,
   Unit = 100,
   LabelBytes = 64,
   MaxRangeBytes = 0x800,
+  /** A Thumb function longer than a page, translated in windows, with ARM code inside. */
+  Large = { start: Code | 1, end: Code + PageBytes + PageBytes / 2 },
+  WORD_BYTES = 4,
   Operations = 400,
   CheckEvery = 8,
   Seeds = 40,
@@ -65,10 +70,13 @@ function session(seed: number, tuning: string, budgetUnits: number) {
       now: () => time.ms,
     }),
     ranges = new Map<number, FunctionRange>(),
+    windows = new CodeWindows((pc) => code.entry(pc)),
     { below, pick } = random(seed);
-  const install = (range: FunctionRange): void => {
+  /** Installs `range`, as a window when `window`: then only up to the next live window. */
+  const install = (whole: FunctionRange, window = false): void => {
     const slot = table.grow(1),
-      block = labels.allocate(LabelBytes) ?? 0;
+      block = labels.allocate(LabelBytes) ?? 0,
+      range = window ? windows.record(whole, [whole.start], slot + 1, undefined) : whole;
     table.set(slot, callable);
     const bytes = Unit / 2 + below(Unit);
     ranges.set(slot, range);
@@ -96,20 +104,39 @@ function session(seed: number, tuning: string, budgetUnits: number) {
       end = Math.min(Code + CodeSpan, (old.start & ~1) + 2 + 2 * below(MaxRangeBytes / 2));
     return { start: old.start, end };
   };
+  /** A window into `Large` from `start`, or from where one already starts, to translate it again. */
+  const windowAt = (
+    start = Large.start + 2 * below((Large.end - Large.start) / 2),
+  ): FunctionRange => ({
+    start: start | 1,
+    end: Math.min(Large.end, (start & ~1) + DEMAND_WINDOW_BYTES / 4 + 2 * below(MaxRangeBytes)),
+  });
+  const windowStarts = (): number[] =>
+    [...ranges.values()]
+      .map(({ start }) => start)
+      .filter((start) => start & 1 && start >= Large.start && start < Large.end);
+  const armInLarge = (): FunctionRange => {
+    const start = (Large.start & ~1) + WORD_BYTES * below((Large.end - Large.start) / WORD_BYTES);
+    return { start, end: Math.min(Large.end, start + WORD_BYTES * (1 + below(MaxRangeBytes / 4))) };
+  };
   const enter = (): void => {
     const entry = code.entry(Code + 2 * below(CodeSpan / 2));
     if (entry) code.touch(entry);
   };
   const step = (): void => {
     const roll = below(100);
-    if (roll < 35) install(someRange());
-    else if (roll < 50) install(sameStart());
+    if (roll < 25) install(someRange());
+    else if (roll < 35) install(sameStart());
+    else if (roll < 43) install(windowAt(), true);
+    else if (roll < 48) install(windowAt(pick(windowStarts())), true);
+    else if (roll < 52) install(armInLarge());
     else if (roll < 80) enter();
     else if (roll < 92) time.ms += below(400);
     else if (roll < 94) code.clear();
     else {
       const range = pick([...ranges.values()]);
       if (range && code.translated.delete(range.start)) code.index.set(range, 0);
+      if (range) windows.forget(range.start & ~1, range.end);
     }
     code.reclaim();
   };

@@ -1,4 +1,5 @@
 import { functionAt, type Executable } from "./executable";
+import type { CodeWindows } from "./code-windows";
 import type { PageEntries } from "./foreign-pages";
 import type { CodeSnapshot } from "./translation-job";
 import type { ProfileRecorder } from "./translation-profile";
@@ -46,7 +47,17 @@ export interface Demand {
   readonly function: FunctionRange;
   readonly entries: readonly number[];
   readonly pages: readonly CodeSnapshot[];
+  /** Whether `range` starts at an entry instead of a listed function's start; see `CodeWindows`. */
+  readonly window: boolean;
 }
+/** What to translate for a window over `range`. */
+export const windowDemand = (range: FunctionRange, windows: CodeWindows): Demand => ({
+  range,
+  function: range,
+  entries: windows.entriesOf(range),
+  pages: [],
+  window: true,
+});
 /**
  * What to translate so `pc` can run now: its executable function with every entry seen so far,
  * or its whole page when the code lies outside the executable (ARM only).
@@ -56,18 +67,25 @@ export function demandAt(
   executable: Executable | undefined,
   profile: ProfileRecorder,
   foreign: PageEntries,
+  windows: CodeWindows,
 ): Demand | undefined {
   const known = executable && codeRangeAt(executable, pc);
   if (known) {
     const range = windowAt(known, pc);
-    if (range !== known) return { range, function: range, entries: [pc], pages: [] };
+    if (range !== functionAt(executable, pc)) return windowDemand(range, windows);
     if (pc !== range.start) profile.addEntry(range.start, pc);
     const entries = [...profile.entriesOf([range]), pc];
-    return { range, function: range, entries, pages: [] };
+    return { range, function: range, entries, pages: [], window: false };
   }
   const start = Math.floor(pc / PageBytes) * PageBytes,
     pages = foreign.snapshots(start, start + PageBytes + PageBytes);
   if (pc & (WORD_BYTES - 1) || !pages.length) return undefined;
   const entries = foreign.add(start / PageBytes, pc);
-  return { range: undefined, function: { start, end: start + PageBytes }, entries, pages };
+  return {
+    range: undefined,
+    function: { start, end: start + PageBytes },
+    entries,
+    pages,
+    window: false,
+  };
 }

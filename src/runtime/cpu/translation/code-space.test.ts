@@ -2,6 +2,7 @@ import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vite-plus/test";
 import { CodeSpace } from "./code-space";
+import { CodeWindows } from "./code-windows";
 import { demandAt, DEMAND_WINDOW_BYTES } from "./code-range";
 import { PageEntries } from "./foreign-pages";
 import { LabelAreas } from "./label-areas";
@@ -94,7 +95,8 @@ const shapes = {
 };
 function rangeAt(pc: number, ranges: FunctionRange[]): FunctionRange {
   const executable = { codeStart: Code, codeEnd: Code + CodeSpan, ranges },
-    demand = demandAt(pc, executable, new ProfileRecorder(undefined), new PageEntries(() => []));
+    profile = new ProfileRecorder(undefined),
+    demand = demandAt(pc, executable, profile, new PageEntries(() => []), new CodeWindows(() => 0));
   if (!demand?.range) throw new Error(`No range at ${pc}`);
   return demand.range;
 }

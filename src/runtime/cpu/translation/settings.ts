@@ -116,3 +116,6 @@ export function codeReclaimTuning(): ReclaimTuning {
     return DEFAULT_RECLAIM_TUNING;
   }
 }
+/** The tuning to reclaim with, or undefined to flush (`retrove.codeReclaim=off`). */
+export const codeReclaim = (): ReclaimTuning | undefined =>
+  codeReclaimEnabled() ? codeReclaimTuning() : undefined;

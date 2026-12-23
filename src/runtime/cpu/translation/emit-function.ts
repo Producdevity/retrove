@@ -2,6 +2,7 @@ import { blockLabel, inMode, inRange, labelAt } from "./emit-control";
 import { DispatchIndex, ExitKind, Lanes } from "./emit-constants";
 import { emitInstruction } from "./emit-instruction";
 import { nestedCall } from "./emit-depth";
+import { vectorElements } from "./emit-short-vectors";
 import { emitBudget, emitStop, fail, loadAll, storeAll, tail } from "./emit-state";
 import { EntryParameter, type Emitter } from "./emitter";
 import { discover } from "./discover";
@@ -23,9 +24,11 @@ const NoLabel = -1;
 
 /** Reserves a local for each architectural lane the reachable code touches. */
 function reserveLanes(e: Emitter, reachable: Set<number>): void {
-  for (const { address, instruction } of e.decoded)
-    if (reachable.has(address))
-      for (const lane of lanesOf(instruction))
+  const run = e.decoded.filter(({ address }) => reachable.has(address));
+  e.shortVectors = run.some(({ instruction }) => instruction.kind === "vmsr");
+  for (const { instruction } of run)
+    for (const element of e.shortVectors ? vectorElements(instruction) : [instruction])
+      for (const lane of lanesOf(element))
         if (lane < Lanes.Architectural && !e.lanes.has(lane))
           e.lanes.set(lane, e.c.local(Type.I32));
 }

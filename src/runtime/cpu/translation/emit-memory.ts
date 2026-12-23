@@ -93,15 +93,17 @@ export function emitMultiple(e: Emitter, pc: number, i: InstructionOf<"multiple"
 export function emitPair(e: Emitter, pc: number, i: InstructionOf<"pair">): void {
   const { c } = e,
     [base, updated, address, second] = e.t;
+  const literal = i.rn === Register.PC;
   if (
-    i.rn === Register.PC ||
+    (literal && (i.writeback || !i.load)) ||
     i.rt === Register.PC ||
     i.rt2 === Register.PC ||
     (i.load && i.rt === i.rt2) ||
     (i.writeback && (i.rn === i.rt || i.rn === i.rt2))
   )
     return emitUnsupported(e, pc);
-  reg(e, i.rn, pc);
+  if (literal) c.i32(e.literalBase(pc));
+  else reg(e, i.rn, pc);
   c.tee(base);
   offset(e, i.offset, pc);
   c.op(i.add ? Op.I32Add : Op.I32Sub).set(updated);

@@ -1,10 +1,4 @@
-import {
-  ExclusiveBytes,
-  RegisterCount,
-  Register,
-  unsupported,
-  type Instruction,
-} from "./instruction";
+import { ExclusiveBytes, RegisterCount, unsupported, type Instruction } from "./instruction";
 import { decodeThumbExclusive } from "./decode-exclusive";
 import { bit, field, flag, registerList } from "./bits";
 import { decodeThumbBranch, decodeThumbImmediate } from "./thumb-32-immediate";
@@ -121,7 +115,6 @@ function loadStoreDual(h1: number, h2: number, pc: number, cond: number): Instru
     return { cond, kind: "table", rn, rm: field(h2, Field.Rm), half, base: pc + ThumbPipeline };
   }
   if (flag(h1, Bit.Dual) && (p || wb)) {
-    if (rn === Register.PC) return unsupported(cond);
     return {
       cond,
       kind: "pair",

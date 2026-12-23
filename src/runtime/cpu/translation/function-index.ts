@@ -7,10 +7,11 @@ const THUMB_BIT = 1;
 /** Main-executable halfword -> function table slot + 1, read by translated code; 0 runs on the interpreter. */
 export class FunctionIndex {
   /**
-   * Ranges that may hold entries, by identity: ranges with the same start can differ in length, and
-   * a flush must clear the longest. Index entries live in reserved pages; untouched ones cost nothing.
+   * Ranges that may hold entries, by start and then by identity: ranges with the same start can
+   * differ in length, and a flush must clear the longest. Index entries live in reserved pages;
+   * untouched ones cost nothing.
    */
-  readonly #indexed = new Set<FunctionRange>();
+  readonly #indexed = new Map<number, Set<FunctionRange>>();
   constructor(
     private readonly view: () => DataView,
     private readonly region: () => StateLayout["index"],
@@ -31,7 +32,8 @@ export class FunctionIndex {
   }
   /** Sends every indexed function back to the interpreter, touching only their entries. */
   clear(): void {
-    for (const range of [...this.#indexed]) this.set(range, 0);
+    const ranges = [...this.#indexed.values()].flatMap((listed) => [...listed]);
+    for (const range of ranges) this.set(range, 0);
   }
   /**
    * Sends back to 0 the halfwords of `range` that still hold `entry`, calling `cleared` for each.
@@ -46,13 +48,29 @@ export class FunctionIndex {
       view.setUint32(address, 0, true);
       cleared(at);
     }
-    this.#indexed.delete(range);
+    this.#forget(range);
   }
+  /**
+   * Points `range` at `entry`. Where a longer range with the same start still leads to the code that
+   * was at the start behind the new end, it goes back to 0: that code is out of date. The longer
+   * range stays listed until released, so a flush still reaches what other code left there.
+   */
   set(range: FunctionRange, entry: number): void {
-    const view = this.view();
+    const view = this.view(),
+      replaced = this.get(range.start),
+      longer = [...(this.#indexed.get(range.start) ?? [])].filter((known) => known.end > range.end);
     for (let at = range.start & ~THUMB_BIT; at < range.end; at += HALFWORD_BYTES)
       view.setUint32(this.#address(at), entry, true);
-    if (entry) this.#indexed.add(range);
-    else this.#indexed.delete(range);
+    for (const known of longer)
+      for (let at = range.end; at < known.end; at += HALFWORD_BYTES)
+        if (this.get(at) === replaced) view.setUint32(this.#address(at), 0, true);
+    if (!entry) return this.#forget(range);
+    const listed = this.#indexed.get(range.start) ?? new Set<FunctionRange>();
+    this.#indexed.set(range.start, listed.add(range));
+  }
+  #forget(range: FunctionRange): void {
+    const listed = this.#indexed.get(range.start);
+    listed?.delete(range);
+    if (listed && !listed.size) this.#indexed.delete(range.start);
   }
 }
