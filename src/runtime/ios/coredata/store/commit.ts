@@ -7,17 +7,17 @@ export async function commit(changes: ReadonlyMap<StoreState, SaveSet>): Promise
     lasting = files.some((file) => file.path !== undefined);
   // One store in memory only needs the transaction it writes in.
   const before = lasting || changes.size > 1 ? files.map((file) => file.database.image()) : [];
-  let written = 0;
+  let begun = 0;
   try {
     for (const [store, set] of changes) store.save(set);
     for (const file of files) {
+      begun++;
       await file.flush();
-      written++;
     }
   } catch (failure) {
     for (const [index, image] of before.entries()) files[index]?.restore(image);
-    // Should this fail as well, the next save writes the file again.
-    for (const file of files.slice(0, written)) await file.flush().catch(() => undefined);
+    // The write that failed may have left part of a file. Should this fail too, the next save does it.
+    for (const file of files.slice(0, begun)) await file.flush().catch(() => undefined);
     throw failure;
   }
 }

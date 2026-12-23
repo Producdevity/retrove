@@ -30,7 +30,7 @@ export class Relationships {
         `Unacceptable type of value for ${kind} relationship: property = "${name}"; desired type = ${destination?.name}; given type = ${given}.`,
       );
     }
-    if (state.context && other.context && state.context !== other.context)
+    if (state.context !== other.context)
       throw invalid(
         `Illegal attempt to establish a relationship '${name}' between objects in different contexts`,
       );
@@ -210,6 +210,18 @@ export class Relationships {
     );
     await this.add(state, relationship, [...wanted]);
     if (relationship.ordered) await this.reorder(state, relationship, [...wanted]);
+  }
+  /** Lets go of the deleted objects a changed relationship leads to; true when there were any. */
+  async forgetDeleted(state: ObjectState, relationship: RelationshipState): Promise<boolean> {
+    const { host, states } = this.#objects,
+      value = state.values.get(relationship.name);
+    if (!value || (state.row && !state.changed.has(relationship.name))) return false;
+    const targets = isToMany(relationship) ? host.items(value) : [value],
+      deleted = targets.filter((pointer) => states.of(pointer).deleted);
+    if (!deleted.length) return false;
+    if (isToMany(relationship)) await this.remove(state, relationship, deleted);
+    else await this.setToOne(state, relationship, 0);
+    return true;
   }
   /** Puts the present members in another order. */
   async reorder(

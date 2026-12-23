@@ -46,7 +46,7 @@ export class SqlPaths {
   #aliases = 0;
   constructor(
     readonly schema: Schema,
-    /** Whether an unknown key is an error, as in Core Data's SQLite store. */
+    /** Whether to do as Core Data's SQLite store does, where an unknown key is an error. */
     private readonly strict: boolean,
   ) {}
   root(entity: EntityState): SqlScope {
@@ -118,11 +118,17 @@ export class SqlPaths {
     if (!alias || !name || attribute.externalStorage) return undefined;
     return { sql: `${alias}.${name}`, values: [], type: attribute.type, entity };
   }
-  /** How many members meet a condition; no number at all where there is no owner to have any. */
+  /**
+   * How many members meet a condition. Without an owner to have any, Core Data's SQLite store
+   * counts none, but a predicate it evaluates itself, as for its other stores, gets nil.
+   */
   counted({ owner, select }: Members, condition: Fragment, entity: EntityState): Column {
     const { sql, values } = select("COUNT(*)", condition);
     return {
-      sql: owner === ALIAS ? sql : `CASE WHEN ${owner}.${Reserved.Key} IS NOT NULL THEN ${sql} END`,
+      sql:
+        this.strict || owner === ALIAS
+          ? sql
+          : `CASE WHEN ${owner}.${Reserved.Key} IS NOT NULL THEN ${sql} END`,
       ...{ values, type: AttributeType.Integer64, entity },
     };
   }

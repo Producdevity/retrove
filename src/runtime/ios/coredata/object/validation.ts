@@ -127,13 +127,13 @@ export class Validator {
       }),
     );
   }
-  /** Whether a relationship leads to an object that is deleted or was never inserted. */
+  /** Whether a relationship leads to an object that no context has. */
   #dangles(property: PropertyState, value: number): boolean {
     if (property.kind !== "relationship" || !value) return false;
     const members = isToMany(property) ? this.#host.items(value) : [value];
     return members.some((member) => {
       const other = this.#objects.states.find(member);
-      return other !== undefined && (other.deleted || !other.context);
+      return other !== undefined && !other.context;
     });
   }
   /** The error a value breaks the model's rules with, or 0. */

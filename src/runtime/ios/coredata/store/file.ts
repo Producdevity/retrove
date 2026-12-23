@@ -33,6 +33,8 @@ export class StoreFile {
     private readonly files: PathWrites,
     image: Uint8Array,
     private readonly closed: () => void,
+    /** Whether there is a log beside the file whose changes only the database has. */
+    private logged = false,
   ) {
     this.#mark = mark(image);
   }
@@ -74,7 +76,13 @@ export class StoreFile {
       const image = this.database.image();
       await writeImage(files, path, image);
       this.#mark = mark(image);
+      if (this.logged) await removeLog(files, path);
+      this.logged = false;
     });
+  }
+  /** Moves what a log holds into the file. */
+  async fold(): Promise<void> {
+    if (this.logged) await this.flush();
   }
 }
 /** Lets the writes to one path happen one after another, and readers wait for them. */
@@ -128,25 +136,26 @@ export class OpenFiles {
       throw new CoreDataError(ErrorCode.FileCorrupt, `The store at ${path} is empty`);
     const known = this.#open.get(path);
     if (known?.holds(found.image)) return known;
-    const file = this.#keep(path, new Database(engine, found.image), found.image);
-    if (found.logged && !readOnly) {
-      if (found.image.length) await file.flush();
-      await this.#writes.write(path, (files) => removeLog(files, path));
-    }
-    return file;
+    return this.#keep(path, new Database(engine, found.image), found.image, found.logged);
   }
-  #keep(path: string | undefined, database: Database, image: Uint8Array): StoreFile {
-    const file: StoreFile = new StoreFile(path, database, this.#writes, image, () => {
+  #keep(
+    path: string | undefined,
+    database: Database,
+    image: Uint8Array,
+    logged = false,
+  ): StoreFile {
+    const closed = () => {
       if (path !== undefined && this.#open.get(path) === file) this.#open.delete(path);
-    });
+    };
+    const file: StoreFile = new StoreFile(path, database, this.#writes, image, closed, logged);
     if (path !== undefined) this.#open.set(path, file);
     return file;
   }
   /** Puts a database in the place of the one at a path, whose log must not be applied to it. */
   replace(path: string, image: Uint8Array): Promise<void> {
     return this.#writes.write(path, async (files) => {
-      await removeLog(files, path);
       await writeImage(files, path, image);
+      await removeLog(files, path);
     });
   }
   remove(path: string): Promise<void> {

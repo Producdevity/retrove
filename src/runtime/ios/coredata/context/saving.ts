@@ -1,7 +1,7 @@
 import { ErrorCode, Key, Notice } from "../constants";
 import { CoreDataError } from "../errors";
 import { isToMany, type PropertyState } from "../model/state";
-import { propertiesOf } from "../model/structure";
+import { propertiesOf, relationshipsOf } from "../model/structure";
 import type { Objects } from "../object/objects";
 import { changedProperties, presentCell } from "../object/snapshots";
 import { hasChanges, type ContextState, type ObjectState } from "../object/state";
@@ -44,7 +44,10 @@ export class Saving {
     if (!hasChanges(context)) return false;
     await host.post(Notice.WillSave, context.pointer);
     await this.#announce(context);
+    await this.#forgetDeleted(context);
     await this.#validate(context);
+    // Methods of the app that validate may have changed relationships as well.
+    await this.#forgetDeleted(context);
     return hasChanges(context);
   }
   /** Lets every changed object prepare itself, and those that change as they do. */
@@ -61,6 +64,15 @@ export class Saving {
       }
       await this.contexts.process(context);
     }
+  }
+  /** Relationships set to objects that go with this save become nil. */
+  async #forgetDeleted(context: ContextState): Promise<void> {
+    const { relationships } = this.contexts.properties;
+    let changed = false;
+    for (const state of [...context.inserted, ...context.updated])
+      for (const relationship of relationshipsOf(state.entity))
+        if (await relationships.forgetDeleted(state, relationship)) changed = true;
+    if (changed) await this.contexts.process(context);
   }
   async #validate(context: ContextState): Promise<void> {
     const errors: number[] = [];

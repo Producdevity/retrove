@@ -97,12 +97,9 @@ export class Stores {
     const wanted = new Schema(request.model, request.configuration);
     const fit = modelFit(entitiesFor(wanted), storedModelHashes(metadata));
     if (fit === "different" && !request.ignoresVersion) throw new ModelMismatch(metadata);
-    return new StoreState(
-      request,
-      file,
-      new Schema(request.model, request.configuration, layout),
-      metadata,
-    );
+    const schema = new Schema(request.model, request.configuration, layout);
+    if (!request.readOnly) await file.fold();
+    return new StoreState(request, file, schema, metadata);
   }
   async #create(request: OpenRequest, file: StoreFile): Promise<StoreState> {
     const schema = new Schema(request.model, request.configuration);

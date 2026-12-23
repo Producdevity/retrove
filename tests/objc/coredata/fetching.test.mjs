@@ -53,25 +53,30 @@ const CASES = [
   ["ANY author.books.title == 'Zeta'", [], ['Alpha', 'beta', 'Zeta']],
   ['chapters.@count == 2', [], ['Alpha']],
   ['author.books.@count > 2', [], ['Alpha', 'beta', 'Zeta']],
-  ['author.books.@count == 0', [], []],
+  // SQL counts no books of no author; evaluated on objects the path gives nil.
+  ['author.books.@count == 0', [], ['Epsilon'], []],
+  ['author.books.@count < 1', [], ['Epsilon'], []],
+  ['author.books.@count != 1', [], ['Alpha', 'beta', 'Gamma', 'Délta', 'Epsilon', 'Zeta']],
   ['author.books.@count != 2', [], ['Alpha', 'beta', 'Epsilon', 'Zeta']],
-  ['author.books.@count == nil', [], ['Epsilon']],
+  ['author.books.@count == nil', [], [], ['Epsilon']],
   ['NOT (author.books.@count > 2)', [], ['Gamma', 'Délta', 'Epsilon']],
   ["ANY author.books.title == 'none'", [], []],
   ["ALL author.books.pages > 250", [], ['Gamma', 'Délta', 'Epsilon']],
-  ["SUBQUERY(author.books, $b, $b.pages > 900).@count == 0", [], ['Alpha', 'beta', 'Gamma', 'Délta', 'Zeta']],
+  ["SUBQUERY(author.books, $b, $b.pages > 900).@count == 0", [], ['Alpha', 'beta', 'Gamma', 'Délta', 'Epsilon', 'Zeta'], ['Alpha', 'beta', 'Gamma', 'Délta', 'Zeta']],
   ["SUBQUERY(chapters, $c, $c.title == 'II' AND $c.book.pages == 100).@count > 0", [], ['Alpha']],
   ["pages > 100 AND title LIKE '*a'", [], ['beta', 'Gamma', 'Délta', 'Zeta']],
   ["pages == '200'", [], ['beta']],
 ];
-test('filters with predicates the same way in SQL and in memory', async t => {
+test('filters with predicates in SQL and in memory', async t => {
   const x = await shelves(t), {named, send} = x;
   // Objects changed without effect make the context judge every one of them itself.
   const touched = await x.open();
   for (const book of await x.fetch(touched, 'Book')) await x.set(book, 'draft', await x.str('touched'));
   for (const book of await x.fetch(touched, 'Book')) { const value = await x.get(book, 'pages'); await x.set(book, 'pages', await x.numberOf(0)); await x.set(book, 'pages', value); }
-  for (const [where, args, expected] of CASES)
-    for (const context of [x.context, touched]) assert.deepEqual(await x.titles(context, {where, args}), expected, where);
+  for (const [where, args, expected, evaluated = expected] of CASES) {
+    assert.deepEqual(await x.titles(x.context, {where, args}), expected, where);
+    assert.deepEqual(await x.titles(touched, {where, args}), evaluated, `${where} on objects`);
+  }
   for (const [where, value, expected] of [
     ['author == %@', named.Ben, ['Gamma', 'Délta']],
     ['tags CONTAINS %@', named.new, ['beta', 'Epsilon']],
@@ -86,6 +91,10 @@ test('filters with predicates the same way in SQL and in memory', async t => {
   }
   assert.deepEqual(await x.titles(x.context, {where: 'added >= %@', args: [await x.date(5000)]}), ['Epsilon', 'Zeta']);
   await x.raises(() => x.titles(x.context, {where: 'isbn == 1'}), /keypath isbn not found in entity <NSSQLEntity Book id=\d+>/);
+});
+test('filters the records of an in-memory store as predicates on objects do', async t => {
+  const x = await shelves(t, {type: 'NSInMemoryStoreType'});
+  for (const [where, args, expected, evaluated = expected] of CASES) assert.deepEqual(await x.titles(x.context, {where, args}), evaluated, where);
 });
 test('sorts, limits and pages', async t => {
   const x = await shelves(t);

@@ -56,30 +56,43 @@ test('saves to all of its stores or to none', async t => {
   await x.save(context);
   assert.deepEqual([await onDisk(x), await onDisk(x, OTHER)], [['Mary S.'], ['Jane A.']]);
 });
-test('refuses to save a relationship to an object that is deleted or was never inserted', async t => {
-  const spec = {Pet: {attributes: {name: Type.String}, relationships: {owner: {to: 'Person', rule: Rule.NoAction}, friends: {to: 'Person', many: true}}}, Person: {attributes: {name: Type.String}}};
-  const x = await library(t, {spec, classes: {}}), {send} = x, context = await x.context();
-  const pet = await x.add(context, 'Pet'), gone = await x.add(context, 'Person');
-  await x.set(pet, 'owner', gone);
-  await send(context, 'deleteObject:', gone);
-  const dangles = async key => {
-    const [saved, error] = await save(x, context), info = await send(error, 'userInfo');
-    assert.deepEqual([saved, await x.code32(error)], [0, 1550]);
-    assert.equal(await x.text(await x.entry(info, 'NSValidationErrorKey')), key);
-    assert.ok(await x.entry(info, 'Dangling reference to an invalid object.'));
-  };
-  await dangles('owner');
-  await x.set(pet, 'owner', 0);
+const PETS = {Pet: {attributes: {name: Type.String}, relationships: {owner: {to: 'Person', rule: Rule.NoAction}, friends: {to: 'Person', many: true}}}, Person: {attributes: {name: Type.String}, relationships: {mate: {to: 'Person'}}}};
+test('lets go of objects deleted before a relationship was set to them', async t => {
+  const x = await library(t, {spec: PETS, classes: {}}), {send} = x, context = await x.context();
+  const pet = await x.add(context, 'Pet'), other = await x.add(context, 'Pet'), saved = await x.add(context, 'Person'), kept = new Map([[pet, await x.add(context, 'Person')], [other, await x.add(context, 'Person')]]);
+  await x.save(context);
+  const fresh = await x.add(context, 'Person');
+  for (const person of [saved, fresh]) await send(context, 'deleteObject:', person);
+  await x.set(pet, 'owner', saved);
+  await x.set(other, 'owner', fresh);
+  for (const each of [pet, other]) await x.set(each, 'friends', await send(x.cls('NSSet'), 'setWithObjects:', saved, kept.get(each), 0));
+  await x.save(context);
+  const later = await x.context();
+  await x.add(later, 'Person');
+  await x.save(later);
+  const reader = await x.context();
+  for (const each of [pet, other]) for (const [from, object] of [[context, each], [reader, await x.same(reader, each)]]) {
+    assert.equal(await x.get(object, 'owner'), 0);
+    assert.deepEqual(await x.members(await x.get(object, 'friends')), [await x.same(from, kept.get(each))]);
+  }
+});
+test('refuses relationships to objects without a context', async t => {
+  const x = await library(t, {spec: PETS, classes: {}}), {send} = x, context = await x.context(), pet = await x.add(context, 'Pet');
   const person = await x.entry(await send(x.model, 'entitiesByName'), 'Person');
-  const loose = await x.make('NSManagedObject', 'initWithEntity:insertIntoManagedObjectContext:', person, 0);
-  await x.set(pet, 'friends', await send(x.cls('NSSet'), 'setWithObject:', loose));
-  await dangles('friends');
-  await send(context, 'insertObject:', loose);
+  const loose = () => x.make('NSManagedObject', 'initWithEntity:insertIntoManagedObjectContext:', person, 0);
+  const one = await loose(), two = await loose();
+  await x.raises(() => x.set(pet, 'owner', one), /Illegal attempt to establish a relationship 'owner' between objects in different contexts/);
+  const friends = await send(x.cls('NSSet'), 'setWithObject:', one);
+  await x.raises(() => x.set(pet, 'friends', friends), /Illegal attempt to establish a relationship 'friends' between objects in different contexts/);
+  // Two such objects may belong together, but not be saved apart.
+  await x.set(one, 'mate', two);
+  await send(context, 'insertObject:', one);
+  const [saved, error] = await save(x, context), info = await send(error, 'userInfo');
+  assert.deepEqual([saved, await x.code32(error)], [0, 1550]);
+  assert.equal(await x.text(await x.entry(info, 'NSValidationErrorKey')), 'mate');
+  await send(context, 'insertObject:', two);
   await x.save(context);
-  await x.set(pet, 'owner', loose);
-  await x.save(context);
-  const again = await x.same(await x.context(), pet);
-  assert.equal(await x.uri(await x.get(again, 'owner')), await x.uri(loose));
+  assert.equal(await x.uri(await x.get(await x.same(await x.context(), one), 'mate')), await x.uri(two));
 });
 test('follows a relationship through mutableSetValueForKey: when the object is refreshed', async t => {
   const x = await library(t), context = await x.context(), {send} = x;
@@ -103,6 +116,36 @@ test('follows a relationship through mutableSetValueForKey: when the object is r
   await send(context, 'refreshObject:mergeChanges:', author, 1);
   assert.equal(await send(books, 'count'), 3);
   assert.equal(await send(books, 'containsObject:', extra), 1);
+});
+test('puts back the file a refused write cut short', async t => {
+  const x = await library(t), context = await x.context(), mary = await x.add(context, 'Author', {name: 'Mary'});
+  await x.save(context);
+  await x.set(mary, 'name', await x.str('Mary S.'));
+  let refused = 0;
+  x.disk.refuses = path => path.includes('Library') && !refused++;
+  assert.equal((await save(x, context))[0], 0);
+  assert.equal(refused > 1, true);
+  assert.deepEqual(await onDisk(x), ['Mary']);
+});
+test('keeps the log of a store it cannot replace', async t => {
+  const x = await library(t), context = await x.context(), {send} = x;
+  await x.add(context, 'Author', {name: 'Mary'});
+  await x.save(context);
+  const log = Uint8Array.of(1, 2, 3);
+  await x.writeFile(OTHER, await x.readFile(PATH));
+  await x.writeFile(`${OTHER}-wal`, log);
+  x.disk.refuses = path => path.endsWith('Other.sqlite');
+  const [moved, error] = await x.failing(async slot => send(x.owner, 'migratePersistentStore:toURL:options:withType:error:', x.store, await x.url(OTHER), 0, x.symbol('NSSQLiteStoreType'), slot));
+  assert.deepEqual([moved, await x.code32(error)], [0, 512]);
+  assert.deepEqual(await x.readFile(`${OTHER}-wal`), log);
+});
+test('leaves a file and its log alone when it cannot open the store', async t => {
+  const x = await library(t), image = await databaseFile([['CREATE TABLE A (B)'], ['INSERT INTO A VALUES (1)']]);
+  const log = writeLog(image, await databaseFile([['UPDATE A SET B = 2']], image));
+  await x.writeFile(OTHER, image);
+  await x.writeFile(`${OTHER}-wal`, log);
+  await assert.rejects(x.coordinate(0, OTHER), /Store: 134100/);
+  assert.deepEqual([await x.readFile(OTHER), await x.readFile(`${OTHER}-wal`)], [image, log]);
 });
 test('waits for a save that is being written before it opens the file again', async t => {
   const x = await library(t), context = await x.context();
