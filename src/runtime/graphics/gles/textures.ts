@@ -4,7 +4,14 @@ import { TEXEL_BYTES } from "../gpu-memory";
 import { words3, words7, words8, words9, type Words9 } from "./arguments";
 import { Gles, MAX_GUEST_BYTES } from "./constants";
 import type { GlesContext } from "./context";
-import { numeric, sourceBuffer, writeNumber, type PixelArray, type PixelType } from "./data";
+import {
+  numeric,
+  sourceBuffer,
+  uploadBuffer,
+  writeNumber,
+  type PixelArray,
+  type PixelType,
+} from "./data";
 import { installCompressed } from "./compressed";
 
 const HEX_RADIX = 16;
@@ -39,7 +46,7 @@ function elementType(type: number, width: number): PixelType {
   return width === Size.Short ? Uint16Array : Uint8Array;
 }
 
-/** A pixel array sized for a w x h block: filled from guest memory at `pointer` when given. */
+/** A pixel array sized for a w x h block, or the guest's pixels at `pointer` for `read` to copy or view. */
 export function pixels(
   host: GlesContext,
   size: readonly [number, number],
@@ -47,6 +54,7 @@ export function pixels(
   type: number,
   alignment: number,
   pointer?: number,
+  read = uploadBuffer,
 ): PixelArray {
   const [w, h] = size;
   const components = COMPONENTS.get(format);
@@ -67,9 +75,7 @@ export function pixels(
   const Type = elementType(type, width);
   if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > MAX_GUEST_BYTES)
     throw new Error("Invalid GLES pixel data length");
-  return pointer === undefined
-    ? new Type(bytes / width)
-    : sourceBuffer(host.cpu, pointer, bytes, Type);
+  return pointer === undefined ? new Type(bytes / width) : read(host.cpu, pointer, bytes, Type);
 }
 
 export function swapRedBlue(
@@ -114,7 +120,15 @@ function uploadPixels(host: GlesContext, words: Words9, sub: boolean): void {
   if (!sub && type === Gles.HalfFloat && internal === Gles.Rgba) internal = Gles.Rgba16F;
   if (!sub && type === Gles.HalfFloat && internal === Gles.Rgb) internal = Gles.Rgb16F;
   const data = pointer
-    ? pixels(host, [width, height], format, type, host.unpackAlign, pointer)
+    ? pixels(
+        host,
+        [width, height],
+        format,
+        type,
+        host.unpackAlign,
+        pointer,
+        bgra ? sourceBuffer : uploadBuffer,
+      )
     : null;
   if (data && bgra) swapRedBlue(data, width, height, host.unpackAlign);
   const gl = host.gl();

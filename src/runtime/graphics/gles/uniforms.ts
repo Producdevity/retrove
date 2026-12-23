@@ -1,9 +1,8 @@
-import { WORD_BYTES } from "../../ios/abi/scalars";
 import { readString } from "../../memory/guest-memory";
 import type { GraphicsContext } from "../gl-parameters";
-import { float, signed, words2, words3, words4, words5 } from "./arguments";
+import { float, Position, signed, words2 } from "./arguments";
 import type { GlesContext } from "./context";
-import { sourceBuffer, type ViewType } from "./data";
+import { wordReader, type ViewType } from "./data";
 import { installUniformQueries } from "./uniform-queries";
 
 const NULL_LOCATION = 0xffffffff;
@@ -51,15 +50,11 @@ function installVectors<T>(
   calls: readonly VectorCall<T>[],
   Type: ViewType<T>,
 ): void {
+  const read = wordReader(host.cpu, Type);
   calls.forEach((call, index) => {
     const components = index + 1;
     host.bind(`Uniform${components}${suffix}v`, (a) => {
-      const [number, count, pointer] = words3(a);
-      call(
-        host.gl(),
-        locate(number),
-        sourceBuffer(host.cpu, pointer, count * components * WORD_BYTES, Type),
-      );
+      call(host.gl(), locate(a(0)), read(a(Position.Third), a(1) * components));
     });
   });
 }
@@ -86,47 +81,55 @@ export function installUniforms(host: GlesContext): void {
     return number;
   });
   host.bind("Uniform1f", (a) => {
-    const [number, x] = words2(a);
-    host.gl().uniform1f(locate(number), float(x));
+    host.gl().uniform1f(locate(a(0)), float(a(1)));
   });
   host.bind("Uniform2f", (a) => {
-    const [number, x, y] = words3(a);
-    host.gl().uniform2f(locate(number), float(x), float(y));
+    host.gl().uniform2f(locate(a(0)), float(a(1)), float(a(Position.Third)));
   });
   host.bind("Uniform3f", (a) => {
-    const [number, x, y, z] = words4(a);
-    host.gl().uniform3f(locate(number), float(x), float(y), float(z));
+    host
+      .gl()
+      .uniform3f(locate(a(0)), float(a(1)), float(a(Position.Third)), float(a(Position.Fourth)));
   });
   host.bind("Uniform4f", (a) => {
-    const [number, x, y, z, w] = words5(a);
-    host.gl().uniform4f(locate(number), float(x), float(y), float(z), float(w));
+    host
+      .gl()
+      .uniform4f(
+        locate(a(0)),
+        float(a(1)),
+        float(a(Position.Third)),
+        float(a(Position.Fourth)),
+        float(a(Position.Fifth)),
+      );
   });
   host.bind("Uniform1i", (a) => {
-    const [number, x] = words2(a);
-    host.gl().uniform1i(locate(number), signed(x));
+    host.gl().uniform1i(locate(a(0)), signed(a(1)));
   });
   host.bind("Uniform2i", (a) => {
-    const [number, x, y] = words3(a);
-    host.gl().uniform2i(locate(number), signed(x), signed(y));
+    host.gl().uniform2i(locate(a(0)), signed(a(1)), signed(a(Position.Third)));
   });
   host.bind("Uniform3i", (a) => {
-    const [number, x, y, z] = words4(a);
-    host.gl().uniform3i(locate(number), signed(x), signed(y), signed(z));
+    host
+      .gl()
+      .uniform3i(locate(a(0)), signed(a(1)), signed(a(Position.Third)), signed(a(Position.Fourth)));
   });
   host.bind("Uniform4i", (a) => {
-    const [number, x, y, z, w] = words5(a);
-    host.gl().uniform4i(locate(number), signed(x), signed(y), signed(z), signed(w));
+    host
+      .gl()
+      .uniform4i(
+        locate(a(0)),
+        signed(a(1)),
+        signed(a(Position.Third)),
+        signed(a(Position.Fourth)),
+        signed(a(Position.Fifth)),
+      );
   });
   installVectors(host, locate, "f", FLOAT_VECTORS, Float32Array);
   installVectors(host, locate, "i", INTEGER_VECTORS, Int32Array);
+  const read = wordReader(host.cpu, Float32Array);
   for (const [size, call] of MATRICES)
     host.bind(`UniformMatrix${size}fv`, (a) => {
-      const [number, count, transpose, pointer] = words4(a);
-      call(
-        host.gl(),
-        locate(number),
-        Boolean(transpose),
-        sourceBuffer(host.cpu, pointer, count * size * size * WORD_BYTES, Float32Array),
-      );
+      const transpose = Boolean(a(Position.Third));
+      call(host.gl(), locate(a(0)), transpose, read(a(Position.Fourth), a(1) * size * size));
     });
 }
