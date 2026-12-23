@@ -25,14 +25,14 @@ export class SaveActions {
     private readonly refresh: () => Promise<void>,
     private readonly onBusy: (busy: boolean) => void,
   ) {
-    const heading = node("h3", "", "Progress & settings");
+    const heading = node("h3", "", "Saves & settings");
     this.status.setAttribute("role", "status");
     this.input.type = "file";
     this.input.accept = ".zip";
     this.input.hidden = true;
-    this.input.setAttribute("aria-label", "Choose a Retrove save backup");
-    const exportButton = node("button", "", "Export progress"),
-      restoreButton = node("button", "", "Restore progress");
+    this.input.setAttribute("aria-label", "Choose a Retrove save backup file");
+    const exportButton = node("button", "", "Export saves"),
+      restoreButton = node("button", "", "Restore saves");
     exportButton.type = restoreButton.type = "button";
     exportButton.addEventListener(
       "click",
@@ -44,8 +44,8 @@ export class SaveActions {
       action(() => this.run(() => this.inspect()), this.failure),
     );
     this.controls.append(exportButton, restoreButton, this.input);
-    const confirm = node("button", "danger", "Replace progress"),
-      cancel = node("button", "", "Cancel");
+    const confirm = node("button", "danger", "Replace saves"),
+      cancel = node("button", "", "Keep saves");
     confirm.type = cancel.type = "button";
     confirm.addEventListener(
       "click",
@@ -78,7 +78,7 @@ export class SaveActions {
     const archive = await exportApplicationSaves(this.app, this.controller.signal);
     this.controller.signal.throwIfAborted();
     download(archive, backupFilename(this.app));
-    this.status.textContent = "Backup export started. Keep the ZIP somewhere safe.";
+    this.status.textContent = "Backup exported as a ZIP file.";
   }
   private async inspect(): Promise<void> {
     const file = this.input.files?.item(0);
@@ -90,16 +90,16 @@ export class SaveActions {
     this.controller.signal.throwIfAborted();
     const { manifest, bytes } = this.backup;
     const date = new Date(manifest.exportedAt).toLocaleString();
-    this.summary.textContent = `Replace this app’s current progress and settings with the backup from ${date}? App version ${manifest.app.version} · ${formatBytes(bytes)}. Export your current progress first if you want to keep it.`;
+    this.summary.textContent = `Replace this app's current saves and settings with the backup from ${date}? App version ${manifest.app.version} · ${formatBytes(bytes)}. The current saves are deleted. Export them first if you want to keep them.`;
     this.preview.hidden = false;
-    this.status.textContent = "Backup verified. Your current progress has not changed.";
+    this.status.textContent = "Backup checked. The current saves are unchanged.";
   }
   private async restore(): Promise<void> {
     if (!this.backup) return;
-    this.status.textContent = "Restoring progress…";
+    this.status.textContent = "Restoring saves…";
     await restoreApplicationSaves(this.app, this.backup, this.controller.signal);
     this.clearPreview();
-    this.status.textContent = "Progress restored. Open the app to continue.";
+    this.status.textContent = "Saves restored.";
     await this.refresh();
   }
   private clearPreview(): void {

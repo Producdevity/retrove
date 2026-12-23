@@ -2,8 +2,9 @@ import type { CrashIssue } from "./issue";
 import type { CrashOffers } from "./offers";
 
 export const ReportStatus = {
-  Copied: "The full log is copied too, so you can paste it into the report.",
-  NotCopied: "The full log could not be copied, but the report has the main part.",
+  Copied: "Full log copied. You can paste it into the GitHub report.",
+  NotCopied:
+    "The full log could not be copied. The GitHub report contains the main part of the log.",
 } as const;
 export interface ReportLinkOptions {
   readonly status: HTMLElement;

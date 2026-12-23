@@ -1,7 +1,7 @@
 /** Also what an ended page raises elsewhere, so no failure caused by leaving counts as a crash. */
 const ABORTED = "AbortError";
 const interrupted = (): DOMException =>
-  new DOMException("The page was closed before this was saved. Try again.", ABORTED);
+  new DOMException("The page was closed before the data was saved. Try again.", ABORTED);
 
 /** Aborts a transaction, unless it is already committing or over. */
 export function abortOpen(transaction: IDBTransaction): boolean {

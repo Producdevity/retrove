@@ -28,7 +28,11 @@ export async function inspectIpa(
   try {
     icon = await extractIcon(ipa);
   } catch (error) {
-    report(new Error("The app was imported without its unreadable icon.", { cause: error }));
+    report(
+      new Error("The app was added without an icon because the icon could not be read.", {
+        cause: error,
+      }),
+    );
   }
   return { platform: Platform.IOS, bundleId, name, version, icon };
 }

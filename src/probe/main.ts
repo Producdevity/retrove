@@ -155,7 +155,7 @@ async function run(): Promise<void> {
     state.phase = Phase.Done;
     save(state);
   }
-  status.textContent = "Done. Copy the results and send them.";
+  status.textContent = "Test finished. Copy the results to share them.";
   show(state);
 }
 

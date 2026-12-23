@@ -3,7 +3,10 @@ import { node } from "../../../ui/dom";
 import { formatBytes } from "../../../ui/format";
 import type { AppIcons } from "../app-list";
 
+/** What a row deletes, as its confirmation buttons name it. */
+export type StoredKind = "app" | "saves";
 export type DeleteButton = (
+  item: StoredKind,
   label: string,
   description: string,
   operation: () => Promise<void>,
@@ -45,8 +48,9 @@ export function renderStoredApps(
       detail: saved ? `Saves ${formatBytes(saved)}` : `Version ${app.version}`,
       bytes: app.size + saved,
       remove: button(
+        "app",
         `Delete ${app.name}`,
-        "Its IPA, saves and settings are deleted. This cannot be undone.",
+        "The IPA, saves and settings of this app are deleted. This cannot be undone.",
         () => manager.remove(app.id, true, progress),
       ),
     };
@@ -57,8 +61,11 @@ export function renderStoredApps(
       icon: node("div", "app-icon app-monogram", namespace.slice(0, 1).toUpperCase()),
       detail: "Saves without an app",
       bytes,
-      remove: button(`Delete saves for ${namespace}`, "This cannot be undone.", () =>
-        manager.removeSaved(namespace, progress),
+      remove: button(
+        "saves",
+        `Delete saves for ${namespace}`,
+        "Deleted saves cannot be restored.",
+        () => manager.removeSaved(namespace, progress),
       ),
     });
   items.sort((left, right) => right.bytes - left.bytes);

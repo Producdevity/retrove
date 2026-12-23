@@ -85,7 +85,7 @@ describe("text the game printed", () => {
         },
       }),
     );
-    expect(issue?.log).toContain("without 2 lines the game printed");
+    expect(issue?.log).toContain("without 2 lines printed by the app");
     expect(`${issue?.log} ${issue?.link}`).not.toMatch(/butler|Level 1/u);
   });
   it("stays out when an old report was cut in the middle of it", () => {

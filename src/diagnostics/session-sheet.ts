@@ -9,8 +9,7 @@ import { formatDuration, formatStart } from "./sessions-view";
 import type { StoredSession } from "./session-store";
 
 const REASON_TITLES: Readonly<Record<string, string>> = {
-  failed: "Why it stopped",
-  unclean: "Closed unexpectedly",
+  failed: "Error",
 };
 function fileName(app: string): string {
   return `retrove-${app
@@ -20,7 +19,7 @@ function fileName(app: string): string {
 }
 /** The share sheet with the report as a file, else as text, else a download. */
 export async function shareReport(app: string, text: string): Promise<void> {
-  const title = `${app} runtime report`,
+  const title = `${app} report`,
     file = new File([text], fileName(app), { type: "text/plain" });
   try {
     if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title });
@@ -82,10 +81,10 @@ export class SessionSheet {
     const facts = element("session-facts", HTMLElement);
     facts.replaceChildren();
     fact(facts, "Outcome", detail.outcome);
-    fact(facts, "Reached", detail.reached);
+    fact(facts, "Last stage", detail.reached);
     fact(
       facts,
-      "Frame rate at close",
+      "Frame rate",
       detail.fps === undefined ? undefined : `${detail.fps.toFixed(1)} FPS`,
     );
     const timeline = element("session-timeline", HTMLOListElement);
@@ -98,7 +97,7 @@ export class SessionSheet {
             item.append(text, node("time", "", formatDuration(entry.seconds)));
             return item;
           })
-        : [node("li", "empty-row", "No milestones recorded.")]),
+        : [node("li", "empty-row", "No events recorded.")]),
     );
     this.report.value = session.text;
     element("session-status", HTMLParagraphElement).textContent = "";

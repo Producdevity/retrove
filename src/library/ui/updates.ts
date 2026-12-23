@@ -61,7 +61,11 @@ class UpdateBanner {
   }
   announce(state: () => UpdateState): void {
     this.announcing = true;
-    this.show({ title: "Retrove updated", detail: `Now running build ${BUILD_ID}.`, action: "OK" });
+    this.show({
+      title: "Retrove updated",
+      detail: `Build ${BUILD_ID} is installed.`,
+      action: "OK",
+    });
     window.setTimeout(() => {
       if (this.announcing) this.dismiss(state());
     }, ANNOUNCE_MS);

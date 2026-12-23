@@ -4,6 +4,8 @@ interface Confirmation {
   readonly title: string;
   readonly description: string;
   readonly action: string;
+  /** The button that changes nothing. */
+  readonly keep: string;
 }
 export function confirmAction(options: Confirmation): Promise<boolean> {
   const dialog = node("dialog", "confirm-dialog"),
@@ -11,7 +13,7 @@ export function confirmAction(options: Confirmation): Promise<boolean> {
     actions = node("div", "dialog-actions");
   dialog.setAttribute("aria-label", options.title);
   form.method = "dialog";
-  const cancel = node("button", "", "Cancel"),
+  const cancel = node("button", "", options.keep),
     accept = node("button", "danger", options.action);
   cancel.value = "cancel";
   accept.value = ACCEPT;

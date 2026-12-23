@@ -76,7 +76,7 @@
               ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M12 5v14M5 12h14" /></svg
               ><span class="add-label">Add app</span
-              ><input id="import" type="file" accept=".ipa" aria-label="Add an IPA"
+              ><input id="import" type="file" accept=".ipa" aria-label="Add app from an IPA file"
             /></label>
           </header>
           <label class="search">
@@ -87,14 +87,14 @@
               id="search"
               type="search"
               placeholder="Search"
-              aria-label="Search your apps"
+              aria-label="Search apps"
               autocomplete="off"
           /></label>
           <aside id="install-banner" class="install-banner group" hidden>
             <img src="/icons/icon.svg" alt="" width="40" height="40" />
-            <p><strong>Install Retrove</strong><span>Full screen, with its own icon.</span></p>
-            <button id="install-banner-open" class="button">How</button>
-            <button id="install-banner-close" class="icon-button" aria-label="Dismiss">
+            <p><strong>Install Retrove</strong><span>Hides the browser toolbar.</span></p>
+            <button id="install-banner-open" class="button">Show steps</button>
+            <button id="install-banner-close" class="icon-button" aria-label="Hide install banner">
               <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M7 7l10 10M17 7 7 17" />
               </svg>
@@ -103,8 +103,8 @@
           <aside id="api-added" class="install-banner api-added group" role="status" hidden>
             <span class="api-ring" aria-hidden="true"><span id="api-added-percent"></span></span>
             <p><strong id="api-added-title"></strong><span id="api-added-text"></span></p>
-            <button id="api-added-view" class="button">View</button>
-            <button id="api-added-close" class="icon-button" aria-label="Dismiss">
+            <button id="api-added-view" class="button">View APIs</button>
+            <button id="api-added-close" class="icon-button" aria-label="Hide API result">
               <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M7 7l10 10M17 7 7 17" />
               </svg>
@@ -155,7 +155,7 @@
                 type="file"
                 accept=".ipa"
                 id="empty-import"
-                aria-label="Add your first IPA"
+                aria-label="Add app from an IPA file"
             /></label>
           </div>
           <p id="no-results" class="footnote centered" hidden>No results</p>
@@ -163,7 +163,7 @@
         <section id="activity" class="page" data-title="Logs" hidden>
           <header class="page-header">
             <h1>Logs</h1>
-            <button id="clear-logs" class="button danger">Clear…</button>
+            <button id="clear-logs" class="button danger">Clear logs…</button>
           </header>
           <fieldset class="segmented logs-view" id="logs-view">
             <legend class="visually-hidden">Show</legend>
@@ -176,7 +176,8 @@
           <div id="sessions-view">
             <div id="session-groups"></div>
             <p class="group-footer">
-              The last five sessions of each app stay on this device. Open one to share its report.
+              Retrove stores the last five sessions of each app on this device. Open a session to
+              share its report.
             </p>
           </div>
           <div id="library-view" hidden>
@@ -211,7 +212,7 @@
           <div id="install-card" class="group install-card" hidden>
             <img src="/icons/icon.svg" alt="" width="60" height="60" />
             <h2>Install Retrove</h2>
-            <p>Runs full screen, starts from your Home Screen and keeps working offline.</p>
+            <p>The installed app opens without the browser toolbar and works offline.</p>
             <ol id="install-help" class="install-steps"></ol>
             <button id="install" class="button filled" hidden>Install</button>
           </div>
@@ -272,7 +273,7 @@
           <h2 class="section-title">Emulation</h2>
           <div class="group">
             <fieldset id="cpu-method" class="segmented pair">
-              <legend class="visually-hidden">CPU</legend>
+              <legend class="visually-hidden">CPU emulation</legend>
               <span class="thumb" aria-hidden="true"></span>
               <label><input type="radio" name="cpu-method" value="own" />Translated</label>
               <label><input type="radio" name="cpu-method" value="unicorn" />Interpreter</label>
@@ -284,7 +285,7 @@
           <p id="cpu-method-note" class="group-footer"></p>
           <div class="group">
             <fieldset id="thread-mode" class="segmented pair">
-              <legend class="visually-hidden">Game threads</legend>
+              <legend class="visually-hidden">App threads</legend>
               <span class="thumb" aria-hidden="true"></span>
               <label><input type="radio" name="thread-mode" value="one" />One core</label>
               <label><input type="radio" name="thread-mode" value="parallel" />Parallel</label>
@@ -292,15 +293,16 @@
             <fieldset id="scheduling-mode" class="segmented">
               <legend class="visually-hidden">Thread switching</legend>
               <span class="thumb" aria-hidden="true"></span>
-              <label><input type="radio" name="scheduling-mode" value="game" />Per game</label>
+              <label><input type="radio" name="scheduling-mode" value="game" />Per app</label>
               <label><input type="radio" name="scheduling-mode" value="slices" />Time slices</label>
               <label><input type="radio" name="scheduling-mode" value="blocks" />On block</label>
             </fieldset>
           </div>
           <p class="group-footer">
-            Parallel runs BioShock's game and render threads on their own cores. Thread switching
-            decides when threads on one core take turns: after a time slice, or only when a thread
-            waits. Per game uses each game's preset. Both apply from the next launch.
+            Parallel runs BioShock's game and render threads on separate cores. Other apps always
+            use one core. On one core, Time slices switches threads at regular intervals and On
+            block switches only when a thread waits. Per app uses the preset for each app. Changes
+            apply the next time you open an app.
           </p>
           <h2 class="section-title">API coverage</h2>
           <div class="group">
@@ -312,24 +314,24 @@
               <span>Browse all APIs</span>
             </button>
             <label class="row">
-              <span>Check games when added</span
+              <span>Check apps when added</span
               ><input id="api-check-new" class="switch" type="checkbox" role="switch" />
             </label>
           </div>
           <p class="group-footer">
-            The check reads which iOS APIs a game uses and shows how many Retrove implements. Hold a
-            game in the library to see it any time.
+            The check shows how many of the iOS APIs used by an app are implemented in Retrove. To
+            run it later, touch and hold an app in the library and choose iOS API support.
           </p>
           <h2 class="section-title">Crash reports</h2>
           <div class="group">
             <label class="row">
-              <span>Ask when a game crashes</span
+              <span>Ask to report crashes</span
               ><input id="crash-offers" class="switch" type="checkbox" role="switch" />
             </label>
           </div>
           <p class="group-footer">
-            Retrove can open a crash report on GitHub with the details filled in. It becomes public
-            when you post it there, and you need a GitHub account.
+            Crash reports open on GitHub with the details filled in. You need a GitHub account, and
+            a report is public after you post it.
           </p>
           <h2 class="section-title">Storage</h2>
           <section id="manage-storage" class="group storage" aria-labelledby="storage">
@@ -372,12 +374,12 @@
               href="https://github.com/Producdevity/retrove"
               target="_blank"
               rel="noopener noreferrer"
-              ><span>Source code</span
+              ><span>Source code on GitHub</span
               ><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M8 16 16 8M10 8h6v6" /></svg
             ></a>
             <a class="row link" href="/source.tar.gz" download="retrove-source.tar.gz"
-              ><span>Source and licenses</span
+              ><span>Download source and licenses</span
               ><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M12 5v10m-4-4 4 4 4-4M6 19h12" /></svg
             ></a>
@@ -439,7 +441,7 @@
             id="api-search"
             type="search"
             placeholder="Class, method or function"
-            aria-label="Search the API"
+            aria-label="Search APIs"
             autocomplete="off"
             autocapitalize="off"
             spellcheck="false"
@@ -456,7 +458,7 @@
     </dialog>
     <dialog id="session-details" class="sheet session-sheet" aria-labelledby="session-title">
       <form method="dialog">
-        <button class="close icon-button" aria-label="Close session">
+        <button class="close icon-button" aria-label="Close session details">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M7 7l10 10M17 7 7 17" />
           </svg>
@@ -484,7 +486,7 @@
       </div>
       <p id="session-status" class="footnote" role="status"></p>
       <details class="raw-log">
-        <summary>Full technical report</summary>
+        <summary>Full report</summary>
         <textarea
           id="session-report"
           class="group"
@@ -497,13 +499,13 @@
     <dialog id="clear-sheet" class="sheet clear-sheet" aria-labelledby="clear-title">
       <form method="dialog">
         <h2 id="clear-title">Clear logs</h2>
-        <p class="secondary">Installed apps and saved games are not touched.</p>
+        <p class="secondary">Installed apps and saves are kept.</p>
         <div class="clear-options">
           <button class="button" value="sessions">
             App sessions<span id="clear-sessions-count" class="count"></span></button
           ><button class="button" value="library">
             Library events<span id="clear-library-count" class="count"></span></button
-          ><button class="button danger" value="all">Clear everything</button>
+          ><button class="button danger" value="all">Clear all logs</button>
         </div>
         <button class="button cancel" value="cancel">Cancel</button>
       </form>

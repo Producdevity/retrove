@@ -28,7 +28,7 @@ function connectPersistence(failure: (error: unknown) => void): () => Promise<vo
         await refresh();
         if (!granted)
           status.textContent =
-            "The browser declined. Installing Retrove usually lets it keep data.";
+            "The browser denied the request. It may allow the request after you install Retrove.";
       } finally {
         persist.disabled = false;
       }

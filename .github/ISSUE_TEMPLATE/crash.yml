@@ -1,22 +1,22 @@
-name: Game crash
-description: A game stopped working in Retrove.
+name: App crash
+description: An app stopped working in Retrove.
 title: "Crash: "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Retrove fills this in when you report from the app. Everyone can read it, so check it before you post. Please don't attach the game or its files.
+        Retrove fills in this form when you report a crash from a session. The report is public, so check the text before you post it. Do not attach the app or its files.
   - type: input
     id: game
     attributes:
-      label: Game
+      label: App
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: Game version
+      label: App version
   - type: input
     id: bundle
     attributes:
@@ -26,12 +26,12 @@ body:
     id: sha256
     attributes:
       label: SHA-256 of the executable
-      description: Tells us which build of the game you have. It's the hash of the program inside the IPA, not of the IPA.
+      description: Identifies the build of the app. This is the hash of the executable inside the IPA, not of the IPA file.
   - type: input
     id: build
     attributes:
       label: Retrove build
-      description: In Retrove, under Settings, About.
+      description: Shown in Retrove under Settings > About.
   - type: input
     id: browser
     attributes:
@@ -40,11 +40,11 @@ body:
   - type: textarea
     id: happened
     attributes:
-      label: What happened?
-      description: Optional. What were you doing, and does it happen every time?
+      label: What happened
+      description: Optional. Describe what you were doing and whether the crash happens every time.
   - type: textarea
     id: log
     attributes:
       label: Log
-      description: If this was shortened and Retrove copied the full log, you can paste that here instead.
+      description: If the log is shortened, you can replace it with the full log that Retrove copied.
       render: text

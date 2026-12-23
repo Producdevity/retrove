@@ -24,7 +24,9 @@ function activate(worker: ServiceWorker): Promise<void> {
     const channel = new MessageChannel();
     const timeout = setTimeout(() => {
       channel.port1.close();
-      reject(new Error("The update did not respond. Close other Retrove windows and try again."));
+      reject(
+        new Error("The update could not be installed. Close other Retrove windows and try again."),
+      );
     }, UPDATE_TIMEOUT_MS);
     channel.port1.onmessage = (event) => {
       const value: unknown = event.data;
@@ -36,7 +38,9 @@ function activate(worker: ServiceWorker): Promise<void> {
       else
         reject(
           new Error(
-            typeof value.message === "string" ? value.message : "The update could not be applied.",
+            typeof value.message === "string"
+              ? value.message
+              : "The update could not be installed.",
           ),
         );
     };
@@ -47,11 +51,13 @@ export function applyUpdate(registration: ServiceWorkerRegistration): Promise<vo
   return withStorageMaintenance(() =>
     withArchiveMaintenance(async () => {
       const worker = registration.waiting;
-      if (!worker) throw new Error("No downloaded update is ready yet.");
+      if (!worker) throw new Error("No update has been downloaded.");
       const controller = new AbortController();
       const timeout = setTimeout(
         () =>
-          controller.abort(new Error("Close other Retrove windows to finish applying the update.")),
+          controller.abort(
+            new Error("Close other Retrove windows to finish installing the update."),
+          ),
         UPDATE_TIMEOUT_MS,
       );
       const controlled = new Promise<void>((resolve, reject) => {

@@ -78,7 +78,7 @@ export class LibraryDatabase implements LibraryRepository {
       const value: unknown = await requestResult(tx.objectStore(LibraryStore.Archives).get(key));
       if (!(value instanceof Blob))
         throw new Error(
-          "This app's archive is missing. Import it again to restore access; its saves are kept separately.",
+          "The IPA of this app is missing. Add the IPA again to open the app. Its saves are not affected.",
         );
       return value;
     });
@@ -106,7 +106,9 @@ export class LibraryDatabase implements LibraryRepository {
     return transaction(await this.database(), [LibraryStore.Apps], "readonly", async (tx) => {
       const values: unknown = await requestResult(tx.objectStore(LibraryStore.Apps).getAll());
       if (!Array.isArray(values))
-        throw new Error("The app index is unreadable. Use Delete all apps & saves to reset it.");
+        throw new Error(
+          "The app library is unreadable. To reset the library, use Delete all apps & saves in Settings.",
+        );
       return values.map((value) => decodeApplication(value).archive);
     });
   }

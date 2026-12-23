@@ -3,7 +3,7 @@ import { browserStorage, type CrashOffers } from "../../diagnostics/crash/offers
 import { CrashPrompt, PromptText } from "../../diagnostics/crash/prompt";
 import { element } from "../../ui/dom";
 
-const TEXT = `The browser closed it, probably because it ran out of memory. ${PromptText.Offer}`;
+const TEXT = `The browser closed the app, probably because it used too much memory. ${PromptText.Offer}`;
 
 /** Offers a report, once, for a game whose page the browser closed before it could show anything. */
 export async function connectCrashNotice(offers: CrashOffers): Promise<void> {

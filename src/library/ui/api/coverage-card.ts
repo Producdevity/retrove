@@ -6,7 +6,7 @@ import type { ApiExplorer } from "./explorer";
 import { formatCount, formatTally, meter } from "./parts";
 
 const NOTE =
-  "Counts the public iOS API up to this version, read from Apple's SDK. Implemented means Retrove provides it, not that it behaves exactly like iOS. No game uses all of it.";
+  "The count covers the public APIs in Apple's SDK up to this iOS version. Implemented APIs can behave differently from iOS.";
 
 function groups(report: ApiReport): Map<string, Tally> {
   const totals = new Map<string, Tally>();

@@ -63,7 +63,7 @@ describe("persistent library records", () => {
 
   test("archive disappearance reports a recoverable import action", async () => {
     const storage = new LibraryDatabase(new IDBFactory());
-    await expect(storage.archive("missing")).rejects.toThrow("Import it again");
+    await expect(storage.archive("missing")).rejects.toThrow("Add the IPA again");
     await storage.close();
   });
 });

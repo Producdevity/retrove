@@ -79,6 +79,6 @@ export function bootSignal(
     };
   }
   if (message.startsWith(ENTRY))
-    return { stage: Stage.Frame, progress: undefined, detail: "Entering the app" };
+    return { stage: Stage.Frame, progress: undefined, detail: "Starting the app" };
   return undefined;
 }

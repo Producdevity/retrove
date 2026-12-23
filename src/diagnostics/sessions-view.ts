@@ -27,7 +27,7 @@ export function formatStart(started: Date | undefined, now = new Date()): string
 /** The line under a session: why it stopped, or how it ended. */
 function subtitle(detail: SessionDetail, current: boolean): string {
   if (detail.reason) return detail.reason.replace(/^\[\w+\] /u, "");
-  if (current && detail.state === "running") return "Running now, or closed without ending";
+  if (current && detail.state === "running") return "Running or interrupted";
   return detail.outcome;
 }
 function row(session: StoredSession, detail: SessionDetail, open: () => void): HTMLLIElement {
@@ -64,7 +64,7 @@ export function renderSessionGroups(
     groups.set(session.app, list);
   }
   if (!groups.size) {
-    container.replaceChildren(node("p", "group empty-sessions", "No app has run yet."));
+    container.replaceChildren(node("p", "group empty-sessions", "No app sessions"));
     return;
   }
   container.replaceChildren(

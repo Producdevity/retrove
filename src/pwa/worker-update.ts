@@ -37,15 +37,13 @@ export function installWorkerUpdates(
           if (
             windows.some((client) => /^\/player(?:\.html)?\/?$/.test(new URL(client.url).pathname))
           )
-            throw new Error(
-              "Return running games to the library and close their player windows before updating.",
-            );
+            throw new Error("An app is open. Close all open apps and try the update again.");
           await host.skipWaiting();
           port.postMessage({ type: UpdateMessage.Applied });
         } catch (error) {
           port.postMessage({
             type: UpdateMessage.Failed,
-            message: error instanceof Error ? error.message : "The update could not be applied.",
+            message: error instanceof Error ? error.message : "The update could not be installed.",
           });
         }
       })(),

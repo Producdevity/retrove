@@ -19,14 +19,14 @@ export function connectCopy(
       report.select();
       report.setSelectionRange(0, report.value.length);
       status.textContent =
-        "Clipboard access was blocked. Logs are selected; use Copy, or download them.";
+        "The browser blocked copying. The text is selected, so you can copy it yourself.";
     };
     if (!navigator.clipboard) {
       unavailable();
       return;
     }
     void navigator.clipboard.writeText(report.value).then(() => {
-      status.textContent = "Logs copied to clipboard.";
+      status.textContent = "Copied to clipboard.";
       clearing = window.setTimeout(() => {
         status.textContent = "";
       }, CONFIRMATION_MS);

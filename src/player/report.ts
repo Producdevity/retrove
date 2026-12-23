@@ -126,7 +126,7 @@ export class SessionReport {
       saveLastReport(this.log.value);
     } catch {
       this.summary.textContent +=
-        " · Report could not be saved on this device. Export it before leaving.";
+        " The report could not be saved on this device. Share or copy it before you close the app.";
     }
   }
   private showProgress(state: Progress): void {
@@ -141,7 +141,7 @@ export class SessionReport {
     this.summary.classList.toggle("problem", Boolean(state.fault));
     this.summary.textContent = state.fault
       ? state.fault
-      : "No problems so far. If something looks wrong, share this report.";
+      : "No errors recorded. To report a problem, share this report.";
   }
   finish(state: "completed" | "stopped" | "failed", message: string): void {
     this.recorder.finish(state, message);

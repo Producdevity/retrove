@@ -45,6 +45,6 @@ test("a player window prevents forced update activation", async () => {
   expect(value.skipWaiting).not.toHaveBeenCalled();
   expect(isRecord(value.response) ? value.response.type : undefined).toBe(UpdateMessage.Failed);
   expect(isRecord(value.response) ? value.response.message : undefined).toContain(
-    "Return running games",
+    "Close all open apps",
   );
 });

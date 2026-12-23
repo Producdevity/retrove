@@ -4,7 +4,7 @@ test("gameplay and save operations cannot overlap for one app", async () => {
   const id = `ios:${crypto.randomUUID()}` as const;
   await withApplicationSession(id, async () => {
     await expect(withApplicationSession(id, () => Promise.resolve("unexpected"))).rejects.toThrow(
-      "Close this app",
+      "in use in another Retrove window",
     );
     expect(await withApplicationSession("ios:another-app", () => Promise.resolve("isolated"))).toBe(
       "isolated",

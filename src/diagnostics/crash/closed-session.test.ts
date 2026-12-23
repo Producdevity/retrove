@@ -24,7 +24,7 @@ describe("a game whose page was closed by the browser", () => {
   it("is found on the next visit", async () => {
     const issue = await closedSession(left(), locks());
     expect(issue?.title).toBe("Crash: Angry Birds 1.4.0, the browser closed the page");
-    expect(issue?.log).toContain("The browser closed the page while the game ran.");
+    expect(issue?.log).toContain("The browser closed the page while the app was running.");
   });
   it("counts when it had been away and was back on screen", async () => {
     const storage = left(pages(PageEvent.Hidden, PageEvent.Shown));

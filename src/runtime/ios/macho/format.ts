@@ -27,8 +27,9 @@ export function requireFormat(valid: unknown, message: string): asserts valid {
 
 /** The app cannot run in Retrove at all, whatever its code does. */
 export class UnsupportedExecutable extends Error {}
+export const NO_ARM32_CODE = "This app has no 32-bit ARM code. Retrove only runs 32-bit iOS apps.";
 export function requireSupported(valid: unknown, message: string): asserts valid {
-  if (!valid) throw new UnsupportedExecutable(`Mach-O: ${message}`);
+  if (!valid) throw new UnsupportedExecutable(message);
 }
 
 export function sub(bytes: Uint8Array, at: number, size: number, what: string): Uint8Array {

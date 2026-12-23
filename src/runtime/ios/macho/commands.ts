@@ -97,7 +97,10 @@ function applyCommand(
       break;
     }
     case LoadCommand.Encryption:
-      requireSupported(w(Field.CryptId) === 0, "encrypted executable (cryptid is nonzero)");
+      requireSupported(
+        w(Field.CryptId) === 0,
+        "This app is encrypted. Retrove only opens decrypted IPAs.",
+      );
       break;
     case LoadCommand.Main:
       requireFormat(

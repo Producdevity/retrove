@@ -1,4 +1,4 @@
-import { ARM_CPU_TYPE, requireFormat, requireSupported, sub, view } from "./format";
+import { ARM_CPU_TYPE, NO_ARM32_CODE, requireFormat, requireSupported, sub, view } from "./format";
 
 const THIN_MAGIC = 0xfeedface;
 const FAT_MAGIC = 0xcafebabe;
@@ -23,10 +23,7 @@ export function findSlice(head: Uint8Array, length: number): SliceRange {
   const d = view(head);
   if (d.getUint32(0, true) === THIN_MAGIC) return { offset: 0, size: length };
   const magic = d.getUint32(0);
-  requireSupported(
-    [FAT_MAGIC, FAT_MAGIC_SWAPPED].includes(magic),
-    "expected 32-bit ARM Mach-O executable",
-  );
+  requireSupported([FAT_MAGIC, FAT_MAGIC_SWAPPED].includes(magic), NO_ARM32_CODE);
   const le = magic === FAT_MAGIC_SWAPPED;
   sub(head, 0, FAT_HEADER_BYTES, "fat header");
   const count = d.getUint32(FatField.Count, le);
@@ -43,7 +40,7 @@ export function findSlice(head: Uint8Array, length: number): SliceRange {
     if ((d.getUint32(at + FatField.Subtype, le) & SUBTYPE_MASK) === ARM_V7_SUBTYPE) return slice;
     fallback ??= slice;
   }
-  requireSupported(fallback, "no 32-bit ARM slice");
+  requireSupported(fallback, NO_ARM32_CODE);
   return fallback;
 }
 export function selectSlice(input: Uint8Array): Uint8Array {

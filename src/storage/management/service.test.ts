@@ -91,14 +91,16 @@ test("running sessions and unfinished imports block cleanup before any mutation"
   await withApplicationSession(
     app.id,
     async () => {
-      await expect(x.manager.clear()).rejects.toThrow("Close running apps");
-      await expect(x.manager.remove(app.id, true)).rejects.toThrow("Close this app");
+      await expect(x.manager.clear()).rejects.toThrow("Storage is in use");
+      await expect(x.manager.remove(app.id, true)).rejects.toThrow(
+        "in use in another Retrove window",
+      );
     },
     x.locks,
   );
   await withArchiveMutation(async () => {
-    await expect(x.manager.clear()).rejects.toThrow("Finish imports");
-    await expect(x.manager.cleanUnused()).rejects.toThrow("Finish imports");
+    await expect(x.manager.clear()).rejects.toThrow("An import is running");
+    await expect(x.manager.cleanUnused()).rejects.toThrow("An import is running");
   }, x.locks);
   expect(x.state.filesCleared).toBe(0);
   expect(await x.db.get(app.id)).toEqual(app);

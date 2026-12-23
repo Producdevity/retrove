@@ -43,7 +43,7 @@ const errorLogs = element("error-logs", HTMLButtonElement);
 const failure = (cause: unknown): void => {
   libraryJournal.record(DiagnosticOperation.Interface, {}, cause);
   error.textContent = failedOperation(cause, DiagnosticOperation.FileStorage)
-    ? "Retrove could not open its storage. Private browsing and in-app browsers block it; open Retrove in Safari."
+    ? "Retrove could not open its storage. Private browsing and in-app browsers can block storage. Open Retrove in a regular browser window."
     : errorMessage(cause);
   errorLogs.hidden = false;
   error.hidden = false;

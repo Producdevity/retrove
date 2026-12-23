@@ -5,8 +5,8 @@ import { connectReportLink } from "./report-link";
 
 export const PromptText = {
   Offer:
-    "Want to report it? GitHub opens with the details filled in. The report is public, so have a look before you post it.",
-  Off: "Okay, Retrove won't ask again. You can turn this back on in Settings.",
+    "You can report this crash on GitHub. The details are filled in for you. Reports are public, so check the report before you post it.",
+  Off: "Crash report requests are off. You can turn them on in Settings.",
 } as const;
 /** A tap meant for the game must not land on a button that just appeared under the finger. */
 const SETTLE_MS = 600;

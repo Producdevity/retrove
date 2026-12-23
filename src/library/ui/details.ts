@@ -119,8 +119,10 @@ function connectDelete(
       if (
         !(await confirmAction({
           title: `Delete ${app.name}?`,
-          description: "Its IPA, saves and settings are deleted. This cannot be undone.",
-          action: "Delete app & data",
+          description:
+            "The IPA, saves and settings of this app are deleted. This cannot be undone.",
+          action: "Delete app",
+          keep: "Keep app",
         }))
       )
         return;

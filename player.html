@@ -71,7 +71,7 @@
         </section>
       </div>
     </main>
-    <p id="tap-hint" class="glass" hidden>Tap to play</p>
+    <p id="tap-hint" class="glass" hidden>Tap to play the video</p>
     <button id="show-toolbar" class="glass control" aria-label="Show player controls" hidden>
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M5.5 12h.01M12 12h.01M18.5 12h.01" />
@@ -108,7 +108,7 @@
           >Landscape</label
         >
       </fieldset>
-      <p>Turns the game to fill the screen, even with rotation lock on.</p>
+      <p>Rotates the app to the selected orientation, even when rotation lock is on.</p>
     </div>
     <dialog id="report-dialog" aria-labelledby="report-title">
       <header>
@@ -117,7 +117,7 @@
       </header>
       <dl class="report-facts">
         <div>
-          <dt>Now</dt>
+          <dt>Status</dt>
           <dd id="report-phase">Starting</dd>
         </div>
         <div>
@@ -125,12 +125,12 @@
           <dd id="report-fps">–</dd>
         </div>
         <div>
-          <dt>Running</dt>
+          <dt>Duration</dt>
           <dd id="report-time">0 s</dd>
         </div>
       </dl>
       <p id="summary" class="report-note">
-        No problems so far. If something looks wrong, share this report.
+        No errors recorded. To report a problem, share this report.
       </p>
       <div class="report-actions">
         <button id="share-log" class="button filled">Share report</button
@@ -146,8 +146,8 @@
       </div>
       <p id="copy-status" role="status"></p>
       <details class="report-raw">
-        <summary>Full technical report</summary>
-        <textarea id="log" readonly aria-label="Runtime report"></textarea>
+        <summary>Full report</summary>
+        <textarea id="log" readonly aria-label="Full report"></textarea>
       </details>
     </dialog>
     <script type="module" src="/src/player/main.ts"></script>
