@@ -3,6 +3,7 @@ import { readString } from "../../../memory/guest-memory";
 import { installThreadInstances } from "../thread-instances";
 import { installThreadWaits } from "../thread-waits";
 import { MAIN_THREAD_ID } from "./constants";
+import { currentThread } from "./current-thread";
 import type { FoundationContext, ThreadService } from "./types";
 
 const THREAD = "NSThread";
@@ -32,7 +33,7 @@ export function installThreads(ctx: FoundationContext): {
     registry.register?.(pointer);
     return pointer;
   };
-  const threadId = () => threads?.funcs._pthread_self() ?? MAIN_THREAD_ID;
+  const threadId = () => currentThread(ctx);
   const instances = installThreadInstances({
     hostClass,
     method,

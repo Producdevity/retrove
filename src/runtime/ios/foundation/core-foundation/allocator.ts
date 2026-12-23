@@ -119,7 +119,9 @@ export function installAllocators(host: CoreFoundationHost): {
   host.hostClass(CUSTOM_ALLOCATOR, ALLOCATOR, CONTEXT_SIZE + WORD_BYTES);
   const contexts: Contexts = new Map();
   const { callback, info, reserve, release, resize } = operations(host, contexts);
-  let current = 0;
+  /** The default allocator of each thread that chose one. */
+  const defaults = new Map<number, number>(),
+    current = (): number => defaults.get(host.threadId()) ?? 0;
   const symbols = allocatorSymbols(host);
   const create = (context: readonly number[]): number => {
     const allocator = host.alloc(classPointer(host, CUSTOM_ALLOCATOR));
@@ -127,18 +129,19 @@ export function installAllocators(host: CoreFoundationHost): {
     return allocator;
   };
   const functions: Record<string, CoreFoundationFunction> = {
-    _CFAllocatorGetDefault: () => current,
+    _CFAllocatorGetDefault: current,
     _CFAllocatorSetDefault: (a) => {
-      current = a(0);
+      if (a(0)) defaults.set(host.threadId(), a(0));
+      else defaults.delete(host.threadId());
     },
     _CFGetAllocator: () => host.read(symbols(SYSTEM_DEFAULT) ?? 0),
     _CFAllocatorAllocate: (a) =>
       a(Argument.Second) > MAX_SIZE
         ? 0
-        : reserve(a(0) || current, a(Argument.Second), a(Argument.Third)),
+        : reserve(a(0) || current(), a(Argument.Second), a(Argument.Third)),
     _CFAllocatorReallocate: (a) =>
-      resize(a(0) || current, a(Argument.Second), a(Argument.Third), a(Argument.Fourth)),
-    _CFAllocatorDeallocate: (a) => release(a(0) || current, a(Argument.Second)),
+      resize(a(0) || current(), a(Argument.Second), a(Argument.Third), a(Argument.Fourth)),
+    _CFAllocatorDeallocate: (a) => release(a(0) || current(), a(Argument.Second)),
     _CFAllocatorGetPreferredSizeForSize: (a) => {
       const custom = callback(a(0), Context.PreferredSize);
       return custom ? host.callGuest(custom, [a(1), a(Argument.Third), info(a(0))]) : a(1);
@@ -165,7 +168,7 @@ export function installAllocators(host: CoreFoundationHost): {
     data: symbols,
     release,
     reserve: (allocator, size) => reserve(allocator, size, 0),
-    current: () => current,
+    current,
     create,
   };
 }

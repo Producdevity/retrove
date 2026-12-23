@@ -1,6 +1,7 @@
 import { doubleBits } from "../../abi/scalars";
 import { Argument } from "../../objc/host";
 import { BLOCK_INVOKE_OFFSET } from "../host/constants";
+import { currentThread } from "../host/current-thread";
 import type { FoundationContext } from "../host/types";
 import { requireDispatch } from "../url-session/host-block";
 import { ProgressTree, type ProgressEntry } from "./tree";
@@ -35,9 +36,16 @@ interface Pending {
 class Progresses {
   private readonly tree = new ProgressTree();
   private readonly records = new Map<number, Record>();
-  private readonly stack: Pending[] = [];
+  /** The current progress of each thread, and those before it. */
+  private readonly stacks = new Map<number, Pending[]>();
   constructor(private readonly ctx: FoundationContext) {}
 
+  private get thread(): number {
+    return currentThread(this.ctx);
+  }
+  private get stack(): readonly Pending[] {
+    return this.stacks.get(this.thread) ?? [];
+  }
   private entry(self: number): ProgressEntry {
     return this.tree.get(self) ?? this.tree.add(self);
   }
@@ -81,7 +89,7 @@ class Progresses {
   }
   private create(self: number, parent: number): number {
     this.tree.add(self);
-    const top = this.stack[this.stack.length - 1];
+    const top = this.stack.at(-1);
     if (parent && top && top.progress === parent && !top.consumed) {
       top.consumed = true;
       this.tree.attach(self, parent, top.units);
@@ -97,15 +105,10 @@ class Progresses {
   }
   private installFactories(): void {
     const { method } = this.ctx;
-    method(
-      PROGRESS,
-      true,
-      "currentProgress",
-      () => this.stack[this.stack.length - 1]?.progress ?? 0,
-    );
+    method(PROGRESS, true, "currentProgress", () => this.stack.at(-1)?.progress ?? 0);
     method(PROGRESS, true, "progressWithTotalUnitCount:", (cls, args) => {
       const pointer = this.ctx.alloc(cls);
-      this.create(pointer, this.stack[this.stack.length - 1]?.progress ?? 0);
+      this.create(pointer, this.stack.at(-1)?.progress ?? 0);
       this.entry(pointer).total = wide(args, Argument.First);
       return this.ctx.autorelease(pointer);
     });
@@ -117,11 +120,15 @@ class Progresses {
       return self;
     });
     method(PROGRESS, false, "becomeCurrentWithPendingUnitCount:", (self, args) => {
-      this.stack.push({ progress: self, units: wide(args, Argument.First), consumed: false });
+      const units = wide(args, Argument.First);
+      this.stacks.set(this.thread, [...this.stack, { progress: self, units, consumed: false }]);
     });
     method(PROGRESS, false, "resignCurrent", (self) => {
-      const at = this.stack.map((item) => item.progress).lastIndexOf(self);
-      if (at >= 0) this.stack.splice(at, 1);
+      const { stack } = this,
+        at = stack.map((item) => item.progress).lastIndexOf(self),
+        left = stack.filter((_, index) => index !== at);
+      if (left.length) this.stacks.set(this.thread, left);
+      else this.stacks.delete(this.thread);
     });
   }
   private async setInfo(self: number, key: number, value: number): Promise<void> {

@@ -88,6 +88,7 @@ export function installRunLoops(
       ...{ scheduler, ports, commonModes, mainQueue, nestedUI, threadId },
       sources: objects.loopSources,
       links: displays,
+      commitChanges: frameworks.input.commitChanges,
     }),
     ...{ sources, observers, text: strings.text },
     currentLoop: () => displays.getRunLoop(),

@@ -54,11 +54,7 @@ export function createLayout(ctx: UiContext): Layout {
 }
 
 function withLayoutAnimation(ctx: UiContext, view: ViewData): void {
-  applyAnimation(
-    view,
-    "layoutAnimation",
-    ctx.state.animation ?? ctx.services.animationGroups.get().context(),
-  );
+  applyAnimation(view, "layoutAnimation", ctx.services.animationGroups.get().context());
 }
 
 export function installScreens(ctx: UiContext): void {
@@ -178,11 +174,7 @@ export function installVisibilityMethods(ctx: UiContext): void {
   method(VIEW_CLASS, false, "setAlpha:", (self, args) => {
     const view = data(self);
     view.alpha = floatFromBits(args(0));
-    applyAnimation(
-      view,
-      "opacityAnimation",
-      ctx.state.animation ?? ctx.services.animationGroups.get().context(),
-    );
+    applyAnimation(view, "opacityAnimation", ctx.services.animationGroups.get().context());
   });
   method(VIEW_CLASS, false, "alpha", (self) => floatBits(data(self).alpha));
   installTouchViewProperties({ method, state: data });

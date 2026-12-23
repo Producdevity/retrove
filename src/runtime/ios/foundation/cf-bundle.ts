@@ -47,8 +47,6 @@ export function bundleFunctions(
 ): Record<string, (args: GuestArguments) => HostResult | Promise<HostResult>> {
   const decoder = new TextDecoder();
   return {
-    // CFAllocatorGetDefault's result is only passed back to CF, which treats NULL as the default.
-    _CFAllocatorGetDefault: () => 0,
     _CFBundleGetMainBundle: () => host.mainBundle(),
     _CFBundleGetVersionNumber: () => bundleVersionNumber(host.version),
     // The path style is always POSIX on iOS.

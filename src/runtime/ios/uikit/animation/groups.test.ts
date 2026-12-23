@@ -2,7 +2,8 @@ import { expect, test } from "vite-plus/test";
 import type { HostMethod } from "../../objc/host";
 import { installAnimationGroups } from "./groups";
 function fixture() {
-  let time = 0;
+  let time = 0,
+    thread = 1;
   const methods = new Map<string, HostMethod>(),
     calls: { self: number; name: string; args: number[] }[] = [],
     retained: number[] = [],
@@ -18,7 +19,7 @@ function fixture() {
     release: async (p) => {
       released.push(p);
     },
-    thread: () => 1,
+    thread: () => thread,
     now: () => time,
     selectorName: (p) => (p === 1 ? "willStart" : "didStop"),
     send: async (self, name, args) => {
@@ -33,6 +34,9 @@ function fixture() {
     released,
     time: (next: number) => {
       time = next;
+    },
+    onThread: (next: number) => {
+      thread = next;
     },
     call: async (name: string, ...args: number[]) => {
       const fn = methods.get(name);
@@ -77,4 +81,28 @@ test("nested animation contexts restore parents, and stray calls have no effect"
   await x.call("setAnimationCurve:", 1);
   expect(x.groups.context()).toBeUndefined();
   expect(x.groups.pending()).toBe(true);
+});
+
+test("an animation block times only the changes of its own thread, whichever ends first", async () => {
+  const { groups, onThread } = fixture(),
+    timing = (duration: number) => ({ duration, delay: 0, curve: "linear", start: 0 }),
+    ends: (() => void)[] = [];
+  const block = (duration: number): Promise<void> =>
+    groups.within(timing(duration), () => new Promise((resolve) => ends.push(resolve)));
+  const first = block(5);
+  onThread(2);
+  expect(groups.context()).toBeUndefined();
+  const second = block(7);
+  expect(groups.context()?.duration).toBe(7);
+  onThread(1);
+  expect(groups.context()?.duration).toBe(5);
+  ends[0]?.();
+  await first;
+  expect(groups.context()).toBeUndefined();
+  ends[1]?.();
+  await second;
+  for (const thread of [1, 2]) {
+    onThread(thread);
+    expect(groups.context()).toBeUndefined();
+  }
 });

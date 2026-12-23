@@ -67,6 +67,7 @@ export function objectOwnership(
     ownership.release(self),
   );
   const pools = autoreleasePools(memory, heap, threadId, owned, releaseNow);
+  threads?.onExit?.(pools.forget);
   const ownership: ObjectOwnership = {
     owned,
     coreGraphics: undefined,
@@ -223,7 +224,13 @@ function hostRelease(
   };
   return releaseNow;
 }
-type AutoreleasePools = Pick<ObjectOwnership, "autorelease" | "poolPush" | "poolPop" | "poolDrain">;
+interface AutoreleasePools extends Pick<
+  ObjectOwnership,
+  "autorelease" | "poolPush" | "poolPop" | "poolDrain"
+> {
+  /** Empties what a thread leaves behind when it ends. */
+  readonly forget: (thread: number) => Promise<void>;
+}
 /** Per-thread autorelease pool stacks; a pool's token is the guest word objc returns for it. */
 function autoreleasePools(
   memory: GuestAccess,
@@ -273,12 +280,22 @@ function autoreleasePools(
   }
   return {
     autorelease: (self) => {
-      if (owned.has(self)) poolStack().at(-1)?.objects.push(self);
+      if (!owned.has(self)) return self;
+      const pools = poolStack();
+      // Without a pool objects last as long as the thread.
+      if (!pools.length) pools.push({ token: 0, objects: [] });
+      pools.at(-1)?.objects.push(self);
       return self;
     },
     poolPush: (token = memory.zero(POOL_TOKEN_BYTES)) => {
       poolStack().push({ token, objects: [] });
       return token;
+    },
+    async forget(thread) {
+      // What the last releases autorelease goes as well.
+      for (const pools = poolStacks.get(thread) ?? []; pools.length;)
+        await popTo(pools, 0, undefined);
+      poolStacks.delete(thread);
     },
     poolDrain,
     poolPop: async (token, keep) => {

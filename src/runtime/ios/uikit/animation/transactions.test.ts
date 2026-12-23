@@ -4,6 +4,7 @@ import { installTransactions } from "./transactions";
 
 const BLOCK = 40;
 const setup = () => {
+  const state = { thread: 1 };
   const methods = new Map<string, HostMethod>(),
     called: number[] = [],
     released: number[] = [];
@@ -13,7 +14,7 @@ const setup = () => {
       methods.set(`${classMethod ? "+" : "-"}[${className} ${selector}]`, implementation),
     retain: (pointer) => pointer,
     release: async () => undefined,
-    thread: () => 1,
+    thread: () => state.thread,
     now: () => 0,
     copyBlock: async (block) => block,
     releaseBlock: async (block) => void released.push(block),
@@ -21,7 +22,7 @@ const setup = () => {
   });
   const send = async (selector: string, ...args: number[]) =>
     methods.get(`+[CATransaction ${selector}]`)?.(0, (index) => args[index] ?? 0);
-  return { transactions, send, called, released };
+  return { transactions, send, called, released, state };
 };
 
 test("the completion block waits for the transaction's animations to end", async () => {
@@ -58,5 +59,25 @@ test("animations in a nested transaction also hold the outer one", async () => {
   await send("commit");
   expect(called).toEqual([]);
   await inner();
+  expect(called).toEqual([BLOCK]);
+});
+
+test("a flush commits what its own thread changed outside a transaction, once none is open", async () => {
+  const { transactions, send, called, state } = setup();
+  await send("setCompletionBlock:", BLOCK);
+  await send("begin");
+  await send("flush");
+  expect(called).toEqual([]);
+  await send("commit");
+  state.thread = 2;
+  await transactions.flush();
+  expect(called).toEqual([]);
+  state.thread = 1;
+  const animation = transactions.track();
+  await transactions.flush();
+  expect(called).toEqual([]);
+  await animation();
+  expect(called).toEqual([BLOCK]);
+  await transactions.flush();
   expect(called).toEqual([BLOCK]);
 });

@@ -54,11 +54,7 @@ export function createViewKit(base: TouchBase): ViewKit {
   };
   const setFrame = (self: number, rect: Rect): number => {
     const view = data(self);
-    applyAnimation(
-      view,
-      "layoutAnimation",
-      state.animation ?? services.animationGroups.get().context(),
-    );
+    applyAnimation(view, "layoutAnimation", services.animationGroups.get().context());
     const [, , width, height] = rect,
       before: Rect = [...view.bounds];
     if (

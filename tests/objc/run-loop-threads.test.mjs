@@ -76,7 +76,8 @@ test('the end of a thread lets go of its timers and delayed performs',async t=>{
   assert.equal(await x.retained(x.receiver),before+2);
   const survivor=await x.on(3,()=>x.timer(1)),others=await x.retained(survivor);
   await x.end(2);
-  assert.equal(await x.retained(timer),held-1);assert.equal(await x.retained(x.receiver),before+2);
+  // The run loop lets go of it, and so does the thread, which autoreleased it.
+  assert.equal(await x.retained(timer),held-2);assert.equal(await x.retained(x.receiver),before+2);
   assert.equal(await x.retained(survivor),others);assert.equal(await x.send(timer,'isValid'),1);
 });
 

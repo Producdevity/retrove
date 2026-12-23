@@ -28,6 +28,8 @@ class AnimationGroups {
   readonly stacks = new Map<number, Group[]>();
   readonly waiting: { group: Group; deadline: number }[] = [];
   enabled = true;
+  /** By thread, the timing of the animation block that runs. */
+  readonly #blocks = new Map<number, Timing>();
   constructor(readonly host: AnimationHost) {}
   current() {
     return this.stacks.get(this.host.thread())?.at(-1);
@@ -73,8 +75,22 @@ class AnimationGroups {
         group.timing.start + (group.timing.delay + group.timing.duration) * MILLISECONDS_PER_SECOND,
     });
   }
-  context() {
-    return this.enabled ? this.current()?.timing : undefined;
+  /** Runs an animation block, whose timing is for the changes its own thread makes. */
+  async within<T>(timing: Timing, changes: () => Promise<T>): Promise<T> {
+    const thread = this.host.thread(),
+      outer = this.#blocks.get(thread);
+    this.#blocks.set(thread, timing);
+    try {
+      return await changes();
+    } finally {
+      if (outer) this.#blocks.set(thread, outer);
+      else this.#blocks.delete(thread);
+    }
+  }
+  context(): Timing | undefined {
+    return (
+      this.#blocks.get(this.host.thread()) ?? (this.enabled ? this.current()?.timing : undefined)
+    );
   }
   pump(): Promise<void> | undefined {
     const now = this.host.now();
