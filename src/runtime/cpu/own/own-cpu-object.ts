@@ -54,6 +54,11 @@ export function ownCpuObject(budget: ExecutionBudget, options: OwnCpuOptions) {
     write: (address: number, bytes: Uint8Array | ArrayLike<number>) => own.write(address, bytes),
     read: (address: number, length: number) => own.read(address, length),
     read32: (address: number) => own.read32(address),
+    write32: (address: number, value: number) => own.atomics.write32(address, value),
+    fill: (address: number, value: number, size: number) => own.atomics.fill(address, value, size),
+    move: (target: number, source: number, size: number) => own.atomics.move(target, source, size),
+    stringLength: (address: number, limit: number) => own.atomics.stringLength(address, limit),
+    peek: (address: number, size: number) => own.atomics.peek(address, size),
     get sharedMemory() {
       return own.sharedMemory;
     },

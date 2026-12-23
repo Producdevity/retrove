@@ -22,6 +22,14 @@ export interface GuestMemory {
   write(address: number, bytes: Uint8Array): void;
   /** CPUs with direct access to guest pages read words without a copy. */
   read32?(address: number): number;
+  // The same CPUs change guest memory in place and find a string's end there.
+  write32?(address: number, value: number): void;
+  fill?(address: number, value: number, size: number): void;
+  move?(target: number, source: number, size: number): void;
+  /** Bytes before the first NUL, or -1 without one in `limit` bytes. */
+  stringLength?(address: number, limit: number): number;
+  /** Bytes to read before anything else runs, a view of guest memory where that is possible. */
+  peek?(address: number, size: number): Uint8Array;
 }
 export interface MappableMemory extends GuestMemory {
   map(address: number, size: number, permissions: number): void;
@@ -49,9 +57,22 @@ export function read32(cpu: GuestMemory, address: number): number {
 }
 
 export function write32(cpu: GuestMemory, address: number, value: number): void {
+  if (cpu.write32) {
+    cpu.write32(address, value);
+    return;
+  }
   const bytes = new Uint8Array(WORD_BYTES);
   new DataView(bytes.buffer).setUint32(0, value, true);
   cpu.write(address, bytes);
+}
+
+/** Guest bytes for immediate reading; the next guest or host write may change them. */
+export function peek(cpu: GuestMemory, address: number, size: number): Uint8Array {
+  return cpu.peek ? cpu.peek(address, size) : cpu.read(address, size);
+}
+
+function unterminated(address: number): Error {
+  return new Error(`Unterminated guest string at 0x${address.toString(HEX)}`);
 }
 
 export function readCStringBytes(
@@ -59,6 +80,11 @@ export function readCStringBytes(
   address: number,
   limit = STRING_LIMIT,
 ): Uint8Array {
+  if (cpu.stringLength) {
+    const size = cpu.stringLength(address, limit);
+    if (size < 0) throw unterminated(address);
+    return cpu.read(address, size);
+  }
   const parts: Uint8Array[] = [];
   let length = 0;
   while (length < limit) {
@@ -81,20 +107,33 @@ export function readCStringBytes(
       return output;
     }
   }
-  throw new Error(`Unterminated guest string at 0x${address.toString(HEX)}`);
+  throw unterminated(address);
 }
 
 export function readString(cpu: GuestMemory, address: number): string {
+  if (cpu.stringLength) {
+    const size = cpu.stringLength(address, STRING_LIMIT);
+    if (size < 0) throw unterminated(address);
+    return decoder.decode(peek(cpu, address, size));
+  }
   return decoder.decode(readCStringBytes(cpu, address));
 }
 
 export function fill(cpu: GuestMemory, address: number, value: number, size: number): void {
+  if (cpu.fill) {
+    if (size) cpu.fill(address, value, size);
+    return;
+  }
   const block = new Uint8Array(Math.min(size, COPY_CHUNK)).fill(value);
   for (let offset = 0; offset < size; offset += block.length)
     cpu.write(address + offset, block.subarray(0, Math.min(size - offset, block.length)));
 }
 
 export function move(cpu: GuestMemory, target: number, source: number, size: number): void {
+  if (cpu.move) {
+    if (size > 0) cpu.move(target, source, size);
+    return;
+  }
   const backward = target > source && target < source + size;
   for (let copied = 0; copied < size;) {
     const count = Math.min(size - copied, COPY_CHUNK);

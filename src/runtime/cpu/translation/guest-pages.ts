@@ -138,29 +138,24 @@ export class GuestPages {
     const host = this.host(address);
     return host < 0 ? undefined : this.view.getUint32(host, true);
   }
-  /** Copies guest bytes page by page; returns false when a page is unmapped. */
-  read(address: number, target: Uint8Array): boolean {
-    for (let index = 0; index < target.length;) {
-      const guest = address + index,
-        count = Math.min(target.length - index, PageBytes - (guest & PAGE_OFFSET_MASK)),
-        host = this.host(guest);
-      if (host < 0 || host + count > this.bytes.length) return false;
-      target.set(this.bytes.subarray(host, host + count), index);
-      index += count;
-    }
-    return true;
+  /** Host byte address of a guest range, or -1 when one of its pages is unmapped. */
+  range(address: number, size: number): number {
+    const end = address + size;
+    for (let page = address - (address & PAGE_OFFSET_MASK); page < end; page += PageBytes)
+      if (!this.mapped(page)) return -1;
+    return this.arena + end > this.bytes.length ? -1 : this.arena + address;
   }
-  /** Writes guest bytes page by page; returns false when a page is unmapped. */
+  /** Copies guest bytes; returns false when a page is unmapped. */
+  read(address: number, target: Uint8Array): boolean {
+    const host = this.range(address, target.length);
+    if (host >= 0) target.set(this.bytes.subarray(host, host + target.length));
+    return host >= 0;
+  }
+  /** Writes guest bytes; returns false, with nothing written, when a page is unmapped. */
   write(address: number, source: Uint8Array): boolean {
-    for (let index = 0; index < source.length;) {
-      const guest = address + index,
-        count = Math.min(source.length - index, PageBytes - (guest & PAGE_OFFSET_MASK)),
-        host = this.host(guest);
-      if (host < 0 || host + count > this.bytes.length) return false;
-      this.bytes.set(source.subarray(index, index + count), host);
-      index += count;
-    }
-    return true;
+    const host = this.range(address, source.length);
+    if (host >= 0) this.bytes.set(source, host);
+    return host >= 0;
   }
   /** Copies of the mapped runs of pages in [start, end); unmapped pages are left out. */
   snapshots(start: number, end: number): { start: number; bytes: Uint8Array }[] {
