@@ -1,13 +1,37 @@
 import type { Font } from "../fonts";
-import { fontLineHeight } from "../fonts";
-import { fontAscender, fontDescender } from "../font-metrics";
-import { LineBreak } from "../text-layout";
+import { LineFlow } from "./line-flow";
 
 export interface Shadow {
   readonly dx: number;
   readonly dy: number;
   readonly blur: number;
   readonly color: string;
+}
+type Canvas = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+/** What stands in the text for an object replacement character. */
+export interface Attachment {
+  readonly width: number;
+  readonly height: number;
+  /** The bottom edge above the baseline. */
+  readonly y: number;
+  readonly draw?: ((context: Canvas, x: number, top: number) => void) | undefined;
+}
+/** NSTextAlignment: where the text after a tab stands at its stop. */
+export interface TabStop {
+  readonly location: number;
+  readonly alignment: number;
+}
+export interface ParagraphLayout {
+  readonly firstIndent: number;
+  readonly headIndent: number;
+  /** From the leading edge when positive, from the trailing edge otherwise. */
+  readonly tailIndent: number;
+  readonly heightMultiple: number;
+  readonly before: number;
+  readonly after: number;
+  /** Undefined for the default stops. */
+  readonly tabs: readonly TabStop[] | undefined;
+  readonly tabInterval: number;
 }
 export interface Style {
   readonly font: Font;
@@ -23,6 +47,10 @@ export interface Style {
   readonly lineSpacing: number;
   readonly minimumLineHeight: number;
   readonly maximumLineHeight: number;
+  readonly paragraph?: ParagraphLayout | undefined;
+  readonly attachment?: Attachment | undefined;
+  /** An outline as a share of the font size; the text is filled too when it is negative. */
+  readonly stroke?: { readonly width: number; readonly color: string } | undefined;
 }
 export interface StyledRun {
   readonly start: number;
@@ -33,125 +61,72 @@ export interface Piece {
   readonly text: string;
   readonly style: Style;
   readonly width: number;
+  /** The characters it shows; an ellipsis shows none. */
+  readonly start: number;
+  readonly length: number;
 }
 export interface Line {
-  pieces: Piece[];
-  width: number;
-  height: number;
+  readonly pieces: readonly Piece[];
+  readonly width: number;
+  readonly height: number;
   /** Distance from the top of the line to its baseline. */
-  baseline: number;
-  alignment: number;
+  readonly baseline: number;
+  readonly alignment: number;
+  /** Where its characters start, and how many there are with the break that ends the line. */
+  readonly start: number;
+  readonly length: number;
+  /** From the top of the text. */
+  readonly top: number;
+  /** The space above and below that belongs to the line. */
+  readonly before: number;
+  readonly after: number;
+  /** Where the line may start, and how much narrower than the whole width it is. */
+  readonly x: number;
+  readonly inset: number;
+  /** The characters an ellipsis stands for. */
+  readonly hidden?: readonly [number, number] | undefined;
+}
+/** The part of a line's height that text may fill. */
+export interface Fragment {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
 }
 export interface LayoutOptions {
   readonly width: number;
   readonly maximumLines: number;
+  /** The line break mode that cuts the last line when text is left over. */
+  readonly truncation?: number | undefined;
+  /** Finds room for a line at or below a height; undefined when there is none left. */
+  readonly fragment?: ((y: number, height: number) => Fragment | undefined) | undefined;
 }
 export type Measure = (text: string, style: Style) => number;
 
-const TOKEN = /\n|[^\S\n]+|\S+/g;
-const HALF = 2;
-const lineMetrics = (style: Style): { height: number; baseline: number } => {
-  const natural = fontLineHeight(style.font),
-    ascender = fontAscender(style.font),
-    content = ascender - fontDescender(style.font);
-  const height = Math.min(
-    style.maximumLineHeight > 0 ? style.maximumLineHeight : Infinity,
-    Math.max(style.minimumLineHeight, natural),
-  );
-  return { height, baseline: (height - content) / HALF + ascender };
-};
+const PARAGRAPH_BREAK = /\r\n|[\n\r\u2028\u2029]/g;
 
-function piecesOf(
-  text: string,
-  runs: readonly StyledRun[],
-  start: number,
-  end: number,
-  measure: Measure,
-): Piece[] {
-  const pieces: Piece[] = [];
-  for (const run of runs) {
-    const from = Math.max(start, run.start),
-      to = Math.min(end, run.start + run.length);
-    if (from >= to) continue;
-    const slice = text.slice(from, to);
-    pieces.push({ text: slice, style: run.style, width: measure(slice, run.style) });
-  }
-  return pieces;
-}
-
-class LineBuilder {
-  readonly lines: Line[] = [];
-  private current: Piece[] = [];
-  constructor(private readonly fallback: Style) {}
-  get width(): number {
-    return this.current.reduce((sum, piece) => sum + piece.width, 0);
-  }
-  get empty(): boolean {
-    return this.current.length === 0;
-  }
-  add(pieces: Piece[]): void {
-    this.current.push(...pieces);
-  }
-  finish(style: Style = this.fallback): void {
-    while (this.current.length && /^\s+$/.test(this.current[this.current.length - 1]?.text ?? "x"))
-      this.current.pop();
-    const styles = this.current.length ? this.current.map((piece) => piece.style) : [style];
-    const metrics = styles.map(lineMetrics);
-    const first = styles[0] ?? style;
-    this.lines.push({
-      pieces: this.current,
-      width: this.width,
-      height: Math.max(...metrics.map((each) => each.height)),
-      baseline: Math.max(...metrics.map((each) => each.baseline)),
-      alignment: first.alignment,
-    });
-    this.current = [];
-  }
-}
-
-/** Greedy wrapping of styled text; the result's heights include the paragraph line spacing. */
+/** Greedy wrapping of styled text into placed lines; text that ends in a break has an empty last line. */
 export function layoutAttributed(
   text: string,
   runs: readonly StyledRun[],
   options: LayoutOptions,
   measure: Measure,
 ): Line[] {
-  const fallback = runs[0]?.style;
-  if (!fallback) return [];
-  const builder = new LineBuilder(fallback);
-  const styleAt = (index: number) =>
-    runs.find((run) => index >= run.start && index < run.start + run.length)?.style ?? fallback;
-  const full = () => options.maximumLines > 0 && builder.lines.length >= options.maximumLines;
-  for (const match of text.matchAll(TOKEN)) {
-    if (full()) break;
-    const start = match.index,
-      token = match[0];
-    const style = styleAt(start);
-    if (token === "\n") {
-      builder.finish(style);
-      continue;
-    }
-    const pieces = piecesOf(text, runs, start, start + token.length, measure);
-    const width = pieces.reduce((sum, piece) => sum + piece.width, 0);
-    const space = /^\s/.test(token);
-    const wrapping = style.lineBreak === LineBreak.Word || style.lineBreak === LineBreak.Character;
-    if (!space && wrapping && !builder.empty && builder.width + width > options.width)
-      builder.finish();
-    if (space && builder.empty && builder.lines.length) continue;
-    builder.add(pieces);
+  if (!runs.length) return [];
+  const flow = new LineFlow(text, runs, options, measure);
+  let start = 0;
+  for (const { index, 0: ending } of text.matchAll(PARAGRAPH_BREAK)) {
+    if (flow.full) break;
+    flow.paragraph(start, index, index + ending.length);
+    start = index + ending.length;
   }
-  if (!full() && (!builder.empty || !builder.lines.length || text.endsWith("\n"))) builder.finish();
-  const lines =
-    options.maximumLines > 0 ? builder.lines.slice(0, options.maximumLines) : builder.lines;
-  return lines.map((line, index) => {
-    const spacing = line.pieces[0]?.style.lineSpacing ?? 0;
-    return index < lines.length - 1 ? { ...line, height: line.height + spacing } : line;
-  });
+  if (!flow.full) flow.paragraph(start, text.length, text.length);
+  return flow.finish();
 }
 
 export function layoutSize(lines: readonly Line[]): [number, number] {
+  const last = lines.at(-1);
   return [
-    Math.max(0, ...lines.map((line) => line.width)),
-    lines.reduce((sum, line) => sum + line.height, 0),
+    Math.max(0, ...lines.map((line) => line.x + line.width)),
+    last ? last.top + last.height : 0,
   ];
 }

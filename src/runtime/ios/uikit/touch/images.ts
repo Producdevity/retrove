@@ -108,7 +108,7 @@ export function installImages(ctx: TouchContext): void {
       const { fonts, styles, strings } = text;
       return {
         fonts,
-        model: (pointer) => strings.model(pointer),
+        model: (pointer) => strings.source(pointer),
         runs: (model, defaults) =>
           styledRuns({ read: ctx.read, send: ctx.send }, fonts, styles, model, defaults),
       };

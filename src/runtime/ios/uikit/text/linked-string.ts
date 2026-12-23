@@ -27,6 +27,8 @@ export class LinkedStrings {
     private readonly host: LinkedTextHost,
     private readonly model: (attributed: number) => AttributedText,
   ) {}
+  /** Told about edits made through a string, when somebody follows them. */
+  edited: ((attributed: number, change: ReturnType<typeof changedRange>) => void) | undefined;
   /** The string of an attributed string; edits to it keep the attributes around them. */
   async get(attributed: number): Promise<number> {
     const known = this.#strings.get(attributed);
@@ -42,6 +44,7 @@ export class LinkedStrings {
       if (after === model.text) return;
       const change = changedRange(model.text, after);
       model.replace(change.start, change.length, change.text);
+      this.edited?.(attributed, change);
     });
     return string;
   }

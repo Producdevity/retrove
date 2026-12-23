@@ -4,6 +4,7 @@ import type { UIKitHost } from "../host";
 import { AttributedText, type Attributes } from "./attributed-model";
 import type { AttributedStrings } from "./attributed-string";
 import { drawLines, measureWith } from "./drawing";
+import { LineBreak } from "../text-layout";
 import { layoutAttributed, layoutSize, type Line } from "./layout";
 import type { TextStyles } from "./styles";
 import { styledRuns } from "./styling";
@@ -44,18 +45,22 @@ export class TextEngine {
   ): Promise<Line[]> {
     const { host, fonts, styles } = this.deps;
     const wrap = Boolean(options & StringOption.LineFragmentOrigin) && width < UNBOUNDED;
-    const lines = layoutAttributed(
-      model.text,
-      await styledRuns(host, fonts, styles, model),
-      {
-        width: wrap ? width : UNBOUNDED,
-        maximumLines: options & StringOption.LineFragmentOrigin ? 0 : 1,
-      },
-      measureWith(this.measuring()),
-    );
+    const runs = await styledRuns(host, fonts, styles, model),
+      measure = measureWith(this.measuring());
+    const layout = (maximumLines: number, truncation?: number) =>
+      layoutAttributed(
+        model.text,
+        runs,
+        { width: wrap ? width : UNBOUNDED, maximumLines, truncation },
+        measure,
+      );
+    const lines = layout(options & StringOption.LineFragmentOrigin ? 0 : 1);
+    // Text drawn at a point aligns within its own width.
+    if (!wrap && width >= UNBOUNDED) return lines.map((line) => ({ ...line, alignment: 0 }));
     if (!(options & StringOption.TruncatesLastVisibleLine) || height >= UNBOUNDED) return lines;
-    let used = 0;
-    return lines.filter((line, index) => (used += line.height) <= height || index === 0);
+    const fitting = lines.filter((line) => line.top + line.height <= height).length;
+    if (fitting >= lines.length) return lines;
+    return layout(Math.max(1, fitting), LineBreak.Tail);
   }
   async measure(
     model: AttributedText,

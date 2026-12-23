@@ -1,6 +1,6 @@
 import { WORD_BYTES, floatBits, floatFromBits } from "../../abi/scalars";
 import { Argument, type HostMethod } from "../../objc/host";
-import { MUTABLE_ATTRIBUTED } from "../text/attributed-string";
+import { MUTABLE_ATTRIBUTED } from "../text/attributed-tools";
 import { objectResult, structureMethod, type UIKitHost } from "../host";
 import { LINE_FRAGMENT_PADDING } from "./constants";
 

@@ -11,6 +11,9 @@ const COLOR_CHANNEL_MAX = 255;
 /** UIKit's default attributed-string font is 12-point Helvetica. */
 const DEFAULT_FONT_SIZE = 12;
 const NATURAL_ALIGNMENT = 4;
+const PERCENT = 100;
+/** Only this character shows its attachment. */
+const ATTACHED = /^\ufffc+$/;
 
 /** A UIColor as a CSS color. */
 export function cssColor(host: Pick<UIKitHost, "read">, pointer: number): string {
@@ -51,24 +54,45 @@ export async function styledRuns(
     pointer ? floatFromBits(objectResult(await host.send(pointer, "floatValue"))) : 0;
   const result: StyledRun[] = [];
   let start = 0;
-  for (const run of model.runs) {
-    result.push({ start, length: run.length, style: await styleOf(run.attributes, defaults) });
+  for (const run of [...model.runs]) {
+    const text = model.text.slice(start, start + run.length);
+    result.push({
+      start,
+      length: run.length,
+      style: await styleOf(run.attributes, defaults, start, ATTACHED.test(text)),
+    });
     start += run.length;
   }
   return result;
 
-  async function styleOf(attributes: Attributes, extra: Partial<Style>): Promise<Style> {
+  async function styleOf(
+    attributes: Attributes,
+    extra: Partial<Style>,
+    index: number,
+    attached: boolean,
+  ): Promise<Style> {
     const pointer = (name: string) => attributes.get(name);
     const fontPointer = pointer(TextAttribute.Font),
       colorPointer = pointer(TextAttribute.ForegroundColor),
       backgroundPointer = pointer(TextAttribute.BackgroundColor),
       paragraph = styles.paragraph(pointer(TextAttribute.ParagraphStyle) ?? 0),
-      shadow = styles.shadow(pointer(TextAttribute.Shadow) ?? 0);
+      shadow = styles.shadow(pointer(TextAttribute.Shadow) ?? 0),
+      attachment = attached ? pointer(TextAttribute.Attachment) : undefined,
+      outline = await number(pointer(TextAttribute.StrokeWidth)),
+      color = colorPointer ? cssColor(host, colorPointer) : (extra.color ?? BASE.color),
+      strokeColor = pointer(TextAttribute.StrokeColor);
     return {
       ...BASE,
       ...extra,
       ...(fontPointer ? { font: fonts.get(fontPointer) } : {}),
-      ...(colorPointer ? { color: cssColor(host, colorPointer) } : {}),
+      color,
+      attachment: attachment ? await styles.parts.attachment?.(attachment, index) : undefined,
+      stroke: outline
+        ? {
+            width: outline / PERCENT,
+            color: strokeColor ? cssColor(host, strokeColor) : color,
+          }
+        : undefined,
       background: backgroundPointer ? cssColor(host, backgroundPointer) : undefined,
       underline: (await number(pointer(TextAttribute.UnderlineStyle))) > 0,
       strikethrough: (await number(pointer(TextAttribute.StrikethroughStyle))) > 0,
@@ -84,6 +108,7 @@ export async function styledRuns(
         : undefined,
       ...(paragraph
         ? {
+            paragraph: paragraph.layout,
             alignment: paragraph.alignment === NATURAL_ALIGNMENT ? 0 : paragraph.alignment,
             lineBreak: paragraph.lineBreakMode,
             lineSpacing: paragraph.lineSpacing,
