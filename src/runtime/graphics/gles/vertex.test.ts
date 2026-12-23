@@ -73,3 +73,21 @@ test("instanced draws check their arguments", () => {
   old.call("DrawArraysInstancedEXT", TRIANGLES, 0, 3, 1);
   expect(old.error()).toBe(Gles.InvalidOperation);
 });
+
+test("a draw of OpenGL ES 1.1 ignores the divisors of an OpenGL ES 2.0 context", () => {
+  const x = guestDriver({
+    answers: { getParameter: () => 16, getProgramParameter: () => true },
+  });
+  x.call("VertexAttribDivisorEXT", 0, 1);
+  x.use(1);
+  x.call("EnableClientState", 0x8074);
+  x.call("VertexPointer", 2, Gles.Float, 0, x.put(new Float32Array(6)));
+  x.calls.length = 0;
+  x.call("DrawArrays", TRIANGLES, 0, 3);
+  x.call("DrawTexiOES", 0, 0, 0, 1, 1);
+  const order = x.calls
+    .filter(({ name }) => name === "vertexAttribDivisor" || name === "drawArrays")
+    .map(({ name, args }) => (name === "drawArrays" ? "draw" : args.join()));
+  expect(order).toEqual(["0,0", "draw", "0,1", "0,0", "draw", "0,1"]);
+  expect(x.driver("bufferData").at(0)?.[1]).toHaveLength(24);
+});

@@ -29,6 +29,21 @@ function instancingApi(gl: GraphicsContext): InstancingApi | undefined {
   };
 }
 
+/** Runs a draw of OpenGL ES 1.1, which has no divisors, where an OpenGL ES 2.0 context set some. */
+export function withoutDivisors<T>(host: GlesContext, draw: () => T): T {
+  const { divisors } = host.vertex;
+  if (!divisors.size) return draw();
+  const driver = instancingApi(host.gl());
+  host.vertex.divisors = new Map();
+  for (const index of divisors.keys()) driver?.divisor(index, 0);
+  try {
+    return draw();
+  } finally {
+    host.vertex.divisors = divisors;
+    for (const [index, divisor] of divisors) driver?.divisor(index, divisor);
+  }
+}
+
 /** EXT_instanced_arrays and EXT_draw_instanced. */
 export function installInstancing(host: GlesContext): void {
   const api = (): InstancingApi | undefined => {

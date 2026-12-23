@@ -18,6 +18,8 @@ export interface FixedHost {
   viewport(): Quad;
   /** Draws two triangles whose position attribute runs from (0, 0) to (1, 1). */
   drawSquare(): void;
+  /** Runs a draw that no vertex attribute divisor affects. */
+  withoutDivisors<T>(draw: () => T): T;
   read(pointer: number, bytes: number): Uint8Array;
   write(pointer: number, bytes: Uint8Array): void;
   string(value: string): number;

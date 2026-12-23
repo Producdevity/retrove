@@ -140,10 +140,8 @@ export function installFixedFunction(host: FixedHost): () => void {
       const draw = state.drawState(host, args(0) === GL.Points);
       if (!prepareArrays(bridge, state, drawAttributes(draw))) return undefined;
       select(state, draw);
-      return bridge.call(
-        name,
-        Array.from({ length: count }, (_, index) => args(index)),
-      );
+      const values = Array.from({ length: count }, (_, index) => args(index));
+      return host.withoutDivisors(() => bridge.call(name, values));
     });
   installDrawTexture(bridge, current, select);
   for (const name of OES_ALIASES) host.api[`_gl${name}OES`] = host.api[`_gl${name}`];

@@ -7,7 +7,7 @@ import { GlesContext, type GlesFunction, type GlesHeap, type GlesOptions } from 
 import { installFramebuffers } from "./gles/framebuffers";
 import { installImageTextures } from "./gles/image-textures";
 import { installObjects } from "./gles/objects";
-import { installInstancing } from "./gles/instancing";
+import { installInstancing, withoutDivisors } from "./gles/instancing";
 import { installOcclusionQueries } from "./gles/occlusion-queries";
 import { installPrograms } from "./gles/programs";
 import { installSync } from "./gles/sync";
@@ -79,7 +79,8 @@ export function glesImports(
     enabledAttributes: () => host.vertex.enabled,
     texture: (unit) => host.textures.unit(unit),
     viewport: () => host.currentViewport(),
-    drawSquare: () => drawSquare(host),
+    drawSquare: () => withoutDivisors(host, () => drawSquare(host)),
+    withoutDivisors: (draw) => withoutDivisors(host, draw),
     read: (pointer, bytes) => cpu.read(pointer, bytes),
     write: (pointer, bytes) => cpu.write(pointer, bytes),
     string: (value) => heap.string(value),

@@ -10,6 +10,7 @@ const fixed = value => Math.round(value * 65536);
 
 /** An OpenGL ES 1.1 guest with some memory on a real context of `kind`. */
 export function fixedGuest(kind, api = 1) {
+  let rendering = api;
   const canvas = globalThis.document ? document.createElement('canvas') : new OffscreenCanvas(SIZE, SIZE);
   canvas.width = canvas.height = SIZE;
   const gl = canvas.getContext(kind, {alpha:false, antialias:false, preserveDrawingBuffer:true});
@@ -19,7 +20,7 @@ export function fixedGuest(kind, api = 1) {
   const alloc = length => { const at = cursor; cursor += (length + 15) & ~15; return at; };
   const string = text => { const bytes = new TextEncoder().encode(text + '\0'), at = alloc(bytes.length); cpu.write(at, bytes); return at; };
   const heap = {string, alloc, free() {}};
-  const funcs = glesImports(cpu, heap, () => gl, (...entry) => warnings.push(entry), {currentAPI:() => api, currentContext:() => 1});
+  const funcs = glesImports(cpu, heap, () => gl, (...entry) => warnings.push(entry), {currentAPI:() => rendering, currentContext:() => rendering});
   const call = (name, ...args) => {
     const fn = funcs['_gl' + name];
     if (!fn) throw Error('Missing gl' + name);
@@ -48,7 +49,8 @@ export function fixedGuest(kind, api = 1) {
   };
   const noError = name => { const error = gl.getError(); if (error) throw Error(`${kind} ${name}: GL error 0x${error.toString(16)}`); };
   const clear = () => { call('ClearColor', 0, 0, 0, floatBits(1)); call('Clear', 0x4100); };
-  return {gl, call, put, word, get, texture, pixel, expect, noError, clear, results, memory, cpu, warnings};
+  const use = next => { rendering = next; };
+  return {gl, use, call, put, word, get, texture, pixel, expect, noError, clear, results, memory, cpu, warnings};
 }
 
 const opaque = color => [...color, 255];
@@ -155,6 +157,38 @@ function points(x) {
   expect('square point corner', pixel(2, 2), WHITE);
 }
 
+/** Matrix palette with points whose size falls with the distance of the blended position. */
+function palettePoints(x) {
+  const {gl, call, put, pixel, expect, noError, clear} = x;
+  const PALETTE = 0x8840, WEIGHTS = 0x86ad, INDICES = 0x8844, ATTENUATION = 0x8129;
+  call('VertexPointer', 2, FLOAT, 0, put(Float32Array.of(0, 0)));
+  call('Color4f', ...[0, 1, 0, 1].map(floatBits)); call('PointSize', floatBits(12));
+  call('MatrixMode', PALETTE); call('CurrentPaletteMatrixOES', 2); call('LoadIdentity'); call('Translatef', 0, 0, floatBits(1));
+  call('Enable', PALETTE); call('EnableClientState', WEIGHTS); call('EnableClientState', INDICES);
+  call('WeightPointerOES', 1, FLOAT, 0, put(Float32Array.of(1))); call('MatrixIndexPointerOES', 1, UBYTE, 0, put(Uint8Array.of(2)));
+  const shown = (name, squared) => {
+    call('PointParameterfv', ATTENUATION, put(Float32Array.of(0, 0, squared)));
+    clear(); call('DrawArrays', gl.POINTS, 0, 1); noError(name); return pixel(4, 8);
+  };
+  expect('attenuated palette point', shown('attenuated palette point', 1), GREEN);
+  expect('smaller palette point', shown('smaller palette point', 9), BLACK); expect('its centre', pixel(8, 8), GREEN);
+  call('PointParameterfv', ATTENUATION, put(Float32Array.of(1, 0, 0)));
+  call('Disable', PALETTE); call('DisableClientState', WEIGHTS); call('DisableClientState', INDICES); call('MatrixMode', 0x1700);
+}
+
+/** A divisor that an OpenGL ES 2.0 context set on the attribute that holds the vertices here. */
+function divisors(x) {
+  const {gl, use, call, put, pixel, expect, noError, clear} = x;
+  call('VertexPointer', 2, FLOAT, 0, put(quad)); call('Color4f', ...[0, 0, 1, 1].map(floatBits));
+  use(2); call('VertexAttribDivisorEXT', 0, 1); use(1);
+  clear(); call('DrawArrays', gl.TRIANGLE_STRIP, 0, 4); noError('foreign divisor');
+  expect('arrays without divisor', pixel(8, 8), BLUE);
+  clear(); call('DrawTexiOES', 0, 0, 0, 16, 16); noError('rectangle with foreign divisor');
+  expect('rectangle without divisor', pixel(8, 8), BLUE);
+  use(2); call('GetVertexAttribiv', 0, 0x88fe, Out); expect('divisor kept', [x.word()], [1], 0);
+  call('VertexAttribDivisorEXT', 0, 0); use(1);
+}
+
 function paletted(x) {
   const {gl, call, put, pixel, expect, noError, clear, texture} = x;
   texture(2, 2, null);
@@ -184,7 +218,7 @@ function colorArray(x) {
 /** Draws with the OpenGL ES 1.1 calls and checks the pixels. */
 export function renderFixedFunction(kind) {
   const guest = fixedGuest(kind);
-  for (const scene of [drawTexture, fixedArrays, units, palette, points, paletted, colorArray]) scene(guest);
+  for (const scene of [drawTexture, fixedArrays, units, palette, points, palettePoints, divisors, paletted, colorArray]) scene(guest);
   if (guest.warnings.length) throw Error(JSON.stringify(guest.warnings));
   return {kind, checks:Object.keys(guest.results).length};
 }

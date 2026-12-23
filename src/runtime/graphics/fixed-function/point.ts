@@ -68,7 +68,7 @@ export function pointShader(array: boolean, attenuated: boolean, smooth: boolean
       (smooth ? "varying COORDINATE float vPointSize;" : ""),
     vertex:
       (attenuated
-        ? `float pointDistance = length((uModelView * aPosition).xyz);
+        ? `float pointDistance = length(eye.xyz);
  float pointScale = uPointAttenuation.x + pointDistance * (uPointAttenuation.y + pointDistance * uPointAttenuation.z);
  float derived = clamp(pointScale > 0.0 ? ${size} * inversesqrt(pointScale) : uPoint.z, uPoint.y, uPoint.z);
  float fade = derived >= uPoint.w ? 1.0 : (derived * derived) / (uPoint.w * uPoint.w);

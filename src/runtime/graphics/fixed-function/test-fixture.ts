@@ -16,6 +16,7 @@ export const IDLE_HOST = {
   texture: () => newRecord(GL.Texture2D),
   viewport: () => [0, 0, 1, 1],
   drawSquare: () => undefined,
+  withoutDivisors: (draw) => draw(),
   string: () => 0,
 } satisfies Partial<FixedHost>;
 /** A host whose units all hold a complete texture of `format`. */
