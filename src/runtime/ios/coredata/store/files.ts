@@ -6,13 +6,13 @@ import type { FileSystemServices } from "../../foundation/files/types";
 
 const UNLINK = "_unlink";
 
-export interface StoreFiles extends Pick<GuestFiles, "readFile" | "writeFile"> {
+export interface StoreFiles extends Pick<GuestFiles, "readFile"> {
   /** Deletes a file if it is there. */
   readonly remove: (path: string) => Promise<void>;
 }
-/** Whole store files; a write replaces all of a file or none of it. */
+/** What stores need of files besides SQLite. */
 export function storeFiles(heap: ObjcHeap, sys: FileSystemServices): StoreFiles {
-  const { readFile, writeFile } = guestFiles(sys);
+  const { readFile } = guestFiles(sys);
   const read = async (path: string): Promise<Uint8Array | undefined> => {
     try {
       return await readFile(path);
@@ -23,7 +23,6 @@ export function storeFiles(heap: ObjcHeap, sys: FileSystemServices): StoreFiles 
   };
   return {
     readFile: read,
-    writeFile,
     remove: async (path) => {
       const pointer = heap.string(path);
       try {

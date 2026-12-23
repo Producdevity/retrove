@@ -53,7 +53,7 @@ test('a movie that the app lacks ends at once and was never paused', async t => 
   await x.listen('MPMoviePlayerPlaybackDidFinishNotification', player);
   await x.send(player, 'play');
   assert.equal(await x.send(player, 'playbackState'), 0);
-  for (let left = 3; left; left--) await x.objc.pumpMovies();
+  for (let left = 3; left; left--) await x.turn();
   assert.deepEqual(await Promise.all(x.heard.map(async note => x.text(await x.send(note, 'name')))), ['MPMoviePlayerPlaybackDidFinishNotification']);
   const reason = await x.send(await x.send(x.heard[0], 'userInfo'), 'objectForKey:', await x.str('MPMoviePlayerPlaybackDidFinishReasonUserInfoKey'));
   assert.equal(await x.send(reason, 'intValue'), 1);

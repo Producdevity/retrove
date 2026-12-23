@@ -3,7 +3,7 @@ import type { Connection, SqliteObjects } from "./connections";
 import { SqliteCode } from "./engine";
 import { guestWideString, withGuestWords } from "./guest-scope";
 import type { SqliteImports } from "./statements";
-import type { Trampolines } from "./trampoline";
+import type { Implementation, Trampolines } from "./trampoline";
 import { utf16Length, utf16ToUtf8 } from "./utf16";
 import type { AggregateContexts } from "./values";
 
@@ -27,6 +27,8 @@ export interface CallbackServices {
   readonly trampolines: () => Trampolines;
   readonly aggregates: AggregateContexts;
 }
+/** A destructor the guest left has nothing to answer. */
+export const leaveDestructor: Implementation = () => undefined;
 interface Target {
   readonly objects: SqliteObjects;
   readonly connection: Connection;
@@ -80,12 +82,22 @@ function createFunction(
   const xDestroy = withDestroy ? a(Arg.Ninth) : 0;
   const argument = a(Arg.Third) | 0;
   const slots: number[] = [];
-  const slot = (guest: number, signature: string, run: (...args: number[]) => void) => {
+  const fail = (context: number): void =>
+    engine.run("sqlite3_result_error_code", context, SqliteCode.Abort);
+  const slot = (
+    guest: number,
+    signature: string,
+    run: (...args: number[]) => void,
+    leave: (...args: number[]) => void = fail,
+  ) => {
     if (!guest) return 0;
-    const index = table.install(signature, (...args) => {
-      run(...args.map(Number));
-      return undefined;
-    });
+    const without =
+      (call: (...args: number[]) => void): Implementation =>
+      (...args) => {
+        call(...args.map(Number));
+        return undefined;
+      };
+    const index = table.install(signature, without(run), without(leave));
     slots.push(index);
     return index;
   };
@@ -97,14 +109,17 @@ function createFunction(
   };
   const functionSlot = slot(xFunc, "iii>", values(xFunc));
   const stepSlot = slot(xStep, "iii>", values(xStep));
-  const finalSlot = slot(xFinal, "i>", (context) => {
-    try {
-      host.callGuestSync(xFinal, [context]);
-    } finally {
-      services.aggregates.finish(context);
-    }
+  const finish = (context: number): void => services.aggregates.finish(context);
+  const end = (context: number): void => {
+    host.callGuestSync(xFinal, [context]);
+    finish(context);
+  };
+  const finalSlot = slot(xFinal, "i>", end, (context) => {
+    finish(context);
+    fail(context);
   });
-  const destroySlot = slot(xDestroy, "i>", (pointer) => host.callGuestSync(xDestroy, [pointer]));
+  const destroy = (pointer: number): void => void host.callGuestSync(xDestroy, [pointer]);
+  const destroySlot = slot(xDestroy, "i>", destroy, () => undefined);
   const key = `function:${connection.db}:${TEXT.decode(name)}:${argument}:${a(Arg.Fourth) & ENCODING_MASK}`;
   return register(found, key, slots, (copy) =>
     engine.number(
@@ -135,35 +150,47 @@ function createCollation(
   const compare = a(Arg.Fifth),
     destroy = withDestroy ? a(Arg.Sixth) : 0;
   const compareSlot = compare
-    ? table.install("iiiii>i", (argument, firstLength, first, secondLength, second) => {
-        const strings = [
-          objects.guestString(engine.read(Number(first), Number(firstLength))),
-          objects.guestString(engine.read(Number(second), Number(secondLength))),
-        ];
-        try {
-          const args = [
-            Number(argument),
-            Number(firstLength),
-            strings[0],
-            Number(secondLength),
-            strings[1],
+    ? table.install(
+        "iiiii>i",
+        (argument, firstLength, first, secondLength, second) => {
+          const strings = [
+            objects.guestString(engine.read(Number(first), Number(firstLength))),
+            objects.guestString(engine.read(Number(second), Number(secondLength))),
           ];
-          return (
-            host.callGuestSync(
-              compare,
-              args.map((value) => value ?? 0),
-            ) | 0
-          );
-        } finally {
-          for (const pointer of strings) host.free(pointer);
-        }
-      })
+          try {
+            const args = [
+              Number(argument),
+              Number(firstLength),
+              strings[0],
+              Number(secondLength),
+              strings[1],
+            ];
+            return (
+              host.callGuestSync(
+                compare,
+                args.map((value) => value ?? 0),
+              ) | 0
+            );
+          } finally {
+            for (const pointer of strings) host.free(pointer);
+          }
+        },
+        () => {
+          engine.run("sqlite3_interrupt", connection.db);
+          objects.refuseCommit(connection);
+          return 0;
+        },
+      )
     : 0;
   const destroySlot = destroy
-    ? table.install("i>", (pointer) => {
-        host.callGuestSync(destroy, [Number(pointer)]);
-        return undefined;
-      })
+    ? table.install(
+        "i>",
+        (pointer) => {
+          host.callGuestSync(destroy, [Number(pointer)]);
+          return undefined;
+        },
+        leaveDestructor,
+      )
     : 0;
   const key = `collation:${connection.db}:${TEXT.decode(name).toUpperCase()}`;
   return register(found, key, [compareSlot, destroySlot].filter(Boolean), (copy) =>
@@ -187,22 +214,26 @@ function collationNeeded(services: CallbackServices, a: GuestArguments, wide: bo
   const callback = a(Arg.Third),
     table = services.trampolines();
   const slot = callback
-    ? table.install("iiii>", (argument, db, encoding, name) => {
-        const owner = objects.byDatabase(Number(db));
-        const bytes = engine.cString(Number(name));
-        const text = wide ? guestWideString(objects, bytes) : objects.guestString(bytes);
-        try {
-          host.callGuestSync(callback, [
-            Number(argument),
-            owner?.handle ?? 0,
-            Number(encoding),
-            text,
-          ]);
-        } finally {
-          host.free(text);
-        }
-        return undefined;
-      })
+    ? table.install(
+        "iiii>",
+        (argument, db, encoding, name) => {
+          const owner = objects.byDatabase(Number(db));
+          const bytes = engine.cString(Number(name));
+          const text = wide ? guestWideString(objects, bytes) : objects.guestString(bytes);
+          try {
+            host.callGuestSync(callback, [
+              Number(argument),
+              owner?.handle ?? 0,
+              Number(encoding),
+              text,
+            ]);
+          } finally {
+            host.free(text);
+          }
+          return undefined;
+        },
+        () => undefined,
+      )
     : 0;
   const code = engine.number("sqlite3_collation_needed", connection.db, a(Arg.Second), slot);
   table.replace(`needed:${connection.db}`, slot ? [slot] : []);

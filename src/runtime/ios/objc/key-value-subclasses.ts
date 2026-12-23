@@ -78,7 +78,8 @@ export function keyValueSubclasses(core: ObjcCore): KeyValueSubclasses {
     if (done.has(key)) return;
     done.add(key);
     if (!automatic) return;
-    const words = typeof original === "number" ? argumentWords(registry.typeEncoding(original)) : 0;
+    const words =
+      typeof original === "number" ? argumentWords(registry.typeEncoding(subclass, selector)) : 0;
     registry.record(subclass).methods.set(selector, notifying(key, selector, original, words));
   };
   return {

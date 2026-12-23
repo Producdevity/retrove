@@ -7,6 +7,7 @@ import { extendedAudioFiles } from "../../audio/files/extended-file";
 import type { AudioFileIO } from "../../audio/files/source";
 import type { AudioFileRecord } from "../../audio/files/types";
 import { systemSounds } from "../../audio/system-sound";
+import { mainLoopSource } from "../objc/main-loop-source";
 import { audioToolbox } from "../../audio/toolbox/imports";
 import { coreGraphics } from "../../graphics/core-graphics/coregraphics";
 import { remoteDrawable } from "../../graphics/drawable";
@@ -27,6 +28,7 @@ import type { CoreGraphicsObjc } from "../../graphics/core-graphics/quartz-objec
 import type { CxxImports } from "../../cxx/cxx";
 import { dispatchImports } from "../threads/dispatch";
 import { registerValue } from "../threads/thread-types";
+import { appDatabases } from "./app-databases";
 import type { ImportContext, SystemLayer } from "./guest-imports";
 import type { HostFunction } from "./host-gates";
 import { renderCounts } from "./snapshot";
@@ -97,6 +99,28 @@ function audioFileIO(
   };
 }
 
+/** Audio Services, audio queues and the audio session, which call the app on its run loops. */
+function installSounds(
+  { cpu, ipa, options, runner, resources }: ImportContext,
+  { audio, queues }: SystemLayer,
+  objc: ObjcRuntime,
+) {
+  const loops = { belongs: objc.loopPlace, text: objc.stringText };
+  const sounds = systemSounds(
+    cpu,
+    ipa,
+    options.audioContext,
+    (url) => objc.fileURLPath(url),
+    runner.nested,
+    loops,
+  );
+  resources.sounds = sounds;
+  const session = { ready: audio.sessionReady, pump: () => audio.pumpSession(objc) };
+  objc.addLoopSource(sounds.source);
+  objc.addLoopSource(queues.loopSource(loops));
+  objc.addLoopSource(mainLoopSource(session, objc.loopPlace));
+  return sounds;
+}
 /** The Objective-C runtime with the frameworks over it: Core Graphics, sounds, audio files and dispatch. */
 export function frameworkLayer(
   context: ImportContext,
@@ -111,10 +135,10 @@ export function frameworkLayer(
   const graphics: () => PageGraphics = remoteGraphics
     ? () => ({ canvas: remoteGraphics.canvas, worker: true })
     : options.graphics;
+  const databases = appDatabases(context, system);
+  resources.closeDatabases = () => databases.saves.close();
   const objc = objcImports(cpu, heap, ipa, graphics, nested, options.signal, runner.service, {
-    threads,
-    sys,
-    audio,
+    ...{ threads, sys, databases, audio },
     audioOutput: audioContext,
     ...(options.mediaHost ? { mediaHost: options.mediaHost } : {}),
     ...(options.closing ? { closing: options.closing } : {}),
@@ -140,8 +164,7 @@ export function frameworkLayer(
   });
   objc.attachCoreGraphics(cg);
   system.audio.bindSessionObjects(objc.audioSessionObjects);
-  const sounds = systemSounds(cpu, ipa, audioContext, (url) => objc.fileURLPath(url), nested);
-  resources.sounds = sounds;
+  const sounds = installSounds(context, system, objc);
   const io = audioFileIO(context, sys.funcs, objc);
   const openFiles = new Map<number, AudioFileRecord>(),
     fileAudio = audioFiles(cpu, heap, nested, io, openFiles),
@@ -172,7 +195,8 @@ export function frameworkLayer(
     warn: (message: string) => diagnostic("warn", "audio", message),
   };
   return {
-    ...{ objc, cg, sounds, fileAudio, extendedAudio, converters, audioStreams, dispatch },
+    ...{ objc, databases, cg, sounds, dispatch },
+    ...{ fileAudio, extendedAudio, converters, audioStreams },
     toolbox,
   };
 }
@@ -203,7 +227,8 @@ export function collectFunctions(
 ): { funcs: Map<string, HostFunction | undefined>; words: GraphicsWords } {
   const { cpu, heap, options, threads, runner, resources } = context,
     { sys, cxx, audio, al, queues, jumps } = system,
-    { objc, dispatch, cg, sounds, fileAudio, extendedAudio, converters, audioStreams } = frameworks;
+    { objc, databases, dispatch, cg, sounds, fileAudio, extendedAudio, converters, audioStreams } =
+      frameworks;
   const words: GraphicsWords = { errorFlag: 0, bindingShadow: 0 };
   const state = (): readonly [number, number] => [objc.graphicsAPI(), objc.graphicsContext()];
   const call = async (name: string, ...args: number[]): Promise<number> => {
@@ -232,7 +257,7 @@ export function collectFunctions(
     compressionImports(cpu, heap, options.signal),
     vdspFunctions(cpu),
     vImageFunctions(cpu),
-    guestSqlite(cpu, heap, sys, runner.nested, runner.nestedSync, options.diagnostic),
+    guestSqlite(cpu, heap, databases, runner.nested, runner.nestedSync, options.diagnostic),
     remoteGraphics
       ? remoteGraphics.imports(cpu, state)
       : glesImports(cpu, heap, options.graphics, options.diagnostic, {

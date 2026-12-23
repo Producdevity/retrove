@@ -2,7 +2,7 @@ import type { GuestAccess } from "./guest-access";
 import { raising, type RaiseException } from "./guest-raise";
 import { sameDefault } from "./method-resolution";
 import { zoneCopySelector, type HostMethod } from "./host";
-import type { ClassRecord, MethodTable, MethodValue, ObjcHeap } from "./runtime-types";
+import type { ClassRecord, MethodValue, ObjcHeap, OwnMethods } from "./runtime-types";
 
 const HEX = 16;
 /** objc_class and class_ro_t on 32-bit ARM. */
@@ -51,9 +51,10 @@ export interface ClassRegistry {
   readonly record: (pointer: number) => ClassRecord;
   readonly lookup: (start: number, name: string) => MethodValue | null;
   readonly subclass: (start: number, ancestor: number) => boolean;
-  readonly loadMethods: (list: number, table: MethodTable) => void;
+  readonly loadMethods: (list: number, own: OwnMethods) => void;
   readonly register: (pointer: number, isMeta: boolean, owner: number) => void;
-  readonly typeEncoding: (value: MethodValue | null) => string | undefined;
+  /** The encoding of the guest method a class answers `name` with. */
+  readonly typeEncoding: (start: number, name: string) => string | undefined;
   readonly coverage: () => { classes: string[]; selectors: string[] };
   readonly hostClasses: () => HostClass[];
 }
@@ -67,7 +68,6 @@ export interface HostClass {
 interface ClassTables {
   readonly classes: Map<number, ClassRecord>;
   readonly names: Map<string, number>;
-  readonly methodTypes: Map<number, string>;
   readonly referencedSelectors: Set<string>;
   readonly appClasses: Set<number>;
 }
@@ -105,6 +105,7 @@ function defineHostClass(
       size: instanceSize,
       supported,
       methods: new Map(),
+      types: new Map(),
     });
   }
   names.set(name, address);
@@ -131,6 +132,18 @@ function hierarchyLookup(
   }
   return null;
 }
+function encodingOf(
+  { classes }: ClassTables,
+  { read, cString }: GuestAccess,
+  start: number,
+  name: string,
+): string | undefined {
+  if (typeof hierarchyLookup(classes, read, start, name) !== "number") return undefined;
+  let pointer = start;
+  while (!classes.get(pointer)?.methods.has(name)) pointer = read(pointer + ClassField.Superclass);
+  const types = classes.get(pointer)?.types.get(name);
+  return typeof types === "number" ? (types ? cString(types) : undefined) : types;
+}
 function isSubclass(
   classes: ReadonlyMap<number, ClassRecord>,
   read: GuestAccess["read"],
@@ -145,12 +158,12 @@ function isSubclass(
 }
 /** Registers the image's classes and their method lists, uniquing selectors in place. */
 function imageClasses(
-  { classes, names, methodTypes, appClasses }: ClassTables,
+  { classes, names, appClasses }: ClassTables,
   memory: GuestAccess,
   selector: (name: string) => number,
 ): Pick<ClassRegistry, "loadMethods" | "register"> {
   const { read, write } = memory;
-  function loadMethods(list: number, table: MethodTable): void {
+  function loadMethods(list: number, { methods, types }: OwnMethods): void {
     if (!list) return;
     const stride = read(list + MethodList.Flags) & MethodList.EntrySizeMask,
       count = read(list + MethodList.Count);
@@ -162,12 +175,8 @@ function imageClasses(
         name = memory.cString(old),
         canonical = selector(name);
       if (old !== canonical) write(at + MethodEntry.Name, canonical);
-      table.set(name, read(at + MethodEntry.Implementation));
-      if (read(at + MethodEntry.Types))
-        methodTypes.set(
-          read(at + MethodEntry.Implementation),
-          memory.cString(read(at + MethodEntry.Types)),
-        );
+      methods.set(name, read(at + MethodEntry.Implementation));
+      types.set(name, read(at + MethodEntry.Types));
     }
   }
   function register(pointer: number, isMeta: boolean, owner: number): void {
@@ -184,9 +193,10 @@ function imageClasses(
       size: Math.max(size, MINIMUM_INSTANCE_SIZE),
       supported: true,
       methods: new Map(),
+      types: new Map(),
     };
     classes.set(pointer, info);
-    loadMethods(read(data + ReadOnlyField.BaseMethods), info.methods);
+    loadMethods(read(data + ReadOnlyField.BaseMethods), info);
     if (!isMeta) {
       appClasses.add(pointer);
       names.set(name, pointer);
@@ -228,11 +238,10 @@ export function classRegistry(memory: GuestAccess, heap: ObjcHeap): ClassRegistr
   const tables: ClassTables = {
     classes: new Map(),
     names: new Map(),
-    methodTypes: new Map(),
     referencedSelectors: new Set(),
     appClasses: new Set(),
   };
-  const { classes, names, methodTypes } = tables;
+  const { classes, names, referencedSelectors, appClasses } = tables;
   const selectors = new Map<string, number>();
   const selectorNames = new Map<number, string>();
   const selector = (name: string): number => {
@@ -277,8 +286,7 @@ export function classRegistry(memory: GuestAccess, heap: ObjcHeap): ClassRegistr
   return {
     classes,
     names,
-    referencedSelectors: tables.referencedSelectors,
-    appClasses: tables.appClasses,
+    ...{ referencedSelectors, appClasses },
     selector,
     selectorName: (pointer) => selectorNames.get(pointer) ?? memory.cString(pointer),
     isSelector: (pointer) => selectorNames.has(pointer),
@@ -292,7 +300,7 @@ export function classRegistry(memory: GuestAccess, heap: ObjcHeap): ClassRegistr
     lookup: (start, name) => hierarchyLookup(classes, read, start, name),
     subclass: (start, ancestor) => isSubclass(classes, read, start, ancestor),
     ...imageClasses(tables, memory, selector),
-    typeEncoding: (value) => (typeof value === "number" ? methodTypes.get(value) : undefined),
+    typeEncoding: (start, name) => encodingOf(tables, memory, start, name),
     coverage: () => classCoverage(tables),
     hostClasses: () => implementedClasses(tables, read),
   };

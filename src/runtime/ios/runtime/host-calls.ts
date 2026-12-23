@@ -3,6 +3,7 @@ import { GuestLandingPad } from "../../cxx/landing-pad";
 import { GuestWords } from "../objc/host";
 import { DRAW_CALLS } from "../../graphics/draw-calls";
 import { read32 } from "../../memory/guest-memory";
+import { UnmappedAccess } from "../../memory/unmapped-access";
 import { registerValue, type StepResult, type WaitPoll } from "../threads/thread-types";
 import { ThreadExit } from "../threads/thread-exit";
 import type { SignalDelivery } from "../libc/signals/delivery";
@@ -29,6 +30,8 @@ interface CallSite {
   readonly host: HostStub;
   readonly gate: number;
   readonly lr: number;
+  /** The guest work done when the call began. */
+  readonly work: number;
   readonly graphicsStarted: number;
   readonly graphicsCpuStarted: number;
 }
@@ -59,7 +62,7 @@ const exit = (value: number): StepResult => ({ done: true, value, exits: true })
 
 /** Runs host imports at their gates and turns their results into the guest's next step. */
 export class HostCalls {
-  signals: Pick<SignalDelivery, "waiting" | "begin" | "retrying" | "called"> | undefined;
+  signals: Pick<SignalDelivery, "waiting" | "begin" | "retrying" | "called" | "fault"> | undefined;
   /** The gate the last trap stopped at. */
   pending = 0;
   /** When the running slice of translated code began. */
@@ -67,6 +70,8 @@ export class HostCalls {
   /** An import translated code started in place but that did not complete there; the runner finishes it. */
   #deferred: StartedCall | undefined;
   #count = 0;
+  /** Errors the guest's handler had its chance at. */
+  readonly #told = new WeakSet<UnmappedAccess>();
   /** The clock as the last graphics call read it when it ended. */
   #graphicsEnded = 0;
   constructor(
@@ -120,7 +125,8 @@ export class HostCalls {
     const { state } = this.report,
       lr = this.cpu.getReg(Register.Lr);
     this.#enter(host, gate, lr);
-    const graphicsStarted = host.graphics ? performance.now() : 0,
+    const work = this.#work,
+      graphicsStarted = host.graphics ? performance.now() : 0,
       graphicsCpuStarted = host.graphics ? state.guestMilliseconds() : 0;
     let value: unknown,
       failed = false;
@@ -136,7 +142,7 @@ export class HostCalls {
       return jump;
     }
     if (failed || (value !== null && (typeof value === "object" || typeof value === "function"))) {
-      const site = { host, gate, lr, graphicsStarted, graphicsCpuStarted };
+      const site = { host, gate, lr, work, graphicsStarted, graphicsCpuStarted };
       this.#deferred = { site, value, failed };
       return undefined;
     }
@@ -167,7 +173,7 @@ export class HostCalls {
           hex(lr) +
           ")",
       );
-    if (this.signals?.retrying) this.signals.called(thread);
+    if (this.signals?.retrying) this.signals.called(thread, gate);
     state.calls++;
     host.counter.calls++;
     if (host.active?.thread !== thread) host.active = { name: symbol, thread };
@@ -183,6 +189,7 @@ export class HostCalls {
       host,
       gate,
       lr,
+      work: this.#work,
       graphicsStarted: host.graphics ? performance.now() : 0,
       graphicsCpuStarted: host.graphics ? state.guestMilliseconds() : 0,
     };
@@ -210,6 +217,8 @@ export class HostCalls {
     return { pc: at.resume, wait: at.wait };
   }
   #settle(site: CallSite, value: unknown, failed: boolean): StepResult {
+    const handler = failed && value instanceof UnmappedAccess ? this.#caught(site, value) : 0;
+    if (handler) return { pc: handler };
     this.#account(site, value, failed);
     if (value instanceof ThreadExit) return exit(value.value);
     if (typeof value === "object" && value !== null) {
@@ -231,6 +240,24 @@ export class HostCalls {
     }
     this.#store(value);
     return { pc: site.lr };
+  }
+  /** What the guest has done so far, to tell whether any of its code ran meanwhile. */
+  get #work(): number {
+    const { calls, cpuSlices } = this.report.state;
+    return calls + cpuSlices;
+  }
+  /** Where the guest handles the bad pointer a host function was given, as if the fault came at its gate; or 0. */
+  #caught({ host, gate, lr, work, ...started }: CallSite, error: UnmappedAccess): number {
+    // An error that ended a call the guest made from a callback ends the call around it as well.
+    if (this.#told.has(error)) return 0;
+    this.#told.add(error);
+    this.cpu.setReg(Register.Lr, lr);
+    const again = work === this.#work,
+      access = { address: error.faultAddress, access: error.kind };
+    const handler = this.signals?.fault(gate, access, again ? undefined : error);
+    if (!handler) return 0;
+    this.#leave(host, started.graphicsStarted, started.graphicsCpuStarted);
+    return handler;
   }
   /** Closes the call's bookkeeping; a failure other than a transfer of the guest's is the run's fault. */
   #account(site: CallSite, value: unknown, failed: boolean): void {

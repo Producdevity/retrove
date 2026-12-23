@@ -7,7 +7,8 @@ import { pathStat } from "./stat";
 import { entryInode, storedInode } from "./stored";
 import type { Located } from "./types";
 
-async function dropLink(stores: SaveStores, path: string, item: PathItem): Promise<void> {
+/** Removes a path, and its file unless that is open. */
+export async function dropLink(stores: SaveStores, path: string, item: PathItem): Promise<void> {
   await stores.paths.delete(path);
   if (item.dir) {
     if (item.inode !== undefined) await stores.inodes.delete(item.inode);

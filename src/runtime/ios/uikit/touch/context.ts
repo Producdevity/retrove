@@ -42,7 +42,7 @@ import type { AutoLayout } from "../autolayout/engine";
 import type { PointerSample } from "./pointer-queue";
 import { PointerQueue } from "./pointer-queue";
 import type { LinkedText } from "../../objc/string-objects";
-import type { PointLike, ViewAnimation, ViewData } from "./view-data";
+import type { PointLike, ViewData } from "./view-data";
 
 export interface TouchParams {
   screen?: ScreenSize | undefined;
@@ -82,6 +82,7 @@ export interface TouchParams {
   nibs: () => Pick<NibLoader, "named" | "file" | "load" | "path" | "storyboard">;
   readFile: (path: string) => Promise<Uint8Array | undefined>;
   currentThread?: (() => number) | undefined;
+  onThreadExit?: ((listener: (thread: number) => Promise<void>) => void) | undefined;
   /** Sends a message whose result is a structure and returns that structure's words. */
   sendStructure: (
     self: number,
@@ -165,7 +166,6 @@ export interface TouchState {
   canvas: HTMLCanvasElement | null | undefined;
   events: AbortController | undefined;
   previousTap: TapRecord | undefined;
-  animation: ViewAnimation | undefined;
   ignoring: number;
 }
 export function createTouchState(): TouchState {
@@ -186,7 +186,6 @@ export function createTouchState(): TouchState {
     canvas: undefined,
     events: undefined,
     previousTap: undefined,
-    animation: undefined,
     ignoring: 0,
   };
 }

@@ -7,6 +7,9 @@ import { runGuest } from "../src/runtime/ios/runtime/runtime.ts";
 import { bundleNodeWorker, nodeExecutionPort } from "../src/runtime/cpu/worker/testing/node-port.ts";
 import { configureWorkerThreads } from "../src/runtime/cpu/worker/worker-host.ts";
 
+// The app fetches SQLite's code; tests read the build made for Node.
+vi.mock("../web/vendor/sqlite3.mjs", () => import("../web/vendor/sqlite3-node.mjs"));
+
 // The program in tests/managed-runtime, compiled for ARMv7 by tests/c-fixture.py: what Mono and the
 // Boehm collector do with threads, signals and memory. It prints each check that fails.
 const RUN_LIMIT = 60_000;
@@ -33,9 +36,9 @@ function silentOutput() {
   };
 }
 
-async function run(settings) {
+async function run(settings, name = "managed-runtime") {
   vi.stubGlobal("localStorage", { getItem: (key) => settings[key] ?? null, setItem() {}, removeItem() {} });
-  const file = await readFile(new URL("./fixtures/managed-runtime.ipa", import.meta.url));
+  const file = await readFile(new URL(`./fixtures/${name}.ipa`, import.meta.url));
   let output = "";
   const audio = silentOutput();
   const result = await runGuest(await openIPA(new Blob([file])), {
@@ -45,12 +48,31 @@ async function run(settings) {
   });
   assert.deepEqual(output.match(CHECKS) ?? [], []);
   assert.equal(result.exitStatus, 0);
+  return output;
+}
+/** The program in tests/shared-database, whose second run finds the database of the first. */
+async function runDatabase(settings) {
+  assert.doesNotMatch(await run(settings, "shared-database"), /found/);
+  assert.match(await run(settings, "shared-database"), /found/);
 }
 
 for (const cpu of ["own", "unicorn"])
   test(`a managed runtime works with cooperative threads on the ${cpu} CPU`, async () => {
     await run({ "retrove.cpu": cpu });
   }, RUN_LIMIT);
+
+for (const cpu of ["own", "unicorn"])
+  test(`cooperative threads share a database on the ${cpu} CPU`, async () => {
+    await runDatabase({ "retrove.cpu": cpu });
+  }, RUN_LIMIT);
+
+test("threads on execution workers share a database", async () => {
+  vi.stubGlobal("crossOriginIsolated", true);
+  let placed = 0;
+  configureWorkerThreads({ place: () => (placed++, true), spawn: () => nodeExecutionPort(bundle) });
+  await runDatabase(Object.fromEntries(WORKER_SETTINGS.map((name) => [name, "on"])));
+  assert.ok(placed > 0);
+}, RUN_LIMIT);
 
 test("a managed runtime works with its threads on execution workers", async () => {
   vi.stubGlobal("crossOriginIsolated", true);

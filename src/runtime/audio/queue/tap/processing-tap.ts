@@ -74,7 +74,8 @@ export class ProcessingTap {
         flags = (this.#frames ? 0 : TapFlag.Start) | (ends ? TapFlag.End : 0);
       await this.#run({ samples, start, frames, flags, taken: 0 });
       this.#frames += frames;
-      if (this.#closed) return;
+      // The app may have closed the tap or stopped the queue.
+      if (this.#closed || !queue.items.includes(item)) return;
     }
   }
 

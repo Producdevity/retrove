@@ -1,6 +1,7 @@
 import type { GuestArguments } from "../ios/objc/host";
 import { OpenFlag, SQLITE_VERSION, SqliteCode } from "./engine";
 import { SqliteObjects, type Connection, type SqliteHost } from "./connections";
+import { prepareNext, stepNext } from "./scripts";
 import { statementImports, type SqliteImports } from "./statements";
 import { backupImports } from "./backup";
 import { blobImports } from "./blob";
@@ -62,7 +63,8 @@ interface State {
 
 function coreImports(host: SqliteHost, state: State, ready: () => SqliteObjects): SqliteImports {
   const open = async (path: number, output: number, flags: number) => {
-    state.objects ??= new SqliteObjects(host, await host.engine());
+    if (output) host.write(output, 0);
+    state.objects ??= new SqliteObjects(host, await host.databases.engine());
     const { code, handle } = await state.objects.open(path, flags);
     if (output) host.write(output, handle);
     return code;
@@ -81,10 +83,7 @@ function coreImports(host: SqliteHost, state: State, ready: () => SqliteObjects)
     _sqlite3_close_v2: (a) => close(a, true),
     _sqlite3_errmsg: withConnection((connection, objects) => {
       if (connection.message) host.free(connection.message);
-      const pointer = connection.db ? objects.engine.number("sqlite3_errmsg", connection.db) : 0;
-      connection.message = objects.guestString(
-        pointer ? objects.engine.cString(pointer) : ENCODER.encode("out of memory"),
-      );
+      connection.message = objects.errorText(connection);
       return connection.message;
     }),
     ...connectionNumbers(withConnection),
@@ -142,10 +141,7 @@ async function exec(ready: () => SqliteObjects, a: GuestArguments): Promise<numb
   const connection = objects.connection(a(Arg.First));
   if (a(Arg.Fifth)) objects.host.write(a(Arg.Fifth), 0);
   if (!connection) return SqliteCode.Misuse;
-  connection.running++;
-  const code = await execute(objects, connection, a).finally(() => connection.running--);
-  await objects.persist(connection);
-  return code;
+  return objects.whileOpen(connection, () => execute(objects, connection, a));
 }
 async function execute(
   objects: SqliteObjects,
@@ -153,30 +149,25 @@ async function execute(
   a: GuestArguments,
 ): Promise<number> {
   const { engine, host } = objects;
-  const errorOutput = a(Arg.Fifth);
+  // While the call waits, other threads change the registers the arguments are in.
+  const [callback, argument, errorOutput] = [a(Arg.Third), a(Arg.Fourth), a(Arg.Fifth)];
   const fail = (code: number) => {
     objects.reportFailure("exec", connection, code);
     if (errorOutput && code !== SqliteCode.Ok)
-      host.write(
-        errorOutput,
-        objects.guestString(engine.cString(engine.number("sqlite3_errmsg", connection.db))),
-      );
+      host.write(errorOutput, objects.errorText(connection));
     return code;
   };
   const source = engine.copyString(host.cString(a(Arg.Second)));
   try {
     for (let sql = source; engine.read(sql, 1)[0];) {
-      const prepared = engine.withPointer((slot) =>
-        engine.withPointer((tail) => {
-          const code = engine.number("sqlite3_prepare_v2", connection.db, sql, -1, slot, tail);
-          return { code, stmt: engine.word(slot), next: engine.word(tail) };
-        }),
-      );
+      const prepared = await prepareNext(objects, connection, sql);
       if (prepared.code !== SqliteCode.Ok) return fail(prepared.code);
       sql = prepared.next;
       if (!prepared.stmt) continue;
-      const code = await run(objects, prepared.stmt, a(Arg.Third), a(Arg.Fourth));
-      engine.number("sqlite3_finalize", prepared.stmt);
+      const { stmt } = prepared,
+        code = await run(objects, connection, stmt, callback, argument).finally(() =>
+          engine.number("sqlite3_finalize", stmt),
+        );
       if (code === SqliteCode.Abort) return SqliteCode.Abort;
       if (code !== SqliteCode.Done) return fail(code);
     }
@@ -185,10 +176,17 @@ async function execute(
     engine.free(source);
   }
 }
-async function run(objects: SqliteObjects, stmt: number, callback: number, argument: number) {
+async function run(
+  objects: SqliteObjects,
+  connection: Connection,
+  stmt: number,
+  callback: number,
+  argument: number,
+) {
   const { engine, host } = objects;
   for (;;) {
-    const code = engine.number("sqlite3_step", stmt);
+    const stepped = stepNext(objects, connection, stmt),
+      code = typeof stepped === "number" ? stepped : await stepped;
     if (code !== SqliteCode.Row || !callback) {
       if (code === SqliteCode.Row) continue;
       return code;
@@ -210,6 +208,7 @@ async function run(objects: SqliteObjects, stmt: number, callback: number, argum
     const indexes = Array.from({ length: columns }, (_, index) => index);
     const values = array(indexes.map((index) => text("sqlite3_column_text", index)));
     const names = array(indexes.map((index) => text("sqlite3_column_name", index)));
+    objects.keep(connection);
     try {
       if (await host.callGuest(callback, [argument, columns, values, names]))
         return SqliteCode.Abort;

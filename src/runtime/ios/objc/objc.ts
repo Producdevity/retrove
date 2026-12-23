@@ -11,6 +11,7 @@ import { installAccessibility } from "./accessibility";
 import { installAppServices, type AppServices } from "./app-services";
 import { installApplication, type Application } from "./application";
 import { applicationMain } from "./application-main";
+import { loopPlace, mainLoopSource, type LoopPlace } from "./main-loop-source";
 import { nestedUIPump } from "./nested-ui";
 import { installArchives } from "./archives";
 import { installBundleMethods } from "./bundle-methods";
@@ -154,6 +155,7 @@ export interface Runtime {
   readonly runLoop: RunLoopServices;
   readonly services: AppServices;
   readonly throwing: ExceptionThrowing;
+  readonly loopPlace: LoopPlace;
 }
 /** Every framework class, in the order the untyped runtime registered them. */
 function installRuntime(
@@ -181,9 +183,13 @@ function installRuntime(
     runLoop,
     throwing.throwException,
   );
+  const belongs = loopPlace(displays);
+  for (const events of [services.movies, runLoop.audioPlayers])
+    frameworks.foundation.loopSources.add(mainLoopSource(events, belongs));
   return {
     ...assembled,
     ...{ graphics, displays, application, frameworks, runLoop, services, throwing },
+    loopPlace: belongs,
   };
 }
 /** The Objective-C runtime and the iOS frameworks over guest memory, as the guest imports them. */

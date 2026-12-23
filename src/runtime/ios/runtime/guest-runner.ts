@@ -36,37 +36,16 @@ const SERVICE_INTERVAL_MS = 4;
 const WAKE_INTERVAL_MS = 1;
 const YIELD_INTERVAL_MS = 16;
 
-/** The main run loop's per-turn work, once the frameworks behind it exist. */
-export interface MainLoop {
-  readonly sounds: { pump(): Promise<void> | undefined };
-  readonly queues: { pump(): Promise<void> | undefined };
-}
-
 /** Drives guest code: CPU slices, host imports at gates, nested calls and cooperative threads. */
 export class GuestRunner {
-  mainLoop: MainLoop | undefined;
   signals: SignalDelivery | undefined;
   #startup: Startup | undefined;
   #lastYield = 0;
   /** When busy guest code next gives the other threads a turn. */
   #nextService = 0;
-  readonly #pumps: readonly Pump[] = [
-    () => this.report.state.parts.audio?.pump(),
-    // After the callbacks, so that a handler does not wait below one.
-    () => {
-      this.signals?.tick();
-      return undefined;
-    },
-  ];
   readonly #mainPumps: readonly Pump[] = [
-    ...this.#pumps,
     () => unsettled(this.#objc.pumpMainQueue()),
-    () => this.#objc.pumpMovies(),
     () => this.#objc.pumpAlerts(),
-    () => this.#objc.pumpAudioPlayers(),
-    () => initialized(this.report.state.parts.audio, "audio").pumpSession(this.#objc),
-    () => initialized(this.mainLoop, "sounds").sounds.pump(),
-    () => initialized(this.mainLoop, "sounds").queues.pump(),
   ];
   readonly #waits: GuestWaits;
   readonly nested: RuntimeCall;
@@ -237,7 +216,8 @@ export class GuestRunner {
   #pump(mainRunLoopTurn: boolean): Promise<void> | undefined {
     this.#planService();
     const onMain = mainRunLoopTurn && this.threads.funcs._pthread_main_np();
-    return inOrder(onMain ? this.#mainPumps : this.#pumps);
+    this.signals?.tick();
+    return onMain ? inOrder(this.#mainPumps) : undefined;
   }
   /** Without `turn` it waits for a timer, which browsers slow down, so that a blocked caller does not spin. */
   async yieldToBrowser(

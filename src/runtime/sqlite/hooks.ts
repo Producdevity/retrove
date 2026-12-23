@@ -1,6 +1,7 @@
 import type { GuestArguments } from "../ios/objc/host";
 import type { Connection, SqliteObjects } from "./connections";
 import { SqliteCode } from "./engine";
+import type { Implementation } from "./trampoline";
 import { Arg, type CallbackServices } from "./functions";
 import { withGuestStrings } from "./guest-scope";
 import { words } from "./numbers";
@@ -18,6 +19,8 @@ interface Tracing {
   profile?: Handler;
 }
 type Run = (objects: SqliteObjects, ...args: number[]) => number | undefined;
+/** The answer of an authorizer, a progress handler or a commit hook that stops the statement. */
+const STOP = 1;
 type Use = (objects: SqliteObjects, connection: Connection, a: GuestArguments) => number;
 
 const connected =
@@ -26,6 +29,14 @@ const connected =
     const objects = services.ready();
     const connection = objects.connection(a(Arg.First));
     return connection ? use(objects, connection, a) : missing;
+  };
+
+/** What SQLite hears from a hook the guest left: to stop, or at least not to commit. */
+const leaving =
+  (objects: SqliteObjects, connection: Connection): Implementation =>
+  () => {
+    objects.refuseCommit(connection);
+    return STOP;
   };
 
 /** Installs `callback` as a trampoline for the engine's handler of `kind`; returns its slot, or 0 to clear. */
@@ -40,7 +51,11 @@ function install(
   const objects = services.ready(),
     table = services.trampolines();
   const slot = callback
-    ? table.install(signature, (...args) => run(objects, ...args.map(Number)))
+    ? table.install(
+        signature,
+        (...args) => run(objects, ...args.map(Number)),
+        leaving(objects, connection),
+      )
     : 0;
   table.replace(`${kind}:${connection.db}`, slot ? [slot] : []);
   return slot;
@@ -60,6 +75,7 @@ function transactionHooks(services: CallbackServices): SqliteImports {
           const value = callGuest(o, callback, [argument]);
           return returns ? value : undefined;
         });
+        if (name === "commit_hook") connection.commitHook = [slot, a(Arg.Third)];
         return objects.engine.number(`sqlite3_${name}`, connection.db, slot, a(Arg.Third));
       },
       0,
@@ -92,18 +108,12 @@ function runtimeHandlers(services: CallbackServices): SqliteImports {
     ),
     _sqlite3_busy_handler: connected(
       services,
-      (objects, connection, a) => {
-        const callback = a(Arg.Second);
-        const slot = install(
-          services,
-          connection,
-          "busy",
-          callback,
-          "ii>i",
-          (o, argument = 0, count = 0) => callGuest(o, callback, [argument, count]),
-        );
-        return objects.engine.number("sqlite3_busy_handler", connection.db, slot, a(Arg.Third));
-      },
+      (objects, connection, a) =>
+        objects.setBusyRule(connection, {
+          handler: a(Arg.Second),
+          argument: a(Arg.Third),
+          timeout: 0,
+        }),
       SqliteCode.Misuse,
     ),
     _sqlite3_set_authorizer: connected(
@@ -136,18 +146,21 @@ function updateHook(services: CallbackServices): SqliteImports {
         const callback = a(Arg.Second);
         const table = services.trampolines();
         const slot = callback
-          ? table.install("iiiil>", (argument, operation, database, name, rowid) =>
-              withGuestStrings(objects, [Number(database), Number(name)], (names) => {
-                const [low, high] = words(BigInt(rowid));
-                callGuest(objects, callback, [
-                  Number(argument),
-                  Number(operation),
-                  ...names,
-                  low,
-                  high,
-                ]);
-                return undefined;
-              }),
+          ? table.install(
+              "iiiil>",
+              (argument, operation, database, name, rowid) =>
+                withGuestStrings(objects, [Number(database), Number(name)], (names) => {
+                  const [low, high] = words(BigInt(rowid));
+                  callGuest(objects, callback, [
+                    Number(argument),
+                    Number(operation),
+                    ...names,
+                    low,
+                    high,
+                  ]);
+                  return undefined;
+                }),
+              leaving(objects, connection),
             )
           : 0;
         table.replace(`update_hook:${connection.db}`, slot ? [slot] : []);

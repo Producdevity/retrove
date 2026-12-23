@@ -145,9 +145,5 @@ export function installTransformMethods(ctx: UiContext): void {
 }
 
 function withLayoutAnimation(ctx: UiContext, view: ViewData): void {
-  applyAnimation(
-    view,
-    "layoutAnimation",
-    ctx.state.animation ?? ctx.services.animationGroups.get().context(),
-  );
+  applyAnimation(view, "layoutAnimation", ctx.services.animationGroups.get().context());
 }

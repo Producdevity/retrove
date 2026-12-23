@@ -247,8 +247,7 @@ export function createDispatcher(ctx: UiContext, hit: HitTest, layout: Layout) {
     const drawing = frame();
     if (drawing) return drawing.then(input);
     if (state.queue.length || state.active.size || services.gestures.get().ticks()) return input();
-    services.transactions.get().flush();
-    return undefined;
+    return services.transactions.get().flush();
   };
   const input = async (): Promise<void> => {
     for (const event of state.queue.takeTurn()) {
@@ -274,7 +273,7 @@ export function createDispatcher(ctx: UiContext, hit: HitTest, layout: Layout) {
         await finish(event, touch, phase);
       }
     }
-    services.transactions.get().flush();
+    await services.transactions.get().flush();
     await beginHeld(ctx.helpers.now() / MILLISECONDS_PER_SECOND);
     for (const touch of state.active.values()) {
       const elapsed = ctx.helpers.now() / MILLISECONDS_PER_SECOND - touch.down.time;

@@ -14,11 +14,12 @@ test("whatever fails while a run is closed, the files are closed and the first f
     sounds: { close: fails("sounds") },
     queues: { close: fails("queues") },
     closeAudioFiles: () => Promise.resolve().then(fails("audio files")),
+    closeDatabases: fails("databases"),
     closeFiles: async () => {
       await Promise.resolve();
       closed.push("files");
     },
   };
   await expect(release(new RunState(), resources)).rejects.toThrow("graphics");
-  expect(closed).toEqual(["graphics", "sounds", "queues", "audio files", "files"]);
+  expect(closed).toEqual(["graphics", "sounds", "queues", "audio files", "databases", "files"]);
 });

@@ -21,6 +21,7 @@ interface TransactionHost extends Pick<
   "hostClass" | "method" | "retain" | "release"
 > {
   thread(): number;
+  onThreadExit(listener: (thread: number) => Promise<void>): void;
   now(): number;
   copyBlock(block: number): Promise<number>;
   releaseBlock(block: number): Promise<void>;
@@ -58,7 +59,7 @@ function installCompletion(
   stacks: Map<number, Transaction[]>,
   implicit: Map<number, Transaction>,
   current: () => Transaction,
-): () => () => Promise<void> {
+): { readonly track: () => () => Promise<void>; readonly flush: () => Promise<void> | undefined } {
   /** The completion block runs once the transaction is committed and its animations ended. */
   const finish = async (state: Transaction): Promise<void> => {
     if (!state.committed || state.pending) return;
@@ -71,6 +72,15 @@ function installCompletion(
       await host.releaseBlock(block);
     }
   };
+  const end = async (state: Transaction): Promise<void> => {
+    state.committed = true;
+    try {
+      await finish(state);
+    } finally {
+      if (state.timingFunction) await host.release(state.timingFunction);
+      state.timingFunction = 0;
+    }
+  };
   host.method(TRANSACTION_CLASS, true, "commit", async () => {
     const thread = host.thread(),
       stack = stacks.get(thread);
@@ -78,17 +88,23 @@ function installCompletion(
     if (stack && !stack.length) stacks.delete(thread);
     const finished = explicit ?? implicit.get(thread);
     if (!explicit) implicit.delete(thread);
-    if (!finished) return;
-    finished.committed = true;
-    try {
-      await finish(finished);
-    } finally {
-      if (finished.timingFunction) await host.release(finished.timingFunction);
-      finished.timingFunction = 0;
-    }
+    if (finished) await end(finished);
   });
+  /**
+   * Commits what the thread changed outside any transaction, as its run loop does before it waits;
+   * not while a transaction it began is open.
+   */
+  const flush = (): Promise<void> | undefined => {
+    const thread = host.thread(),
+      state = implicit.get(thread);
+    if (!state || stacks.has(thread)) return undefined;
+    implicit.delete(thread);
+    if (state.completion || state.timingFunction) return end(state);
+    state.committed = true;
+    return undefined;
+  };
   /** Counts an animation against every open transaction; the result marks it ended, once. */
-  return (): (() => Promise<void>) => {
+  const track = (): (() => Promise<void>) => {
     const open = [...(stacks.get(host.thread()) ?? [current()])];
     for (const state of open) state.pending++;
     let settled = false;
@@ -101,6 +117,7 @@ function installCompletion(
       }
     };
   };
+  return { track, flush };
 }
 
 export function installTransactions(host: TransactionHost) {
@@ -134,13 +151,22 @@ export function installTransactions(host: TransactionHost) {
     }
     stack.push(state);
   });
-  const track = installCompletion(host, stacks, implicit, current);
+  // As on a device, what a thread did not commit goes with it: no completion block runs.
+  host.onThreadExit(async (thread) => {
+    const left = implicit.get(thread),
+      open = [...(stacks.get(thread) ?? []), ...(left ? [left] : [])];
+    implicit.delete(thread);
+    stacks.delete(thread);
+    for (const { timingFunction, completion } of open) {
+      if (timingFunction) await host.release(timingFunction);
+      if (completion) await host.releaseBlock(completion);
+    }
+  });
+  const { track, flush } = installCompletion(host, stacks, implicit, current);
   // The lock guards the layer tree, which only this runtime's host thread touches.
   for (const selector of ["lock", "unlock"])
     host.method(TRANSACTION_CLASS, true, selector, () => undefined);
-  host.method(TRANSACTION_CLASS, true, "flush", () => {
-    implicit.clear();
-  });
+  host.method(TRANSACTION_CLASS, true, "flush", flush);
   host.method(TRANSACTION_CLASS, true, "animationDuration", () => doubleBits(current().duration));
   host.method(TRANSACTION_CLASS, true, "setAnimationDuration:", (_, args) => {
     const value = doubleFromBits(args(0), args(1));
@@ -160,9 +186,7 @@ export function installTransactions(host: TransactionHost) {
         ? undefined
         : { duration: value.duration, delay: 0, curve: DEFAULT_CURVE, start: host.now() };
     },
-    flush() {
-      implicit.clear();
-    },
+    flush,
   };
 }
 

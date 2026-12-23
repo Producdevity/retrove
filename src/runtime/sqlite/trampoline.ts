@@ -1,4 +1,4 @@
-import type { SqliteEngine } from "./engine";
+import { SqliteCode, type SqliteEngine } from "./engine";
 
 const ascii = (text: string): number[] => [...new TextEncoder().encode(text)];
 const Wasm = {
@@ -61,13 +61,17 @@ export class Trampolines {
   readonly #free: number[] = [];
   readonly #held = new Map<string, number[]>();
   constructor(private readonly engine: SqliteEngine) {}
-  install(signature: string, implementation: Implementation): number {
+  /** `leave` marks a callback of the guest, and answers for it when the guest does not return. */
+  install(signature: string, implementation: Implementation, leave?: Implementation): number {
     let compiled = this.#modules.get(signature);
     if (!compiled) {
       compiled = new WebAssembly.Module(moduleBytes(signature));
       this.#modules.set(signature, compiled);
     }
-    const { f } = new WebAssembly.Instance(compiled, { env: { f: implementation } }).exports;
+    const failed: Implementation = () => SqliteCode.InputOutput,
+      { departures } = this.engine,
+      run = departures.callback(implementation, leave ?? failed, leave !== undefined);
+    const { f } = new WebAssembly.Instance(compiled, { env: { f: run } }).exports;
     if (typeof f !== "function") throw new Error("SQLite trampoline did not export its function.");
     const { table } = this.engine;
     const slot = this.#free.pop() ?? table.grow(1);

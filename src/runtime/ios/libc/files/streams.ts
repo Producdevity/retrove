@@ -1,4 +1,5 @@
 import { readString, write32 } from "../../../memory/guest-memory";
+import { UnmappedAccess } from "../../../memory/unmapped-access";
 import {
   BYTE_MASK,
   Open,
@@ -142,15 +143,26 @@ export function readCharacter(fs: FileSystem, pointer: number): Eventually<numbe
     }),
   );
 }
-/** Runs one stream call; a failure leaves the stream's error flag set. */
-export function watched(
+/**
+ * Runs one stream call. A failure leaves the stream's error flag set; after a bad pointer nothing
+ * was read or written, so that the app's handler can repair it and the call be made again.
+ */
+export function watched<T>(
   fs: FileSystem,
   pointer: number,
   stream: GuestStream,
-  work: () => Eventually<number>,
-): Eventually<number> {
+  work: () => Eventually<T>,
+): Eventually<T> {
+  const file = fs.fds.get(stream.fd),
+    offset = file?.offset ?? 0,
+    { pushback, eof } = stream;
   return recover(work, (error) => {
-    stream.error = true;
+    if (error instanceof FileError) stream.error = true;
+    else if (error instanceof UnmappedAccess) {
+      if (file) file.offset = offset;
+      if (pushback !== undefined) stream.pushback = pushback;
+      stream.eof = eof;
+    } else throw error;
     setStreamStatus(fs, pointer, stream);
     throw error;
   });
@@ -175,12 +187,8 @@ export async function writeCharacter(
   const stream = fs.streamFor(pointer),
     ch = character & BYTE_MASK;
   fs.cpu.write(pointer + Stream.Scratch, Uint8Array.of(ch));
-  try {
+  return watched(fs, pointer, stream, async () => {
     const written = immediate(await writeDescriptor(fs, stream.fd, pointer + Stream.Scratch, 1));
     return written === 1 ? ch : -1;
-  } catch (error) {
-    stream.error = true;
-    setStreamStatus(fs, pointer, stream);
-    throw error;
-  }
+  });
 }

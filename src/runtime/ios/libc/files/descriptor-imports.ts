@@ -64,8 +64,8 @@ export function descriptorImports(fs: FileSystem): Record<string, GuestImport> {
   const checked = fs.checked.bind(fs);
   return {
     _open: checked((a) => openFile(fs, a(0), a(1)), -1, "open"),
-    _read: checked((a) => readDescriptor(fs, a(0), a(1), a(Argument.Third))),
-    _write: checked((a) => writeDescriptor(fs, a(0), a(1), a(Argument.Third))),
+    _read: fs.systemCall((a) => readDescriptor(fs, a(0), a(1), a(Argument.Third))),
+    _write: fs.systemCall((a) => writeDescriptor(fs, a(0), a(1), a(Argument.Third))),
     _close: checked((a) => closeDescriptor(fs, a(0))),
     // iOS ARMv7 aligns 64-bit arguments on four-byte boundaries: fd=r0,
     // offset=r1:r2 (low:high), origin=r3. off_t returns in r0:r1.

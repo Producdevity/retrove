@@ -25,7 +25,7 @@ test('AVAudioPlayer copies input data, returns scalar ABI values and delivers co
  await x.send(player,'setVolume:',floatBits(.25));assert.equal(floatFromBits(await x.send(player,'volume')),.25);
  await x.send(player,'setCurrentTime:',...words(.125));assert.equal(await x.send(player,'currentTime'),doubleBits(.125));assert.equal(await x.send(player,'prepareToPlay'),1);assert.equal(await x.send(player,'play'),1);
  assert.deepEqual(nodes[0].startArgs,[5,.125]);assert.equal(await x.send(player,'isPlaying'),1);assert.deepEqual(callbacks,[]);
- nodes[0].onended();assert.deepEqual(callbacks,[]);await x.objc.pumpAudioPlayers();await x.objc.pumpAudioPlayers();assert.deepEqual(callbacks,[[player,1]]);
+ nodes[0].onended();assert.deepEqual(callbacks,[]);const mode=await x.send(x.cls('NSString'),'stringWithUTF8String:',x.heap.string('kCFRunLoopDefaultMode')),turn=()=>x.f('_CFRunLoopRunInMode',mode,0,0,0);await turn();await turn();assert.deepEqual(callbacks,[[player,1]]);
  assert.equal(await x.send(player,'isPlaying'),0);await x.send(player,'release');assert.equal(x.heap.live.has(copied),false);await x.send(delegate,'release');x.heap.free(source);x.heap.free(error);x.objc.close();
 });
 test('AVAudioPlayer corrupt input returns a real NSError and releases the failed initializer',async t=>{

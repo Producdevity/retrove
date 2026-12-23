@@ -1,6 +1,7 @@
 import { Argument } from "../../objc/host";
 import type { GuestArguments } from "../../objc/host";
 import { ExceptionName, GuestRaise } from "../exceptions";
+import { currentThread } from "../host/current-thread";
 import type { FoundationContext } from "../host/types";
 import { CalculationError, NO_SCALE, RoundingMode } from "./arithmetic";
 
@@ -31,7 +32,9 @@ export const asScale = (word: number): number => Number(BigInt.asIntN(SHORT_BITS
 /** NSDecimalNumberHandler instances and the shared default behavior. */
 export class DecimalBehaviors {
   private readonly handlers = new Map<number, HandlerState>();
-  private current = 0;
+  private standard = 0;
+  /** The default behavior of each thread that chose one. */
+  private readonly chosen = new Map<number, number>();
   constructor(private readonly ctx: FoundationContext) {}
 
   private configure(self: number, args: GuestArguments): number {
@@ -53,7 +56,8 @@ export class DecimalBehaviors {
     if (!found) throw new GuestRaise(ExceptionName.InvalidArgument, "Uninitialized handler");
     return found;
   }
-  private makeDefault(): number {
+  private standardHandler(): number {
+    if (this.standard) return this.standard;
     const pointer = this.ctx.alloc(this.ctx.h.classPointer(HANDLER));
     this.handlers.set(pointer, {
       mode: RoundingMode.Plain,
@@ -64,15 +68,18 @@ export class DecimalBehaviors {
         CalculationError.DivideByZero,
       ]),
     });
-    return pointer;
+    return (this.standard = pointer);
   }
   defaultBehavior(): number {
-    if (!this.current) this.current = this.makeDefault();
-    return this.current;
+    return this.chosen.get(currentThread(this.ctx)) ?? this.standardHandler();
   }
   async setDefault(behavior: number): Promise<void> {
-    const old = this.current;
-    this.current = behavior ? this.ctx.retain(behavior) : 0;
+    await this.choose(currentThread(this.ctx), behavior);
+  }
+  private async choose(thread: number, behavior: number): Promise<void> {
+    const old = this.chosen.get(thread);
+    if (behavior) this.chosen.set(thread, this.ctx.retain(behavior));
+    else this.chosen.delete(thread);
     if (old) await this.ctx.release(old);
   }
   async rounding(behavior: number): Promise<{ mode: number; scale: number }> {
@@ -103,9 +110,10 @@ export class DecimalBehaviors {
     return typeof answer === "number" ? answer : 0;
   }
   install(): void {
-    const { method } = this.ctx;
+    const { method, threads } = this.ctx;
+    threads?.onExit?.((thread) => this.choose(thread, 0));
     this.ctx.hostClass(HANDLER, "NSObject");
-    method(HANDLER, true, "defaultDecimalNumberHandler", () => this.defaultBehavior());
+    method(HANDLER, true, "defaultDecimalNumberHandler", () => this.standardHandler());
     method(HANDLER, true, HANDLER_FACTORY, (cls, args) =>
       this.ctx.autorelease(this.configure(this.ctx.alloc(cls), args)),
     );

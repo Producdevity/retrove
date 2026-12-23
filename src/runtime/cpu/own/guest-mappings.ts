@@ -1,3 +1,4 @@
+import { firstUnmapped, UnmappedAccess } from "../../memory/unmapped-access";
 import type { TranslatedTier } from "../translation/tier";
 
 const PAGE_BYTES = 4096;
@@ -7,10 +8,9 @@ const ALL_PERMISSIONS = 7;
 const WORD_BYTES = 4;
 const WORD_ALIGNMENT = WORD_BYTES - 1;
 const DWORD_BYTES = 8;
+const LAST_WORD = ADDRESS_SPACE - WORD_BYTES;
 const BYTE_BITS = 8;
 const DWORD_ALIGNMENT = DWORD_BYTES - 1;
-const HEX = 16;
-const hex = (address: number): string => "0x" + (address >>> 0).toString(HEX);
 /** Guest memory changed and read in place, without buffers in between; each faults as a copy would. */
 export interface GuestInPlace {
   write32(address: number, value: number): void;
@@ -67,21 +67,24 @@ export class GuestMappings implements GuestAtomics {
       dataOnly = this.#dataPages[page] === 1;
     if (!dataOnly) this.tier.invalidate(address, size);
   }
-  #readable(address: number, size: number): number {
-    const host = this.tier.pages.range(guestRange(address, size), size);
+  /** The host address of a guest range that is mapped as a whole. */
+  #range(kind: "read" | "write", address: number, size: number): number {
+    if (!Number.isSafeInteger(address) || !Number.isSafeInteger(size) || size < 0)
+      throw new RangeError("Invalid guest address range");
+    const { pages } = this.tier,
+      host = address + size > ADDRESS_SPACE ? -1 : pages.range(address, size);
     if (host < 0)
-      throw new Error(
-        `Guest memory read failed: Invalid memory read (unmapped) at ${hex(address)}`,
+      throw new UnmappedAccess(
+        kind,
+        firstUnmapped(address, size, (at) => pages.mapped(at)),
       );
     return host;
   }
+  #readable(address: number, size: number): number {
+    return this.#range("read", address, size);
+  }
   #writable(address: number, size: number): number {
-    const host = this.tier.pages.range(guestRange(address, size), size);
-    if (host < 0)
-      throw new Error(
-        `Guest memory write failed: Invalid memory write (unmapped) at ${hex(address)}`,
-      );
-    return host;
+    return this.#range("write", address, size);
   }
   map(address: number, size: number, permissions = ALL_PERMISSIONS): void {
     guestRange(address, size, true);
@@ -116,12 +119,13 @@ export class GuestMappings implements GuestAtomics {
     return this.tier.pages.bytes.subarray(host, host + size);
   }
   read32(address: number): number {
-    const word = this.tier.pages.word(guestRange(address, WORD_BYTES));
-    if (word === undefined)
-      throw new Error(
-        `Guest memory read failed: Invalid memory read (unmapped) at ${hex(address)}`,
-      );
-    return word >>> 0;
+    const word = this.tier.pages.word(address);
+    return word === undefined || address > LAST_WORD ? this.#unreadable(address) : word >>> 0;
+  }
+  /** Kept out of `read32`, which must stay small. */
+  #unreadable(address: number): never {
+    this.#readable(address, WORD_BYTES);
+    throw new UnmappedAccess("read", address >>> 0);
   }
   write32(address: number, value: number): void {
     this.tier.pages.view.setUint32(this.#writable(address, WORD_BYTES), value, true);
@@ -154,11 +158,8 @@ export class GuestMappings implements GuestAtomics {
   }
   /** Host address of an aligned guest word, for an `Atomics` operation that holds against other threads. */
   #atomic(address: number): number {
-    guestRange(address, WORD_BYTES);
     if (address & WORD_ALIGNMENT) throw new RangeError("Atomic guest words must be aligned");
-    const host = this.tier.pages.host(address);
-    if (host < 0) throw new Error("Guest memory write failed: Invalid memory write (unmapped)");
-    return host / WORD_BYTES;
+    return this.#writable(address, WORD_BYTES) / WORD_BYTES;
   }
   compareExchange32(address: number, expected: number, replacement: number): number {
     const index = this.#atomic(address),
@@ -178,10 +179,8 @@ export class GuestMappings implements GuestAtomics {
     this.#written(address, WORD_BYTES);
   }
   compareExchange64(address: number, expected: bigint, replacement: bigint): bigint {
-    guestRange(address, DWORD_BYTES);
     if (address & DWORD_ALIGNMENT) throw new RangeError("Atomic guest doublewords must be aligned");
-    const host = this.tier.pages.host(address);
-    if (host < 0) throw new Error("Guest memory write failed: Invalid memory write (unmapped)");
+    const host = this.#writable(address, DWORD_BYTES);
     const old = Atomics.compareExchange(
       this.tier.pages.dwords,
       host / DWORD_BYTES,

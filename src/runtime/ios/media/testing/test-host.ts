@@ -60,6 +60,8 @@ export function inertHost(): MediaHost {
     done = () => Promise.resolve();
   return {
     cpu: { read: () => new Uint8Array(), write: nothing },
+    onThreadExit: nothing,
+    threadId: () => 1,
     hostClass: zero,
     method: nothing,
     alloc: zero,

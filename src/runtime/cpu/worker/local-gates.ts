@@ -1,4 +1,5 @@
 import type { GuestView } from "../../graphics/remote/guest-view";
+import { UnmappedAccess } from "../../memory/unmapped-access";
 import type { StateLayout } from "../translation/layout";
 import type { WorkerControl } from "./channel";
 import { LocalHeap } from "./heap-cache";
@@ -33,19 +34,30 @@ export class LocalGates {
   }
   /** Runs the import at gate `pc`; returns where to go on, or undefined to ask the main thread. */
   run(pc: number): number | undefined {
-    const { view } = this,
-      { registers } = this.layout();
-    const register = (n: number) => view.getUint32(registers + WORD_BYTES * n, true);
-    const value = this.#imports.get(pc)?.((n) =>
-      n < ARGUMENT_REGISTERS
-        ? register(n)
-        : this.guest.read32(register(Register.SP) + WORD_BYTES * (n - ARGUMENT_REGISTERS)),
-    );
-    if (value === Forward) return undefined;
+    const { registers } = this.layout(),
+      value = this.#value(pc, registers);
+    return value === Forward ? undefined : this.#finish(registers, value);
+  }
+  #value(pc: number, registers: number): ReturnType<LocalImport> {
+    const register = (n: number) => this.view.getUint32(registers + WORD_BYTES * n, true);
+    try {
+      return this.#imports.get(pc)?.((n) =>
+        n < ARGUMENT_REGISTERS
+          ? register(n)
+          : this.guest.read32(register(Register.SP) + WORD_BYTES * (n - ARGUMENT_REGISTERS)),
+      );
+    } catch (error) {
+      // The main thread runs into it as well, and gives it to the guest.
+      if (error instanceof UnmappedAccess) return Forward;
+      throw error;
+    }
+  }
+  #finish(registers: number, value: Exclude<ReturnType<LocalImport>, typeof Forward>): number {
+    const { view } = this;
     if (typeof value === "bigint") {
       view.setUint32(registers, Number(value & LOW_WORD), true);
       view.setUint32(registers + WORD_BYTES, Number((value >> HIGH_SHIFT) & LOW_WORD), true);
     } else if (value !== undefined) view.setUint32(registers, value >>> 0, true);
-    return register(Register.LR);
+    return view.getUint32(registers + WORD_BYTES * Register.LR, true);
   }
 }

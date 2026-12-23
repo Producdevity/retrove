@@ -3,12 +3,13 @@ import {test} from 'vite-plus/test';
 import {audioImports} from '../src/runtime/audio/units/audio.ts';
 import {tag} from '../src/runtime/audio/files/audio-file-format.ts';
 import {read32,write32} from '../src/runtime/memory/guest-memory.ts';
+import { pumpedThreads } from '../src/runtime/audio/testing/pumped-threads.ts';
 
 function session(context={sampleRate:48000,outputLatency:0.02}){
   const mem=new Uint8Array(1<<16),view=new DataView(mem.buffer);
   const cpu={read:(p,n)=>mem.slice(p,p+n),write:(p,b)=>mem.set(b,p)};
   const calls=[];
-  const audio=audioImports(cpu,{alloc:()=>4096,free(){}},async(pc,args)=>{calls.push([pc,...args]);return 0;},()=>context);
+  const audio=audioImports(cpu,{alloc:()=>4096,free(){}},async(pc,args)=>{calls.push([pc,...args]);return 0;},()=>context,pumpedThreads());
   const call=(name,...args)=>audio.funcs['_'+name](n=>args[n]??0);
   const get=(property,size=8)=>{write32(cpu,100,size);const status=call('AudioSessionGetProperty',tag(property),100,200);return {status,size:read32(cpu,100)};};
   const set=(property,size,write)=>{write?.(view);return call('AudioSessionSetProperty',tag(property),size,300);};

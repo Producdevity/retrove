@@ -9,8 +9,12 @@ export function installOperations(host: OperationHost) {
   host.hostClass(OperationClass.Base, "NSObject");
   host.hostClass(OperationClass.Invocation, OperationClass.Base);
   const queueClass = host.hostClass(OperationClass.Queue, "NSObject");
-  const operations = new Operations(host),
-    queues = new OperationQueues(host, queueClass);
+  const queues = new OperationQueues(host, queueClass),
+    operations = new Operations(host, (self, lingers) => {
+      // A queue looks again anyway once the operation it runs has returned.
+      if (lingers || !queues.runs(self)) return queues.pump(false);
+      return undefined;
+    });
   installOperationMethods(host, operations);
   installInvocationOperation(host, operations);
   installQueueMethods(host, queues);
@@ -44,8 +48,8 @@ function installOperationMethods(host: OperationHost, operations: Operations): v
   host.method(base, false, "isReady", async (self) => Number(await operations.ready(self)));
   for (const selector of ["isConcurrent", "isAsynchronous"])
     host.method(base, false, selector, () => 0);
-  host.method(base, false, "cancel", (self) => {
-    operations.get(self).cancelled = true;
+  host.method(base, false, "cancel", async (self) => {
+    await operations.cancel(self);
   });
   host.method(base, false, "queuePriority", (self) => operations.get(self).priority);
   host.method(base, false, "setQueuePriority:", (self, args) => {
@@ -142,11 +146,9 @@ function installQueueMethods(host: OperationHost, queues: OperationQueues): void
     await queues.pump(false);
   });
   host.method(queue, false, "cancelAllOperations", (self) => queues.cancel(self));
-  host.waitMethod(queue, "waitUntilAllOperationsAreFinished", async (self) => ({
-    wait: () => {
-      const state = queues.get(self);
-      return state.pending.length + state.active.size === 0 ? 0 : undefined;
-    },
-  }));
+  host.waitMethod(queue, "waitUntilAllOperationsAreFinished", async (self) => {
+    const state = queues.get(self);
+    return { wait: () => (state.pending.length + state.active.size === 0 ? 0 : undefined) };
+  });
   host.method(queue, false, "dealloc", (self) => queues.destroy(self));
 }

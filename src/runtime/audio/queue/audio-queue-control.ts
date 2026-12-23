@@ -3,8 +3,9 @@ import type { GuestArguments } from "../../ios/objc/host";
 import type { AudioContextSource } from "../guest-host";
 import { enqueueBuffer } from "./audio-queue-buffers";
 import type { QueueContext, QueueImport } from "./audio-queue-buffers";
-import { flushed, QueueStatus, recycled } from "./audio-queue-state";
+import { flush, QueueStatus, recycled } from "./audio-queue-state";
 import type { AudioQueue } from "./audio-queue-state";
+import { calling } from "./queue-callbacks";
 import {
   playedFrames,
   nextStartFrames,
@@ -71,11 +72,14 @@ export function controlImports(
       return 0;
     }),
     _AudioQueueReset: withQueue(async (queue) => {
-      const pending = flushed(queue),
-        current = now();
-      resetClock(queue, queue.started ? current : undefined);
-      for (const item of pending) await recycled(callGuest, queue, item);
-      return 0;
+      flush(queue);
+      resetClock(queue, queue.started ? now() : undefined);
+      return calling(context, queue, async () => {
+        // A callback, or another thread meanwhile, may stop the queue or dispose of it.
+        for (let item = queue.flushed.shift(); item; item = queue.flushed.shift())
+          await recycled(callGuest, queue, item);
+        return 0;
+      });
     }),
     _AudioQueueGetCurrentTime: withQueue((queue, args) => {
       const { clock } = queue;

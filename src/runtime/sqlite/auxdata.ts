@@ -1,4 +1,4 @@
-import { Arg, type CallbackServices } from "./functions";
+import { Arg, leaveDestructor, type CallbackServices } from "./functions";
 import type { SqliteImports } from "./statements";
 
 /** sqlite3_set_auxdata and sqlite3_get_auxdata; the guest destructor runs through a cached trampoline. */
@@ -9,10 +9,10 @@ export function auxdataImports(services: CallbackServices): SqliteImports {
     let slot = destructors.get(address);
     if (slot === undefined) {
       const { host } = services.ready();
-      slot = services.trampolines().install("i>", (data) => {
-        if (typeof data !== "number") return;
-        host.callGuestSync(address, [data]);
-      });
+      const destroy = (data: number | bigint): undefined => {
+        host.callGuestSync(address, [Number(data)]);
+      };
+      slot = services.trampolines().install("i>", destroy, leaveDestructor);
       destructors.set(address, slot);
     }
     return slot;

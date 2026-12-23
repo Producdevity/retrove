@@ -2,6 +2,7 @@ import { OutputLead } from "../stream-output";
 import { preloadStreamWorklet } from "../worklet-stream";
 import { AudioStatus } from "./audio-state";
 import type { AudioRuntime, OutputUnit } from "./audio-state";
+import { renderWork } from "./audio-render";
 import { defaultStream, parseStream } from "./audio-stream";
 import { UnitProperty, UnitScope } from "./audio-unit-properties";
 import { announceProperty } from "./audio-unit-extras";
@@ -30,6 +31,10 @@ export function newOutputUnit(): OutputUnit {
     peak: 0,
     underruns: 0,
     started: false,
+    thread: undefined,
+    announced: false,
+    stopBy: 0,
+    cut: false,
     time: 0,
     frame: 0,
     lead: new OutputLead(),
@@ -65,13 +70,16 @@ export function initializeOutput(runtime: AudioRuntime, unit: OutputUnit): numbe
   return 0;
 }
 
-export function startOutput(unit: OutputUnit): number {
+export function startOutput(runtime: AudioRuntime, unit: OutputUnit): number {
   if (!unit.work) return AudioStatus.Uninitialized;
+  unit.thread ??= runtime.threads.start(renderWork(runtime, unit));
+  if (!unit.thread) return AudioStatus.Allocation;
   if (!unit.started) {
     unit.time = 0;
     unit.frame = 0;
   }
   unit.started = true;
+  unit.stopBy = 0;
   return 0;
 }
 
@@ -82,9 +90,9 @@ export function changeRunning(
   unit: OutputUnit,
   change: () => number,
 ): number | Promise<number> {
-  const before = unit.started,
-    status = change();
-  if (status || before === unit.started) return status;
+  const status = change();
+  if (status || unit.announced === unit.started) return status;
+  unit.announced = unit.started;
   if (!unit.listeners.some((entry) => entry.property === UnitProperty.IsRunning)) return status;
   return announceProperty(runtime, id, UnitProperty.IsRunning, UnitScope.Global).then(() => status);
 }

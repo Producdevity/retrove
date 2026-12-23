@@ -55,3 +55,23 @@ test("two threads that set a completion block at once release each block once", 
   await x.host.send(operation, "dealloc");
   expect(released.sort((left, right) => left - right)).toEqual([1, 2, 3]);
 });
+test("of two threads that add or start one operation at once, one is refused", async () => {
+  const x = fixture(),
+    queue = x.make("NSOperationQueue"),
+    [added, started] = [x.make("NSOperation"), x.make("NSOperation")],
+    ran: number[] = [];
+  x.host.method("NSOperation", false, "main", async (self) => {
+    await Promise.resolve();
+    ran.push(self);
+  });
+  const twice = async (self: number, selector: string, args: number[]) => {
+    const results = await Promise.allSettled([1, 2].map(() => x.host.send(self, selector, args)));
+    expect(results.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
+  };
+  await twice(queue, "addOperation:", [added]);
+  await x.flush();
+  await twice(started, "start", []);
+  expect(ran).toEqual([added, started]);
+  expect(await x.host.send(queue, "operationCount")).toBe(0);
+  expect([x.held(queue), x.held(added), x.held(started)]).toEqual([0, 0, 0]);
+});

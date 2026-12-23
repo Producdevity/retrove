@@ -82,10 +82,11 @@ export class Migrator {
       ...{ model: mapping.destination, configuration },
     });
     try {
-      target.setMetadata({
+      target.metadata = {
         uuid: metadata.uuid,
         values: { ...metadata.values, ...target.metadata.values },
-      });
+      };
+      target.writeMetadata();
       await new StoreRewriter(this.#codec, source, target, mapping, this.readFile).run();
       await this.stores.files.replace(to.path, target.file.database.image());
     } finally {

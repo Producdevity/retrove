@@ -1,5 +1,6 @@
 import { test } from "vite-plus/test";
 import assert from "node:assert/strict";
+import { UnmappedAccess } from "../src/runtime/memory/unmapped-access.ts";
 import { memoryStorage } from "./memory-storage.mjs";
 import { fixture } from "./files-cases.mjs";
 
@@ -321,4 +322,26 @@ test("extended attributes, terminals and umask report honestly", async () => {
   assert.match(cstring(env, buffer), /^\//);
   assert.equal(await call("_chroot", heap.string("/tmp")), -1);
   assert.equal(env.errno(), 1);
+});
+
+test("a pipe holds what is left of a read that stopped at a bad pointer", async () => {
+  const env = fixture("pipe-fault", memoryStorage());
+  const { call, cpu, heap } = env;
+  const ends = heap.zero(8), buffer = heap.string("abcdef"), good = cpu.write;
+  await call("_pipe", ends);
+  const [out, into] = [word(env, ends), word(env, ends + 4)];
+  await call("_write", into, buffer, 2);
+  await call("_write", into, buffer + 2, 1);
+  let left = 1;
+  cpu.write = (pointer, bytes) => {
+    if (pointer >= buffer && !left--) throw new UnmappedAccess("write", pointer);
+    good(pointer, bytes);
+  };
+  assert.equal(await call("_read", out, buffer, 6), -1);
+  assert.equal(env.errno(), 14);
+  cpu.write = good;
+  assert.equal(await call("_read", out, buffer, 6), 1);
+  assert.equal(cstring(env, buffer).slice(0, 1), "c");
+  await call("_close", into);
+  assert.equal(await call("_read", out, buffer, 6), 0);
 });

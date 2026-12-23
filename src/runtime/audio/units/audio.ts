@@ -1,13 +1,21 @@
 import type { GuestMemory } from "../../memory/guest-memory";
 import { write32 } from "../../memory/guest-memory";
 import { AudioMetrics } from "../../diagnostics/audio-metrics";
+import type { AudioThreads } from "../audio-threads";
 import type { AudioContextSource, GuestCall, GuestHeap } from "../guest-host";
-import { pumpUnits } from "./audio-render";
 import { audioSession } from "./audio-session";
 import { newSession } from "./session-control";
 import type { SessionObjects } from "./session-model";
-import { AudioStatus, freeUnused, inCallback, release, stopSources, withUnit } from "./audio-state";
-import type { AudioImport, AudioRuntime, OutputUnit } from "./audio-state";
+import {
+  afterRelease,
+  afterStop,
+  AudioStatus,
+  freeUnused,
+  inCallback,
+  release,
+  withUnit,
+} from "./audio-state";
+import type { AudioImport, AudioResult, AudioRuntime, OutputUnit } from "./audio-state";
 import { unitProperty } from "./audio-unit-properties";
 import { unitExtras } from "./audio-unit-extras";
 import { componentFor, componentQueries } from "./components";
@@ -29,7 +37,8 @@ async function renderUnit(runtime: AudioRuntime, args: (index: number) => number
   if (args(Render.Bus) !== 0 || !source || !("proc" in source)) return AudioStatus.NoCallback;
   if (args(Render.Frames) > unit.maximum) return AudioStatus.BadFrames;
   if (runtime.rendering.has(unit) || inCallback(runtime)) return AudioStatus.Rendering;
-  runtime.rendering.set(unit, runtime.threadId());
+  unit.cut = false;
+  runtime.rendering.set(unit, runtime.threads.current());
   try {
     return Number(
       await runtime.callGuest(source.proc, [
@@ -51,7 +60,7 @@ function setRunning(
   runtime: AudioRuntime,
   args: (index: number) => number,
   change: (unit: OutputUnit) => number,
-): number | Promise<number> {
+): AudioResult | Promise<AudioResult> {
   if (inCallback(runtime)) return AudioStatus.Rendering;
   const unit = runtime.units.get(args(0));
   return unit ? changeRunning(runtime, args(0), unit, () => change(unit)) : AudioStatus.Parameter;
@@ -74,16 +83,16 @@ function unitImports(runtime: AudioRuntime): Record<string, AudioImport> {
     _AudioUnitInitialize: (args) =>
       withUnit(runtime, args, (unit) => initializeOutput(runtime, unit)),
     _AudioUnitRender: (args) => renderUnit(runtime, args),
-    _AudioOutputUnitStart: (args) => setRunning(runtime, args, startOutput),
+    _AudioOutputUnitStart: (args) =>
+      setRunning(runtime, args, (unit) => startOutput(runtime, unit)),
     _AudioOutputUnitStop: (args) =>
-      setRunning(runtime, args, (unit) => {
-        stopSources(unit);
-        return 0;
-      }),
+      withUnit(runtime, args, (unit) =>
+        afterStop(runtime, unit, args(0), () => changeRunning(runtime, args(0), unit, () => 0)),
+      ),
     _AudioUnitUninitialize: (args) =>
       withUnit(runtime, args, (unit) => {
         release(runtime, unit);
-        return 0;
+        return afterRelease(runtime, unit);
       }),
     _AudioComponentInstanceDispose: (args) => {
       const codec = runtime.codecs.get(args(0));
@@ -95,7 +104,7 @@ function unitImports(runtime: AudioRuntime): Record<string, AudioImport> {
       return withUnit(runtime, args, (unit) => {
         release(runtime, unit);
         units.delete(args(0));
-        return 0;
+        return afterRelease(runtime, unit);
       });
     },
   });
@@ -106,7 +115,7 @@ export function audioImports(
   heap: GuestHeap,
   callGuest: GuestCall,
   getAudioContext: AudioContextSource,
-  threadId: () => number = () => 1,
+  threads: AudioThreads,
 ) {
   const runtime: AudioRuntime = {
     cpu,
@@ -121,10 +130,9 @@ export function audioImports(
     session: newSession(),
     rendering: new Map(),
     mixing: new Set(),
-    threadId,
+    threads,
     context: undefined,
     objects: undefined,
-    tasks: new Set(),
   };
   const metrics = new AudioMetrics(),
     session = audioSession(runtime);
@@ -136,13 +144,9 @@ export function audioImports(
   return {
     funcs,
     runtime,
-    pump: async () => {
-      for (const task of runtime.tasks) await task();
-      await pumpUnits(runtime);
-    },
+    sessionReady: session.ready,
     pumpSession: (objc: Parameters<typeof session.pump>[0]) => session.pump(objc),
     close(): void {
-      runtime.tasks.clear();
       session.close();
       for (const unit of runtime.units.values()) release(runtime, unit);
       runtime.units.clear();

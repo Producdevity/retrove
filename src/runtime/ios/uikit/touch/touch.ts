@@ -112,6 +112,8 @@ export interface TouchUIKit {
   readonly pumpAlerts: () => Promise<void> | undefined;
   readonly hasAlerts: () => boolean;
   readonly pump: () => Promise<void> | undefined;
+  /** Commits what the current thread changed on layers outside any transaction. */
+  readonly commitChanges: () => Promise<void> | undefined;
   readonly cancelTouches: () => Promise<void>;
   readonly hasWindow: () => boolean;
   readonly controllerTree: ControllerTree;
@@ -199,11 +201,9 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
       coalesced: state.queue.coalesced,
       scene: scene(ctx.className),
     }),
-    scene,
-    connect,
-    disconnect,
+    ...{ scene, connect, disconnect },
     withAnimation: (seconds, delay, options, changes) =>
-      withAnimation(state, seconds, delay, options, changes),
+      withAnimation(services.animationGroups.get(), seconds, delay, options, changes),
     close: () => {
       disconnect();
       closeServices(ctx);
@@ -215,6 +215,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
       connect();
       return pump();
     },
+    commitChanges: () => services.transactions.get().flush(),
     cancelTouches,
     hasWindow: () => !!state.window,
     launchStoryboard: (application) => launchMainStoryboard(ctx, application),

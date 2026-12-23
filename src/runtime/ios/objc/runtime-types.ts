@@ -8,6 +8,7 @@ import type { FileSystemServices } from "../foundation/files/types";
 import type { Diagnostic } from "../package/ipa";
 import type { SessionControl } from "../../audio/units/session-control";
 import type { Heap } from "../../memory/guest-memory";
+import type { SharedDatabases } from "../../sqlite/shared/databases";
 import type { QueueTurn } from "../threads/dispatch-turns";
 import type { GuestArguments, HostMethod, HostResult, StructureMethod } from "./host";
 
@@ -15,7 +16,12 @@ export type ObjcMethod = HostMethod | StructureMethod;
 /** A guest IMP address or a host implementation. */
 export type MethodValue = number | ObjcMethod;
 export type MethodTable = Map<string, MethodValue>;
-export interface ClassRecord {
+/** The methods a class defines itself, and their type encodings: a C string of the image, or a text. */
+export interface OwnMethods {
+  readonly methods: MethodTable;
+  readonly types: Map<string, number | string>;
+}
+export interface ClassRecord extends OwnMethods {
   readonly name: string;
   readonly pointer: number;
   readonly isMeta: boolean;
@@ -24,17 +30,18 @@ export interface ClassRecord {
   readonly size: number;
   /** Framework classes the app links but Retrove does not implement are unsupported. */
   readonly supported: boolean;
-  readonly methods: MethodTable;
 }
 export type ObjcHeap = Pick<Heap, "alloc" | "free" | "zero" | "string" | "live">;
 export interface GuestCall {
   (entry: number, args: number[]): Promise<number>;
   (entry: number, args: number[], wide: boolean): Promise<number | bigint>;
 }
+/** Drops what the host keeps for a guest thread that ends. */
+export type ThreadExitListener = (thread: number) => Promise<void> | void;
 export interface GuestThreads {
   readonly funcs: { _pthread_self(): number };
   readonly remote?: unknown;
-  readonly onExit?: (listener: (thread: number) => Promise<void>) => void;
+  readonly onExit?: (listener: ThreadExitListener) => void;
   readonly idle: <T>(work: Promise<T>, served?: () => void) => Promise<T>;
   readonly wakesAt: () => number;
   readonly spawnDetached: (entry: number, args: number[], exited: () => Promise<void>) => number;
@@ -102,6 +109,7 @@ export interface ObjcOptions {
   needsMovieResume?: (needed: boolean) => void;
   threads?: GuestThreads;
   sys?: FileSystemServices;
+  databases?: SharedDatabases;
   audio?: { readonly session: SessionControl };
   audioOutput?: () => AudioContext | null;
   hostGate?: HostGate;

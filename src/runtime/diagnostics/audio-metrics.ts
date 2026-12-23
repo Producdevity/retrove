@@ -2,7 +2,9 @@ const HISTORY_LIMIT = 8;
 const ARGUMENT_COUNT = 4;
 const COMPONENT_LOOKUP = "_AudioComponentFindNext";
 type Arguments = (index: number) => number;
-type AudioImport = (argumentsAt: Arguments) => number | Promise<number>;
+/** A status, or a wait after which the guest makes the call again. */
+type Result = number | object;
+type AudioImport<T extends Result> = (argumentsAt: Arguments) => T | Promise<T>;
 interface AudioCall {
   readonly operation: string;
   readonly status: number;
@@ -22,15 +24,17 @@ export class AudioMetrics {
       if (this.failures.length > HISTORY_LIMIT) this.failures.shift();
     }
   }
-  track(imports: Readonly<Record<string, AudioImport>>): Record<string, AudioImport> {
+  track<T extends Result>(
+    imports: Readonly<Record<string, AudioImport<T>>>,
+  ): Record<string, AudioImport<T>> {
     return Object.fromEntries(
       Object.entries(imports).map(([operation, invoke]) => [
         operation,
         (argumentsAt: Arguments) => {
           const values = Array.from({ length: ARGUMENT_COUNT }, (_, index) => argumentsAt(index));
-          const complete = (status: number) => {
-            this.record(operation, status, values);
-            return status;
+          const complete = (result: T) => {
+            if (typeof result === "number") this.record(operation, result, values);
+            return result;
           };
           const result = invoke(argumentsAt);
           return result instanceof Promise ? result.then(complete) : complete(result);

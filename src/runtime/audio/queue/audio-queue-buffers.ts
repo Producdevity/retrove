@@ -1,7 +1,7 @@
 import type { GuestMemory } from "../../memory/guest-memory";
 import { read32, write32 } from "../../memory/guest-memory";
-import type { GuestArguments } from "../../ios/objc/host";
-import type { GuestCall, GuestHeap } from "../guest-host";
+import type { GuestArguments, HostWait } from "../../ios/objc/host";
+import type { GuestCall } from "../guest-host";
 import { DESCRIPTION_BYTES, describedPackets } from "../packet-descriptions";
 import {
   decodeSamples,
@@ -13,12 +13,13 @@ import {
 import { QueueStatus, recycled } from "./audio-queue-state";
 import type { Kept } from "./audio-queue-packets";
 import { nextStartFrames } from "./audio-queue-timing";
+import { calling, type CallbackHost } from "./queue-callbacks";
 import type { AudioQueue, QueueBuffer, QueueItem } from "./audio-queue-state";
 
-export type QueueImport = (args: GuestArguments) => number | Promise<number>;
-export interface QueueContext {
+export type QueueResult = number | HostWait;
+export type QueueImport = (args: GuestArguments) => QueueResult | Promise<QueueResult>;
+export interface QueueContext extends CallbackHost {
   cpu: GuestMemory;
-  heap: GuestHeap;
   callGuest: GuestCall;
   queues: Map<number, AudioQueue>;
 }
@@ -112,6 +113,7 @@ export function enqueueBuffer(
 ): number {
   const buffer = queue?.buffers.get(pointer);
   if (!queue || !buffer) return QueueStatus.InvalidBuffer;
+  if (performance.now() < queue.haltedUntil) return QueueStatus.EnqueueDuringReset;
   if (queue.active.has(pointer)) return QueueStatus.AlreadyEnqueued;
   const length = read32(context.cpu, pointer + Header.Length);
   if (!length) return QueueStatus.EmptyBuffer;
@@ -160,24 +162,39 @@ function setOfflineFormat(context: QueueContext, args: GuestArguments): number {
   return 0;
 }
 
-async function offlineRender(context: QueueContext, args: GuestArguments): Promise<number> {
-  const { cpu, callGuest } = context;
+function offlineRender(context: QueueContext, args: GuestArguments): number | Promise<number> {
   const queue = context.queues.get(args(0)),
     pointer = args(RenderArgument.Buffer),
     buffer = queue?.buffers.get(pointer),
     frames = args(RenderArgument.Frames);
   if (!queue?.offline) return QueueStatus.NotOffline;
   if (!buffer) return QueueStatus.InvalidBuffer;
-  const { format, codec } = queue.offline,
-    bytes = frames * format.frameBytes;
+  const { offline } = queue,
+    bytes = frames * offline.format.frameBytes;
   if (bytes > buffer.cap || queue.active.has(pointer)) return QueueStatus.Invalid;
   if (!queue.started && frames) return QueueStatus.Running;
-  const output = new Uint8Array(bytes),
+  return calling(context, queue, async () => {
+    const rendered = await renderOffline(context, queue, offline, frames);
+    if (rendered.length) context.cpu.write(buffer.data, rendered);
+    write32(context.cpu, pointer + Header.Length, rendered.length);
+    return 0;
+  });
+}
+/** The next `frames` of the queue in its offline format, or as many as there are. */
+async function renderOffline(
+  { callGuest }: QueueContext,
+  queue: AudioQueue,
+  { format, codec }: NonNullable<AudioQueue["offline"]>,
+  frames: number,
+): Promise<Uint8Array> {
+  const output = new Uint8Array(frames * format.frameBytes),
     view = new DataView(output.buffer),
     wanted = frames * format.channels;
   let written = 0;
   for (let item = queue.items[0]; written < wanted && item; item = queue.items[0]) {
     await queue.process?.(item);
+    // The app may have stopped the queue or disposed of it.
+    if (queue.items[0] !== item) continue;
     const samples = item.samples(),
       end = Math.min(samples.length, item.pos + wanted - written);
     while (item.pos < end)
@@ -187,10 +204,7 @@ async function offlineRender(context: QueueContext, args: GuestArguments): Promi
       await recycled(callGuest, queue, item);
     }
   }
-  const length = (written * format.bits) / BYTE_BITS;
-  if (length) cpu.write(buffer.data, output.subarray(0, length));
-  write32(cpu, pointer + Header.Length, length);
-  return 0;
+  return output.subarray(0, (written * format.bits) / BYTE_BITS);
 }
 
 export function bufferImports(context: QueueContext): Record<string, QueueImport> {

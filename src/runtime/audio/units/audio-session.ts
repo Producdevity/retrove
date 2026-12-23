@@ -38,12 +38,13 @@ async function deliver(
   const { session } = runtime;
   const { callGuest, heap, cpu } = runtime;
   if ("interruption" in event) {
+    const { resuming } = session;
     session.resuming = event.interruption === Event.Resumed;
     try {
       if (session.interruptionCallback)
         await callGuest(session.interruptionCallback, [session.ref, event.interruption]);
     } finally {
-      session.resuming = false;
+      session.resuming = resuming;
     }
     await host.audioSessionNotification(
       "AVAudioSessionInterruptionNotification",
@@ -131,8 +132,7 @@ export function audioSession(
     listeners = new Map<string, SessionListener>();
   let observed: AudioContext | undefined,
     interrupted = false,
-    routeListening = false,
-    sending = false;
+    routeListening = false;
   const onState = () => {
     const state: string | undefined = observed?.state;
     if (state === "interrupted" && !interrupted) {
@@ -183,17 +183,15 @@ export function audioSession(
     _AudioSessionSetActiveWithFlags: (args) => setActive(!!args(0), args(1)),
   };
   const sendAll = async (host: AudioSessionHost): Promise<void> => {
-    sending = true;
-    try {
-      for (const event of events.splice(0)) await deliver(runtime, listeners, host, event);
-    } finally {
-      sending = false;
-    }
+    // A listener that runs the loop again gets the next events there.
+    for (let event = events.shift(); event; event = events.shift())
+      await deliver(runtime, listeners, host, event);
   };
   return {
     funcs,
     control,
-    pump: (host: AudioSessionHost) => (sending || !events.length ? undefined : sendAll(host)),
+    ready: () => events.length > 0,
+    pump: (host: AudioSessionHost) => (events.length ? sendAll(host) : undefined),
     close(): void {
       observed?.removeEventListener?.("statechange", onState);
       if (routeListening)

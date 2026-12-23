@@ -62,13 +62,28 @@ export class CooperativeScheduler {
     return !t.done || this.pausing.paused(t);
   }
   #idle(): SpawnedThread[] {
-    return [...this.table.workers.values()].filter((t) => this.#runnable(t));
+    return [...this.table.workers.values()].filter((t) => !t.urgent && this.#runnable(t));
   }
   /** Whether other threads have anything to do. */
   readonly ready = (): boolean => this.remote.remote !== undefined || this.#first() !== undefined;
-  /** The first thread that can run. */
+  /** `GuestThreads.idle`. The answers can end the wait of an urgent thread, which `wakesAt` then tells. */
+  readonly idle = <T>(promise: Promise<T>, served?: () => void): Promise<T> => {
+    const { remote, service } = this.remote;
+    if (!remote) return promise;
+    if (!served) return remote.idle(promise, service);
+    return remote.idle(promise, async () => {
+      await service();
+      this.#next(true);
+      served();
+    });
+  };
+  /** The first thread that can run, an urgent one if there is any. */
   #first(): SpawnedThread | undefined {
-    for (const t of this.table.workers.values()) if (this.#runnable(t) && this.#awake(t)) return t;
+    return this.#next(true) ?? this.#next(false);
+  }
+  #next(urgent: boolean): SpawnedThread | undefined {
+    for (const t of this.table.workers.values())
+      if (t.urgent === urgent && this.#runnable(t) && this.#awake(t)) return t;
     return undefined;
   }
   /** Gives every thread that can run a turn; undefined when there is none. */
@@ -91,31 +106,43 @@ export class CooperativeScheduler {
     nested: NestedCall,
     budgetMs: number,
   ): Promise<void> {
-    const { table } = this,
-      { workers } = table;
+    const { table } = this;
     const deadline = performance.now() + budgetMs;
     const outer = table.current,
       unpark = this.registers.park();
-    let awake: SpawnedThread | undefined = first,
-      batch = this.#idle();
+    let batch = this.#idle();
     batch.splice(0, batch.indexOf(first));
     try {
+      let progressed = await this.#hurry(step, nested);
       do {
-        let progressed = false;
         for (const t of batch) {
-          if (t !== awake && (!this.#runnable(t) || !workers.has(t.id) || !this.#awake(t)))
-            continue;
-          awake = undefined;
+          if (!this.#can(t)) continue;
           await this.#turn(t, step, nested);
+          await this.#hurry(step, nested);
           progressed = true;
         }
         if (!progressed || performance.now() >= deadline) break;
+        progressed = false;
         batch = this.#idle();
       } while (batch.length);
     } finally {
       table.current = outer;
       unpark();
     }
+  }
+  /** Gives each urgent thread that can run a turn. */
+  async #hurry(step: Step, nested: NestedCall): Promise<boolean> {
+    let progressed = false;
+    for (const t of [...this.table.workers.values()].filter(({ urgent }) => urgent)) {
+      if (!this.#can(t)) continue;
+      await this.#turn(t, step, nested);
+      progressed = true;
+    }
+    return progressed;
+  }
+  /** Whether the thread is still there and can go on now. A wait that ended stays so. */
+  #can(t: SpawnedThread): boolean {
+    return this.#runnable(t) && this.table.workers.has(t.id) && this.#awake(t);
   }
   /** Polls what the thread waits for; false while that has no value yet. */
   #awake(t: SpawnedThread): boolean {

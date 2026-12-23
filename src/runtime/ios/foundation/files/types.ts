@@ -9,10 +9,7 @@ import type { FileMetadata } from "../file-attributes";
 import type { ThreadService } from "../host/types";
 import type { LoopSource } from "../loop-sources";
 
-export interface FileSystemServices extends Pick<
-  FileServices,
-  "readFile" | "replaceFile" | "checkWritable"
-> {
+export interface FileSystemServices extends Pick<FileServices, "readFile" | "replaceFile"> {
   readonly funcs: Readonly<Record<string, SystemImport>>;
   readonly setMetadata: (path: string, update: FileMetadata) => Promise<number>;
   /** The data protection class recorded for a saved file, if one was. */

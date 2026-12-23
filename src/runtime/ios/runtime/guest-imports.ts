@@ -1,3 +1,4 @@
+import { audioThreads } from "../../audio/audio-threads";
 import { openAL } from "../../audio/openal/imports";
 import { WebAudioOutput } from "../../audio/openal/output";
 import { audioQueues } from "../../audio/queue/audio-queue";
@@ -25,6 +26,7 @@ export type PreparedApplication = Awaited<ReturnType<typeof prepareApplication>>
 /** What the runtime closes when the run ends, in the order it built them. */
 export interface Resources {
   closeFiles?: () => unknown;
+  closeDatabases?: () => unknown;
   queues?: { close(): void };
   sounds?: { close(): void };
   closeAudioFiles?: () => unknown;
@@ -75,9 +77,10 @@ export function systemLayer(context: ImportContext) {
     objc: () => initialized(parts.objc, "objc"),
   });
   resources.closeFiles = sys.closeFiles;
-  const queues = audioQueues(cpu, heap, nested, audioContext);
+  const callbacks = audioThreads(threads, hostGate, (thread) => parts.objc?.drainPools(thread));
+  const queues = audioQueues(cpu, heap, nested, audioContext, callbacks);
   resources.queues = queues;
-  const audio = audioImports(cpu, heap, nested, audioContext, threads.funcs._pthread_self);
+  const audio = audioImports(cpu, heap, nested, audioContext, callbacks);
   parts.audio = audio;
   const al = openAL({
     read: (p, n) => cpu.read(p, n),

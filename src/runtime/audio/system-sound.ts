@@ -1,12 +1,15 @@
 import type { GuestMemory } from "../memory/guest-memory";
 import { write32 } from "../memory/guest-memory";
+import type { LoopSource } from "../ios/foundation/loop-sources";
+import { RunLoopMode } from "../ios/foundation/ports";
 import type { GuestArguments } from "../ios/objc/host";
+import type { LoopPlace } from "../ios/objc/main-loop-source";
 import type { AudioContextSource, GuestCall } from "./guest-host";
 import { soundPropertyImports } from "./system-sound-properties";
 
 const FIRST_SOUND_ID = 0;
 const MAX_SECONDS = 30;
-const Status = { Parameter: -50, BadSound: -1500, BadMode: -1501 } as const;
+const Status = { Parameter: -50, BadSound: -1500 } as const;
 const CompletionArgument = { Sound: 0, RunLoop: 1, Mode: 2, Callback: 3, Reference: 4 } as const;
 const PathArgument = { URL: 0, Output: 1 } as const;
 
@@ -14,13 +17,24 @@ export interface SystemSoundArchive {
   has(path: string): boolean;
   read(path: string): Promise<Uint8Array<ArrayBuffer>>;
 }
+/** The run loops the completions are called on. */
+export interface SoundLoops {
+  readonly belongs: LoopPlace;
+  text(pointer: number): string;
+}
 type SoundImport = (args: GuestArguments) => number | void | Promise<number>;
+interface Completion {
+  readonly callback: number;
+  readonly reference: number;
+  readonly loop: number;
+  readonly modes: ReadonlySet<string>;
+}
 interface SystemSound {
   buffer: AudioBuffer;
   ctx: AudioContext;
   source: AudioBufferSourceNode | null;
-  callback: number;
-  ref: number;
+  completion: Completion | undefined;
+  /** Whether it played to its end, which nobody was told yet. */
   completed: boolean;
 }
 
@@ -63,30 +77,58 @@ function play(sound: SystemSound): void {
   source.start();
 }
 
-async function reportCompleted(
+/** The completions as a source of the run loops they were registered on. */
+function completionSource(
   sounds: ReadonlyMap<number, SystemSound>,
+  belongs: LoopPlace,
   callGuest: GuestCall,
-): Promise<void> {
-  for (const [id, sound] of sounds) {
-    if (!sound.completed) continue;
-    sound.completed = false;
-    if (sound.callback) await callGuest(sound.callback, [id, sound.ref]);
-  }
+): LoopSource {
+  const due = ({ completed, completion }: SystemSound, loop: number, mode: string) =>
+    completed && completion && belongs(completion, loop, mode) ? completion : undefined;
+  const ready = (loop: number, mode: string): boolean => {
+    for (const sound of sounds.values()) if (due(sound, loop, mode)) return true;
+    return false;
+  };
+  const report = async (loop: number, mode: string): Promise<boolean> => {
+    for (const [id, sound] of sounds) {
+      const completion = due(sound, loop, mode);
+      if (!completion) continue;
+      // Taken first, as the callback may run the loop again.
+      sound.completed = false;
+      await callGuest(completion.callback, [id, completion.reference]);
+    }
+    return true;
+  };
+  const awaited = ({ completed, source, completion }: SystemSound) =>
+    completed || source ? completion : undefined;
+  return {
+    ready,
+    pump: (loop, mode) => ready(loop, mode) && report(loop, mode),
+    waiting(loop, mode) {
+      for (const sound of sounds.values()) {
+        const completion = awaited(sound);
+        if (completion && belongs(completion, loop, mode)) return true;
+      }
+      return false;
+    },
+    pending() {
+      let count = 0;
+      for (const sound of sounds.values()) if (awaited(sound)) count++;
+      return count;
+    },
+  };
 }
-/**
- * Audio Services owns the decoded clip. Guest completions run on the application
- * thread when the scheduler next polls, outside the Web Audio event callback.
- */
+/** Audio Services owns the decoded clip; its completions wait for a turn of their run loop. */
 export function systemSounds(
   cpu: GuestMemory,
   ipa: SystemSoundArchive,
   audioContext: AudioContextSource,
   fileURLPath: (url: number) => Promise<string | null>,
   callGuest: GuestCall,
+  loops: SoundLoops,
 ) {
   const sounds = new Map<number, SystemSound>();
-  let next = FIRST_SOUND_ID,
-    pumping = false;
+  let next = FIRST_SOUND_ID;
   const properties = soundPropertyImports(cpu, (id) => sounds.has(id));
   const playSound: SoundImport = (args) => {
     const sound = sounds.get(args(0));
@@ -106,7 +148,7 @@ export function systemSounds(
       const buffer = await decodeSound(ipa, ctx, path);
       if (!buffer) return Status.BadSound;
       const id = ++next;
-      sounds.set(id, { buffer, ctx, source: null, callback: 0, ref: 0, completed: false });
+      sounds.set(id, { buffer, ctx, source: null, completion: undefined, completed: false });
       write32(cpu, output, id);
       return 0;
     },
@@ -123,30 +165,24 @@ export function systemSounds(
     _AudioServicesAddSystemSoundCompletion: (args) => {
       const sound = sounds.get(args(CompletionArgument.Sound));
       if (!args(CompletionArgument.Callback)) return Status.Parameter;
-      if (args(CompletionArgument.RunLoop) || args(CompletionArgument.Mode)) return Status.BadMode;
       if (!sound) return Status.BadSound;
-      sound.callback = args(CompletionArgument.Callback);
-      sound.ref = args(CompletionArgument.Reference);
+      const mode = args(CompletionArgument.Mode);
+      sound.completion = {
+        callback: args(CompletionArgument.Callback),
+        reference: args(CompletionArgument.Reference),
+        loop: args(CompletionArgument.RunLoop),
+        modes: new Set([mode ? loops.text(mode) : RunLoopMode.Default]),
+      };
       return 0;
     },
     _AudioServicesRemoveSystemSoundCompletion: (args) => {
       const sound = sounds.get(args(0));
-      if (sound) sound.callback = 0;
+      if (sound) sound.completion = undefined;
     },
-  };
-  const report = (): Promise<void> => {
-    pumping = true;
-    return reportCompleted(sounds, callGuest).finally(() => {
-      pumping = false;
-    });
   };
   return {
     funcs,
-    pump(): Promise<void> | undefined {
-      if (pumping) return undefined;
-      for (const { completed } of sounds.values()) if (completed) return report();
-      return undefined;
-    },
+    source: completionSource(sounds, loops.belongs, callGuest),
     close(): void {
       for (const sound of sounds.values()) stop(sound);
       sounds.clear();

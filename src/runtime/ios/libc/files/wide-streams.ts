@@ -6,7 +6,7 @@ import { Errno, raise } from "./errno";
 import type { Eventually } from "./eventually";
 import type { FileSystem } from "./file-system";
 import { readLineBytes } from "./stream-io-imports";
-import { pushBack, readCharacter, writeBytes, writeCharacter } from "./streams";
+import { pushBack, readCharacter, watched, writeBytes, writeCharacter } from "./streams";
 
 const BYTE_LIMIT = 0x100;
 const END = -1;
@@ -82,8 +82,13 @@ export function wideStreamImports(fs: FileSystem): Record<string, GuestImport> {
       return character === END ? END : pushBack(fs, a(1), encoded(character));
     }),
     _fgetws: checked((a) => {
-      orient(fs, a(Argument.Third));
-      return readWideLine(fs, a(0), a(1) | 0, a(Argument.Third));
+      const pointer = a(Argument.Third),
+        destination = a(0),
+        limit = a(1) | 0;
+      orient(fs, pointer);
+      return watched(fs, pointer, fs.streamFor(pointer), () =>
+        readWideLine(fs, destination, limit, pointer),
+      );
     }, 0),
     _fputws: checked(async (a) => {
       orient(fs, a(1));

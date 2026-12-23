@@ -1,5 +1,5 @@
 import type { AudioRuntime } from "../audio-state";
-import { AudioStatus, freeWhenIdle } from "../audio-state";
+import { AudioStatus, cutShort, freeWhenIdle } from "../audio-state";
 import { read32 } from "../../../memory/guest-memory";
 import { readBufferList, RenderBlock, SILENCE_FLAG } from "../render-block";
 import type { InputSource, MixerBus, MixerUnit } from "./mixer-state";
@@ -52,6 +52,11 @@ async function pullCallback(
   const { cpu } = runtime,
     { format } = bus;
   for (let done = 0; done < frames;) {
+    // The mixer may be gone by now, and would leave a new block behind.
+    if (cutShort(runtime)) {
+      for (const out of bus.input) out.fill(0, bus.held + done, bus.held + frames);
+      return 0;
+    }
     const count = Math.min(frames - done, maximum),
       block = blockFor(runtime, bus, maximum);
     if (!block) return AudioStatus.Allocation;

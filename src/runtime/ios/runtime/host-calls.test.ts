@@ -172,6 +172,7 @@ test("a signal that comes while a call runs is handled before the call waits", a
     begin: () => ({ resume: handler }),
     retrying: true,
     called: (thread) => called.push(thread),
+    fault: () => undefined,
   };
   calls.pending = gates.hostGate({ name: "_wait" }, async () => {
     await Promise.resolve();

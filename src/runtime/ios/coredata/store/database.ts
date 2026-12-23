@@ -12,35 +12,51 @@ export class SqlError extends Error {
   }
 }
 const MEMORY = ":memory:";
+const MAIN = "main";
+const ALL_PAGES = -1;
 const MAX_STATEMENTS = 64;
-const SIGNATURE = "SQLite format 3\0";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-export const isDatabase = (bytes: Uint8Array): boolean =>
-  decoder.decode(bytes.subarray(0, SIGNATURE.length)) === SIGNATURE;
-
-/** One SQLite database held in memory, with statements kept for reuse. */
+/** A connection to a SQLite database, with statements kept for reuse. */
 export class Database {
-  readonly #db: number;
   readonly #statements = new Map<string, number>();
   constructor(
     private readonly engine: SqliteEngine,
-    image: Uint8Array,
-  ) {
-    const opened = engine.open(encoder.encode(MEMORY), OpenFlag.ReadWrite | OpenFlag.Create);
-    this.#db = opened.db;
-    this.#check(opened.code);
-    this.load(image);
+    readonly db: number,
+  ) {}
+  /** A database of its own that begins as a copy of `image`. */
+  static inMemory(engine: SqliteEngine, image: Uint8Array = new Uint8Array()): Database {
+    const { code, db } = engine.open(encoder.encode(MEMORY), OpenFlag.ReadWrite | OpenFlag.Create),
+      database = new Database(engine, db);
+    database.#check(code);
+    database.#check(engine.load(db, image));
+    return database;
   }
-  /** Replaces everything the database holds. */
-  load(image: Uint8Array): void {
+  /** Replaces everything the database holds, as a change its other connections see. */
+  replace(image: Uint8Array): void {
+    const { engine } = this,
+      source = Database.inMemory(engine, image);
     this.#finalize();
-    this.#check(this.engine.load(this.#db, image, false));
+    try {
+      const [own, other] = [this, source].flatMap((each) => each.all("PRAGMA page_size").flat());
+      // A log cannot take pages of another size.
+      if (own !== other) this.all("PRAGMA journal_mode = DELETE");
+      engine.withBytes(encoder.encode(`${MAIN}\0`), (main) => {
+        const backup = engine.number("sqlite3_backup_init", this.db, main, source.db, main);
+        if (backup) {
+          engine.number("sqlite3_backup_step", backup, ALL_PAGES);
+          engine.number("sqlite3_backup_finish", backup);
+        }
+      });
+      this.#check(engine.number("sqlite3_errcode", this.db));
+    } finally {
+      source.close();
+    }
   }
   #check(code: number): void {
     if (code === SqliteCode.Ok || code === SqliteCode.Row || code === SqliteCode.Done) return;
-    const message = this.engine.number("sqlite3_errmsg", this.#db);
+    const message = this.engine.number("sqlite3_errmsg", this.db);
     throw new SqlError(code, decoder.decode(this.engine.cString(message)));
   }
   #prepare(sql: string): number {
@@ -51,7 +67,7 @@ export class Database {
     const text = engine.copyString(encoder.encode(sql));
     try {
       const statement = engine.withPointer((slot) => {
-        this.#check(engine.number("sqlite3_prepare_v2", this.#db, text, -1, slot, 0));
+        this.#check(engine.number("sqlite3_prepare_v2", this.db, text, -1, slot, 0));
         return engine.word(slot);
       });
       this.#statements.set(sql, statement);
@@ -148,7 +164,7 @@ export class Database {
     );
   }
   image(): Uint8Array {
-    return this.engine.save(this.#db);
+    return this.engine.save(this.db);
   }
   #finalize(): void {
     for (const statement of this.#statements.values())
@@ -157,6 +173,6 @@ export class Database {
   }
   close(): void {
     this.#finalize();
-    this.engine.number("sqlite3_close_v2", this.#db);
+    this.engine.number("sqlite3_close_v2", this.db);
   }
 }

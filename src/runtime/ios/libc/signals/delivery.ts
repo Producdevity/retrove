@@ -23,6 +23,8 @@ const FaultStatus = { Translation: 0x5, Write: 0x800 } as const;
 
 /** What interrupted code goes on with: the wait it is in, or a host call that failed with EINTR. */
 interface Unfinished {
+  /** The error that ends the run if the handler changes nothing: a host function that cannot start again. */
+  readonly error?: Error | undefined;
   readonly wait?: WaitPoll | undefined;
   readonly failed?: boolean | undefined;
   /** The fault that stopped it. */
@@ -149,12 +151,15 @@ export class SignalDelivery {
   get retrying(): boolean {
     return this.#retries.any;
   }
-  /** Notes that the thread calls the system, so a fault after it is no retry. */
-  called(thread: number): void {
-    this.#retries.forget(thread);
+  /** Notes that the thread calls the system at `gate`, so a fault after it is no retry of one elsewhere. */
+  called(thread: number, gate: number): void {
+    this.#retries.called(thread, gate);
   }
-  /** Starts the handler for a fault at `pc`; undefined when the guest does not catch it, or not to any effect. */
-  fault(pc: number, { address, access }: MemoryAccess): number | undefined {
+  /**
+   * Starts the handler for a fault at `pc`; undefined when the guest does not catch it, or not to any effect.
+   * `error` is thrown when the handler returns to `pc`, where the thread cannot go on.
+   */
+  fault(pc: number, { address, access }: MemoryAccess, error?: Error): number | undefined {
     const { table, control } = this,
       thread = control.current;
     if (!table.handler(Signal.Segment) || table.blocks(thread.id, Signal.Segment)) return undefined;
@@ -167,7 +172,7 @@ export class SignalDelivery {
       address,
       exception: [fetch ? Exception.Prefetch : Exception.Data, status, address],
     };
-    return this.#start(thread, Signal.Segment, pc, cause, { fault: attempt });
+    return this.#start(thread, Signal.Segment, pc, cause, { fault: attempt, error });
   }
   /** Replaces the thread's mask until a handler ran. */
   replaceMask(mask: number): void {
@@ -188,7 +193,8 @@ export class SignalDelivery {
     frames.length = at;
     const { pc, mask } = leaveHandler(cpu, interrupted.frame);
     this.table.setMask(id, mask);
-    const { wait, failed, fault } = interrupted;
+    const { wait, failed, fault, error } = interrupted;
+    if (error && pc === fault?.pc) throw error;
     if (fault) this.#retries.returned(id, fault, pc);
     return this.#arrive(pc, { wait, failed });
   };
@@ -210,7 +216,7 @@ export class SignalDelivery {
     number: number,
     pc: number,
     cause: SignalCause,
-    { wait, failed, fault }: Unfinished,
+    left: Unfinished,
   ): number {
     const { table, cpu, control } = this,
       { stacks } = this.parts,
@@ -235,9 +241,9 @@ export class SignalDelivery {
     const alternate = active || stack !== undefined;
     // Frames below the new one on its stack belong to handlers left by longjmp.
     const frames = (this.#interrupted.get(id) ?? []).filter(
-      (left) => left.alternate !== alternate || left.frame > frame,
+      (other) => other.alternate !== alternate || other.frame > frame,
     );
-    this.#interrupted.set(id, [...frames, { frame, alternate, wait, failed, fault }]);
+    this.#interrupted.set(id, [...frames, { ...left, frame, alternate }]);
     const own = flags & ActionFlag.NoDefer ? 0 : signalBit(number);
     table.setMask(id, table.mask(id) | mask | own);
     if (flags & ActionFlag.ResetHandler) table.resetAction(number);

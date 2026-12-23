@@ -44,3 +44,18 @@ test('protocol properties and adopted protocols are listed, and lookup follows a
   assert.equal(x.f('_protocol_getProperty', child, x.heap.string('identifier'), 0, 1), 0);
   assert.equal(x.f('_protocol_getProperty', child, x.heap.string('missing'), 1, 1), 0);
 });
+
+test('one implementation keeps the types of each method it was added for, and a method its own', async t => {
+  const x = await fixture(t, undefined, undefined, {hostGate: () => 0x5400}), made = x.f('_objc_allocateClassPair', x.cls('NSObject'), x.heap.string('Typed'), 0);
+  const add = (name, imp, types) => x.f('_class_addMethod', made, x.sel(name), imp, x.heap.string(types));
+  const method = name => x.f('_class_getInstanceMethod', made, x.sel(name)), types = name => readString(x.cpu, x.f('_method_getTypeEncoding', method(name)));
+  add('count:', 0x5000, 'i@:i'); add('scale:', 0x5000, 'f@:f'); x.f('_objc_registerClassPair', made);
+  assert.deepEqual([types('count:'), types('scale:')], ['i@:i', 'f@:f']);
+  const object = await x.send(made, 'new'), returns = async name => readString(x.cpu, await x.send(await x.send(object, 'methodSignatureForSelector:', x.sel(name)), 'methodReturnType'));
+  assert.deepEqual([await returns('count:'), await returns('scale:')], ['i', 'f']);
+  x.f('_method_setImplementation', method('scale:'), 0x5100); assert.equal(await returns('scale:'), 'f');
+  // A framework's method has the types of the one the app puts in its place.
+  const root = x.f('_class_getInstanceMethod', made, x.sel('hash'));
+  add('app hash', 0x5300, 'I@:'); x.f('_method_exchangeImplementations', root, method('app hash'));
+  assert.equal(types('hash'), 'I@:'); assert.equal(await returns('hash'), 'I');
+});

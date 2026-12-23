@@ -1,3 +1,4 @@
+import { UnmappedAccess } from "../../memory/unmapped-access";
 import { classInitializer, type Initializer } from "./class-initializer";
 import type { ClassRegistry } from "./class-registry";
 import { ClassField } from "./class-registry";
@@ -9,6 +10,8 @@ import { returnsStructure } from "./runtime-types";
 import { FORWARD_INVOCATION, methodResolution, type MethodResolution } from "./method-resolution";
 
 const HEX = 16;
+/** Where objc_msgSend looks first in a class: its method cache. */
+const METHOD_CACHE = 8;
 const NAME_LIMIT = { Class: 96, Selector: 128 } as const;
 /** objc_super is the receiver and the class to start the lookup from. */
 const SuperField = { Receiver: 0, Class: 4 } as const;
@@ -226,7 +229,7 @@ function dispatcher(
     const name = registry.selectorName(arg(r + 1));
     const first = registry.classes.get(start);
     remember(first, name);
-    if (!first) throw new Error(`Unknown Objective-C receiver class at 0x${start.toString(HEX)}`);
+    if (!first) throw unknownClass(read, start);
     if (initializer.started(first.owner)) return deliver(start, self, arg, stret, name);
     return initializer.initialize(first.owner).then(() => deliver(start, self, arg, stret, name));
   }
@@ -237,6 +240,17 @@ function dispatcher(
       return Promise.reject(error);
     }
   };
+}
+/** What a message to something that is no object ends with: the fault of a device where its class cannot be read. */
+function unknownClass(read: GuestAccess["read"], start: number): Error {
+  const message = `Unknown Objective-C receiver class at 0x${start.toString(HEX)}`;
+  try {
+    read(start + METHOD_CACHE);
+  } catch (error) {
+    if (error instanceof UnmappedAccess)
+      return new UnmappedAccess(error.kind, error.faultAddress, message);
+  }
+  return new Error(message);
 }
 export function messenger(
   guest: ObjcGuest,

@@ -1,4 +1,5 @@
 import type { GuestArguments } from "../ios/objc/host";
+import { endingBy } from "../ios/threads/timed-wait";
 import type { SqliteObjects } from "./connections";
 import { SqliteCode } from "./engine";
 import type { GuestCopies } from "./guest-copies";
@@ -126,10 +127,11 @@ function statistics(ready: () => SqliteObjects): SqliteImports {
       }
       return 0;
     }),
-    _sqlite3_sleep: async (a) => {
-      const milliseconds = Math.max(0, a(Arg.First) | 0);
-      await new Promise((resolve) => setTimeout(resolve, milliseconds));
-      return milliseconds;
+    _sqlite3_sleep: (a) => {
+      const milliseconds = Math.max(0, a(Arg.First) | 0),
+        until = performance.now() + milliseconds;
+      const poll = () => (performance.now() >= until ? milliseconds : undefined);
+      return { wait: endingBy(poll, until) };
     },
   };
 }

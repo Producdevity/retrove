@@ -21,6 +21,7 @@ function fixture(thread: number) {
   const pump = vi.fn(async () => true);
   const turns = runLoopTurns({
     ...{ scheduler, sources: new LoopSources(), threadId: () => thread },
+    commitChanges: () => undefined,
     ports: { hasPort: () => false },
     commonModes: new RunLoopModes(),
     mainQueue: { drain: async () => state.queued, pending: () => state.queued },

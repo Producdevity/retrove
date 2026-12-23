@@ -74,10 +74,10 @@ export class PipeEnd implements DescriptorDevice {
       const part = chunk.subarray(0, count - done);
       this.fs.cpu.write(pointer + done, part);
       done += part.length;
+      this.pipe.held -= part.length;
       if (part.length === chunk.length) chunks.shift();
       else chunks[0] = chunk.subarray(part.length);
     }
-    this.pipe.held -= done;
     return done;
   }
   private put(pointer: number, count: number): number {

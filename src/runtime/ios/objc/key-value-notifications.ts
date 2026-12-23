@@ -80,11 +80,12 @@ export function keyValueNotifications(
           (entry) => entry.link === position && entry.thread === thread,
         );
         const [pending] = at < 0 ? [] : registration.pending.splice(at, 1);
-        if (!pending) continue;
+        // The change may have begun before this link was made, and its value been read in between.
         if (position + 1 < registration.path.length) {
           const relinked = await relink(registration, position + 1);
           if (isLandingPad(relinked)) return relinked;
         }
+        if (!pending) continue;
         let current =
           registration.options & ObservingOption.New
             ? await delivery.valueAt(object, tail(registration, position))

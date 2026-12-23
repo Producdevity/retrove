@@ -62,10 +62,11 @@ export class ExecutionThread {
     this.#traps = start.traps;
     this.#layout = { ...stateLayout(start.state, start.layout, start.layout.index) };
     if (start.layout.foreign) this.#layout = { ...this.#layout, foreign: start.layout.foreign };
-    this.#guest = new GuestView(start.memory, start.layout.arena, start.layout.mask);
+    const { arena, mask } = start.layout;
+    this.#guest = new GuestView(start.memory, arena, mask);
     this.#locals = new LocalGates(
       start,
-      this.#guest,
+      new GuestView(start.memory, arena, mask, start.mapped),
       this.#control,
       this.#view,
       () => this.#layout,

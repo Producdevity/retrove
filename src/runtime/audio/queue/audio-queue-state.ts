@@ -1,4 +1,5 @@
 import type { IMA4Decoder } from "../codecs/ima4";
+import type { AudioThread } from "../audio-threads";
 import type { GuestCall } from "../guest-host";
 import type { PacketStream } from "./audio-queue-packets";
 import type { PcmCodec, QueueFormat } from "./audio-queue-format";
@@ -18,6 +19,7 @@ export const QueueStatus = {
   BadPropertySize: -66683,
   BadPropertyValue: -66675,
   NotOffline: -66626,
+  EnqueueDuringReset: -66632,
 } as const;
 const SCHEDULE_DELAY = 0.003;
 
@@ -54,6 +56,8 @@ export interface AudioQueue {
   nodes: Set<AudioBufferSourceNode>;
   items: QueueItem[];
   ended: QueueItem[];
+  /** The buffers a reset has yet to give back. */
+  flushed: QueueItem[];
   active: Set<number>;
   scheduled: Map<AudioBufferSourceNode, QueueItem>;
   volume: number;
@@ -70,10 +74,17 @@ export interface AudioQueue {
   cookie: Uint8Array | undefined;
   /** Runs a processing tap on the samples of the item that is next to play. */
   process: ((item: QueueItem) => Promise<void>) | undefined;
+  /** The run loop and modes its callbacks come on, instead of its thread. */
+  loop: { readonly loop: number; readonly modes: ReadonlySet<string> } | undefined;
+  /** The thread that plays it, from its first start on. */
+  thread: AudioThread | undefined;
+  /** The threads in its callbacks, each as often as it is in one. */
+  calling: number[];
+  /** Until when a call that stopped it may wait for a callback; it takes no buffer before. */
+  haltedUntil: number;
 }
 
 export async function recycled(callGuest: GuestCall, queue: AudioQueue, item: QueueItem) {
-  // An earlier buffer's callback may have disposed of the queue.
   if (!item.last || !queue.buffers.has(item.p)) return;
   queue.active.delete(item.p);
   if (queue.callback) await callGuest(queue.callback, [queue.user, queue.id, item.p]);
@@ -97,16 +108,18 @@ export function discard(queue: AudioQueue): void {
   stopNodes(queue);
   queue.items = [];
   queue.ended = [];
+  queue.flushed = [];
   queue.active.clear();
   queue.time = 0;
   queue.packets?.restart();
 }
 
-/** Empties the queue and returns the buffers it held, for their callbacks. */
-export function flushed(queue: AudioQueue): QueueItem[] {
-  const pending = [...queue.ended, ...queue.scheduled.values(), ...queue.items];
+/** Empties the queue but for the buffers it held, which are to go back to the app. */
+export function flush(queue: AudioQueue): void {
+  const { ended, scheduled, items, flushed } = queue,
+    pending = [...flushed, ...ended, ...scheduled.values(), ...items];
   discard(queue);
-  return pending;
+  queue.flushed = pending;
 }
 
 /** Web Audio sources cannot pause, so scheduled buffers return to the queue and replay on start. */

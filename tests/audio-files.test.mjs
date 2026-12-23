@@ -4,6 +4,7 @@ import {tag,audioFiles} from '../src/runtime/audio/files/audio-file.ts';
 import {audioQueues} from '../src/runtime/audio/queue/audio-queue.ts';
 import {systemSounds} from '../src/runtime/audio/system-sound.ts';
 import {read32,write32} from '../src/runtime/memory/guest-memory.ts';
+import { pumpedThreads } from '../src/runtime/audio/testing/pumped-threads.ts';
 
 function memory(){
   const b=new Uint8Array(512000);let next=1024;
@@ -38,7 +39,7 @@ test('AudioFile opens a guest callback WAV, reports native ASBD and reads exact 
 
 test('AudioQueue decodes Apple IMA4 nibbles and returns consumed guest buffers exactly once',async()=>{
   const {b,cpu,heap,read,write}=memory(),callbacks=[];
-  const audio=audioQueues(cpu,heap,(pc,args)=>callbacks.push([pc,...args]),()=>null);
+  const audio=audioQueues(cpu,heap,(pc,args)=>callbacks.push([pc,...args]),()=>null,pumpedThreads());
   function format(p,id,flags,packetBytes,frames,frameBytes,bits){
     new DataView(b.buffer).setFloat64(p,22050,true);
     [tag(id),flags,packetBytes,frames,frameBytes,1,bits].forEach((v,i)=>write(p+8+4*i,v));
@@ -58,15 +59,17 @@ test('AudioQueue decodes Apple IMA4 nibbles and returns consumed guest buffers e
   assert.deepEqual(callbacks,[[42,33,q,input]]);assert.equal(f('Dispose',q,1),0);audio.close();
 });
 
+/** Run loops on which every callback belongs to the turn that is made. */
+const LOOPS={belongs:()=>true,text:String};
 test('AudioServices decodes the selected asset and schedules one completion after playback',async()=>{
   const {cpu,read}=memory(),data=Uint8Array.of(3,7,9);let node;const callbacks=[];
   const ctx={destination:{},decodeAudioData:async b=>{assert.deepEqual([...new Uint8Array(b)], [...data]);return {duration:.1};},
     createBufferSource:()=>node={connect(){},disconnect(){},start(){},stop(){}}};
-  const sounds=systemSounds(cpu,{has:n=>n==='Payload/app/s.wav',read:async()=>data},()=>ctx,async()=>'/Payload/app/s.wav',(pc,args)=>callbacks.push([pc,...args]));
+  const sounds=systemSounds(cpu,{has:n=>n==='Payload/app/s.wav',read:async()=>data},()=>ctx,async()=>'/Payload/app/s.wav',(pc,args)=>callbacks.push([pc,...args]),LOOPS),turn=()=>sounds.source.pump(1,'mode');
   assert.equal(await call(sounds.funcs,'AudioServicesCreateSystemSoundID',55,32),0);const id=read(32);
   assert.equal(call(sounds.funcs,'AudioServicesAddSystemSoundCompletion',id,0,0,123,456),0);
-  call(sounds.funcs,'AudioServicesPlaySystemSound',id);await sounds.pump();assert.deepEqual(callbacks,[]);
-  node.onended();await sounds.pump();await sounds.pump();assert.deepEqual(callbacks,[[123,id,456]]);
+  call(sounds.funcs,'AudioServicesPlaySystemSound',id);await turn();assert.deepEqual(callbacks,[]);
+  node.onended();await turn();await turn();assert.deepEqual(callbacks,[[123,id,456]]);
   assert.equal(call(sounds.funcs,'AudioServicesDisposeSystemSoundID',id),0);sounds.close();
 });
 
@@ -114,16 +117,16 @@ test('AudioFile URL failures close owned descriptors and reject write permission
 
 test('AudioQueue reports whether it runs, tells its listeners of each change, and has no input device',async()=>{
   const {b,cpu,heap,read,write}=memory(),calls=[];
-  const audio=audioQueues(cpu,heap,(pc,args)=>calls.push([pc,...args]),()=>({state:'suspended'}));
+  const threads=pumpedThreads(),audio=audioQueues(cpu,heap,(pc,args)=>calls.push([pc,...args]),()=>({state:'suspended'}),threads);
   new DataView(b.buffer).setFloat64(100,22050,true);[tag('lpcm'),12,2,1,2,1,16].forEach((v,i)=>write(108+4*i,v));
   const f=(n,...args)=>call(audio.funcs,'AudioQueue'+n,...args),running=tag('aqrn');
   assert.equal(f('NewOutput',100,0,0,0,0,0,20),0);const q=read(20);
   const state=()=>{write(24,4);assert.equal(f('GetProperty',q,running,28,24),0);return read(28);};
   assert.equal(state(),0);assert.equal(f('AddPropertyListener',q,running,42,7),0);
-  await audio.pump();assert.deepEqual(calls,[]);
-  f('Start',q,0);assert.equal(state(),1);await audio.pump();await audio.pump();assert.deepEqual(calls,[[42,7,q,running]]);
-  f('Stop',q,1);await audio.pump();assert.equal(state(),0);assert.equal(calls.length,2);
-  assert.equal(f('RemovePropertyListener',q,running,42,7),0);f('Start',q,0);await audio.pump();assert.equal(calls.length,2);
+  await threads.pump();assert.deepEqual(calls,[]);
+  f('Start',q,0);assert.equal(state(),1);await threads.pump();await threads.pump();assert.deepEqual(calls,[[42,7,q,running]]);
+  f('Stop',q,1);await threads.pump();assert.equal(state(),0);assert.equal(calls.length,2);
+  assert.equal(f('RemovePropertyListener',q,running,42,7),0);f('Start',q,0);await threads.pump();assert.equal(calls.length,2);
   write(24,2);assert.notEqual(f('GetProperty',q,running,28,24),0);assert.notEqual(f('GetProperty',q,tag('aqmv'),28,24),0);
   write(20,5);assert.notEqual(f('NewInput',100,0,0,0,0,0,20),0);assert.equal(read(20),0);audio.close();
 });
@@ -132,7 +135,7 @@ test('AudioServices keeps per-sound properties, validates specifiers and sizes, 
   const {cpu,read,write}=memory(),data=Uint8Array.of(3,7,9);let node,started=0;
   const ctx={destination:{},decodeAudioData:async()=>({duration:.1}),
     createBufferSource:()=>node={connect(){},disconnect(){},start(){started++;},stop(){}}};
-  const sounds=systemSounds(cpu,{has:()=>true,read:async()=>data},()=>ctx,async()=>'/s.wav',()=>0);
+  const sounds=systemSounds(cpu,{has:()=>true,read:async()=>data},()=>ctx,async()=>'/s.wav',()=>0,LOOPS);
   const f=(name,...args)=>call(sounds.funcs,'AudioServices'+name,...args),isui=tag('isui'),dies=tag('ifdi');
   assert.equal(await f('CreateSystemSoundID',55,32),0);const id=read(32);
   assert.equal(id,1);

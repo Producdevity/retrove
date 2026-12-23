@@ -1,6 +1,6 @@
 import { read32, write32 } from "../../memory/guest-memory";
 import type { GuestArguments } from "../../ios/objc/host";
-import { AudioStatus, withUnit } from "./audio-state";
+import { AudioStatus, cutShort, withUnit } from "./audio-state";
 import type { AudioImport, AudioRuntime, OutputUnit } from "./audio-state";
 import { propertySize, UnitProperty } from "./audio-unit-properties";
 
@@ -37,6 +37,7 @@ export async function withRenderNotifies(
   const notify = async (action: number) => {
     const rendered = read32(runtime.cpu, flags);
     for (const { proc, ref } of [...unit.notifies]) {
+      if (cutShort(runtime)) return;
       write32(runtime.cpu, flags, rendered | action);
       await runtime.callGuest(proc, [ref, flags, ...args]);
     }

@@ -6,6 +6,7 @@ import {guestValues} from './guest-values.mjs';
 import {audioImports} from '../../src/runtime/audio/units/audio.ts';
 import {doubleBits} from '../../src/runtime/ios/abi/scalars.ts';
 import {readString} from '../../src/runtime/memory/guest-memory.ts';
+import { pumpedThreads } from '../../src/runtime/audio/testing/pumped-threads.ts';
 
 const Guest = {Launch:0x6ff0, Ended:0x7000, Block:0x7011};
 const words = value => { const bits = doubleBits(value); return [Number(bits & 0xffffffffn), Number(bits >> 32n)]; };
@@ -231,7 +232,7 @@ test('address book authorization is denied: creation fails and access requests a
 });
 
 test('AVAudioSession answers microphone permission with NO on a later run loop turn', async t => {
-  const x = await services(t, [], (cpu, heap) => ({audio: audioImports(cpu, heap, async () => 0, () => ({sampleRate: 44100}))})), block = x.heap.zero(20), copy = x.heap.zero(20);
+  const x = await services(t, [], (cpu, heap) => ({audio: audioImports(cpu, heap, async () => 0, () => ({sampleRate: 44100}), pumpedThreads())})), block = x.heap.zero(20), copy = x.heap.zero(20);
   x.write(copy + 12, Guest.Block);
   x.objc.setDispatch({copy: async value => value && copy, release: async () => {}, pollMain: async () => {}});
   const session = await x.send(x.cls('AVAudioSession'),'sharedInstance');

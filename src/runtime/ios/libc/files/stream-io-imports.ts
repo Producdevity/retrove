@@ -94,11 +94,14 @@ function readLine(fs: FileSystem, a: GuestArguments): Eventually<number> {
   const destination = a(0),
     limit = a(1) | 0;
   if (!destination || limit < 1) return 0;
-  return after(readLineBytes(fs, destination, limit, a(Argument.Third)), (used) => {
-    if (!used && limit > 1) return 0;
-    fs.cpu.write(destination + used, Uint8Array.of(0));
-    return destination;
-  });
+  const pointer = a(Argument.Third);
+  return watched(fs, pointer, fs.streamFor(pointer), () =>
+    after(readLineBytes(fs, destination, limit, pointer), (used) => {
+      if (!used && limit > 1) return 0;
+      fs.cpu.write(destination + used, Uint8Array.of(0));
+      return destination;
+    }),
+  );
 }
 
 export function streamIoImports(fs: FileSystem): Record<string, GuestImport> {

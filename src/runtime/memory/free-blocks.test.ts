@@ -90,8 +90,8 @@ describe("the heap", () => {
   test("never hands out memory in use, and fills holes before it grows", () => {
     const heap = heapOf(),
       below = random(4),
-      /** The block each granule in use belongs to. */
-      owners = new Map<number, number>(),
+      /** Which granules are in use. */
+      owned = new Uint8Array(1 << 20),
       blocks: Block[] = [];
     let most = 0,
       used = 0;
@@ -99,10 +99,11 @@ describe("the heap", () => {
       if (below(100) < (step < 4000 ? 80 : 50) || !blocks.length) {
         const size = SMALL_BLOCK_LIMIT + Granule * (1 + below(120)),
           address = heap.alloc(size);
-        for (let at = address; at < address + size; at += Granule) {
-          expect(owners.has(at)).toBe(false);
-          owners.set(at, address);
-        }
+        const first = (address - Base) / Granule,
+          after = first + size / Granule;
+        expect(owned.subarray(first, after)).toHaveLength(size / Granule);
+        expect(owned.subarray(first, after).includes(1)).toBe(false);
+        owned.fill(1, first, after);
         blocks.push({ address, size });
         used += size;
         most = Math.max(most, used);
@@ -110,8 +111,8 @@ describe("the heap", () => {
         const [block] = blocks.splice(below(blocks.length), 1);
         if (!block) continue;
         heap.free(block.address);
-        for (let at = block.address; at < block.address + block.size; at += Granule)
-          owners.delete(at);
+        const first = (block.address - Base) / Granule;
+        owned.fill(0, first, first + block.size / Granule);
         used -= block.size;
       }
     }

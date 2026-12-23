@@ -2,7 +2,7 @@ import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {FOLDER, Rule, Type} from './fixture.mjs';
 import {library, PATH} from './library.mjs';
-import {databaseFile, databaseOf, writeLog} from './apple-store.mjs';
+import {databaseFile, databaseOf, logging, writeLog} from './apple-store.mjs';
 
 const OTHER = `${FOLDER}/Other.sqlite`;
 const save = (x, context) => x.failing(slot => x.send(context, 'save:', slot));
@@ -117,15 +117,15 @@ test('follows a relationship through mutableSetValueForKey: when the object is r
   assert.equal(await send(books, 'count'), 3);
   assert.equal(await send(books, 'containsObject:', extra), 1);
 });
-test('writes the earlier contents again after a refused write', async t => {
+test('keeps the earlier contents after a refused write', async t => {
   const x = await library(t), context = await x.context(), mary = await x.add(context, 'Author', {name: 'Mary'});
   await x.save(context);
   await x.set(mary, 'name', await x.str('Mary S.'));
   let refused = 0;
   x.disk.refuses = path => path.includes('Library') && !refused++;
   assert.equal((await save(x, context))[0], 0);
-  assert.equal(refused > 1, true);
-  assert.deepEqual(await onDisk(x), ['Mary']);
+  assert.equal(refused, 1);
+  assert.deepEqual([await authors(x, x.owner), await onDisk(x)], [['Mary'], ['Mary']]);
 });
 test('keeps the log of a store it cannot replace', async t => {
   const x = await library(t), context = await x.context(), {send} = x;
@@ -140,8 +140,8 @@ test('keeps the log of a store it cannot replace', async t => {
   assert.deepEqual(await x.readFile(`${OTHER}-wal`), log);
 });
 test('leaves a file and its log alone when it cannot open the store', async t => {
-  const x = await library(t), image = await databaseFile([['CREATE TABLE A (B)'], ['INSERT INTO A VALUES (1)']]);
-  const log = writeLog(image, await databaseFile([['UPDATE A SET B = 2']], image));
+  const x = await library(t), plain = await databaseFile([['CREATE TABLE A (B)'], ['INSERT INTO A VALUES (1)']]);
+  const image = logging(plain), log = writeLog(image, logging(await databaseFile([['UPDATE A SET B = 2']], plain)));
   await x.writeFile(OTHER, image);
   await x.writeFile(`${OTHER}-wal`, log);
   await assert.rejects(x.coordinate(0, OTHER), /Store: 134100/);
@@ -152,7 +152,7 @@ const logged = async t => {
   const x = await library(t), context = await x.context();
   await x.add(context, 'Author', {name: 'Mary'});
   await x.save(context);
-  const image = await x.readFile(PATH), log = writeLog(image, await databaseFile([["UPDATE ZAUTHOR SET ZNAME = 'Jane'"], ['CREATE TABLE EXTRA (B)']], image));
+  const plain = await x.readFile(PATH), image = logging(plain), log = writeLog(image, logging(await databaseFile([["UPDATE ZAUTHOR SET ZNAME = 'Jane'"], ['CREATE TABLE EXTRA (B)']], plain)));
   await x.writeFile(OTHER, image);
   await x.writeFile(`${OTHER}-wal`, log);
   await x.add(context, 'Tag', {name: 'new'});
@@ -178,10 +178,10 @@ const stops = async (x, change) => {
     const {owner} = await x.coordinate(0, path);
     seen.push([...await authors(x, owner), await x.send(await x.context(owner), 'countForFetchRequest:error:', await x.send(x.cls('NSFetchRequest'), 'fetchRequestWithEntityName:', await x.str('Tag')), 0)].join());
   }
-  return [seen.filter((names, index) => names !== seen[index - 1]), states.some(([file, log], index) => !log && states[index - 1]?.[1])];
+  return [seen.filter((names, index) => names !== seen[index - 1]), states.at(-1)[1] === undefined];
 };
 test('holds a whole store wherever the app ends while a store with a log changes', async t => {
-  for (const [name, expected] of [['replace', ['Jane,0', 'Mary,1']], ['label', ['Jane,0']], ['destroy', ['Jane,0', '0']]]) {
+  for (const [name, expected] of [['replace', ['Mary,1']], ['label', ['Jane,0']], ['destroy', ['0']]]) {
     const x = await logged(t);
     assert.deepEqual(await stops(x, x[name]), [expected, true], name);
   }
@@ -242,8 +242,8 @@ test('leaves no log of an older database beside a store it moves or relabels', a
   const x = await library(t), context = await x.context(), {send} = x;
   await x.add(context, 'Author', {name: 'Mary'});
   await x.save(context);
-  const image = await x.readFile(PATH), renamed = await databaseFile([["UPDATE ZAUTHOR SET ZNAME = 'Stale'"]], image);
-  const stale = writeLog(image, renamed);
+  const plain = await x.readFile(PATH), image = logging(plain), renamed = await databaseFile([["UPDATE ZAUTHOR SET ZNAME = 'Stale'"]], plain);
+  const stale = writeLog(image, logging(renamed));
   await x.writeFile(OTHER, image);
   await x.writeFile(`${OTHER}-wal`, stale);
   const moved = await send(x.owner, 'migratePersistentStore:toURL:options:withType:error:', x.store, await x.url(OTHER), 0, x.symbol('NSSQLiteStoreType'), 0);

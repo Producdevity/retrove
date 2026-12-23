@@ -89,9 +89,17 @@ export function propertyImports({ cpu, queues }: QueueContext): Record<string, Q
   };
 }
 /** Tells IsRunning listeners once about each start or stop. */
-export async function notifyRunning(callGuest: GuestCall, queue: AudioQueue): Promise<void> {
-  if (queue.announced === queue.started) return;
+export async function notifyRunning(
+  callGuest: GuestCall,
+  queue: AudioQueue,
+  open: () => boolean,
+): Promise<void> {
+  if (!open() || queue.announced === queue.started) return;
   queue.announced = queue.started;
-  for (const { property, callback, user } of [...queue.listeners])
-    if (property === PropertyId.IsRunning) await callGuest(callback, [user, queue.id, property]);
+  for (const listener of [...queue.listeners]) {
+    const { property, callback, user } = listener;
+    // An earlier one may have removed it, or disposed of the queue.
+    if (property === PropertyId.IsRunning && open() && queue.listeners.includes(listener))
+      await callGuest(callback, [user, queue.id, property]);
+  }
 }

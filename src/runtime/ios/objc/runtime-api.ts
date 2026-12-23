@@ -8,6 +8,7 @@ import { coreTextHost } from "./core-text-host";
 import { imageIoHost } from "./image-io-host";
 import type { GuestFunctions } from "./runtime-functions";
 import type { ImageLoader } from "./image-loader";
+import type { LoopSource } from "../foundation/loop-sources";
 import type { Runtime } from "./objc";
 import { attachments } from "./late-bindings";
 import { pointerResult } from "./runtime-types";
@@ -40,10 +41,13 @@ export function runtimeApi(runtime: Runtime, exports: RuntimeExports) {
   return {
     ...exports,
     coverage: registry.coverage,
+    loopPlace: runtime.loopPlace,
+    addLoopSource: (source: LoopSource) => objects.loopSources.add(source),
     ...{ hostClasses: registry.hostClasses, stringText: strings.text },
     imageIo: imageIoHost(runtime),
     coreText: coreTextHost(runtime),
     installedFonts: input.fonts.installed,
+    drainPools: ownership.poolsDrain,
     graphicsAPI: graphics.contexts.graphicsAPI,
     graphicsContext: graphics.contexts.currentContext,
     isKindOf: (object: number, name: string) => isKind(core, object, name),
@@ -60,9 +64,7 @@ export function runtimeApi(runtime: Runtime, exports: RuntimeExports) {
     retainObject: ownership.retain,
     releaseObject: ownership.releaseFromHost,
     pumpMainQueue: () => runLoop.mainQueue.drainDispatch(),
-    pumpMovies: () => services.movies.pump(),
     pumpAlerts: input.pumpAlerts,
-    pumpAudioPlayers: () => runLoop.audioPlayers.pump(),
     audioPlayerSnapshot: () => runLoop.audioPlayers.snapshot(),
     audioReasonDictionary(key: string, value: number): number {
       return ownership.autorelease(

@@ -5,6 +5,7 @@ import {PacketStream} from '../src/runtime/audio/queue/audio-queue-packets.ts';
 import {tag} from '../src/runtime/audio/files/audio-file-format.ts';
 import {read32, write32} from '../src/runtime/memory/guest-memory.ts';
 import {difference, packetsOf} from './audio-signal.mjs';
+import { pumpedThreads } from '../src/runtime/audio/testing/pumped-threads.ts';
 
 const At = {Format:0x40, Float:0x80, Out:0xc0, Size:0xc4, Value:0x100};
 const FORMATS = {'stereo.mp3':['.mp3',44100,1152,2],'mono.aac':['aac ',22050,1024,1],'he.aac':['aach',44100,2048,2]};
@@ -17,7 +18,7 @@ async function open(name, {offline = true, format = FORMATS[name]} = {}) {
     createBuffer:(channels,length,rate) => { const data = Array.from({length:channels},() => new Float32Array(length)); return {duration:length / rate,getChannelData:i => data[i],data}; },
     createGain:() => ({gain:{value:1},connect() {},disconnect() {}}),
     createBufferSource:() => { const node = {connect() {},disconnect() {},stop() {},start(at) { nodes.push({node,at}); }}; return node; }};
-  const audio = audioQueues(cpu,heap,async (_,[, , buffer]) => { returned.push(buffer); return 0; },() => offline ? null : context), call = (f,...args) => audio.funcs['_AudioQueue' + f](i => args[i] ?? 0);
+  const threads = pumpedThreads(), audio = audioQueues(cpu,heap,async (_,[, , buffer]) => { returned.push(buffer); return 0; },() => offline ? null : context,threads), call = (f,...args) => audio.funcs['_AudioQueue' + f](i => args[i] ?? 0);
   const [id, rate, frames, channels] = format, asbd = (at,words) => { view.setFloat64(at,rate,true); words.forEach((word,i) => write32(cpu,at + 8 + i * 4,word)); };
   asbd(At.Format,[tag(id),0,0,frames,0,channels,0,0]); asbd(At.Float,[tag('lpcm'),9,channels * 4,1,channels * 4,channels,32,0]);
   const status = await call('NewOutput',At.Format,1,2,0,0,0,At.Out), queue = read32(cpu,At.Out);
@@ -25,7 +26,7 @@ async function open(name, {offline = true, format = FORMATS[name]} = {}) {
   if (offline) assert.equal(call('SetOfflineRenderFormat',queue,At.Float,0),0);
   assert.equal(call('AllocateBuffer',queue,1 << 21,At.Out),0); const target = read32(cpu,At.Out);
   return {
-    status, queue, call, audio, context, nodes, returned, cpu, view, rate, channels, frames, close:() => audio.close(),
+    status, queue, call, audio, threads, context, nodes, returned, cpu, view, rate, channels, frames, close:() => audio.close(),
     /** A buffer that holds the packets, described in memory of its own or by the buffer. */
     buffer(packets, own = false) {
       const size = packets.reduce((sum,packet) => sum + packet.length,0), described = own ? packets.length : 0;
@@ -77,12 +78,12 @@ test('long buffers are decoded only as they come due', async () => {
 test('AudioQueue schedules compressed parts one after the other and returns the buffer once', async () => {
   const packets = await packetsOf('stereo.mp3'), x = await open('stereo.mp3',{offline:false}); const buffer = x.enqueue([...packets,...packets]);
   assert.equal(x.call('Prime',x.queue,0,At.Value),0); assert.equal(read32(x.cpu,At.Value),72 * 1152 - 529,'the decoder holds the rest');
-  x.call('Start',x.queue,0); await x.audio.pump(); assert.equal(x.nodes.length,1);
-  while (x.nodes.length < 3) { x.context.currentTime += .1; await x.audio.pump(); }
+  x.call('Start',x.queue,0); await x.threads.pump(); assert.equal(x.nodes.length,1);
+  while (x.nodes.length < 3) { x.context.currentTime += .1; await x.threads.pump(); }
   assert.deepEqual(x.nodes.map(({node}) => node.buffer.data[0].length),[32 * 1152 - 529,32 * 1152,8 * 1152]);
   for (const i of [1,2]) assert.ok(Math.abs(x.nodes[i].at - x.nodes[i - 1].at - x.nodes[i - 1].node.buffer.duration) < 1e-9);
-  x.nodes[0].node.onended(); await x.audio.pump(); assert.deepEqual(x.returned,[]);
-  x.nodes[1].node.onended(); x.nodes[2].node.onended(); await x.audio.pump(); assert.deepEqual(x.returned,[buffer]);
+  x.nodes[0].node.onended(); await x.threads.pump(); assert.deepEqual(x.returned,[]);
+  x.nodes[1].node.onended(); x.nodes[2].node.onended(); await x.threads.pump(); assert.deepEqual(x.returned,[buffer]);
   x.close();
 });
 test('AudioQueue refuses what it cannot decode, with Core Audio errors', async () => {
@@ -105,21 +106,21 @@ test('a loop of HE-AAC packets is seamless, though its decoder is late', async (
 });
 test('a stopping queue plays what its decoder still holds before it stops', async () => {
   const x = await open('he.aac',{offline:false}), buffer = x.enqueue((await packetsOf('he.aac')).slice(0,4)); x.call('Start',x.queue,0); assert.equal(x.call('Stop',x.queue,0),0);
-  await x.audio.pump(); while (x.nodes.length < 2) { x.context.currentTime += .05; await x.audio.pump(); }
+  await x.threads.pump(); while (x.nodes.length < 2) { x.context.currentTime += .05; await x.threads.pump(); }
   assert.deepEqual(x.nodes.map(({node}) => node.buffer.data[0].length),[4 * 2048 - 962,962]); assert.equal(x.call('Dispose',x.queue,0),0);
-  x.nodes[0].node.onended(); await x.audio.pump(); assert.deepEqual(x.returned,[buffer]); assert.notEqual(x.call('Flush',x.queue),-66682,'the queue is still there');
-  x.nodes[1].node.onended(); await x.audio.pump(); assert.equal(x.call('Flush',x.queue),-66682);
+  x.nodes[0].node.onended(); await x.threads.pump(); assert.deepEqual(x.returned,[buffer]); assert.notEqual(x.call('Flush',x.queue),-66682,'the queue is still there');
+  x.nodes[1].node.onended(); await x.threads.pump(); assert.equal(x.call('Flush',x.queue),-66682);
 });
 
 for (const name of ['stereo.mp3','he.aac']) test(`a queue of ${name} that plays no more is disposed of without its tail`, async () => {
   const gone = x => x.call('Flush',x.queue) === -66682, played = async options => {
     const x = await open(name,options); x.enqueue((await packetsOf(name)).slice(0,4)); x.call('Start',x.queue,0); if (options.offline) { await x.render(1 << 15); return x; }
-    await x.audio.pump(); x.nodes[0].node.onended(); await x.audio.pump(); assert.equal(x.returned.length,1); return x;
+    await x.threads.pump(); x.nodes[0].node.onended(); await x.threads.pump(); assert.equal(x.returned.length,1); return x;
   };
   const paused = await played({offline:false}); paused.call('Pause',paused.queue); assert.equal(paused.call('Dispose',paused.queue,0),0); assert.ok(gone(paused));
   const silent = await played({offline:false}); silent.context.state = 'suspended'; silent.call('Dispose',silent.queue,0); assert.ok(gone(silent));
   const offline = await played({offline:true}); offline.call('Dispose',offline.queue,0); assert.ok(gone(offline));
   // One that runs plays its tail first, unless it is paused before that has ended.
-  const running = await played({offline:false}); running.call('Dispose',running.queue,0); assert.ok(!gone(running)); running.context.currentTime = .1; await running.audio.pump(); assert.equal(running.nodes.length,2); running.call('Pause',running.queue); await running.audio.pump(); assert.ok(gone(running));
+  const running = await played({offline:false}); running.call('Dispose',running.queue,0); assert.ok(!gone(running)); running.context.currentTime = .1; await running.threads.pump(); assert.equal(running.nodes.length,2); running.call('Pause',running.queue); await running.threads.pump(); assert.ok(gone(running));
   const waiting = await open(name,{offline:false}); waiting.enqueue((await packetsOf(name)).slice(0,4)); waiting.call('Dispose',waiting.queue,0); assert.ok(!gone(waiting),'its buffer has yet to play'); waiting.close();
 });

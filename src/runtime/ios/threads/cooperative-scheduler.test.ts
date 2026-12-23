@@ -66,3 +66,20 @@ test("makes no promise while every thread waits and leaves the caller's register
   expect(cpu.getReg(4)).toBe(0x1234);
   threads.close();
 });
+
+test("an urgent thread goes before the others and between their turns", async () => {
+  const { threads } = await scheduler();
+  const turns: number[] = [];
+  let due = false;
+  const step: Step = (pc) => {
+    turns.push(pc);
+    if (pc !== 0x3000) return ((due = true), { done: true, value: 0 });
+    due = false;
+    return { pc, wait: () => (due ? 0 : undefined) };
+  };
+  for (const pc of [0x1000, 0x1100]) threads.spawnDetached(pc, []);
+  expect(threads.spawnUrgent(0x3000, [])).toBeGreaterThan(0);
+  await threads.advance(step, nested);
+  expect(turns).toEqual([0x3000, 0x1000, 0x3000, 0x1100, 0x3000]);
+  threads.close();
+});

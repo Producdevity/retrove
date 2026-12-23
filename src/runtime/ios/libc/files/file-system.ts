@@ -1,3 +1,4 @@
+import { UnmappedAccess } from "../../../memory/unmapped-access";
 import type { ErrnoAddress } from "../bsd-errno";
 import { Gauge, gauges } from "../../../diagnostics/gauges";
 import { readString, write32, type GuestMemory } from "../../../memory/guest-memory";
@@ -107,7 +108,12 @@ export class FileSystem {
     );
   }
   readonly #storageFailed = (error: unknown): never => {
-    if (error instanceof FileError || error instanceof SavesInUse) throw error;
+    if (
+      error instanceof FileError ||
+      error instanceof SavesInUse ||
+      error instanceof UnmappedAccess
+    )
+      throw error;
     if (isQuotaError(error)) raise(Errno.NoSpace);
     this.log(`Save storage error: ${errorMessage(error)}`);
     return raise(Errno.Io);
@@ -137,6 +143,13 @@ export class FileSystem {
       );
   }
 
+  /** `checked` for a call of the kernel, which answers EFAULT to a bad pointer. */
+  systemCall(fn: FileHandler): GuestImport {
+    const badPointer = (error: unknown): never => {
+      throw error instanceof UnmappedAccess ? new FileError(Errno.Fault) : error;
+    };
+    return this.checked((a) => recover(() => fn(a), badPointer));
+  }
   /** Runs a guest call, turning file errors into errno and the fallback result. */
   checked(fn: FileHandler, fallback: number | bigint = -1, operation?: string): GuestImport {
     return (a) =>

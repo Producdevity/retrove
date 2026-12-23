@@ -79,6 +79,8 @@ export interface GuestThreads {
    */
   wakesAt(): number;
   spawnDetached(pc: number, args: readonly number[], onExit?: (value: number) => unknown): number;
+  /** Starts a detached thread that goes before the others whenever it can run. */
+  spawnUrgent(pc: number, args: readonly number[]): number;
   onExit(handler: ExitHandler): void;
   /** Takes the cleanup handlers the current thread has to call as it exits. */
   cleanups(): Iterable<readonly [routine: number, argument: number]>;
@@ -141,14 +143,12 @@ export function threadImports(
     connect(connection) {
       service.connected = connection;
     },
-    idle(promise, served) {
-      if (!remote) return promise;
-      return remote.idle(promise, served ? () => service.service().then(served) : service.service);
-    },
+    idle: scheduler.idle,
     wakesAt: () => turns.wakesAt([...table.workers.values()].filter((t) => !control.holds(t))),
     exists: (id) => table.exists(id),
     running: () => table.running,
     spawnDetached: (pc, args, onExit) => table.spawn(pc, args, { detached: true }, onExit),
+    spawnUrgent: (pc, args) => table.spawn(pc, args, { detached: true, urgent: true }),
     onExit(handler) {
       exits.add(handler);
     },

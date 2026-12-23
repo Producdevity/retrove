@@ -112,10 +112,9 @@ export function installInvocationRuntime(core: ObjcCore): InvocationRuntime {
     },
     methodEncoding: (self, selector, instance) => {
       const name = memory.cString(selector),
-        method = registry.lookup(instance ? self : memory.read(self), name);
-      return typeof method === "function"
-        ? hostMethodEncoding(name)
-        : registry.typeEncoding(method);
+        cls = instance ? self : memory.read(self);
+      if (!registry.lookup(cls, name)) return undefined;
+      return registry.typeEncoding(cls, name) ?? hostMethodEncoding(name);
     },
     bytes: memory.bytes,
     writeBytes: memory.writeBytes,

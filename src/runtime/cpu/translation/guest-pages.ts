@@ -26,11 +26,12 @@ export class GuestPages {
   readonly region: ArenaRegion;
   /** Shared memories can be run by several threads; translated modules must be emitted for them. */
   readonly shared: boolean;
+  /** By page, 1 where guest memory is mapped; threads on workers read it too. */
+  readonly mappedPages: Uint8Array;
   readonly #heap: HostHeap;
   readonly #memory: WebAssembly.Memory;
   readonly #allocation: number;
   readonly #span: number;
-  readonly #mapped: Uint8Array;
   readonly #regions = new Map<number, number>();
   #view: DataView;
   #bytes: Uint8Array;
@@ -49,8 +50,10 @@ export class GuestPages {
     this.#allocation = heap._malloc(arenaReservation(span, maxCode));
     if (!this.#allocation) throw new Error("Unable to reserve guest memory.");
     this.arena = Math.ceil(this.#allocation / PageBytes) * PageBytes;
-    this.#mapped = new Uint8Array(span / PageBytes);
     this.shared = sharedMemory(memory);
+    this.mappedPages = this.shared
+      ? new Uint8Array(new SharedArrayBuffer(span / PageBytes))
+      : new Uint8Array(span / PageBytes);
     this.#bytes = new Uint8Array(memory.buffer);
     this.#view = new DataView(memory.buffer);
     this.#words = new Int32Array(memory.buffer);
@@ -117,18 +120,18 @@ export class GuestPages {
     if (address < 0 || address + size > this.#span)
       throw new Error(`Guest region at ${address} is outside the guest address span.`);
     const host = this.arena + address;
-    this.#mapped.fill(1, address / PageBytes, (address + size) / PageBytes);
+    this.mappedPages.fill(1, address / PageBytes, (address + size) / PageBytes);
     this.#regions.set(address, size);
     return host;
   }
   unmap(address: number, size: number): void {
     if (address < 0 || address + size > this.#span) return;
     this.#heap.HEAPU8.fill(0, this.arena + address, this.arena + address + size);
-    this.#mapped.fill(0, address / PageBytes, (address + size) / PageBytes);
+    this.mappedPages.fill(0, address / PageBytes, (address + size) / PageBytes);
     if (this.#regions.get(address) === size) this.#regions.delete(address);
   }
   mapped(address: number): boolean {
-    return this.#mapped[address >>> PageBits] === 1;
+    return this.mappedPages[address >>> PageBits] === 1;
   }
   /** Host byte address of a guest address, or -1 when its page is unmapped. */
   host(address: number): number {

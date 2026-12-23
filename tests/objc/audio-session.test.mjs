@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import {fixture} from './fixture.mjs';
 import {audioImports} from '../../src/runtime/audio/units/audio.ts';
 import {doubleBits,doubleFromBits,floatFromBits} from '../../src/runtime/ios/abi/scalars.ts';
+import { pumpedThreads } from '../../src/runtime/audio/testing/pumped-threads.ts';
 
 const words=value=>{const bits=doubleBits(value);return [Number(bits&0xffffffffn),Number(bits>>32n)];};
 async function session(t,callbacks=[]){
   const context={sampleRate:48000,outputLatency:0.01,state:'running'};
   let audio;
   const x=await fixture(t,async(pc,args)=>{callbacks.push([pc,...args]);return 0;},new Map(),(cpu,heap)=>{
-    audio=audioImports(cpu,heap,async()=>0,()=>context);return {audio};});
+    audio=audioImports(cpu,heap,async()=>0,()=>context,pumpedThreads());return {audio};});
   const shared=await x.send(x.cls('AVAudioSession'),'sharedInstance'),text=pointer=>x.objc.stringText(pointer);
   return {x,shared,audio,text,constant:name=>x.read(x.objc.resolveData('_'+name))};
 }
