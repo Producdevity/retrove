@@ -86,3 +86,21 @@ test("whenever the page leaves, every confirmed write is saved and no other one 
   }
   expect(interrupted).toBeGreaterThan(0);
 });
+
+test("closing the game first finishes the writes under way, so leaving after it loses nothing", async () => {
+  const factory = new IDBFactory(), storage = saveStorage({ factory, namespace: "app", locks: null });
+  await storage.database();
+  const writing = storage.run("readwrite", async ({ paths, inodes }) => {
+    // Long enough to outlast a close that does not wait.
+    for (let i = 0; i < 50; i++) await inodes.get(1);
+    await paths.put("Documents/late", { dir: true });
+  });
+  const written = expect(writing).resolves.toBeUndefined();
+  await storage.close();
+  leave();
+  await written;
+  comeBack();
+  const next = saveStorage({ factory, namespace: "app" });
+  expect(await next.run("readonly", ({ paths }) => paths.get("Documents/late"))).toEqual({ dir: true });
+  await next.close();
+});

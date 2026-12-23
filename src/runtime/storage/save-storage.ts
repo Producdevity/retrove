@@ -205,6 +205,8 @@ export class SaveStorage {
     this.right?.stopWaiting();
     // Whoever opened it has been told why it failed, and nothing of it is left to close.
     const db = await connection?.catch(() => undefined);
+    // The page may go away right after this, which aborts what is still being written.
+    await Promise.all(this.writes);
     db?.close();
     if (this.connection === connection) this.connection = undefined;
     this.dropCache();
