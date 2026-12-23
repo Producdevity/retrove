@@ -38,7 +38,7 @@ function emit(words: readonly number[], start: number, end: number, shared?: boo
   }).wasm;
 }
 /**
- * Sizes and SHA-256 of unshared modules, pinned at module format 4 (the single-threaded translator's
+ * Sizes and SHA-256 of unshared modules, pinned since module format 4 (the single-threaded translator's
  * output plus the `env.host` import and its dispatcher check).
  */
 const Before = [

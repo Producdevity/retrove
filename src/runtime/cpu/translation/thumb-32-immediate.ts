@@ -1,4 +1,5 @@
 import { decodeThumbSync } from "./decode-exclusive";
+import { decodeThumbStatus } from "./decode-status";
 import { WordBits, align4, bit, field, flag, ror, signBit, signExtend } from "./bits";
 import { DataOp, Register, nop, unsupported, type Instruction, type Operand } from "./instruction";
 import { decodeThumbSaturate } from "./thumb-saturate";
@@ -138,6 +139,7 @@ export function decodeThumbBranch(h1: number, h2: number, pc: number, cond: numb
     if (c >= Branch.Reserved)
       return (
         decodeThumbSync(h1, h2) ??
+        decodeThumbStatus(h1, h2, cond) ??
         ((h1 & Branch.HintMask) === Branch.Hint || h1 === Branch.Nop ? nop() : unsupported(cond))
       );
     const offset = signExtend(

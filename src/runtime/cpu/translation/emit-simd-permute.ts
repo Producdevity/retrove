@@ -1,7 +1,6 @@
 import { Lanes, Word } from "./emit-constants";
 import { getLane, setLane } from "./emit-float";
 import { at, elements } from "./emit-simd-float";
-import { emitUnsupported } from "./emit-state";
 import type { Emitter } from "./emitter";
 import { AccessBytes, type InstructionOf } from "./instruction";
 import { Op, Type } from "./wasm-opcodes";
@@ -107,9 +106,33 @@ export function emitShiftRegister(e: Emitter, i: InstructionOf<"vshlreg">): void
   }
 }
 
-export function emitTranspose(e: Emitter, pc: number, i: InstructionOf<"vtrn">): void {
+/** Even bytes or halfwords of a word. */
+const EvenElements = { 1: 0x00ff00ff, 2: 0x0000ffff } as const;
+
+export function emitTranspose(e: Emitter, i: InstructionOf<"vtrn">): void {
+  if (i.bytes === AccessBytes.Word) return transposeWords(e, i);
+  const { c } = e,
+    even = EvenElements[i.bytes],
+    shift = i.bytes * Word.ByteBits,
+    [first, second] = [e.laneTemp(0), e.laneTemp(1)];
+  for (let k = 0; k < elements(i.q); k++) {
+    const a = at(i.d, k),
+      b = at(i.m, k);
+    getLane(e, a);
+    c.set(first);
+    getLane(e, b);
+    c.set(second);
+    c.get(first).i32(even).op(Op.I32And);
+    c.get(second).i32(even).op(Op.I32And).i32(shift).op(Op.I32Shl, Op.I32Or);
+    setLane(e, a);
+    c.get(first).i32(shift).op(Op.I32ShrU).i32(even).op(Op.I32And);
+    c.get(second).i32(~even).op(Op.I32And, Op.I32Or);
+    setLane(e, b);
+  }
+}
+
+function transposeWords(e: Emitter, i: InstructionOf<"vtrn">): void {
   const temp = e.laneTemp(0);
-  if (i.bytes !== AccessBytes.Word) return emitUnsupported(e, pc);
   for (let k = 0; k < (i.q ? Lanes.PerDouble : 1); k++) {
     const a = at(i.d + k, 1),
       b = at(i.m + k, 0);

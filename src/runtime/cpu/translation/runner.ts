@@ -4,7 +4,12 @@ import type { TranslatedTier } from "./tier";
 type TranslatedEntry = (pc: number) => number;
 export type TranslatedRun =
   | { readonly reason: "budget" | "until"; readonly pc: number }
-  | { readonly reason: "fallback"; readonly pc: number };
+  | {
+      readonly reason: "fallback";
+      readonly pc: number;
+      /** Start of the function that left because it does not translate the instruction at `pc`, or 0. */
+      readonly lostIn: number;
+    };
 function translatedEntry(value: unknown): value is TranslatedEntry {
   return typeof value === "function";
 }
@@ -26,6 +31,7 @@ export function runTranslated(
   const view = tier.pages.view,
     layout = tier.layout;
   view.setUint32(layout.stopped, StopState.Running, true);
+  view.setUint32(layout.lostIn, 0, true);
   view.setUint32(layout.depth, baseDepth, true);
   view.setInt32(layout.budget, budget, true);
   let pc = start;
@@ -51,5 +57,6 @@ export function runTranslated(
     }
     if (pc === until) return { reason: "until", pc };
   }
-  return pc === until ? { reason: "until", pc } : { reason: "fallback", pc };
+  if (pc === until) return { reason: "until", pc };
+  return { reason: "fallback", pc, lostIn: tier.pages.view.getUint32(layout.lostIn, true) };
 }

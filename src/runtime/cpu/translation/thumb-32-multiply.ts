@@ -79,7 +79,7 @@ export function decodeThumbMultiply(
     if (kind === Op2Value.Long && !(op & 1)) {
       const signed = !(op & Op.Unsigned),
         accumulate = !!(op & Op.Accumulate);
-      return { cond, kind: "mull", signed, accumulate, lo, hi, rn, rm };
+      return { cond, kind: "mull", signed, accumulate, s: false, lo, hi, rn, rm };
     }
     return decodeThumbDspLongMultiply(h1, h2, cond) ?? unsupported(cond);
   }

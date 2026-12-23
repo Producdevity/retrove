@@ -1,5 +1,6 @@
 import { WordBytes, bit, field, flag } from "./bits";
 import { ArmBit, ArmField, vfpRegister } from "./decode-fields";
+import { Lanes } from "./emit-constants";
 import { unsupported, type Instruction } from "./instruction";
 import { decodeVfpMove } from "./decode-vfp-move";
 
@@ -19,6 +20,8 @@ const DataOpcode = {
   Multiply: 0b010,
   Add: 0b011,
   Divide: 0b100,
+  NegatedFusedMultiplyAdd: 0b101,
+  FusedMultiplyAdd: 0b110,
   Other: 0b111,
   HighShift: 2,
   Low: { shift: 20, width: 2 },
@@ -87,12 +90,14 @@ export function decodeVfpTransfer(w: number, cond: number): Instruction {
   ) {
     const imm8 = field(w, ArmField.Imm8),
       count = double ? imm8 >> 1 : imm8;
-    if (!count || (double && imm8 & 1) || first + count > VfpRegisters) return unsupported(cond);
-    return { cond, kind: "vmulti", load, double, first, count, rn, increment, writeback };
+    if (!count || first + count > VfpRegisters) return unsupported(cond);
+    const span = imm8 * WordBytes;
+    return { cond, kind: "vmulti", load, double, first, count, span, rn, increment, writeback };
   }
-  if ((w & Encoding.PairMask) === Encoding.Pair && double) {
-    const dm = vfpRegister(field(w, ArmField.Rm), bit(w, ArmBit.M), true);
-    return { cond, kind: "vmovpair", toCore: load, rt: field(w, ArmField.Rd), rt2: rn, dm };
+  if ((w & Encoding.PairMask) === Encoding.Pair) {
+    const m = vfpRegister(field(w, ArmField.Rm), bit(w, ArmBit.M), double),
+      lane = double ? m * Lanes.PerDouble : m;
+    return { cond, kind: "vmovpair", toCore: load, rt: field(w, ArmField.Rd), rt2: rn, lane };
   }
   return unsupported(cond);
 }
@@ -132,6 +137,10 @@ export function decodeVfpData(w: number, cond: number): Instruction {
     return { cond, kind: "varith", op: op6 ? "sub" : "add", double, d, n, m };
   if (opc1 === DataOpcode.Divide && !op6)
     return { cond, kind: "varith", op: "div", double, d, n, m };
+  if (opc1 === DataOpcode.FusedMultiplyAdd)
+    return { cond, kind: "vfused", op: op6 ? "fms" : "fma", double, d, n, m };
+  if (opc1 === DataOpcode.NegatedFusedMultiplyAdd)
+    return { cond, kind: "vfused", op: op6 ? "fnma" : "fnms", double, d, n, m };
   if (opc1 !== DataOpcode.Other) return unsupported(cond);
   const imm = (field(w, ArmField.Rn) << Immediate.HighShift) | field(w, ArmField.Rm);
   if (!op6) return { cond, kind: "vmovimm", double, d, bits: vfpExpand(imm, double) };

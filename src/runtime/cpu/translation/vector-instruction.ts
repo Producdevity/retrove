@@ -1,7 +1,12 @@
+import type { TransferSize } from "./instruction";
+import type { SimdInstruction } from "./simd-instruction";
+
 export type VfpArithmetic = "add" | "sub" | "mul" | "nmul" | "div";
 /** VMLA, VMLS, VNMLA and VNMLS: a rounded product added to (or subtracted from) the destination. */
 export type VfpAccumulate = "mla" | "mls" | "nmla" | "nmls";
-import type { TransferSize } from "./instruction";
+
+/** VFMA, VFMS, VFNMA and VFNMS: a multiply-add rounded once. */
+export type VfpFused = "fma" | "fms" | "fnma" | "fnms";
 
 export type LaneBytes = TransferSize;
 export const ElementSize = { Byte: 8, Half: 16, Word: 32, Double: 64 } as const;
@@ -25,6 +30,8 @@ type VfpInstruction =
       readonly double: boolean;
       readonly first: number;
       readonly count: number;
+      /** Bytes the base moves by; FLDMX and FSTMX leave a word unused. */
+      readonly span: number;
       readonly rn: number;
       readonly increment: boolean;
       readonly writeback: boolean;
@@ -32,6 +39,14 @@ type VfpInstruction =
   | {
       readonly kind: "varith";
       readonly op: VfpArithmetic | VfpAccumulate;
+      readonly double: boolean;
+      readonly d: number;
+      readonly n: number;
+      readonly m: number;
+    }
+  | {
+      readonly kind: "vfused";
+      readonly op: VfpFused;
       readonly double: boolean;
       readonly d: number;
       readonly n: number;
@@ -82,7 +97,8 @@ type VfpInstruction =
       readonly toCore: boolean;
       readonly rt: number;
       readonly rt2: number;
-      readonly dm: number;
+      /** The first of two consecutive lanes. */
+      readonly lane: number;
     }
   | {
       readonly kind: "vmovscalar";
@@ -113,20 +129,9 @@ type SimdMemory =
       readonly form: "pair" | "spaced" | "quad";
       readonly rn: number;
       readonly rm: number;
-    }
-  /** VLD1/VST1 of one 32-bit lane, or VLD1 of one 32-bit element into all lanes of `count` registers. */
-  | {
-      readonly kind: "vlane";
-      readonly load: boolean;
-      readonly d: number;
-      readonly index: number;
-      readonly all: boolean;
-      readonly count: number;
-      readonly rn: number;
-      readonly rm: number;
     };
 
-type SimdInstruction =
+type SimdOperation =
   | (Binary & {
       readonly kind: "vlogic";
       readonly op: "and" | "bic" | "orr" | "orn" | "eor" | "bsl" | "bit" | "bif";
@@ -217,17 +222,6 @@ type SimdInstruction =
       readonly d: number;
       readonly m: number;
     }
-  /** VLD1/VST1 of one 16-bit lane. */
-  | {
-      readonly kind: "vlane16";
-      readonly load: boolean;
-      readonly d: number;
-      readonly index: number;
-      readonly rn: number;
-      readonly rm: number;
-    }
-  /** VSHL (register) on 64-bit elements: each element of m shifted by the low byte of n. */
-  | (Binary & { readonly kind: "vshlreg64"; readonly unsigned: boolean })
   /** VADD/VSUB on 64-bit lanes. */
   | (Binary & { readonly kind: "viarith64"; readonly sub: boolean })
   /** VADDW/VSUBW: 32-bit lanes of Qn plus or minus the extended 16-bit elements of Dm. */
@@ -261,4 +255,4 @@ type SimdInstruction =
     })
   | (Unary & { readonly kind: "vfcvt"; readonly toInt: boolean; readonly signed: boolean });
 
-export type VectorInstruction = VfpInstruction | SimdMemory | SimdInstruction;
+export type VectorInstruction = VfpInstruction | SimdMemory | SimdOperation | SimdInstruction;

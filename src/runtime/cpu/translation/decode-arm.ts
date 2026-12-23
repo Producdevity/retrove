@@ -4,6 +4,7 @@ import { decodeArmExclusive } from "./decode-exclusive";
 import { decodeArmHalfMultiply, unsignedMultiplyAccumulate2 } from "./decode-multiply-dsp";
 import { decodeArmSaturatingArithmetic } from "./decode-saturate";
 import { ArmBit, ArmField } from "./decode-fields";
+import { decodeArmStatus } from "./decode-status";
 import { decodeUnconditional } from "./decode-neon";
 import { decodeVfpData, decodeVfpTransfer } from "./decode-vfp";
 import {
@@ -42,7 +43,6 @@ const Misc = {
   MoveWide: 0b1000,
   MoveTop: 0b1010,
   MoveHighShift: 12,
-  MaxHint: 4,
   RotateScale: 2,
   LongFirst: 0b0100,
   LongLast: 0b0111,
@@ -115,7 +115,7 @@ function decodeRegisterGroup(w: number, cond: number): Instruction {
       return { cond, kind: "bx", link: true, rm };
     if ((w & Encoding.ClzMask) === Encoding.Clz)
       return { cond, kind: "clz", rd: field(w, ArmField.Rd), rm };
-    return decodeArmSaturatingArithmetic(w, cond) ?? unsupported(cond);
+    return decodeArmSaturatingArithmetic(w, cond) ?? decodeArmStatus(w, cond) ?? unsupported(cond);
   }
   const rn = field(w, ArmField.Rn),
     rd = field(w, ArmField.Rd);
@@ -131,15 +131,14 @@ function decodeRegisterGroup(w: number, cond: number): Instruction {
 }
 
 function decodeImmediateGroup(w: number, cond: number): Instruction {
-  if ((w & Encoding.HintMask) === Encoding.Hint && field(w, ArmField.Imm8) <= Misc.MaxHint)
-    return { ...nop(), cond };
+  if ((w & Encoding.HintMask) === Encoding.Hint) return { ...nop(), cond };
   const op = field(w, ArmField.Opcode),
     s = flag(w, ArmBit.S);
   if ((op & Misc.OpcodeClassMask) === Misc.CompareClass && !s) {
     const value = (field(w, ArmField.Rn) << Misc.MoveHighShift) | field(w, ArmField.Imm12);
     if (op === Misc.MoveWide) return { cond, kind: "movw", rd: field(w, ArmField.Rd), value };
     if (op === Misc.MoveTop) return { cond, kind: "movt", rd: field(w, ArmField.Rd), value };
-    return unsupported(cond);
+    return decodeArmStatus(w, cond) ?? unsupported(cond);
   }
   const rotate = field(w, ArmField.Rs) * Misc.RotateScale,
     value = ror(field(w, ArmField.Imm8), rotate);
@@ -162,13 +161,13 @@ function decodeMultiply(w: number, cond: number): Instruction {
     rn = field(w, ArmField.Rm);
   const exclusive = decodeArmExclusive(w, cond);
   if (exclusive) return exclusive;
-  if (field(w, ArmField.Top) !== 0) return unsupported(cond);
+  if (field(w, ArmField.Top) !== 0) return decodeArmStatus(w, cond) ?? unsupported(cond);
   const group = op >> 1,
     s = (op & 1) === 1;
-  if (group >= Misc.LongFirst && group <= Misc.LongLast && !s) {
+  if (group >= Misc.LongFirst && group <= Misc.LongLast) {
     const signed = !!(op & Misc.LongSigned),
       accumulate = !!(op & Misc.LongAccumulate);
-    return { cond, kind: "mull", signed, accumulate, lo: ra, hi: rd, rn, rm };
+    return { cond, kind: "mull", signed, accumulate, s, lo: ra, hi: rd, rn, rm };
   }
   switch (group) {
     case Misc.MultiplyPlain:
@@ -218,10 +217,10 @@ function decodeHalfMemory(w: number, cond: number): Instruction {
       writeback: !pre || wbit,
     };
   }
+  // Post-indexed forms with W set are the unprivileged accesses, which user mode makes like any other.
   const byte = load && sh === Misc.HalfSignedByte;
   const size = byte ? AccessBytes.Byte : AccessBytes.Half,
     signed = load && sh !== Misc.HalfUnsigned;
-  if (!pre && wbit) return unsupported(cond);
   const offset = halfOffset(w);
   return {
     cond,
@@ -241,7 +240,6 @@ function decodeHalfMemory(w: number, cond: number): Instruction {
 function decodeWordMemory(w: number, cond: number, register: boolean): Instruction {
   const pre = flag(w, ArmBit.Pre),
     wbit = flag(w, ArmBit.Writeback);
-  if (!pre && wbit) return unsupported(cond);
   const offset: MemoryOffset = register
     ? shiftedRegister(w)
     : { kind: "imm", value: field(w, ArmField.Imm12) };

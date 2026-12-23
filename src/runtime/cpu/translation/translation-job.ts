@@ -26,6 +26,8 @@ export interface TranslationJob {
   readonly cacheKey: string | undefined;
   /** Emit for a shared memory (atomic exclusives, shared memory import); see `module`. */
   readonly shared: boolean;
+  /** Whether the engine compiles WebAssembly SIMD; see `simdSupported`. */
+  readonly simd: boolean;
 }
 export interface JobResult {
   readonly translation: Translation;
@@ -82,6 +84,7 @@ export function runJob(
     stopPC: job.stopPC,
     layout: job.layout,
     shared: job.shared,
+    simd: job.simd,
     labelAddress: (range) => {
       const address = job.labels.get(range.start);
       if (address === undefined) throw new Error("Missing label table for a translated function.");

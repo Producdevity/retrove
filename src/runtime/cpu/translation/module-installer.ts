@@ -30,8 +30,6 @@ interface InstallerParts {
   readonly memory: WebAssembly.Memory;
   readonly table: WebAssembly.Table;
   readonly pages: GuestPages;
-  /** Host address of the state block that instances installed here run on. */
-  readonly state: number;
   readonly layout: () => StateLayout;
   readonly labels: LabelAreas;
   readonly budget: CodeBudget;
@@ -61,7 +59,8 @@ export class ModuleInstaller {
   #missing: WebAssembly.ExportValue | undefined;
   constructor(private readonly parts: InstallerParts) {
     this.#arena = i32Global(parts.pages.arena);
-    this.#state = i32Global(parts.state);
+    this.#state = i32Global(parts.pages.mainState);
+    parts.statistics.translator = parts.translator.kind;
   }
   #env(labels: number): TranslationImports {
     const { memory, table } = this.parts;
@@ -95,11 +94,13 @@ export class ModuleInstaller {
     });
     return { translation, slots };
   }
-  /** Frees every label block; other threads first stop running modules that use them. */
+  /** Frees every table entry and label block; other threads first stop running modules that use them. */
   reset(): void {
     this.#deferred.clear();
     this.parts.options.modules?.flush();
-    this.parts.labels.reset();
+    const { table, labels } = this.parts;
+    for (let slot = 0; slot < table.length; slot++) table.set(slot, null);
+    labels.reset();
   }
   /** Translates on the worker and compiles off the main thread; undefined when `current` turns false. */
   async compile(job: TranslationJob, current: () => boolean): Promise<InstalledModule | undefined> {

@@ -30,10 +30,20 @@ export class FunctionIndex {
   clear(): void {
     for (const range of [...this.#indexed.values()]) this.set(range, 0);
   }
+  /**
+   * Points `range` at `entry`. When a longer range had the same start, what still holds its code behind the new end
+   * goes back to 0: that code is out of date.
+   */
   set(range: FunctionRange, entry: number): void {
-    const view = this.view();
+    const view = this.view(),
+      known = this.#indexed.get(range.start),
+      replaced = this.get(range.start);
     for (let at = range.start & ~THUMB_BIT; at < range.end; at += HALFWORD_BYTES)
       view.setUint32(this.#address(at), entry, true);
+    for (let at = range.end; known && at < known.end; at += HALFWORD_BYTES)
+      if (this.get(at) === replaced) view.setUint32(this.#address(at), 0, true);
+    // Entries can remain there when other code had taken the start meanwhile; `clear` has to reach them.
+    if (known && known.end > range.end) return;
     if (entry) this.#indexed.set(range.start, range);
     else this.#indexed.delete(range.start);
   }

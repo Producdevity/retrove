@@ -18,12 +18,16 @@ export interface TranslationInput {
   readonly debug?: boolean;
   /** Code runs on a shared memory: exclusives and barriers become Wasm atomics. */
   readonly shared?: boolean;
+  /** False for engines without WebAssembly SIMD: NEON becomes integer code. */
+  readonly simd?: boolean;
 }
 
 export interface TranslatedFunction extends FunctionRange {
   readonly exportName: string;
   readonly labelAddress: number;
   readonly labels: Int32Array;
+  /** Addresses of the instructions it leaves at because they are not translated. */
+  readonly exits: readonly number[];
 }
 
 export interface TranslationStatistics {

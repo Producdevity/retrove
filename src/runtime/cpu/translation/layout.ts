@@ -21,6 +21,8 @@ export interface StateLayout {
   readonly logLimit: number;
   /** Guest PC of the last entry that had no label; the adapter retranslates its function with it as a root. */
   readonly missingLabel: number;
+  /** Start of the function that left at an instruction it does not translate; the CPU clears it before each run. */
+  readonly lostIn: number;
   /** Nested calls between translated functions on the current Wasm stack. */
   readonly depth: number;
   /**
@@ -63,6 +65,7 @@ const Offset = {
   ExclusiveValue: 152,
   Ge: 160,
   Q: 164,
+  LostIn: 168,
   Vfp: 256,
   Scratch: 512,
 } as const;
@@ -124,6 +127,7 @@ const ADDRESS_FIELDS = [
   "logCursor",
   "logLimit",
   "missingLabel",
+  "lostIn",
   "depth",
   "exclusiveAddress",
   "exclusiveValue",
@@ -164,6 +168,7 @@ export function stateLayout(
     logCursor: base + Offset.LogCursor,
     logLimit: base + Offset.LogLimit,
     missingLabel: base + Offset.MissingLabel,
+    lostIn: base + Offset.LostIn,
     depth: base + Offset.Depth,
     exclusiveAddress: base + Offset.ExclusiveAddress,
     exclusiveValue: base + Offset.ExclusiveValue,

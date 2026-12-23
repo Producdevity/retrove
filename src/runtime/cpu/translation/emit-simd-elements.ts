@@ -1,21 +1,14 @@
-import { guest, hostAt, reg } from "./emit-access";
-import { Lanes } from "./emit-constants";
 import { getLane, setLane } from "./emit-float";
 import { at } from "./emit-simd-float";
-import { postIndex } from "./emit-simd-memory";
-import { emitUnsupported } from "./emit-state";
 import type { Emitter } from "./emitter";
-import { Register, type InstructionOf } from "./instruction";
+import { type InstructionOf } from "./instruction";
 import { vectorLanes } from "./lanes";
 import { Op } from "./wasm-opcodes";
 
 const WORD_BITS = 32;
 const WIDE_BITS = 64;
 const WIDE_HIGH_SHIFT = 32n;
-const SHIFT_BYTE = 24;
 const PER_WIDE = 2;
-const HALF_MASK = 0xffff;
-const HALF_BYTES = 2;
 
 /** Pushes element `j` of a lane, sign- or zero-extended to 32 bits. */
 function element(e: Emitter, lane: number, bits: number, j: number, signed: boolean): void {
@@ -133,43 +126,7 @@ export function emitElementShift(e: Emitter, i: InstructionOf<"veshift">): void 
   perElement(e, i.bits, d, [m], signed, shift);
 }
 
-/** VSHL (register) on 64-bit elements; the shift is the signed low byte of n's element. */
-export function emitWideShiftRegister(e: Emitter, i: InstructionOf<"vshlreg64">): void {
-  const { c } = e,
-    [shift] = e.t,
-    [value] = e.x,
-    d = vectorLanes(i.d, i.q),
-    n = vectorLanes(i.n, i.q),
-    m = vectorLanes(i.m, i.q);
-  for (let k = 0; k < d.length; k += PER_WIDE) {
-    getLane(e, n[k] ?? 0);
-    c.i32(SHIFT_BYTE).op(Op.I32Shl).i32(SHIFT_BYTE).op(Op.I32ShrS).set(shift);
-    wideElement(e, m[k] ?? 0);
-    c.set(value);
-    // Left: v << s, or 0 from 64 up.
-    c.i64(BigInt(0)).get(value).get(shift).op(Op.I64ExtendI32S).op(Op.I64Shl);
-    c.get(shift).i32(WIDE_BITS).op(Op.I32LtS).op(Op.Select);
-    // Right by -s: unsigned gives 0 from 64 up, signed saturates at 63.
-    c.get(value).i32(0).get(shift).op(Op.I32Sub);
-    if (i.unsigned) {
-      c.op(Op.I64ExtendI32S).op(Op.I64ShrU).i64(BigInt(0));
-      c.i32(0).get(shift).op(Op.I32Sub).i32(WIDE_BITS).op(Op.I32LtS).op(Op.Select);
-    } else {
-      c.i32(WIDE_BITS - 1)
-        .i32(0)
-        .get(shift)
-        .op(Op.I32Sub)
-        .i32(WIDE_BITS - 1)
-        .op(Op.I32GtS);
-      c.op(Op.Select).op(Op.I64ExtendI32S).op(Op.I64ShrS);
-    }
-    c.get(shift).i32(0).op(Op.I32GeS).op(Op.Select);
-    storeWide(e, d[k] ?? 0);
-  }
-}
-
 const NARROW_SOURCES = 4;
-const HALF_BITS = 16;
 
 /** Narrowing right shift: every source element (twice `bits` wide) of Qm into Dd. */
 export function emitShiftNarrow(e: Emitter, i: InstructionOf<"vshrn">): void {
@@ -202,29 +159,4 @@ export function emitShiftNarrow(e: Emitter, i: InstructionOf<"vshrn">): void {
     c.get(packed);
     setLane(e, at(i.d, word));
   }
-}
-
-export function emitHalfLane(e: Emitter, pc: number, i: InstructionOf<"vlane16">): void {
-  const { c } = e,
-    [base, address] = e.t,
-    lane = Lanes.PerDouble * i.d + (i.index >> 1),
-    shift = (i.index & 1) * HALF_BITS;
-  if (i.rn === Register.PC) return emitUnsupported(e, pc);
-  reg(e, i.rn, pc);
-  c.tee(base).set(address);
-  hostAt(e, address, 0);
-  if (i.load) {
-    guest(e, Op.I32Load16U);
-    c.i32(shift).op(Op.I32Shl);
-    getLane(e, lane);
-    c.i32(~(HALF_MASK << shift))
-      .op(Op.I32And)
-      .op(Op.I32Or);
-    setLane(e, lane);
-  } else {
-    getLane(e, lane);
-    c.i32(shift).op(Op.I32ShrU);
-    guest(e, Op.I32Store16);
-  }
-  postIndex(e, pc, base, i.rn, i.rm, HALF_BYTES);
 }

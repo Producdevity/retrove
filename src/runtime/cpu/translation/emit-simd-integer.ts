@@ -2,7 +2,6 @@ import { reg } from "./emit-access";
 import { Lanes, Word } from "./emit-constants";
 import { getLane, setLane } from "./emit-float";
 import { at, elements } from "./emit-simd-float";
-import { emitUnsupported } from "./emit-state";
 import type { Emitter } from "./emitter";
 import { AccessBytes, type InstructionOf } from "./instruction";
 import { vectorLanes } from "./lanes";
@@ -110,13 +109,18 @@ export function emitVectorExtract(e: Emitter, i: InstructionOf<"vext">): void {
   });
 }
 
-export function emitDuplicate(e: Emitter, pc: number, i: InstructionOf<"vdup">): void {
-  const temp = e.laneTemp(0);
-  if (i.bytes !== AccessBytes.Word) return emitUnsupported(e, pc);
-  getLane(e, at(i.m, i.index));
-  e.c.set(temp);
+export function emitDuplicate(e: Emitter, i: InstructionOf<"vdup">): void {
+  const { c } = e,
+    temp = e.laneTemp(0),
+    perLane = Word.Bytes / i.bytes;
+  getLane(e, at(i.m, Math.floor(i.index / perLane)));
+  if (i.bytes !== AccessBytes.Word) {
+    c.i32((i.index % perLane) * i.bytes * Word.ByteBits).op(Op.I32ShrU);
+    c.i32(ELEMENT_MASK[i.bytes]).op(Op.I32And).i32(REPLICATE[i.bytes]).op(Op.I32Mul);
+  }
+  c.set(temp);
   for (const lane of vectorLanes(i.d, i.q)) {
-    e.c.get(temp);
+    c.get(temp);
     setLane(e, lane);
   }
 }

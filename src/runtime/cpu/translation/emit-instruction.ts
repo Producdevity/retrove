@@ -27,6 +27,7 @@ import { emitParallel, emitSelect, emitSumAbsolute } from "./emit-parallel";
 import { emitSaturate, emitSaturate16, emitSaturatingArithmetic } from "./emit-saturate";
 import { emitMemory, emitMultiple, emitPair, emitTable } from "./emit-memory";
 import { emitUnsupported } from "./emit-state";
+import { emitStatusRead, emitStatusSet, emitSwap } from "./emit-status";
 import { emitVector } from "./emit-vector";
 import type { Emitter } from "./emitter";
 import { Condition, Register, nop, type Instruction } from "./instruction";
@@ -139,10 +140,16 @@ function emitControl(e: Emitter, pc: number, i: Instruction, current: number): v
       return emitReverse(e, pc, i);
     case "table":
       return emitTable(e, pc, i);
+    case "swap":
+      return emitSwap(e, pc, i);
     case "exclusive":
       return emitExclusive(e, pc, i);
     case "sync":
       return e.input.shared ? emitSync(e, i) : emitData(e, pc, nop());
+    case "mrs":
+      return emitStatusRead(e, i);
+    case "msr":
+      return emitStatusSet(e, pc, i);
     case "mull":
       return emitLongMultiply(e, pc, i);
     case "mulhalf":

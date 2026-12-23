@@ -1,6 +1,8 @@
 import type { Executable } from "./executable";
 import { relativeLayout, type StateLayout } from "./layout";
-import { STOP_PC } from "./tier-options";
+import { simdSupported } from "./simd-support";
+import { replayLimits, STOP_PC, type PlannedCode } from "./tier-options";
+import type { Demand } from "./code-range";
 import { buildJob, type CodeSnapshot, type TranslationJob } from "./translation-job";
 import type { FunctionRange } from "./translation-types";
 import { moduleSlot } from "./translation-store";
@@ -9,7 +11,6 @@ import {
   type ProfileRecorder,
   type TranslationProfile,
 } from "./translation-profile";
-import type { ReplayLimits } from "./translation-profile";
 
 /** Builds translation jobs with arena-relative addresses, so their modules are valid at any base. */
 export class TierJobs {
@@ -35,17 +36,24 @@ export class TierJobs {
       code: pages.length ? undefined : code,
       cacheKey,
       shared: this.shared,
+      simd: simdSupported(),
     });
+  }
+  /** The job for `demand`, made to run the code at `pc` now. */
+  plan(pc: number, demand: Demand, epoch: number): PlannedCode {
+    const { range, window, entries, pages } = demand;
+    return { pc, range, window, job: this.build([demand.function], entries, pages), epoch };
   }
   /** One job per batch of the functions an earlier launch translated. */
   replay(
     profile: TranslationProfile,
     recorder: ProfileRecorder,
     executable: Executable,
-    limits: ReplayLimits,
+    /** The code budget, which bounds how much is replayed. */
+    budget: number,
     cache: string | undefined,
   ): TranslationJob[] {
-    return profileBatches(profile, executable, limits).map((functions, index) =>
+    return profileBatches(profile, executable, replayLimits(budget)).map((functions, index) =>
       this.build(functions, recorder.entriesOf(functions), [], cache && moduleSlot(cache, index)),
     );
   }

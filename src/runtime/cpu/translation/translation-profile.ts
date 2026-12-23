@@ -3,8 +3,11 @@ import type { FunctionRange } from "./translation-types";
 
 const WORD_BYTES = 4;
 const THUMB_BIT = 1;
-/** Entries found inside one function after translation; more than this keeps the rest on the interpreter. */
-export const MAX_EXTRA_ENTRIES = 64;
+/**
+ * Entries found inside one function after translation. Each one past this limit translates the function again every
+ * time it is used.
+ */
+export const MAX_EXTRA_ENTRIES = 1024;
 
 /** Version 2 records only functions that became hot; version 1 recorded every function that ran. */
 export const PROFILE_VERSION = 2;

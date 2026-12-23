@@ -74,8 +74,10 @@ export function emitStop(e: Emitter): void {
 
 /** Leaves to the interpreter before `pc`; inside an IT block the whole block is retranslated to leave earlier. */
 export function emitUnsupported(e: Emitter, pc: number): void {
+  const { c, L } = e;
   if (e.itStart !== undefined) e.itExits.add(e.itStart);
   e.unsupported++;
   e.unsupportedLeaders.push(pc);
-  fail(e, () => e.c.i32(e.mode(pc)));
+  c.state().i32(e.range.start).memory(Op.I32Store, stateOffset(L, L.lostIn));
+  fail(e, () => c.i32(e.mode(pc)));
 }

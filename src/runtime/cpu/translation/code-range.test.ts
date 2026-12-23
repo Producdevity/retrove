@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { codeRangeAt, demandAt, DEMAND_WINDOW_BYTES } from "./code-range";
+import { CodeWindows } from "./code-windows";
 import { PageEntries } from "./foreign-pages";
 import { ProfileRecorder } from "./translation-profile";
 
@@ -32,6 +33,7 @@ describe("code ranges", () => {
       large,
       new ProfileRecorder(undefined),
       new PageEntries(() => []),
+      new CodeWindows(() => 0),
     );
     expect(demand?.function).toEqual({ start: 0x8000, end: 0x8000 + DEMAND_WINDOW_BYTES });
     expect(demand?.entries).toEqual([0x8000]);
