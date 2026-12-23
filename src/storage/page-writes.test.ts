@@ -112,9 +112,12 @@ describe("writes of a page that goes away", () => {
     comeBack();
     await visit({ visit: first });
     leave();
+    const { visit: opened } = pageWrites;
+    await expect(visit({ visit: opened })).rejects.toMatchObject(ABORTED);
     comeBack();
     await expect(visit({ visit: first })).rejects.toMatchObject(ABORTED);
-    await visit({ visit: pageWrites.visit });
+    // What opened while the page was away belongs to its return.
+    await visit({ visit: opened });
   });
   it("stay when they are already committing", async () => {
     const committing = transaction(db, [STORE], "readwrite", (tx) => {

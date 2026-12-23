@@ -30,7 +30,7 @@ export class PageWrites {
     page?.addEventListener("pageshow", () => this.#return());
     page?.addEventListener("visibilitychange", () => document.hidden || this.#return());
   }
-  /** Changes when the page comes back; a write for an earlier visit is refused. */
+  /** Changes when the page goes away; a write for an earlier visit is refused. */
   get visit(): number {
     return this.#visit;
   }
@@ -53,11 +53,10 @@ export class PageWrites {
     return this.#interrupted.get(transaction);
   }
   #return(): void {
-    if (!this.#left) return;
     this.#left = false;
-    this.#visit++;
   }
   #leave(): void {
+    if (!this.#left) this.#visit++;
     this.#left = true;
     for (const transaction of this.#open)
       if (abortOpen(transaction)) this.#interrupted.set(transaction, interrupted());
