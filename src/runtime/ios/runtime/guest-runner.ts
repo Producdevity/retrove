@@ -1,4 +1,5 @@
 import type { GuestCPU } from "../../cpu/cpu";
+import { nextTask } from "../../cpu/worker/next-task";
 import { GuestLandingPad } from "../../cxx/landing-pad";
 import { write32 } from "../../memory/guest-memory";
 import type { Startup } from "../macho/load";
@@ -104,10 +105,8 @@ export class GuestRunner {
         if (threads.remote?.pending()) await threads.serviceRemote();
         if (result.budget || performance.now() - this.#lastService > SERVICE_INTERVAL_MS)
           await this.service();
-        if (performance.now() - this.#lastYield > YIELD_INTERVAL_MS) {
-          await this.yieldToBrowser();
-          this.#lastYield = performance.now();
-        }
+        const turn = this.dueTurn();
+        if (turn) await turn;
       } catch (error) {
         // A C++ throw can cross a guest callback invoked from a host import. Pass the transfer
         // back through nested() until its owning stack is active, then restore the registers
@@ -121,6 +120,13 @@ export class GuestRunner {
         pc = error.restore(cpu);
       }
     }
+  }
+  /** The page's turn if it had none for a while. `call` takes it only between slices, so a run of short calls must. */
+  dueTurn(intervalMs = YIELD_INTERVAL_MS): Promise<void> | undefined {
+    if (performance.now() - this.#lastYield <= intervalMs) return undefined;
+    return this.yieldToBrowser(nextTask()).then(() => {
+      this.#lastYield = performance.now();
+    });
   }
   #callSync(entry: number, args: readonly number[]): number {
     const { cpu, calls } = this,
@@ -191,10 +197,12 @@ export class GuestRunner {
       await queues.pump();
     }
   };
-  async yieldToBrowser(): Promise<void> {
+  /** Without `turn` it waits for a timer, which browsers slow down, so that a blocked caller does not spin. */
+  async yieldToBrowser(
+    turn = new Promise<void>((resolve) => setTimeout(resolve, 0)),
+  ): Promise<void> {
     const { threads } = this;
     const before = performance.now();
-    const turn = new Promise<void>((resolve) => setTimeout(resolve, 0));
     await (threads.remote ? threads.idle(turn) : turn);
     this.report.state.yieldMilliseconds += performance.now() - before;
   }
