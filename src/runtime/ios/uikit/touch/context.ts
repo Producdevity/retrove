@@ -92,6 +92,9 @@ export interface TouchParams {
   releaseBlock: (block: number) => Promise<void>;
   movieVideo?: ((view: number) => HTMLElement | null | undefined) | undefined;
   viewSurface?: ((view: number) => HTMLElement | undefined) | undefined;
+  viewPainter?:
+    | ((view: number) => ((canvas: CanvasRenderingContext2D) => Promise<void>) | undefined)
+    | undefined;
   glPresented?: (() => boolean) | undefined;
 }
 
