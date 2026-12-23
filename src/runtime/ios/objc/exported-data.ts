@@ -10,6 +10,7 @@ import { PasteboardTypeLists } from "../uikit/pasteboard";
 import { UIKIT_TIME_INTERVALS } from "../uikit/exported-symbols";
 import type { ObjcCore } from "./core";
 import { LONG_CONSTANTS } from "../foundation/service-symbols";
+import { BEGIN_TIME_AT_ZERO } from "../avfoundation/symbols/exported";
 import { exportedStringNames } from "./exported-strings";
 import type { FoundationObjects } from "./late-bindings";
 import { SQLITE_VERSION } from "../../sqlite/engine";
@@ -31,6 +32,7 @@ const DOUBLE_CONSTANTS = new Map<string, number>([
   ...Object.entries(LocationLimits),
   ...Object.entries(UIKIT_TIME_INTERVALS),
   ...Object.entries(GameKitIntervals),
+  ["_AVCoreAnimationBeginTimeAtZero", BEGIN_TIME_AT_ZERO],
   ["_SKDownloadTimeRemainingUnknown", DOWNLOAD_TIME_REMAINING_UNKNOWN],
   ["_kCFCoreFoundationVersionNumber", IOSPlatform.CoreFoundationVersion],
   ["_NSFoundationVersionNumber", IOSPlatform.FoundationVersion],

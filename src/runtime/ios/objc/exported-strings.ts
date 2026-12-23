@@ -23,6 +23,7 @@ import { CoreMediaSymbols } from "../media/core-media-symbols";
 import { CoreVideoSymbols } from "../media/core-video-symbols";
 import { AudioSessionSymbols } from "../media/audio-session-symbols";
 import { AvFoundationSymbols } from "../avfoundation/constants";
+import { AvKeySymbols } from "../avfoundation/symbols/exported";
 import { MovieNotification, MovieUserInfo } from "../media/movie-playback";
 import { MusicPlayerSymbols } from "../media/music-player";
 import { MediaPlayerSymbols } from "../media/player-symbols";
@@ -163,6 +164,7 @@ export function exportedStringNames(): Map<string, string> {
   add(KeyValueSymbols);
   add(AudioSessionSymbols);
   add(AvFoundationSymbols);
+  add(AvKeySymbols);
   add(CoreVideoSymbols);
   add(CoreMediaSymbols);
   add(TIME_KEYS);

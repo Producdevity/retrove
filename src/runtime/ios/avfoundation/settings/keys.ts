@@ -1,4 +1,4 @@
-/** Keys of output settings; AVFoundation exports each as a string that is its own name. */
+/** Keys of output settings, by the text of the string that AVFoundation exports. */
 export const SoundKey = {
   Format: "AVFormatIDKey",
   Rate: "AVSampleRateKey",
@@ -19,10 +19,10 @@ export const PictureKey = {
   Aperture: "AVVideoCleanApertureKey",
   Aspect: "AVVideoPixelAspectRatioKey",
   Scaling: "AVVideoScalingModeKey",
-  BitRate: "AVVideoAverageBitRateKey",
-  KeyInterval: "AVVideoMaxKeyFrameIntervalKey",
-  KeyDuration: "AVVideoMaxKeyFrameIntervalDurationKey",
-  Profile: "AVVideoProfileLevelKey",
-  Reordering: "AVVideoAllowFrameReorderingKey",
-  FrameRate: "AVVideoExpectedSourceFrameRateKey",
+  BitRate: "AverageBitRate",
+  KeyInterval: "MaxKeyFrameInterval",
+  KeyDuration: "MaxKeyFrameIntervalDuration",
+  Profile: "ProfileLevel",
+  Reordering: "AllowFrameReordering",
+  FrameRate: "ExpectedFrameRate",
 } as const;
