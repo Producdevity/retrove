@@ -8,6 +8,7 @@ const MEMORY_BYTES = 65_536;
 const HEAP_START = 32_768;
 const HEAP_ALIGNMENT = 15;
 type Answers = Readonly<Record<string, (...args: readonly unknown[]) => unknown>>;
+const HEALTHY: Answers = { getError: () => 0, getShaderParameter: () => true };
 export interface DriverCall {
   readonly name: string;
   readonly args: readonly unknown[];
@@ -71,7 +72,7 @@ export function guestDriver({
       return at;
     },
   };
-  const gl = recordingContext(calls, { getError: () => 0, ...answers }, webgl2);
+  const gl = recordingContext(calls, { ...HEALTHY, ...answers }, webgl2);
   const functions = glesImports(cpu, heap, () => gl, undefined, {
     currentAPI: () => rendering,
     currentContext: () => 1,

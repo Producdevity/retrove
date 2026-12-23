@@ -77,6 +77,50 @@ void main() { gl_FragColor = vec4(shadow2DEXT(map, vec3(uv, uv.x))); }`, {positi
   gl.getError();
 }
 
+const DERIVATIVES = '#extension GL_OES_standard_derivatives : enable\nprecision mediump float; varying vec2 uv;\n';
+function outputs(x) {
+  const {program, draw, arrays, pixel, expect, noError, clear} = x;
+  arrays(quad);
+  const body = `// gl_FragData is only named here.
+#ifdef MANY
+void main() { gl_FragData[0] = vec4(0.0, 1.0, fwidth(uv.x), 1.0); }
+#else
+void main() { gl_FragColor = vec4(1.0, 0.0, fwidth(uv.x), 1.0); }
+#endif`;
+  for (const [name, define, color] of [['colour output', '', RED], ['data output', '#define MANY\n', GREEN]]) {
+    program(VERTEX, DERIVATIVES + define + body, {position:0}); clear(); draw(); noError(name);
+    expect(name, pixel(8, 8), color, 20);
+  }
+  // GLSL ES 3.00 has no sampler arrays indexed by a loop; the extension is only named here.
+  program(VERTEX, `#extension GL_EXT_shader_texture_lod : enable
+precision mediump float; varying vec2 uv; uniform sampler2D maps[2];
+void main() { vec4 sum = vec4(0.0, 1.0, 0.0, 1.0); for (int i = 0; i < 2; i++) sum += 0.0 * texture2D(maps[i], uv); gl_FragColor = sum; }`, {position:0});
+  x.texture(1, 1, [[0,0,0,255]]); clear(); draw(); noError('untranslated fallback'); expect('untranslated fallback', pixel(8, 8), GREEN);
+}
+
+/** Shaders in two languages, deleted while attached as most engines do, and linked again. */
+function lifetimes(x) {
+  const {call, put, shader, text, draw, arrays, pixel, expect, noError, clear, word} = x;
+  arrays(quad);
+  const vertex = shader(0x8b31, VERTEX), fragment = shader(0x8b30, DERIVATIVES + 'uniform vec4 color; void main() { gl_FragColor = color + 0.0 * fwidth(uv.x); }');
+  const name = call('CreateProgram'), error = () => call('GetError');
+  const link = label => {
+    call('LinkProgram', name); expect(label + ' error', [error()], [0], 0);
+    call('GetProgramiv', name, 0x8b82, Out); expect(label, [word()], [1], 0);
+    call('UseProgram', name); call('Uniform4fv', call('GetUniformLocation', name, text('color')), 1, put(Float32Array.of(0,1,0,1)));
+    clear(); draw(); noError(label); expect(label + ' picture', pixel(8, 8), GREEN);
+  };
+  error();
+  for (const object of [vertex, fragment]) { call('AttachShader', name, object); call('DeleteShader', object); }
+  call('BindAttribLocation', name, 0, text('position'));
+  link('first link'); link('second link');
+  for (const object of [vertex, fragment]) { call('GetShaderiv', object, 0x8b80, Out); expect('delete status', [word(), call('IsShader', object)], [1, 1], 0); }
+  call('GetAttachedShaders', name, 4, Out, Out + 8);
+  expect('attached shaders', [word(), ...[word(Out + 8), word(Out + 12)].sort((a, b) => a - b)], [2, vertex, fragment], 0);
+  for (const object of [vertex, fragment]) { call('DetachShader', name, object); expect('gone with its program', [error(), call('IsShader', object)], [0, 0], 0); }
+  clear(); draw(); noError('after detaching'); expect('after detaching', pixel(8, 8), GREEN);
+}
+
 const FLAT = 'precision mediump float; uniform vec4 color; void main() { gl_FragColor = color; }';
 function layouts(x) {
   const {call, put, program, draw, pixel, expect, noError, clear, word} = x;
@@ -197,7 +241,7 @@ function storage(x) {
 /** Draws with the OpenGL ES 2.0 extensions of the emulated device and checks the pixels. */
 export async function renderExtensions(kind) {
   const x = guest(kind);
-  for (const scene of [shaders, layouts, instances, completion, formats, storage]) await scene(x);
+  for (const scene of [shaders, outputs, lifetimes, layouts, instances, completion, formats, storage]) await scene(x);
   if (x.warnings.length) throw Error(JSON.stringify(x.warnings));
   return {kind, checks:Object.keys(x.results).length, extensions:x.extensions.length};
 }

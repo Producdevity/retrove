@@ -61,6 +61,7 @@ export const Gles = {
   ActiveAttributeMaxLength: 0x8b8a,
   ActiveUniforms: 0x8b86,
   ActiveAttributes: 0x8b89,
+  DeleteStatus: 0x8b80,
   CompileStatus: 0x8b81,
   LinkStatus: 0x8b82,
   S3tcFirst: 0x83f0,

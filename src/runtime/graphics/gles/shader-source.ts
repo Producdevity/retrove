@@ -17,7 +17,7 @@ const VERSION_HEADER = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*#version[^\n]*\n/;
  * BioShock places its optional extension after declarations. GLSL ES
  * requires the directive before declarations and after any #version line.
  */
-function hoistDerivatives(source: string): string {
+export function hoistDerivatives(source: string): string {
   const block = DERIVATIVE_BLOCK.exec(source);
   if (!block) return source;
   const insertion = VERSION_HEADER.exec(source)?.[0].length || 0;
@@ -47,13 +47,10 @@ export function installShaderSource(
       );
     }
     const gl = host.gl(),
-      target = shader(handle),
-      source = parts.join(""),
-      text = host.shaders.source(gl, target, source);
-    // Untranslated extensions are those of WebGL 1, which must be enabled first.
-    if (text === source)
-      for (const [name, extension] of BROWSER_EXTENSIONS)
-        if (source.includes(name)) gl.getExtension(extension);
-    gl.shaderSource(target, text === source ? hoistDerivatives(source) : text);
+      source = parts.join("");
+    // WebGL 1 has extensions of its own for these, which must be enabled first.
+    for (const [name, extension] of BROWSER_EXTENSIONS)
+      if (source.includes(name)) gl.getExtension(extension);
+    host.shaders.setSource(gl, shader(handle), source);
   });
 }

@@ -43,15 +43,17 @@ function installCompilation(host: GlesContext): void {
   host.bind("CreateProgram", () => host.handles.program(host.gl().createProgram()));
   const shader = (handle: number) => present(host.handles.getShader(handle), handle);
   const program = (handle: number) => present(host.handles.getProgram(handle), handle);
-  host.bind("CompileShader", (a) => host.gl().compileShader(shader(a(0))));
+  host.bind("CompileShader", (a) => host.shaders.compile(host.gl(), shader(a(0))));
   host.bind("DeleteShader", (a) => {
     const target = host.handles.getShader(a(0));
-    host.gl().deleteShader(target);
-    if (target) host.shaders.deleted(host.gl(), target);
+    if (target) host.shaders.delete(host.gl(), target);
   });
   host.bind("LinkProgram", (a) => host.shaders.link(host.gl(), program(a(0))));
   host.bind("UseProgram", (a) => host.gl().useProgram(host.handles.getProgram(a(0))));
-  host.bind("DeleteProgram", (a) => host.gl().deleteProgram(host.handles.getProgram(a(0))));
+  host.bind("DeleteProgram", (a) => {
+    const target = host.handles.getProgram(a(0));
+    if (target) host.shaders.deleteProgram(host.gl(), target);
+  });
   host.bind("ValidateProgram", (a) => host.gl().validateProgram(program(a(0))));
   host.bind("IsShader", (a) =>
     Number(
@@ -64,14 +66,8 @@ function installCompilation(host: GlesContext): void {
         host.gl().isProgram(host.handles.getProgram(a(0))),
     ),
   );
-  host.bind("AttachShader", (a) => {
-    host.gl().attachShader(program(a(0)), shader(a(1)));
-    host.shaders.attached(program(a(0)), shader(a(1)));
-  });
-  host.bind("DetachShader", (a) => {
-    host.gl().detachShader(program(a(0)), shader(a(1)));
-    host.shaders.detached(program(a(0)), shader(a(1)));
-  });
+  host.bind("AttachShader", (a) => host.shaders.attach(host.gl(), program(a(0)), shader(a(1))));
+  host.bind("DetachShader", (a) => host.shaders.detach(host.gl(), program(a(0)), shader(a(1))));
   host.bind("BindAttribLocation", (a) => {
     const [handle, index, name] = words3(a);
     const text = readString(host.cpu, name),
@@ -119,9 +115,11 @@ function installProgramQueries(host: GlesContext): void {
     const gl = host.gl(),
       target = present(host.handles.getShader(handle), handle);
     let value: unknown;
+    if (name === Gles.CompileStatus || name === Gles.InfoLogLength) host.shaders.settle(gl, target);
     if (name === Gles.InfoLogLength) value = (gl.getShaderInfoLog(target) || "").length + 1;
     else if (name === Gles.ShaderSourceLength)
       value = sourceLength(host.shaders.guestSource(target));
+    else if (name === Gles.DeleteStatus) value = host.shaders.isDeleted(target);
     else value = gl.getShaderParameter(target, name);
     if (name === Gles.CompileStatus && failed(value))
       warnOnFailure(
@@ -154,8 +152,9 @@ function installProgramQueries(host: GlesContext): void {
   });
   host.bind("GetShaderInfoLog", (a) => {
     const [handle, capacity, length, destination] = words4(a);
-    const log = host.gl().getShaderInfoLog(present(host.handles.getShader(handle), handle));
-    writeString(host.cpu, log, capacity, length, destination);
+    const target = present(host.handles.getShader(handle), handle);
+    host.shaders.settle(host.gl(), target);
+    writeString(host.cpu, host.gl().getShaderInfoLog(target), capacity, length, destination);
   });
   host.bind("GetProgramInfoLog", (a) => {
     const [handle, capacity, length, destination] = words4(a);

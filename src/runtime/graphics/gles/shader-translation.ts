@@ -12,8 +12,9 @@ const PREFIX = "rv_";
 const LANGUAGE_VERSION = "100";
 const INSTANCE_ID = "gl_InstanceID";
 const INSTANCE_ID_EXT = "gl_InstanceIDEXT";
-const FRAGMENT_COLOR = `${PREFIX}FragColor`;
+/** A shader may name both outputs, for example in branches of an #ifdef. */
 const FRAGMENT_DATA = `${PREFIX}FragData`;
+const FRAGMENT_COLOR = `${FRAGMENT_DATA}[0]`;
 
 /** Names that GLSL ES 3.00 reserves or defines, but that a GLSL ES 1.00 shader may declare. */
 const CLAIMED_NAMES: ReadonlySet<string> = new Set(
@@ -80,12 +81,11 @@ export function translateShader(stage: number, source: string): string {
     .replace(EXTENSION_LINE, (line, name: string, behavior: string) =>
       behavior === "require" && !TRANSLATED_EXTENSIONS.includes(name) ? line : "",
     );
-  const output = source.includes("gl_FragData") ? `${FRAGMENT_DATA}[1]` : FRAGMENT_COLOR;
   return [
     "#version 300 es",
     ...TRANSLATED_EXTENSIONS.map((name) => `#define ${PREFIX}${name} 1`),
     ...(source.includes("sampler2DShadow") ? ["precision mediump sampler2DShadow;"] : []),
-    ...(fragment ? [`out mediump vec4 ${output};`] : []),
+    ...(fragment ? [`out mediump vec4 ${FRAGMENT_DATA}[1];`] : []),
     "#line 1",
     replaceWords(plain, fragment ? FRAGMENT_WORDS : VERTEX_WORDS),
   ].join("\n");
