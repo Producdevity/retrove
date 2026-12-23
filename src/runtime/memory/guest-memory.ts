@@ -1,3 +1,4 @@
+import { FreeBlocks } from "./free-blocks";
 import { GuestLayout } from "./guest-layout";
 import { LiveBlocks } from "./live-blocks";
 const PAGE = 4096;
@@ -6,7 +7,7 @@ const HEAP_LIMIT: number = GuestLayout.HeapLimit;
 export const HEAP_ALIGNMENT = 16;
 /** Freed blocks up to this size wait in per-size stacks; the game frees and reallocates them constantly. */
 export const SMALL_BLOCK_LIMIT = 256;
-const SMALL_SCAN_LIMIT = 64;
+const SMALL_FRAGMENTS = 64;
 const STRING_CHUNK = 256;
 const STRING_LIMIT = 0x100000;
 const COPY_CHUNK = 65536;
@@ -34,10 +35,6 @@ export interface GuestMemory {
 }
 export interface MappableMemory extends GuestMemory {
   map(address: number, size: number, permissions: number): void;
-}
-interface FreeBlock {
-  address: number;
-  size: number;
 }
 /** Guest addresses the heap must never hand out, such as executable segments linked inside its range. */
 export interface ReservedRange {
@@ -152,7 +149,7 @@ export class Heap {
   readonly live = new LiveBlocks();
   #next = HEAP_BASE;
   #mapped = HEAP_BASE;
-  readonly #free: FreeBlock[] = [];
+  readonly #free = new FreeBlocks();
   readonly #small = new Map<number, number[]>();
   readonly #cpu: MappableMemory;
   readonly #reserved: readonly { readonly start: number; readonly end: number }[];
@@ -181,23 +178,15 @@ export class Heap {
       this.live.set(reused, size);
       return reused;
     }
-    // Small sizes recycle through their own stacks; a fragmented free list is not worth scanning for them.
+    // Small sizes recycle through their own stacks and never join other blocks again, so they leave
+    // the blocks of a fragmented heap to larger ones.
     const fresh = () => this.#grow(size, alignment);
     const address =
-      small && this.#free.length > SMALL_SCAN_LIMIT
-        ? fresh() || this.#firstFit(size, alignment)
-        : this.#firstFit(size, alignment) || fresh();
+      small && this.#free.count > SMALL_FRAGMENTS
+        ? fresh() || this.#free.take(size, alignment)
+        : this.#free.take(size, alignment) || fresh();
     if (address) this.live.set(address, size);
     return address;
-  }
-
-  #firstFit(size: number, alignment: number): number {
-    const align = (pointer: number) => Math.ceil(pointer / alignment) * alignment;
-    const index = this.#free.findIndex(
-      (block) => align(block.address) + size <= block.address + block.size,
-    );
-    const block = this.#free[index];
-    return block ? this.#takeFree(index, block, align(block.address), size) : 0;
   }
 
   free(address: number): void {
@@ -205,7 +194,7 @@ export class Heap {
     const size = this.live.get(address);
     if (size === undefined) throw new Error(`Invalid guest free at 0x${address.toString(HEX)}`);
     this.live.delete(address);
-    if (size > SMALL_BLOCK_LIMIT) return this.#addFree(address, size);
+    if (size > SMALL_BLOCK_LIMIT) return this.#free.add(address, size);
     const stack = this.#small.get(size);
     if (stack) stack.push(address);
     else this.#small.set(size, [address]);
@@ -225,16 +214,6 @@ export class Heap {
     return address;
   }
 
-  #takeFree(index: number, block: FreeBlock, address: number, size: number): number {
-    const suffix = block.address + block.size - address - size;
-    const pieces: FreeBlock[] = [];
-    if (address > block.address)
-      pieces.push({ address: block.address, size: address - block.address });
-    if (suffix) pieces.push({ address: address + size, size: suffix });
-    this.#free.splice(index, 1, ...pieces);
-    return address;
-  }
-
   #grow(size: number, alignment: number): number {
     const aligned = () => Math.ceil(this.#next / alignment) * alignment;
     let address = aligned();
@@ -246,7 +225,7 @@ export class Heap {
     if (address + size > HEAP_LIMIT) return 0;
     const end = Math.ceil((address + size) / PAGE) * PAGE;
     if (end > this.#mapped) this.#cpu.map(this.#mapped, end - this.#mapped, READ_WRITE);
-    if (address > this.#next) this.#addFree(this.#next, address - this.#next);
+    if (address > this.#next) this.#free.add(this.#next, address - this.#next);
     this.#mapped = end;
     this.#next = address + size;
     return address;
@@ -255,22 +234,8 @@ export class Heap {
   #skip(hole: { readonly start: number; readonly end: number }): void {
     if (hole.start > this.#mapped)
       this.#cpu.map(this.#mapped, hole.start - this.#mapped, READ_WRITE);
-    if (hole.start > this.#next) this.#addFree(this.#next, hole.start - this.#next);
+    if (hole.start > this.#next) this.#free.add(this.#next, hole.start - this.#next);
     this.#next = Math.max(this.#next, hole.end);
     this.#mapped = Math.max(this.#mapped, hole.end);
-  }
-
-  #addFree(address: number, size: number): void {
-    let at = this.#free.findIndex((block) => block.address > address);
-    if (at < 0) at = this.#free.length;
-    this.#free.splice(at, 0, { address, size });
-    for (let index = Math.max(0, at - 1); index < this.#free.length - 1 && index <= at;) {
-      const left = this.#free[index],
-        right = this.#free[index + 1];
-      if (left && right && left.address + left.size === right.address) {
-        left.size += right.size;
-        this.#free.splice(index + 1, 1);
-      } else index++;
-    }
   }
 }
