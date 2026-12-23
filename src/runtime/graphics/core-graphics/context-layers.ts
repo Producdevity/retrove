@@ -30,7 +30,7 @@ export function copyState(from: RasterContext, to: RasterContext): void {
 function beginLayer(object: ContextObject): void {
   const parent = object.canvas,
     { width, height } = parent.canvas;
-  const layer = createRaster(width, height);
+  const layer = object.newLayer?.() ?? createRaster(width, height);
   copyState(parent, layer);
   object.layers.push({ parent, saves: object.saves });
   object.canvas = layer;

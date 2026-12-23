@@ -3,6 +3,8 @@ import { intersectClip } from "./context-clip";
 import { deviceBounds } from "./context-raster";
 import { coverage } from "./image-masks";
 import { ImageComponents } from "./image-metadata";
+import { rectangle } from "./path-shapes";
+import { rememberPath } from "./remembered-paths";
 import { quartzPixels, type DecodedImage } from "./quartz-images";
 import { floatWords, type QuartzObjects } from "./quartz-objects";
 import { RECT_FLOATS, unionEdges, type Rect } from "./rect-lists";
@@ -48,7 +50,7 @@ export function clipMaskImports(objects: QuartzObjects): Imports {
       const runs = maskRects(mask, [x, y, width, height]);
       for (const [left, top, runWidth, runHeight] of runs)
         path.rect(left, top, runWidth, runHeight);
-      object.canvas.clip(path);
+      object.canvas.clip(rememberPath(path, runs.flatMap(rectangle)));
       const boxes = runs.map(([left, top, runWidth, runHeight]) =>
         deviceBounds(object.canvas, left, top, runWidth, runHeight),
       );

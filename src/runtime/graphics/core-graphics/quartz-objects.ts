@@ -136,6 +136,7 @@ export class QuartzObjects {
     this.heap.free(pointer);
     if (object.kind === "context") {
       this.forgetContext(pointer);
+      await object.close?.();
       if (object.bitmap) {
         const { data } = object.bitmap;
         object.bitmap.close();

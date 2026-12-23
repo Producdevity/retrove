@@ -94,6 +94,11 @@ export class PdfRuntime {
   /** A C string with one character for each byte, as names in documents are. */
   readonly text = (address: number): string =>
     byteText(this.host.core.memory.cStringBytes(address));
+  /** The whole address of an NSURL. */
+  async urlText(url: number): Promise<string> {
+    const { service } = this.host;
+    return service.text(Number(await service.send(url, "absoluteString")));
+  }
   callGuest(target: number, args: number[]): Promise<unknown> {
     return this.host.core.guest.callGuest(target, args);
   }

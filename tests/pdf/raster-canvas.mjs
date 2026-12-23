@@ -84,8 +84,8 @@ export class RasterCanvas {
   fillText(text, x, y) { if (text.trim()) this.fillRect(x, y - this.size() * 0.7, this.measureText(text).width, this.size() * 0.7); }
   strokeText(text, x, y) { this.strokeRect(x, y - this.size() * 0.7, this.measureText(text).width, this.size() * 0.7); }
   gradient(offsetAt) {
-    const stops = [], inverse = invert(this.matrix);
-    return {addColorStop: (at, value) => void stops.push([at, color(value)]), inverse, paint: (x, y) => {
+    const stops = [];
+    return {addColorStop: (at, value) => void stops.push([at, color(value)]), paint: inverse => (x, y) => {
       const at = offsetAt(...applyToPoint(inverse, x, y)); if (at === undefined) return [0, 0, 0, 0];
       const next = stops.findIndex(([stop]) => stop >= at);
       if (next < 0) return stops.at(-1)[1];
@@ -101,7 +101,7 @@ export class RasterCanvas {
     return {tiles: true, sample: (x, y) => { const at = (wrap(y, height) * width + wrap(x, width)) * 4; return [...pixels.slice(at, at + 4)]; }};
   }
   cover(polygons, rule, style) {
-    const paint = style?.tiles ? ((inverse) => (x, y) => style.sample(...applyToPoint(inverse, x, y)))(invert(this.matrix)) : typeof style === 'object' ? style.paint : (value => () => value)(color(style));
+    const paint = style?.tiles ? ((inverse) => (x, y) => style.sample(...applyToPoint(inverse, x, y)))(invert(this.matrix)) : typeof style === 'object' ? style.paint(invert(this.matrix)) : (value => () => value)(color(style));
     this.blend((x, y) => inside(polygons, x, y, rule) ? paint(x, y) : undefined);
   }
   /** Mixes what `source` gives for each pixel center into the canvas. */

@@ -141,3 +141,30 @@ test('a scanner calls back for its operators and hands out the operands from the
   await call('CGPDFContentStreamRelease', content);
   assert.equal(await call('CGPDFScannerCreate', content, table, 0), 0);
 });
+
+/** A page with a red square, closed with 128-bit AES for the passwords "user" and "own". */
+const LOCKED = `
+JVBERi0xLjMKJeLjz9MKMSAwIG9iago8PAovUHJvZHVjZXIgPGNhNmY0ZWZlNGU0MmQ3ZGVhOGY4MTA0YTJkOGQ1ZmU5NjgwYjY5YWI1ZjI1MWU5NzMxNmU2ZTkzMGEwMjBhZWM+Ci9UaXRsZSA8ZTE1MzQxMzc2
+ZDFmYWJkNDdlYzZmYjc2MzJlM2JhMzhhMTU3ZDAzMzI2ZTQ0OWMxYTRkMmYwNzFmNzc2MjczNj4KPj4KZW5kb2JqCjIgMCBvYmoKPDwKL1R5cGUgL1BhZ2VzCi9Db3VudCAxCi9LaWRzIFsgNCAwIFIgXQo+Pgpl
+bmRvYmoKMyAwIG9iago8PAovVHlwZSAvQ2F0YWxvZwovUGFnZXMgMiAwIFIKPj4KZW5kb2JqCjQgMCBvYmoKPDwKL1R5cGUgL1BhZ2UKL1Jlc291cmNlcyA8PAo+PgovTWVkaWFCb3ggWyAwLjAgMC4wIDIwIDIw
+IF0KL1BhcmVudCAyIDAgUgovQ29udGVudHMgNSAwIFIKPj4KZW5kb2JqCjUgMCBvYmoKPDwKL0xlbmd0aCA0OAo+PgpzdHJlYW0Krz4RpptviWpV900npuoheoGRqupl6d9JtK8w8hE61/s8mCKAGpEwzOk1cjao
+kXOlCmVuZHN0cmVhbQplbmRvYmoKNiAwIG9iago8PAovViA0Ci9SIDQKL0xlbmd0aCAxMjgKL1AgNAovRmlsdGVyIC9TdGFuZGFyZAovTyA8MzgzN2M1OWIwODhjNTVhOGY2M2U2ZmYyMjJlYjgxZDljOGJiMzg2
+ZTMxOWMzMTM2NmQ2Y2FmNGMzZjRjNjc5MD4KL1UgPDA1MzQ3OTAzM2Q1NDkwYjRhZDQxMzg4OWI4ZDU2NGE3MjhiZjRlNWU0ZTc1OGE0MTY0MDA0ZTU2ZmZmYTAxMDg+Ci9DRiA8PAovU3RkQ0YgPDwKL0F1dGhF
+dmVudCAvRG9jT3BlbgovQ0ZNIC9BRVNWMgovTGVuZ3RoIDE2Cj4+Cj4+Ci9TdG1GIC9TdGRDRgovU3RyRiAvU3RkQ0YKPj4KZW5kb2JqCnhyZWYKMCA3CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAxNSAw
+MDAwMCBuIAowMDAwMDAwMTg3IDAwMDAwIG4gCjAwMDAwMDAyNDYgMDAwMDAgbiAKMDAwMDAwMDI5NSAwMDAwMCBuIAowMDAwMDAwNDAzIDAwMDAwIG4gCjAwMDAwMDA1MDEgMDAwMDAgbiAKdHJhaWxlcgo8PAov
+U2l6ZSA3Ci9Sb290IDMgMCBSCi9JbmZvIDEgMCBSCi9JRCBbIDw2NTM3MzczNTM2MzU2MTYxMzA2MTM5NjQzOTYyNjUzNTM3NjI2NjY1MzM2MTY1MzUzNTM3MzkzNTM3NjY2NDM5PiA8NjUzNzM3MzUzNjM1NjE2
+MTMwNjEzOTY0Mzk2MjY1MzUzNzYyNjY2NTMzNjE2NTM1MzUzNzM5MzUzNzY2NjQzOT4gXQovRW5jcnlwdCA2IDAgUgo+PgpzdGFydHhyZWYKNzk5CiUlRU9GCg==`;
+test('a file closed with AES opens with either password', async t => {
+  const x = await pdfFixture(t), {call} = x, file = Uint8Array.from(Buffer.from(LOCKED, 'base64'));
+  for (const password of ['user', 'own']) {
+    const document = await x.open(file), out = x.slot();
+    assert.deepEqual([await call('CGPDFDocumentIsUnlocked', document), await call('CGPDFDocumentGetPage', document, 1), await call('CGPDFDocumentGetCatalog', document)], [0, 0, 0]);
+    assert.equal(await call('CGPDFDocumentUnlockWithPassword', document, x.cText(password)), 1);
+    assert.deepEqual([await call('CGPDFDocumentAllowsPrinting', document), await call('CGPDFDocumentAllowsCopying', document)], [1, 0]);
+    await call('CGPDFDictionaryGetString', await call('CGPDFDocumentGetInfo', document), x.cText('Title'), out);
+    assert.equal(await x.text(await call('CGPDFStringCopyTextString', x.read(out))), 'Secret');
+    const {context, at} = await x.bitmap();
+    await call('CGContextDrawPDFPage', context, await call('CGPDFDocumentGetPage', document, 1));
+    assert.equal(at(2, 2), RED);
+  }
+});
