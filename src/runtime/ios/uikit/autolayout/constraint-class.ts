@@ -15,6 +15,7 @@ import {
   type Constraint,
 } from "./model";
 import { visualConstraints } from "./visual";
+import { swapHeld } from "../../objc/swap-held";
 
 const CLASS = "NSLayoutConstraint";
 const BOOL_MASK = 0xff;
@@ -147,11 +148,9 @@ function installAccessors(
     record(self).shouldBeArchived = Boolean(args(Argument.First) & BOOL_MASK);
   });
   method(CLASS, false, "setIdentifier:", async (self, args) => {
-    const constraint = record(self);
-    const previous = constraint.identifier;
     const next = args(Argument.First);
-    constraint.identifier = next ? objectResult(await ctx.send(next, "copy")) : 0;
-    if (previous) await ctx.releaseFromHost(previous);
+    const copy = next ? objectResult(await ctx.send(next, "copy")) : 0;
+    await swapHeld(record(self), "identifier", copy, ctx.releaseFromHost);
   });
   method(CLASS, false, "copyWithZone:", (self) =>
     wrap({ ...record(self), owner: 0, identifier: 0 }),

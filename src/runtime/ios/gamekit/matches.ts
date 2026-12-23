@@ -3,6 +3,7 @@ import { installInstanceValues } from "../objc/instance-values";
 import { endWhenShown, replyLater, type ServiceHost } from "../services/host";
 import { installFailures } from "./failures";
 import type { GameCenterReply } from "./offline";
+import { swapEntry, swapHeld } from "../objc/swap-held";
 
 const Class = {
   Request: "GKMatchRequest",
@@ -23,18 +24,16 @@ export function installMatches(
   installRequest(host);
 
   const matchmakerClass = host.hostClass(Class.Matchmaker, "NSObject");
-  let shared = 0,
-    inviteHandler = 0;
+  const invites = { handler: 0 };
+  let shared = 0;
   host.method(Class.Matchmaker, true, "sharedMatchmaker", () => {
     shared ||= host.alloc(matchmakerClass);
     return shared;
   });
-  host.method(Class.Matchmaker, false, "inviteHandler", () => inviteHandler);
+  host.method(Class.Matchmaker, false, "inviteHandler", () => invites.handler);
   host.method(Class.Matchmaker, false, "setInviteHandler:", async (_self, args) => {
-    const block = args(Argument.First),
-      old = inviteHandler;
-    inviteHandler = block ? await host.copyBlock(block) : 0;
-    if (old) await host.releaseBlock(old);
+    const block = args(Argument.First) ? await host.copyBlock(args(Argument.First)) : 0;
+    await swapHeld(invites, "handler", block, (old) => host.releaseBlock(old));
   });
   host.method(
     Class.Matchmaker,
@@ -117,11 +116,8 @@ function installRequest(host: ServiceHost): void {
   });
   host.method(Class.Request, false, "inviteeResponseHandler", (self) => handlers.get(self) ?? 0);
   host.method(Class.Request, false, "setInviteeResponseHandler:", async (self, args) => {
-    const block = args(Argument.First),
-      old = handlers.get(self);
-    if (block) handlers.set(self, await host.copyBlock(block));
-    else handlers.delete(self);
-    if (old) await host.releaseBlock(old);
+    const block = args(Argument.First) ? await host.copyBlock(args(Argument.First)) : 0;
+    await swapEntry(handlers, self, block, (old) => host.releaseBlock(old));
   });
 }
 

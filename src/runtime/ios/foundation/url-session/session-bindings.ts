@@ -3,6 +3,7 @@ import type { FoundationContext } from "../host/types";
 import type { Configurations } from "./configuration";
 import { SessionClass } from "./constants";
 import type { Sessions } from "./session";
+import { swapHeld } from "../../objc/swap-held";
 
 const SESSION = SessionClass.Session;
 const FIRST = Argument.First;
@@ -47,10 +48,8 @@ export function installSessionObjects(
   method(SESSION, false, "sessionDescription", (self) => sessions.record(self).description);
   method(SESSION, false, "setSessionDescription:", async (self, args) => {
     const session = sessions.record(self);
-    const old = session.description;
     const copied = args(FIRST) ? await ctx.send(args(FIRST), "copy") : 0;
-    session.description = typeof copied === "number" ? copied : 0;
-    if (old) await ctx.release(old);
+    await swapHeld(session, "description", typeof copied === "number" ? copied : 0, ctx.release);
   });
   installLifecycle(ctx, sessions);
 }

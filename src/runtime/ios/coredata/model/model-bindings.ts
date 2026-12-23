@@ -9,6 +9,7 @@ import type { ModelFiles } from "./loading";
 import type { ModelObjects } from "./objects";
 import { entitiesOf, propertiesChanged } from "./structure";
 import { newModel, type EntityState, type ModelState } from "./state";
+import { swapEntry } from "../../objc/swap-held";
 
 const { Model } = CdClass;
 
@@ -123,11 +124,8 @@ function installTemplates(objects: ModelObjects): void {
     const state = models.of(self),
       name = host.text(args(Argument.Second));
     requireMutable(state);
-    const old = state.templates.get(name) ?? 0;
-    if (args(Argument.First))
-      state.templates.set(name, await host.object(args(Argument.First), "copy"));
-    else state.templates.delete(name);
-    if (old) await host.release(old);
+    const request = args(Argument.First) && (await host.object(args(Argument.First), "copy"));
+    await swapEntry(state.templates, name, request, host.release);
   });
   host.method(
     Model,

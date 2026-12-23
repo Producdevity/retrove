@@ -5,6 +5,7 @@ import { ErrorDomain } from "../host/constants";
 import { FileWrapperStorage, lastName, WrapperError } from "./file-wrapper-storage";
 import { FileWrappers, WRAPPER, WrapperKind } from "./file-wrappers";
 import type { HostFiles } from "./host-files";
+import { swapHeld } from "../../objc/swap-held";
 
 const WRITING_WITH_NAME_UPDATING = 2;
 
@@ -117,10 +118,8 @@ function installProperties(wrappers: FileWrappers): void {
   });
   method("fileAttributes", (self) => wrappers.attributes(self));
   method("setFileAttributes:", async (self, args) => {
-    const wrapper = wrappers.get(self),
-      previous = wrapper.attributes;
-    wrapper.attributes = await wrappers.hold(args(Argument.First));
-    if (previous) await host.release(previous);
+    const copy = await wrappers.hold(args(Argument.First));
+    await swapHeld(wrappers.get(self), "attributes", copy, host.release);
   });
 }
 

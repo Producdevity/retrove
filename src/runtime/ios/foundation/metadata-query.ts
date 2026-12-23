@@ -4,6 +4,7 @@ import type { FoundationContext } from "./host/types";
 import { NOT_FOUND } from "./host/constants";
 import { installInstanceValues } from "../objc/instance-values";
 import { PostingStyle } from "./notification-queue";
+import { swapEntry } from "../objc/swap-held";
 
 const QUERY = "NSMetadataQuery";
 const ITEM = "NSMetadataItem";
@@ -42,12 +43,9 @@ export function installMetadataQuery(ctx: FoundationContext): void {
   for (const [getter, setter] of COPIED_PROPERTIES) {
     method(QUERY, false, getter, (self) => query(self).values.get(getter) ?? 0);
     method(QUERY, false, setter, async (self, args) => {
-      const { values } = query(self);
-      const previous = values.get(getter);
       const value = args(Argument.First);
-      if (value) values.set(getter, Number(await ctx.send(value, "copy")));
-      else values.delete(getter);
-      if (previous) await ctx.release(previous);
+      const copy = value ? Number(await ctx.send(value, "copy")) : 0;
+      await swapEntry(query(self).values, getter, copy, ctx.release);
     });
   }
   const post = async (self: number, name: string): Promise<void> => {

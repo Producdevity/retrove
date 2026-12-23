@@ -10,6 +10,7 @@ import { installScores } from "./scores";
 import { installSessions } from "./session";
 import { installTurnBased } from "./turn-based";
 import { installVoiceChat } from "./voice-chat";
+import { swapHeld } from "../objc/swap-held";
 
 export const AUTHENTICATION_CHANGED = "GKPlayerAuthenticationDidChangeNotificationName";
 
@@ -71,15 +72,14 @@ type Reply = (block: number, code: number, leading: number[]) => Promise<void>;
 /** GameKit keeps the handler and signs in again each time the app returns to the foreground. */
 function installSignIn(host: ServiceHost, reply: Reply): void {
   let signIn: (() => Promise<void>) | undefined;
-  let kept = 0,
-    handler = 0;
+  const kept = { block: 0 };
+  let handler = 0;
   const register = async (self: number, block: number, leading: number[]) => {
-    const previous = kept;
-    kept = block ? await host.copyBlock(block) : 0;
-    if (previous) await host.releaseBlock(previous);
+    const copy = block ? await host.copyBlock(block) : 0;
+    await swapHeld(kept, "block", copy, (old) => host.releaseBlock(old));
     // Apps leave their waiting state on the notification, even when the player cancelled.
     signIn = async () => {
-      await reply(kept, GKError.Cancelled, leading);
+      await reply(kept.block, GKError.Cancelled, leading);
       host.later(() => host.post(AUTHENTICATION_CHANGED, self));
     };
     await signIn();
@@ -92,7 +92,7 @@ function installSignIn(host: ServiceHost, reply: Reply): void {
   );
   host.method("GKLocalPlayer", false, "setAuthenticateHandler:", async (self, args) => {
     await register(self, args(Argument.First), [0]);
-    handler = kept;
+    handler = kept.block;
   });
   host.method("GKLocalPlayer", false, "authenticateHandler", () => handler);
 }

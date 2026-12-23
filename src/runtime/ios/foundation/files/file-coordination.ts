@@ -10,6 +10,7 @@ import {
   type AccessItem,
 } from "./coordinated-access";
 import type { FilePresenters } from "./file-presenters";
+import { swapHeld } from "../../objc/swap-held";
 
 const USER_CANCELLED = 3072;
 const RELINQUISH: readonly string[] = [
@@ -215,10 +216,8 @@ export class FileCoordination {
     if (old === undefined || now === undefined || old === now) return;
     for (const item of this.#accesses.waiting())
       if (item.path === old || contains(old, item.path)) {
-        const previous = item.url;
         item.path = now + item.path.slice(old.length);
-        item.url = host.retain(await this.url(item.path));
-        await host.release(previous);
+        await swapHeld(item, "url", host.retain(await this.url(item.path)), host.release);
       }
     for (const { presenter, path } of await presenters.others(state.presenter))
       if (path === old || contains(old, path))

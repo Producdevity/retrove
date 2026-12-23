@@ -201,8 +201,8 @@ export class Documents {
     const setUndo = async (self: number, manager: number) => {
       const document = this.store.get(self),
         old = document.undo;
-      await this.store.observe(self, old, false);
       document.undo = manager ? host.retain(manager) : 0;
+      await this.store.observe(self, old, false);
       await this.store.observe(self, manager, true);
       if (old) await host.release(old);
     };

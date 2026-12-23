@@ -12,6 +12,7 @@ import {
   type UndoGroup,
   type UndoState,
 } from "./model";
+import { swapHeld } from "../../objc/swap-held";
 
 const UNDO = "NSUndoManager";
 const CENTER = "NSNotificationCenter";
@@ -216,11 +217,9 @@ class UndoManagers {
       return state.modes;
     });
     method(UNDO, false, "setRunLoopModes:", async (self, args) => {
-      const state = this.state(self);
-      const old = state.modes;
       const modes = args(Argument.First);
-      state.modes = modes ? Number(await this.ctx.send(modes, "copy")) : 0;
-      if (old) await this.ctx.release(old);
+      const copy = modes ? Number(await this.ctx.send(modes, "copy")) : 0;
+      await swapHeld(this.state(self), "modes", copy, this.ctx.release);
     });
   }
   private installNames(): void {

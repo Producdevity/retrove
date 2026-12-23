@@ -3,6 +3,7 @@ import type { FoundationContext } from "../host/types";
 import { SessionClass } from "./constants";
 import { requireDispatch } from "./host-block";
 import type { Sessions } from "./session";
+import { swapHeld } from "../../objc/swap-held";
 
 const TASK = SessionClass.Task;
 const COUNTERS = [
@@ -33,11 +34,9 @@ export function installTasks(ctx: FoundationContext, sessions: Sessions): void {
     method(TASK, false, getter, (self) => sessions.task(self)[field]);
   method(TASK, false, "setTaskDescription:", async (self, args) => {
     const task = sessions.task(self);
-    const old = task.description;
     const value = args(Argument.First);
     const copied = value ? await ctx.send(value, "copy") : 0;
-    task.description = typeof copied === "number" ? copied : 0;
-    if (old) await ctx.release(old);
+    await swapHeld(task, "description", typeof copied === "number" ? copied : 0, ctx.release);
   });
   method(TASK, false, "resume", (self) => sessions.resume(sessions.task(self)));
   method(TASK, false, "suspend", (self) => sessions.suspend(sessions.task(self)));

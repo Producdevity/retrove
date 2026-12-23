@@ -1,5 +1,6 @@
 import { doubleBits, doubleFromBits } from "../../abi/scalars";
 import type { FoundationHost } from "../../objc/host";
+import { swapHeld } from "../../objc/swap-held";
 const TRANSACTION_CLASS = "CATransaction";
 const MILLISECONDS_PER_SECOND = 1000;
 const DEFAULT_DURATION = 0.25;
@@ -37,9 +38,8 @@ function installHeldObjects(host: TransactionHost, current: () => Transaction): 
   host.method(TRANSACTION_CLASS, true, "completionBlock", () => current().completion);
   host.method(TRANSACTION_CLASS, true, "setCompletionBlock:", async (_, args) => {
     const state = current(),
-      previous = state.completion;
-    state.completion = args(0) ? await host.copyBlock(args(0)) : 0;
-    if (previous) await host.releaseBlock(previous);
+      block = args(0) ? await host.copyBlock(args(0)) : 0;
+    await swapHeld(state, "completion", block, (old) => host.releaseBlock(old));
   });
 }
 

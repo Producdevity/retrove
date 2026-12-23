@@ -5,6 +5,7 @@ import type { BehaviourFactory } from "./behaviour";
 import { ObjectCache } from "./cache";
 import type { Lifetimes, WeakHolder } from "./lifetimes";
 import { PointerMemory, pointerFunctionsState } from "./pointer-options";
+import { swapHeld } from "../../objc/swap-held";
 
 const CACHE = "NSCache";
 const BOOL_MASK = 0xff;
@@ -114,10 +115,7 @@ function installProperties(ctx: FoundationContext, get: (self: number) => CacheS
   });
   method(CACHE, false, "name", (self) => get(self).name);
   method(CACHE, false, "setName:", async (self, args) => {
-    const state = get(self),
-      old = state.name,
-      copy = args(Argument.First) ? await ctx.send(args(Argument.First), "copy", []) : 0;
-    state.name = typeof copy === "number" ? copy : 0;
-    if (old) await ctx.release(old);
+    const copy = args(Argument.First) ? await ctx.send(args(Argument.First), "copy", []) : 0;
+    await swapHeld(get(self), "name", typeof copy === "number" ? copy : 0, ctx.release);
   });
 }

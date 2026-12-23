@@ -1,6 +1,7 @@
 import { Argument } from "../../objc/host";
 import { MULTI_VALUE_MASK, PropertyType } from "./constants";
 import type { AddressBookFunctions, AddressBookHost } from "./host";
+import { swapHeld } from "../../objc/swap-held";
 
 const CLASS = "ABMultiValue";
 const ELEMENT_CLASS = new Map<number, string>([
@@ -78,18 +79,14 @@ function editFunctions(
       const state = mutableState(a(Argument.First));
       const entry = entryAt(state, a(Argument.Third));
       if (!state || !entry || !accepts(state, a(Argument.Second))) return 0;
-      const previous = entry.value;
-      entry.value = await copied(a(Argument.Second));
-      await releasing(previous);
+      await swapHeld(entry, "value", await copied(a(Argument.Second)), releasing);
       return 1;
     },
     _ABMultiValueReplaceLabelAtIndex: async (a) => {
       const entry = entryAt(mutableState(a(Argument.First)), a(Argument.Third));
       const label = a(Argument.Second);
       if (!entry || !acceptsLabel(label)) return 0;
-      const previous = entry.label;
-      entry.label = await copied(label);
-      await releasing(previous);
+      await swapHeld(entry, "label", await copied(label), releasing);
       return 1;
     },
   };

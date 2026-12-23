@@ -96,14 +96,14 @@ function installObject(
   host.method(className, false, spec.name, (self) => scalar(store.read(self, spec.name)));
   if (spec.readonly) return;
   host.method(className, false, setterName(spec.name), async (self, args) => {
-    const previous = scalar(store.read(self, spec.name)),
-      value = args(0);
-    if (previous === value && spec.kind === "retain") return;
+    const value = args(0);
+    if (spec.kind === "retain" && scalar(store.read(self, spec.name)) === value) return;
     const kept = !value
       ? 0
       : spec.kind === "copy"
         ? await host.object(value, "copy")
         : host.retain(value);
+    const previous = scalar(store.read(self, spec.name));
     store.write(self, spec.name, kept);
     if (previous) await host.release(previous);
   });

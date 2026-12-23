@@ -2,6 +2,7 @@ import { GeometryField, WORD_BYTES, floatBits, floatFromBits } from "../../abi/s
 import { Argument } from "../../objc/host";
 import { objectResult, structureMethod } from "../host";
 import { CLASS, OBJECT_KEYS, type TextFields, type TextFieldHost } from "./state";
+import { swapHeld } from "../../objc/swap-held";
 
 const RECT_WORDS = 4;
 const ATTRIBUTED_CLASS = "NSAttributedString";
@@ -96,12 +97,12 @@ function installAttributedText(host: TextFieldHost, fields: TextFields): void {
   });
   host.method(CLASS, false, "setAttributedText:", async (self, args) => {
     const value = fields.get(self);
-    const old = value.objects.attributedText,
-      next = args(Argument.First);
+    const next = args(Argument.First);
     value.text = await plain(next);
     value.selection = undefined;
-    value.objects.attributedText = next ? host.retain(next) : 0;
-    await host.release(old);
+    await swapHeld(value.objects, "attributedText", next && host.retain(next), (old) =>
+      host.release(old),
+    );
   });
   host.method(CLASS, false, "attributedPlaceholder", async (self) => {
     const value = fields.get(self);
@@ -109,11 +110,11 @@ function installAttributedText(host: TextFieldHost, fields: TextFields): void {
   });
   host.method(CLASS, false, "setAttributedPlaceholder:", async (self, args) => {
     const value = fields.get(self);
-    const old = value.objects.attributedPlaceholder,
-      next = args(Argument.First);
+    const next = args(Argument.First);
     value.placeholder = await plain(next);
-    value.objects.attributedPlaceholder = next ? host.retain(next) : 0;
-    await host.release(old);
+    await swapHeld(value.objects, "attributedPlaceholder", next && host.retain(next), (old) =>
+      host.release(old),
+    );
   });
 }
 
