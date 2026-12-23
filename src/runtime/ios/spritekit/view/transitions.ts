@@ -3,6 +3,7 @@ import { doubleFromBits } from "../../abi/scalars";
 import type { GuestArguments } from "../../objc/host";
 import { SkClass } from "../constants";
 import { Properties, type SkHost } from "../host";
+import type { TexturePixels } from "../textures/pixels";
 
 export type TransitionKind =
   | "crossFade"
@@ -13,7 +14,8 @@ export type TransitionKind =
   | "doorsOpen"
   | "doorsClose"
   | "doorway"
-  | "flip";
+  | "flip"
+  | "filter";
 export interface Transition {
   readonly kind: TransitionKind;
   readonly duration: number;
@@ -25,7 +27,16 @@ export interface Transition {
   readonly color: RGBA;
   pausesIncoming: boolean;
   pausesOutgoing: boolean;
+  /** The retained CIFilter that mixes the scenes, or nil, and how it does so. */
+  readonly filter: number;
+  readonly blend: Blend | undefined;
 }
+/** Mixes the pictures of two scenes; undefined when the filter gives nothing. */
+export type Blend = (
+  from: TexturePixels,
+  to: TexturePixels,
+  progress: number,
+) => Promise<TexturePixels | undefined>;
 
 const BLACK: Readonly<RGBA> = [0, 0, 0, 1];
 const PLAIN = [
@@ -53,6 +64,22 @@ export class TransitionStore {
   of(pointer: number): Transition {
     return this.#transitions.get(pointer) ?? this.host.invalid("The object is not an SKTransition");
   }
+  /** An autoreleased SKTransition. */
+  make(described: Pick<Transition, "kind" | "duration"> & Partial<Transition>): number {
+    const { host } = this,
+      pointer = host.alloc(host.classNamed(SkClass.Transition));
+    this.#transitions.set(pointer, {
+      direction: 0,
+      horizontal: false,
+      color: [...BLACK],
+      pausesIncoming: true,
+      pausesOutgoing: true,
+      filter: 0,
+      blend: undefined,
+      ...described,
+    });
+    return host.autorelease(pointer);
+  }
   install(): void {
     const { host } = this;
     const create = (
@@ -61,17 +88,8 @@ export class TransitionStore {
       durationIndex: number,
     ) =>
       host.method(SkClass.Transition, true, selector, (_, args) => {
-        const pointer = host.alloc(host.classNamed(SkClass.Transition));
-        this.#transitions.set(pointer, {
-          duration: doubleFromBits(args(durationIndex), args(durationIndex + 1)),
-          direction: 0,
-          horizontal: false,
-          color: [...BLACK],
-          pausesIncoming: true,
-          pausesOutgoing: true,
-          ...describe(args),
-        });
-        return host.autorelease(pointer);
+        const duration = doubleFromBits(args(durationIndex), args(durationIndex + 1));
+        return this.make({ duration, ...describe(args) });
       });
     for (const [selector, kind, horizontal] of PLAIN)
       create(selector, () => ({ kind, horizontal }), 0);
@@ -94,7 +112,9 @@ export class TransitionStore {
       },
     );
     host.method(SkClass.Transition, false, "dealloc", async (self) => {
+      const filter = this.#transitions.get(self)?.filter;
       this.#transitions.delete(self);
+      if (filter) await host.release(filter);
       await host.deallocAs("NSObject", self);
     });
   }

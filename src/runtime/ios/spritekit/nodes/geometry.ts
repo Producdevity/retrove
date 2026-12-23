@@ -56,6 +56,12 @@ export class NodeGeometry {
     this.#accumulate(node, new Matrix(), bounds);
     return bounds.empty ? [node.x, node.y, 0, 0] : bounds.rect();
   }
+  /** The content of everything below a node, in the node's own coordinates. */
+  contentFrame(node: NodeState): Box | undefined {
+    const bounds = new Bounds();
+    for (const child of node.children) this.#accumulate(child, new Matrix(), bounds);
+    return bounds.empty ? undefined : bounds.rect();
+  }
   #accumulate(node: NodeState, outer: Matrix, bounds: Bounds): void {
     const matrix = node.placeIn(outer, new Matrix());
     const box = contentBox(node, this.labelBox);
@@ -113,9 +119,8 @@ function ancestry(node: NodeState): NodeState[] {
   for (let at: NodeState | undefined = node; at; at = at.parent) path.unshift(at);
   return path;
 }
-/** The transform from a node's coordinates to the space its root node lies in. */
-export function toRoot(node: NodeState): Matrix {
-  const matrix = new Matrix();
+/** The transform from a node's coordinates to `matrix`, or to the space its root node lies in. */
+export function toRoot(node: NodeState, matrix = new Matrix()): Matrix {
   for (const at of ancestry(node)) at.placeIn(matrix, matrix);
   return matrix;
 }

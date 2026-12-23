@@ -27,6 +27,7 @@ const CONTENT_LINKS = new Set([
   "kind",
   "texture",
   "skin",
+  "filtered",
   "font",
   "measured",
   "raster",

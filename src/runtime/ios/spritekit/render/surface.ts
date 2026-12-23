@@ -1,15 +1,16 @@
 import type { RGBA } from "../../../graphics/core-graphics/colors/model";
-import { HALF, ScaleMode } from "../constants";
+import { BlendMode, HALF, ScaleMode } from "../constants";
 import { Matrix } from "../nodes/matrix";
 import { contentOf, type Box, type NodeState } from "../nodes/node-state";
 import { TexturePixels } from "../textures/pixels";
 import { placeScene, sceneScale, type Extent } from "../view/scene-space";
-import type { ViewState } from "../view/view-state";
+import type { RunningTransition, ViewState } from "../view/view-state";
 import { Device } from "./device";
 import { DrawList } from "./draw-list";
 import { FrameInfo } from "./frame-info";
 import { Painter } from "./painter";
 import type { Rasterizer } from "./rasters";
+import { placeCorners } from "./sprite-painter";
 import type { RenderTarget } from "./targets";
 import { TransitionPainter } from "./transition-painter";
 
@@ -81,7 +82,9 @@ export class ViewSurface {
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
       device.begin(width, height, [extent.width, extent.height]);
-      if (running) {
+      if (running?.transition.blend) {
+        if (!(await this.#blend(device, running, scene, extent))) return;
+      } else if (running) {
         const { transition, outgoing, elapsed } = running;
         const from = device.acquire(),
           to = device.acquire();
@@ -101,6 +104,41 @@ export class ViewSurface {
       this.#showInfo(device, view, scene, extent);
     }
     view.stale = false;
+  }
+  /** Shows what a transition's filter makes of the two scenes; false when it was too late. */
+  async #blend(
+    device: Device,
+    { transition, outgoing, elapsed }: RunningTransition,
+    scene: NodeState,
+    extent: Extent,
+  ): Promise<boolean> {
+    const { width, height } = this.canvas,
+      points = [extent.width, extent.height] as const;
+    const picture = (shown: NodeState) => {
+      const target = device.acquire();
+      this.#scene(device, shown, extent, target);
+      return this.#pixels(device, target);
+    };
+    const from = picture(outgoing),
+      to = picture(scene);
+    const mixed = await transition.blend?.(from, to, Math.min(1, elapsed / transition.duration));
+    if (this.#device !== device) return false;
+    device.begin(width, height, points);
+    device.clear(undefined, BLACK);
+    const list = this.#list,
+      item = (list.clear(), list.add(0, BlendMode.Alpha, mixed ?? to));
+    item.setColor(1, 1, 1, 1);
+    placeCorners(item, this.#matrix.reset(), 0, extent.height, extent.width, 0);
+    device.draw(list, undefined);
+    for (const pixels of [from, to, mixed]) pixels?.dispose();
+    return true;
+  }
+  /** Takes the pixels out of a target and gives it back. */
+  #pixels(device: Device, target: RenderTarget): TexturePixels {
+    const { width, height } = target,
+      rgba = flipped(device.read(target), width);
+    device.targets.release(target);
+    return TexturePixels.of({ width, height, rgba }, true);
   }
   #showInfo(device: Device, view: ViewState, scene: NodeState, extent: Extent): void {
     if (!view.showsFps && !view.showsDraws && !view.showsNodes) return;
@@ -160,15 +198,20 @@ export class ViewSurface {
     device.draw(this.#list, target, [left, bottom, Math.round(width), Math.round(height)]);
   }
 
-  /** Draws `node` alone and returns the part of its parent's coordinates inside `box`. */
-  async capture(node: NodeState, box: Readonly<Box>): Promise<TexturePixels> {
+  /**
+   * Draws `node` alone and returns the part of its parent's coordinates inside `box`, or only what
+   * the node contains, in its own coordinates.
+   */
+  async capture(node: NodeState, box: Readonly<Box>, inside = false): Promise<TexturePixels> {
     const [x, y, width, height] = box;
     const extent = { width, height };
     const pixelWidth = Math.max(1, Math.ceil(width * this.scale)),
       pixelHeight = Math.max(1, Math.ceil(height * this.scale));
     const paint = () => {
       this.#list.clear();
-      this.#painter.paint(this.#list, node, this.#matrix.set(1, 0, 0, -1, -x, y + height), 0, 1);
+      const matrix = this.#matrix.set(1, 0, 0, -1, -x, y + height);
+      if (inside) this.#painter.paintInside(this.#list, node, matrix);
+      else this.#painter.paint(this.#list, node, matrix, 0, 1);
     };
     const device = (this.#device ??= new Device(this.#gl));
     for (;;) {
@@ -182,12 +225,7 @@ export class ViewSurface {
     const background = node.content?.kind === "scene" ? node.content.background : CLEAR;
     device.clear(target, background);
     device.draw(this.#list, target);
-    const rgba = device.read(target);
-    device.targets.release(target);
-    return TexturePixels.of(
-      { width: pixelWidth, height: pixelHeight, rgba: flipped(rgba, pixelWidth) },
-      true,
-    );
+    return this.#pixels(device, target);
   }
 }
 

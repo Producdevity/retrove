@@ -66,6 +66,8 @@ export class TransitionPainter {
         return progress < HALF
           ? this.#turned(outgoing, horizontal, progress * Math.PI)
           : this.#turned(incoming, horizontal, (progress - 1) * Math.PI);
+      case "filter":
+        return this.#scene(incoming);
     }
   }
   #scene(scene: RenderTarget, x = 0, y = 0, alpha = 1, part = WHOLE): void {

@@ -7,6 +7,7 @@ import { installFilters } from "./objects/filters";
 import { coreImage } from "./objects/host";
 import { installImages } from "./objects/images";
 import { installBridges } from "./objects/uikit";
+import { installSpriteFilters } from "./spritekit/sprite-filters";
 import { installColors, installVectors } from "./objects/values";
 import { CoreImageSymbols } from "./symbols";
 
@@ -21,6 +22,7 @@ export function install(framework: FrameworkHost): FrameworkExports {
   installContexts(ci);
   installDetectors(ci);
   installBridges(ci);
+  installSpriteFilters(ci);
   const formats = new Map(
     Object.entries(FormatNumber).map(([name, format]) => {
       const slot = memory.zero(WORD_BYTES);

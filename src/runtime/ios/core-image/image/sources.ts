@@ -29,11 +29,11 @@ export function solid(color: Color): Picture {
 export interface Pixels {
   readonly width: number;
   readonly height: number;
-  /** Bytes with straight alpha, the top row first. */
+  /** Bytes with straight alpha unless they are premultiplied, the top row first. */
   readonly rgba: ArrayLike<number>;
 }
 /** An image file's or CGImage's pixels, with the lower left corner at 0,0. */
-export const pixelPicture = ({ width, height, rgba }: Pixels): Picture =>
+export const pixelPicture = ({ width, height, rgba }: Pixels, multiplied = false): Picture =>
   picture(areaOf(0, 0, width, height), (area) => {
     const raster = blank(area),
       { data } = raster;
@@ -42,7 +42,7 @@ export const pixelPicture = ({ width, height, rgba }: Pixels): Picture =>
       let from = ((height - 1 - y) * width + area.left) * CHANNELS;
       for (let x = area.left; x < area.right; x++, at += CHANNELS, from += CHANNELS) {
         const alpha = (rgba[from + Channel.Alpha] ?? 0) / BYTE_MAXIMUM,
-          scale = alpha / BYTE_MAXIMUM;
+          scale = (multiplied ? 1 : alpha) / BYTE_MAXIMUM;
         data[at] = (rgba[from] ?? 0) * scale;
         data[at + Channel.Green] = (rgba[from + Channel.Green] ?? 0) * scale;
         data[at + Channel.Blue] = (rgba[from + Channel.Blue] ?? 0) * scale;
@@ -55,7 +55,7 @@ export const cropPicture = (source: Picture, area: Area): Picture =>
   picture(intersection(source.extent, area), (visible) => source.render(visible));
 
 /** Bytes with straight alpha and the top row first, as CGImage and canvases take them. */
-export function straightBytes({ area, width, data }: Raster): Uint8ClampedArray {
+export function straightBytes({ area, width, data }: Raster): Uint8ClampedArray<ArrayBuffer> {
   const height = heightOf(area),
     bytes = new Uint8ClampedArray(widthOf(area) * height * CHANNELS);
   for (let y = 0; y < height; y++) {

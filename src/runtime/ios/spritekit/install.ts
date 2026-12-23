@@ -27,6 +27,7 @@ import { installJoints, JOINT_CLASSES } from "./physics/joint-bindings";
 import { installWorlds } from "./physics/world-bindings";
 import { Physics } from "./physics/worlds";
 import { Rasterizer } from "./render/rasters";
+import type { ViewSurface } from "./render/surface";
 import { installTextureAtlases } from "./textures/atlas-bindings";
 import { installTextures, TextureMaker } from "./textures/bindings";
 import { TextureLibrary } from "./textures/library";
@@ -34,6 +35,7 @@ import { TextureStore } from "./textures/store";
 import { FrameLinks } from "./view/frame-links";
 import { Presenter } from "./view/presenter";
 import { installScenes } from "./view/scene-bindings";
+import type { Extent } from "./view/scene-space";
 import { NodeTouches } from "./view/touches";
 import { TransitionStore } from "./view/transitions";
 import { installViews } from "./view/view-bindings";
@@ -92,9 +94,22 @@ async function releaseContent(host: SkHost, node: NodeState, emitters: Emitters)
 export interface SpriteKitParts {
   readonly host: SkHost;
   readonly store: NodeStore;
+  readonly geometry: NodeGeometry;
+  readonly textures: TextureStore;
+  readonly maker: TextureMaker;
+  readonly transitions: TransitionStore;
 }
+/**
+ * Applies the filters of effect nodes below `roots`. With the extent of a view only what the view
+ * can show is filtered.
+ */
+export type FilterNodes = (
+  roots: readonly NodeState[],
+  surface: ViewSurface,
+  extent?: Extent,
+) => Promise<void>;
 
-/** SpriteKit as iOS 7.1 has it, except for Core Image filters; video nodes load on demand. */
+/** SpriteKit as iOS 7.1 has it; video nodes and Core Image filters load on demand. */
 export function installSpriteKit(core: ObjcCore, service: ServiceHost): void {
   const host = spriteKitHost(core, service);
   for (const [name, parent] of CLASSES) host.hostClass(name, parent);
@@ -105,7 +120,6 @@ export function installSpriteKit(core: ObjcCore, service: ServiceHost): void {
     sprites = new Sprites(host, textures),
     finder = new NodeFinder(host),
     actions = new ActionObjects(host);
-  core.late.bindings.spriteKit = { host, store };
   const input = () => core.late.input();
   const rasterizer = new Rasterizer(core.options.mediaHost?.ownerDocument, input().screenScale);
   const geometry = new NodeGeometry((node) => rasterizer.labelBox(contentOf(node, "label")));
@@ -143,6 +157,7 @@ export function installSpriteKit(core: ObjcCore, service: ServiceHost): void {
   const views = new Views(host, rasterizer),
     links = new FrameLinks(host),
     transitions = new TransitionStore(host);
+  core.late.bindings.spriteKit = { host, store, geometry, textures, maker, transitions };
   const presenter: Presenter = new Presenter(
     host,
     links,

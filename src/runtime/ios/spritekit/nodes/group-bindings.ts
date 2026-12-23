@@ -22,7 +22,7 @@ function installCrops(host: SkHost, store: NodeStore): void {
   });
 }
 
-/** SKEffectNode without filters, which need Core Image. */
+/** SKEffectNode; Core Image brings the filters with it. */
 function installEffects(host: SkHost, store: NodeStore): void {
   const properties = new Properties<EffectContent | SceneContent>(host, SkClass.Effect, (self) => {
     const { content } = store.of(self);
@@ -41,6 +41,9 @@ function installEffects(host: SkHost, store: NodeStore): void {
         effect[field] = value;
       },
     );
+  properties.method("filter", () => 0);
+  // Without Core Image there is no filter to set, only nil.
+  properties.method("setFilter:", () => undefined);
   properties.integer(
     "blendMode",
     (effect) => effect.blendMode,

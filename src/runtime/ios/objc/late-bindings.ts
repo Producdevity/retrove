@@ -8,7 +8,7 @@ import type { RunLoopSources } from "../foundation/run-loop-sources";
 import type { RunLoop } from "../foundation/runloop";
 import type { moviePlayers } from "../media/movie";
 import type { BaseEffects } from "../glkit/effect/base-effect";
-import type { SpriteKitParts } from "../spritekit/install";
+import type { FilterNodes, SpriteKitParts } from "../spritekit/install";
 import type { NibLoader } from "../uikit/nib/instantiate";
 import type { GlInvoke } from "../../graphics/host-calls";
 import type { DispatchService } from "./runtime-types";
@@ -40,6 +40,8 @@ export interface LateBindings {
   effects?: BaseEffects;
   /** What the parts of SpriteKit outside the main bundle build on. */
   spriteKit?: SpriteKitParts;
+  /** Core Image, for the filters of SpriteKit's effect nodes. */
+  filterNodes?: FilterNodes;
   /** A class by its name, loading the framework that has it, or 0. */
   classNamed?: (name: string) => number | Promise<number>;
   /** Keeps the screen on for the app and for a player with a controller. */
