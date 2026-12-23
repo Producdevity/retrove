@@ -1,0 +1,42 @@
+import { expect, test } from "vite-plus/test";
+import { FunctionIndex } from "./function-index";
+
+const Start = 0x1000;
+const Halfwords = 8;
+
+/** An index over 16 bytes of code, and the entry of each halfword. */
+function index() {
+  const view = new DataView(new ArrayBuffer(4 * Halfwords)),
+    functions = new FunctionIndex(
+      () => view,
+      () => ({ base: 0, start: Start, end: Start + 2 * Halfwords }),
+    );
+  return {
+    functions,
+    entries: () => Array.from({ length: Halfwords }, (_, k) => view.getUint32(4 * k, true)),
+  };
+}
+const range = (from: number, to: number) => ({
+  start: (Start + 2 * from) | 1,
+  end: Start + 2 * to,
+});
+
+test("code behind a shorter range with the same start is no longer entered", () => {
+  const { functions, entries } = index();
+  functions.set(range(0, 8), 1);
+  functions.set(range(3, 5), 2);
+  functions.set(range(0, 3), 3);
+  expect(entries()).toEqual([3, 3, 3, 2, 2, 0, 0, 0]);
+  functions.clear();
+  expect(entries()).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+});
+
+test("clearing reaches entries behind a shorter range whose start other code had taken", () => {
+  const { functions, entries } = index();
+  functions.set(range(1, 8), 1);
+  functions.set(range(0, 3), 2);
+  functions.set(range(1, 4), 3);
+  expect(entries()).toEqual([2, 3, 3, 3, 1, 1, 1, 1]);
+  functions.clear();
+  expect(entries()).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+});

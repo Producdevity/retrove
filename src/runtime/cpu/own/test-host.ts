@@ -106,3 +106,25 @@ export function manyWindows(count: number, lost: number): number[] {
   put(call + 2 + lost, [0x4770]);
   return halves;
 }
+/**
+ * A large function whose first window reaches 0x6000 and then translates again up to the ARM code at 0x3000. `calls`
+ * are the entries (bit 0: Thumb) and r0 that lead there, one that translates code further on, and one into the part
+ * the first window lost, each with r1 after it when it was 7.
+ */
+export function shortenedWindow() {
+  const lost = 4,
+    halves = manyWindows(1, lost);
+  const put = (address: number, code: readonly number[]) =>
+    halves.splice((address - Code) / 2, code.length, ...code);
+  put(0x3000, [0xff1e, 0xe12f]);
+  put(0x4a00, [0x2105, 0x4770]);
+  put(0x6100, [0x2106, 0x4770]);
+  const calls = [
+    { pc: Code | 1, r0: 1, r1: 7 },
+    { pc: 0x3000, r0: 0, r1: 7 },
+    { pc: Code | 1, r0: 0, r1: lost - 1 },
+    { pc: 0x6101, r0: 0, r1: 6 },
+    { pc: 0x4a01, r0: 0, r1: 5 },
+  ] as const;
+  return { halves, calls };
+}

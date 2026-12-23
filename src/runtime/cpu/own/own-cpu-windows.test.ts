@@ -3,7 +3,17 @@ import { ExecutionBudget } from "../execution-budget";
 import { PROFILE_VERSION } from "../translation/translation-profile";
 import { OwnCpu, type OwnCpuOptions } from "./own-cpu";
 import { PATIENCE } from "../translation/code-windows";
-import { Code, Header, image, large, lostInLoops, manyWindows, thumbWords } from "./test-host";
+import {
+  Code,
+  Header,
+  image,
+  large,
+  lostInLoops,
+  manyWindows,
+  shortenedWindow,
+  thumbWords,
+  wideBranch,
+} from "./test-host";
 
 const Return = 0x10_0000;
 
@@ -160,6 +170,61 @@ test("an instruction that overlaps others known to run does not stop the code", 
   });
   try {
     for (const r0 of [0, 1, 0]) expect(enter(cpu, 0, r0)).toBe(7);
+  } finally {
+    cpu.close();
+  }
+});
+
+test("a flush drops all of a window that translated again up to code of its own", () => {
+  const { halves, calls } = shortenedWindow();
+  /** Runs `calls` and returns the bytes translated by the time the window is shortened. */
+  const run = (codeBudget?: number) => {
+    const cpu = machine(halves, { codeBudget });
+    try {
+      const translated = calls.map(({ pc, r0, r1 }) => {
+        cpu.setReg(0, r0);
+        cpu.setReg(1, 7);
+        cpu.setReg(14, Return);
+        expect(cpu.run(pc, { until: Return }).reason).toBe("until");
+        expect(cpu.getReg(1)).toBe(r1);
+        return cpu.translation.wasmBytes;
+      });
+      return { bytes: translated[2] ?? 0, flushes: cpu.translation.flushes };
+    } finally {
+      cpu.close();
+    }
+  };
+  const { bytes, flushes } = run();
+  expect(flushes).toBe(0);
+  expect(run(bytes - 1).flushes).toBe(1);
+});
+
+test("a loop that returns behind a shortened window does not leave on every turn", () => {
+  const halves = large([], true),
+    slot = (address: number) => (address - Code) / 2,
+    put = (address: number, code: readonly number[]) =>
+      halves.splice(slot(address), code.length, ...code);
+  // Returns with r0 = 2. With r0 = 0 it loops through 0x6100 and 0x4a00, and data branches into the move to r1.
+  put(Code, [0x2801, 0xd009, 0x2802, 0xd100, 0x4770, 0xf240, 0x1134, 0x3b01, 0xd100, 0x4770]);
+  put(Code + 20, wideBranch(10, slot(0x6100)));
+  put(Code + 24, [0xf0ff, 0xf816, 0xd0f6, ...wideBranch(15, slot(0x4a00))]);
+  put(0x3000, [0xff1e, 0xe12f]);
+  put(0x4a00, wideBranch(slot(0x4a00), 0));
+  put(0x6100, wideBranch(slot(0x6100), slot(0x4a00)));
+  const cpu = machine(halves),
+    entered = vi.spyOn(cpu.tier, "enter");
+  try {
+    for (const [pc, r0, r1] of [
+      [Code | 1, 2, 7],
+      [0x3000, 0, 7],
+      [Code | 1, 0, 0x134],
+    ] as const) {
+      [r0, 7, 7, 1000].forEach((value, register) => cpu.setReg(register, value));
+      cpu.setReg(14, Return);
+      expect(cpu.run(pc, { until: Return, count: 0x7fff_ffff }).reason).toBe("until");
+      expect(cpu.getReg(1)).toBe(r1);
+    }
+    expect(entered.mock.calls.length - cpu.translation.stackUnwinds).toBeLessThan(20);
   } finally {
     cpu.close();
   }

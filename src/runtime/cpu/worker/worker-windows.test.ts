@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, expect, test, vi } from "vite-plus/test";
 import { ExecutionBudget } from "../execution-budget";
 import { OwnCpu, type OwnCpuOptions } from "../own/own-cpu";
-import { Code, Header, image, lostInLoops, thumbWords } from "../own/test-host";
+import { Code, Header, image, lostInLoops, shortenedWindow, thumbWords } from "../own/test-host";
 import { PROFILE_VERSION } from "../translation/translation-profile";
 import { bundleNodeWorker, nodeExecutionPort } from "./testing/node-port";
 import { configureWorkerThreads } from "./worker-host";
@@ -21,7 +21,7 @@ afterEach(() => {
   configureWorkerThreads({ place: () => false });
 });
 
-/** A thread on an execution worker that will run Thumb code at 0x2000 with r3 = `turns`. */
+/** A CPU, and `place` for a thread of it on an execution worker with r1 = r2 = 7 and r3 = `turns`. */
 function start(halves: readonly number[], turns: number, options?: OwnCpuOptions) {
   vi.stubGlobal("crossOriginIsolated", true);
   vi.stubGlobal("localStorage", {
@@ -35,11 +35,11 @@ function start(halves: readonly number[], turns: number, options?: OwnCpuOptions
   cpu.map(Return, 0x1000);
   cpu.map(Stack, 0x1000);
   cpu.write(Header, image(words));
-  const place = () => {
+  const place = (pc = Code | 1, r0 = 0) => {
     const thread = cpu.workers?.place({
       id: 2,
-      pc: Code | 1,
-      args: [0, 7, 7, turns],
+      pc,
+      args: [r0, 7, 7, turns],
       sp: Stack + 0x1000,
       pointer: 0,
       returnAddress: Return,
@@ -50,17 +50,20 @@ function start(halves: readonly number[], turns: number, options?: OwnCpuOptions
   return { cpu, place };
 }
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** Serves `thread` until it ends; the CPU then holds its registers. */
+async function finish(thread: ReturnType<ReturnType<typeof start>["place"]>, exit = thread.take()) {
+  while (!exit) {
+    await tick();
+    exit = thread.take();
+  }
+  thread.enter(exit.pc);
+}
 
 async function run(halves: readonly number[], turns: number) {
   const { cpu, place } = start(halves, turns);
   try {
     const thread = place();
-    let exit = thread.take();
-    while (!exit) {
-      await tick();
-      exit = thread.take();
-    }
-    thread.enter(exit.pc);
+    await finish(thread);
     const moved = [cpu.getReg(1), cpu.getReg(2)];
     thread.finish();
     return { moved, translated: cpu.translation.wasmBytes, requests: thread.codeRequests };
@@ -96,14 +99,34 @@ test("a loop on a worker goes on when its function translates again in the backg
       exit = thread.take();
     }
     while (cpu.translation.batches < 2) await tick();
-    while (!exit) {
-      await tick();
-      exit = thread.take();
-    }
-    thread.enter(exit.pc);
+    await finish(thread, exit);
     expect(cpu.getReg(1)).toBe(0x1234);
     thread.finish();
   } finally {
     cpu.close();
   }
+}, 30_000);
+
+test("a flush drops all of a window that translated again on a worker", async () => {
+  const { halves, calls } = shortenedWindow();
+  /** Runs `calls` and returns the bytes translated by the time the window is shortened. */
+  const run = async (codeBudget?: number) => {
+    const { cpu, place } = start(halves, 0, { codeBudget }),
+      translated: number[] = [];
+    try {
+      for (const { pc, r0, r1 } of calls) {
+        const thread = place(pc, r0);
+        await finish(thread);
+        expect(cpu.getReg(1)).toBe(r1);
+        thread.finish();
+        translated.push(cpu.translation.wasmBytes);
+      }
+      return { bytes: translated[2] ?? 0, flushes: cpu.translation.flushes };
+    } finally {
+      cpu.close();
+    }
+  };
+  const { bytes, flushes } = await run();
+  expect(flushes).toBe(0);
+  expect((await run(bytes - 1)).flushes).toBe(1);
 }, 30_000);
