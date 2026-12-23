@@ -12,6 +12,8 @@ export interface UnarchiverHost extends FoundationHost {
   /** The name of the class object at `classPointer`. */
   className(classPointer: number): string;
   hasClass(name: string): boolean;
+  /** Loads the framework of a class the runtime does not have yet. */
+  loadClass(name: string): Promise<void>;
   send(pointer: number, selector: string, args: number[]): Promise<number>;
   responds(pointer: number, selector: string): boolean;
   error(code: number, domain: string): number;
