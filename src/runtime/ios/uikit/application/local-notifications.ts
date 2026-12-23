@@ -31,7 +31,7 @@ interface NotificationHost extends FoundationHost {
 }
 export interface LocalNotifications {
   /** Delivers the notifications that have come due to the running app. */
-  pump(): Promise<void>;
+  pump(): Promise<void> | undefined;
 }
 
 /** Local notifications, which reach the delegate while the app runs; nothing shows once it closes. */
@@ -93,18 +93,22 @@ export function installLocalNotifications(
       )
         await cancel(notification);
   });
+  const deliverDue = async (time: number): Promise<void> => {
+    for (const [notification, due] of [...scheduled]) {
+      if (due > time || !scheduled.has(notification)) continue;
+      const period = REPEAT_SECONDS[values.get(notification, "repeatInterval")];
+      host.autorelease(host.retain(notification));
+      if (period)
+        scheduled.set(notification, due + (Math.floor((time - due) / period) + 1) * period);
+      else await cancel(notification);
+      await deliver(notification);
+    }
+  };
   return {
-    async pump() {
+    pump(): Promise<void> | undefined {
       const time = now();
-      for (const [notification, due] of [...scheduled]) {
-        if (due > time || !scheduled.has(notification)) continue;
-        const period = REPEAT_SECONDS[values.get(notification, "repeatInterval")];
-        host.autorelease(host.retain(notification));
-        if (period)
-          scheduled.set(notification, due + (Math.floor((time - due) / period) + 1) * period);
-        else await cancel(notification);
-        await deliver(notification);
-      }
+      for (const due of scheduled.values()) if (due <= time) return deliverDue(time);
+      return undefined;
     },
   };
 }

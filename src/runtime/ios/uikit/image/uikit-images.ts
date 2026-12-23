@@ -7,7 +7,7 @@ import type { ImageDrawContext, ImagesHost } from "./image-types";
 
 export type { ImagesHost, ImageViewData } from "./image-types";
 export interface UIImages {
-  render(window: number): Promise<void>;
+  render(window: number): Promise<void> | undefined;
   close(): void;
   removeView(view: number): void;
   size(pointer: number): [number, number];

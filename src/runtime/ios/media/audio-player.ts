@@ -145,6 +145,14 @@ function installFormat(host: PlayerHost, get: (self: number) => Player): void {
     await host.release(old);
   });
 }
+async function reportFinished(
+  host: PlayerHost,
+  players: ReadonlyMap<number, Player>,
+): Promise<void> {
+  for (const [self, p] of [...players])
+    if (p.transport.takeCompletion() && p.delegate)
+      await host.send(p.delegate, FINISHED_SELECTOR, [self, 1], true);
+}
 export function installAudioPlayers(host: PlayerHost) {
   const players = new Map<number, Player>();
   host.hostClass(PLAYER_CLASS, "NSObject");
@@ -208,10 +216,10 @@ export function installAudioPlayers(host: PlayerHost) {
     );
   }
   return {
-    async pump(): Promise<void> {
-      for (const [self, p] of [...players])
-        if (p.transport.takeCompletion() && p.delegate)
-          await host.send(p.delegate, FINISHED_SELECTOR, [self, 1], true);
+    pump(): Promise<void> | undefined {
+      for (const p of players.values())
+        if (p.transport.completionPending) return reportFinished(host, players);
+      return undefined;
     },
     pending: () =>
       [...players.values()].some((p) => p.transport.playing || p.transport.completionPending),

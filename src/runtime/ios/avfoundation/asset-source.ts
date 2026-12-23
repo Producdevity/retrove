@@ -27,7 +27,10 @@ export type AssetLocation =
 
 export interface SourceHost {
   readonly archive: VideoArchive & { has(path: string): boolean };
+  /** An element that will play for the user. */
   createVideo(): VideoNode;
+  /** An element that only looks into media. */
+  createSilentVideo(): VideoNode;
   /** The contents of a file outside the bundle. */
   readFile(path: string): Promise<Uint8Array | undefined>;
 }
@@ -150,7 +153,7 @@ export class AssetSource implements MediaSource {
   /** The metadata as the browser's player sees it. */
   async #played(): Promise<AssetInfo> {
     const href = await this.href();
-    const video = this.host.createVideo();
+    const video = this.host.createSilentVideo();
     try {
       const { surface } = video;
       const loaded = new Promise<void>((resolve, reject) => {

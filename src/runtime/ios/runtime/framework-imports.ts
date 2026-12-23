@@ -15,7 +15,6 @@ import { localGlInvoke, remoteGlInvoke } from "../../graphics/host-calls";
 import type { RemoteGraphics } from "../../graphics/remote/remote-graphics";
 import { read32 } from "../../memory/guest-memory";
 import { guestSqlite } from "../../sqlite/sqlite";
-import { guestFiles } from "../../sqlite/guest-files";
 import { vdspFunctions } from "../accelerate/vdsp";
 import { vImageFunctions } from "../accelerate/vimage";
 import { commonCrypto } from "../crypto/commoncrypto";
@@ -132,7 +131,10 @@ export function frameworkLayer(
   });
   parts.objc = objc;
   const cg = coreGraphics(cpu, heap, quartzHost(objc), {
-    readFile: guestFiles(cpu, heap, sys).readFile,
+    readFile: async (path) => {
+      const result = await sys.readFile(path);
+      return typeof result === "number" ? undefined : result;
+    },
     urlPath: (url) => objc.fileURLPath(url),
     callGuest: (target, args) => nested(target, args),
   });

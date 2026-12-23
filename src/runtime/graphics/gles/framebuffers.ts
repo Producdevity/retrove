@@ -5,6 +5,7 @@ import { signed, words3, words4, words5 } from "./arguments";
 import { Gles } from "./constants";
 import type { GlesContext } from "./context";
 import { numeric } from "./data";
+import { floatTargetsSupported } from "./extensions";
 
 function hasMultisample(gl: GraphicsContext): gl is WebGL2RenderingContext {
   return (
@@ -50,11 +51,17 @@ function resolveMultisample(host: GlesContext): void {
 
 const Framebuffer = 0x8d40;
 const Depth = { Component16: 0x81a5, Component24: 0x81a6, Component32: 0x81a7 } as const;
+const HalfFloat = { Rgba: 0x881a, Rgb: 0x881b, R: 0x822d, Rg: 0x822f } as const;
+const HALF_FLOATS: ReadonlySet<number> = new Set(Object.values(HalfFloat));
 const Packed = { Depth24Stencil8: 0x88f0, DepthStencil: 0x84f9 } as const;
 
-/** OES_depth24, OES_depth32 and OES_packed_depth_stencil formats as the context spells them. */
+/** OES_depth24, OES_depth32, OES_packed_depth_stencil and half-float formats as the context spells them. */
 function storageFormat(gl: GraphicsContext, format: number): number {
   const sized = hasBlit(gl);
+  if (HALF_FLOATS.has(format)) {
+    floatTargetsSupported(gl);
+    return format === HalfFloat.Rgb ? HalfFloat.Rgba : format;
+  }
   if (format === Packed.Depth24Stencil8) return sized ? format : Packed.DepthStencil;
   if (format === Depth.Component24 || format === Depth.Component32)
     return sized ? Depth.Component24 : Depth.Component16;

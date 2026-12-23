@@ -37,7 +37,7 @@ interface OpenedFile {
   readonly tracks: Map<number, Promise<TrackTimeline | undefined>>;
 }
 export interface LibraryHost {
-  createVideo(): VideoNode;
+  createSilentVideo(): VideoNode;
 }
 
 /** The end of the last picture, in ticks. */
@@ -102,7 +102,7 @@ export class MediaLibrary {
       frames: async () =>
         (await decoderFrames(movie, track)) ??
         unturned(
-          elementFrames(() => this.host.createVideo(), await source.href(), {
+          elementFrames(() => this.host.createSilentVideo(), await source.href(), {
             order: new FrameOrder(track.samples),
             seconds: (at) => {
               const time = ticks(at, track.timescale);

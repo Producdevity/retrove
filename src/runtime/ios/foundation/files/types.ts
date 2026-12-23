@@ -1,5 +1,6 @@
 import type { GuestMemory } from "../../../memory/guest-memory";
 import type { GuestHeap } from "../../libc/guest-imports";
+import type { FileServices } from "../../libc/files/index";
 import type { DescriptorDevice } from "../../libc/files/types";
 import type { SystemImport } from "../../libc/system/types";
 import type { FoundationHost, HostResult } from "../../objc/host";
@@ -8,7 +9,10 @@ import type { FileMetadata } from "../file-attributes";
 import type { DispatchService, ThreadService } from "../host/types";
 import type { LoopSource } from "../loop-sources";
 
-export interface FileSystemServices {
+export interface FileSystemServices extends Pick<
+  FileServices,
+  "readFile" | "replaceFile" | "checkWritable"
+> {
   readonly funcs: Readonly<Record<string, SystemImport>>;
   readonly setMetadata: (path: string, update: FileMetadata) => Promise<number>;
   /** The data protection class recorded for a saved file, if one was. */

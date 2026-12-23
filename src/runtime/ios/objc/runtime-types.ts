@@ -1,4 +1,5 @@
 import type { SourceTimers } from "../threads/source-timers";
+import type { Eventually } from "../libc/files/eventually";
 import type { ApplicationClosing } from "../uikit/application/closing";
 import type { GuestCPU } from "../../cpu/cpu";
 import type { Drawable, DrawableGeometry } from "../../graphics/drawable";
@@ -58,10 +59,10 @@ export interface DispatchService {
   readonly release: (block: number) => Promise<void>;
   readonly hasPendingMain?: () => boolean;
   /** Runs the blocks of the main queue; true when there was one. */
-  readonly pollMain?: () => Promise<boolean>;
+  readonly pollMain?: () => Eventually<boolean>;
   /** Whether a delayed block or a source of any queue is due, and queues those that are. */
   readonly hasDelayed?: () => boolean;
-  readonly pollDelayed?: () => Promise<void>;
+  readonly pollDelayed?: () => Promise<void> | undefined;
   /** Runs a block with arguments on a dispatch queue, or the main queue for 0, then `done`. */
   readonly enqueue: (
     queue: number,
@@ -103,7 +104,7 @@ export interface ObjcOptions {
 export type ResolvedOptions = Omit<ObjcOptions, "drawable"> &
   Required<Pick<ObjcOptions, "onPresent" | "onLifecycle" | "diagnostic" | "audioOutput">>;
 /** Host frame time the run loop hands back to other guest work, and whether it must yield now. */
-export type ServiceSlice = (milliseconds: number, yieldNow: boolean) => Promise<void>;
+export type ServiceSlice = (milliseconds: number, yieldNow: boolean) => Promise<void> | undefined;
 /** The page canvas UIKit lays out over once a graphics worker owns its WebGL context. */
 export interface WorkerCanvas {
   readonly canvas: HTMLCanvasElement;

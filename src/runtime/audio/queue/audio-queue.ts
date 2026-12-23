@@ -233,8 +233,8 @@ export function audioQueues(
       startNode(queue, item, current);
     }
   }
-  async function pump(): Promise<void> {
-    if (servicing) return;
+  const pump = () => (servicing || !queues.size ? undefined : serviceAll());
+  async function serviceAll(): Promise<void> {
     servicing = true;
     try {
       for (const queue of queues.values()) await service(queue);

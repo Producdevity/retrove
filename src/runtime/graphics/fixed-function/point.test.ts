@@ -2,13 +2,14 @@ import { expect, test } from "vite-plus/test";
 import { floatBits } from "../../ios/abi/scalars";
 import { GL } from "./host";
 import { PointParameter, PointState, aliasedPointRange, pointDraw, pointLimits } from "./point";
-import { fixedFixture } from "./test-fixture";
+import { fixedFixture, texturedHost } from "./test-fixture";
 import { Attribute, shaderSource } from "./shader";
 import { FixedState } from "./state";
 
+const HOST = texturedHost(0x1908);
+
 const OUT = 128;
-const draw = (state: FixedState, drawing = true) =>
-  state.drawState(new Map(), GL.AlphaTest, { drawing, sprite: GL.PointSprite });
+const draw = (state: FixedState, drawing = true) => state.drawState(HOST, drawing);
 
 test("glPointSize and glPointSizex are the guest entry points; both reject non-positive sizes", () => {
   const x = fixedFixture();
@@ -101,7 +102,7 @@ test("attenuation shades points only, and the program says so", () => {
 test("per-vertex point sizes use the same clamp", () => {
   const state = new FixedState();
   state.enabledArrays.add(Attribute.PointSize);
-  const { vertex } = shaderSource(draw(state, false));
+  const { vertex } = shaderSource(draw(state));
   expect(vertex).toContain("attribute float aPointSize;");
   expect(vertex).toContain("clamp(aPointSize, uPoint.y, uPoint.z)");
 });

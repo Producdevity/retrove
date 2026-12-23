@@ -52,7 +52,7 @@ export const KINDS = {
   },
   'glDrawElements': ({a, call}) => { a.movImm(0, Gl.Triangles).movImm(1, 6).li(2, Gl.UnsignedShort).movImm(3, 0); call('_glDrawElements'); },
   'glBufferSubData 256': ({a, call, address}) => { a.li(0, Gl.ArrayBuffer).movImm(1, 0).li(2, 256); address(3, 'scratch'); call('_glBufferSubData'); },
-  /** One pass of the main run loop with nothing due. */
+  /** A run of the main run loop with nothing in its mode, which ends at once. */
   'run loop turn': {count: 0.01, body: ({a, call, slot}) => {
     slot(0, '_kCFRunLoopDefaultMode'); a.ldr(0, 0).movImm(1, 0).movImm(2, 0).movImm(3, 0); call('_CFRunLoopRunInMode');
   }},

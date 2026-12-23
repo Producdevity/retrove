@@ -81,9 +81,12 @@ export class ApplicationLifecycle {
       await this.#emit(LifecycleEvent.Background);
     }
   }
-  async pump(): Promise<void> {
-    if (!this.#started || this.#closed) return;
+  pump(): Promise<void> | undefined {
+    if (!this.#started || this.#closed) return undefined;
     if (this.#pumping) throw new Error("Application lifecycle cannot be dispatched concurrently.");
+    return this.#pending.length ? this.#deliver() : undefined;
+  }
+  async #deliver(): Promise<void> {
     this.#pumping = true;
     try {
       for (const visible of this.#pending.splice(0)) await this.#transition(visible);

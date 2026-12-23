@@ -137,6 +137,11 @@ export function setup(media: FakeMedia = { width: 640, height: 360, seconds: 10 
     stream: async (path: string) => new Blob([files.get(path) ?? new Uint8Array()]).stream(),
   };
   const resume = new ResumeRequests((needed) => void resumed.push(needed));
+  const createVideo = () => {
+    const video = new FakeVideo(media);
+    videos.push(video);
+    return video.node();
+  };
   const avfoundation = installAvFoundation({
     hostClass: (name, parent) => {
       parents.set(name, parent);
@@ -171,11 +176,8 @@ export function setup(media: FakeMedia = { width: 640, height: 360, seconds: 10 
     deallocAs: async (name, self) => void deallocated.push([name, self]),
     archive,
     readFile: async (path) => files.get(path),
-    createVideo: () => {
-      const video = new FakeVideo(media);
-      videos.push(video);
-      return video.node();
-    },
+    createVideo,
+    createSilentVideo: createVideo,
     resume,
     constant: string,
     locate: async (url) => {

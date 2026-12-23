@@ -5,6 +5,7 @@ import { GuestPages } from "./guest-pages";
 import { LabelAreas } from "./label-areas";
 import { PageBytes, stateLayout } from "./layout";
 import { ModuleInstaller } from "./module-installer";
+import { TableSlots } from "./table-slots";
 import { emptyStatistics } from "./tier-statistics";
 import { TierJobs } from "./tier-jobs";
 import { runJob } from "./translation-job";
@@ -38,9 +39,11 @@ function installer() {
       ...stateLayout(pages.mainState, pages, { base: arena + region.index, start: 0, end: 0 }),
       foreign: { base: arena + region.foreign, slots: FOREIGN_SLOTS },
     },
+    table = new WebAssembly.Table({ element: "anyfunc", initial: 0 }),
     modules = new ModuleInstaller({
       memory,
-      table: new WebAssembly.Table({ element: "anyfunc", initial: 0 }),
+      table,
+      slots: new TableSlots(table),
       pages,
       layout: () => layout,
       labels,

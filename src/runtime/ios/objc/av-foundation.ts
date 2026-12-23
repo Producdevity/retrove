@@ -4,13 +4,12 @@ import { browserVideo } from "../avfoundation/browser-video";
 import { installAvFoundation } from "../avfoundation/install";
 import { cssColor } from "../uikit/layer-colors";
 import type { ServiceHost } from "../services/host";
-import { guestFiles } from "../../sqlite/guest-files";
 import type { AssetLocation } from "../avfoundation/asset-source";
 import type { ObjcCore } from "./core";
 import { constantString } from "./exported-data";
+import { mediaFiles } from "./media-files";
 import { initialized, pointerResult } from "./runtime-types";
 import { structureSender } from "./structure-send";
-import { systemServices } from "./system-services";
 
 /** AVFoundation playback, with the video drawn by the compositor through AVPlayerLayer. */
 export function installAvFoundationServices(
@@ -18,8 +17,8 @@ export function installAvFoundationServices(
   service: ServiceHost,
   resume: ResumeRequests,
 ): void {
-  const { registry, late, ipa, options, strings, guest, ownership } = core;
-  const files = guestFiles(guest.cpu, guest.heap, systemServices(options));
+  const { registry, late, ipa, options, strings, ownership } = core;
+  const files = mediaFiles(core);
   const send = (self: number, selector: string) => service.send(self, selector);
   const pathOf = async (url: number) => strings.text(pointerResult(await send(url, "path")));
   const locate = async (url: number): Promise<AssetLocation> => {
@@ -44,7 +43,8 @@ export function installAvFoundationServices(
         files.writeFile(await pathOf(url), new Uint8Array(await media.arrayBuffer())),
       remove: async (url) => files.remove(await pathOf(url)),
     },
-    createVideo: () => browserVideo(options.mediaHost),
+    createVideo: () => browserVideo(options.mediaHost, true),
+    createSilentVideo: () => browserVideo(options.mediaHost, false),
     constant: (text) => constantString(core, text),
     locate,
     enqueue: (queue, block, args, done) => late.dispatch().enqueue(queue, block, args, done),

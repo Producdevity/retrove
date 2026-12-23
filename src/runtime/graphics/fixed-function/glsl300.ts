@@ -12,7 +12,7 @@ const FLAT_VARYINGS: ReadonlySet<string> = new Set(["vColor", "vBackColor"]);
 export function toGlsl300({ vertex, fragment }: ShaderPair): ShaderPair {
   const varyings = (source: string, direction: "in" | "out") =>
     source.replace(
-      /\bvarying\s+(\w+)\s+(\w+)\s*;/g,
+      /\bvarying\s+((?:COORDINATE\s+)?\w+)\s+(\w+)\s*;/g,
       (_match, type: string, name: string) =>
         `${FLAT_VARYINGS.has(name) ? "flat " : ""}${direction} ${type} ${name};`,
     );

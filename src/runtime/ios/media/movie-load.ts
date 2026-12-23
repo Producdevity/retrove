@@ -2,6 +2,7 @@ import { MOVIE_OFFSCREEN_EVENT, MOVIE_ONSCREEN_EVENT, MoviePlayback } from "./mo
 import { mutedUntilTap } from "./autoplay-gate";
 import { autoplay, playElement, showFullscreen } from "./movie-presentation";
 import { readPicture } from "./movie-picture";
+import { preparedVideos } from "./prepared-videos";
 import { ShownPicture } from "./shown-picture";
 import { bundlePath, readVideoBlob } from "./video-source";
 import { FINISH_ENDED, FINISH_ERROR, FINISH_USER_EXITED, objectFit } from "./movie-state";
@@ -16,8 +17,7 @@ const METADATA_KEY = "MPMoviePlayerTimedMetadataUserInfoKey";
 const STALL_EVENTS = ["waiting", "stalled"];
 
 function createVideo(player: PlayerState, document: Document): HTMLVideoElement {
-  const video = document.createElement("video");
-  video.playsInline = true;
+  const video = preparedVideos(document).take();
   video.preload = "auto";
   video.loop = !!player.repeat;
   video.playbackRate = player.rate;

@@ -1,13 +1,77 @@
 import { floatFromBits } from "../../ios/abi/scalars";
 import { Attribute } from "./shader";
 import { Component, FIXED_SCALE, GL, type GraphicsBridge } from "./host";
+import { VERTEX_UNITS } from "./matrix-palette";
 import { applyTextureCoordinates } from "./texture-coordinates";
 import type { FixedState } from "./state";
-const MIN_ARRAY_COMPONENTS = 2;
-const PointerArgument = { Size: 0, Type: 1, Stride: 2, Pointer: 3 } as const;
+
+const MIN_COORDINATES = 2;
 const COLOR_COMPONENTS = 4;
 const NORMAL_COMPONENTS = 3;
 const BYTE_MAX = 255;
+const COORDINATE_TYPES: readonly number[] = [
+  GL.Float,
+  GL.Fixed,
+  GL.Byte,
+  GL.Short,
+  GL.UnsignedByte,
+];
+const NUMBER_TYPES: readonly number[] = [GL.Float, GL.Fixed];
+
+/** One of the gl*Pointer calls. */
+interface PointerCall {
+  readonly name: string;
+  readonly attribute: (state: FixedState) => number;
+  /** The sizes the first argument may have; a single number means that there is no argument. */
+  readonly size: number | readonly [number, number];
+  readonly types: readonly number[];
+}
+const always = (attribute: number) => () => attribute;
+const POINTER_CALLS: readonly PointerCall[] = [
+  {
+    name: "VertexPointer",
+    attribute: always(Attribute.Position),
+    size: [MIN_COORDINATES, COLOR_COMPONENTS],
+    types: COORDINATE_TYPES,
+  },
+  {
+    name: "ColorPointer",
+    attribute: always(Attribute.Color),
+    size: [COLOR_COMPONENTS, COLOR_COMPONENTS],
+    types: COORDINATE_TYPES,
+  },
+  {
+    name: "TexCoordPointer",
+    attribute: (state) => Attribute.TextureStart + state.clientTexture,
+    size: [MIN_COORDINATES, COLOR_COMPONENTS],
+    types: COORDINATE_TYPES,
+  },
+  {
+    name: "NormalPointer",
+    attribute: always(Attribute.Normal),
+    size: NORMAL_COMPONENTS,
+    types: COORDINATE_TYPES,
+  },
+  {
+    name: "PointSizePointerOES",
+    attribute: always(Attribute.PointSize),
+    size: 1,
+    types: NUMBER_TYPES,
+  },
+  {
+    name: "WeightPointerOES",
+    attribute: always(Attribute.Weight),
+    size: [1, VERTEX_UNITS],
+    types: NUMBER_TYPES,
+  },
+  {
+    name: "MatrixIndexPointerOES",
+    attribute: always(Attribute.MatrixIndex),
+    size: [1, VERTEX_UNITS],
+    types: [GL.UnsignedByte],
+  },
+];
+
 export function arrayAttribute(state: FixedState, name: number): number | undefined {
   switch (name) {
     case GL.VertexArray:
@@ -20,89 +84,34 @@ export function arrayAttribute(state: FixedState, name: number): number | undefi
       return Attribute.TextureStart + state.clientTexture;
     case GL.PointSizeArray:
       return Attribute.PointSize;
+    case GL.WeightArray:
+      return Attribute.Weight;
+    case GL.MatrixIndexArray:
+      return Attribute.MatrixIndex;
   }
   return undefined;
 }
-/** The attributes a draw feeds: position, colour, texture units, lit normals and point sizes. */
-function drawAttributes(state: FixedState): number[] {
-  return [
-    ...Array.from({ length: Attribute.TextureStart + state.textures.length }, (_, index) => index),
-    ...(state.capabilities.has(GL.Lighting) ? [Attribute.Normal] : []),
-    Attribute.PointSize,
-  ];
-}
-/** glPointSizePointerOES(type, stride, pointer): one float size per vertex. */
-const PointSizeArgument = { Type: 0, Stride: 1, Pointer: 2 } as const;
-function installPointSizes(bridge: GraphicsBridge, current: () => FixedState): void {
-  bridge.register("PointSizePointerOES", (args) => {
-    const type = args(PointSizeArgument.Type),
-      stride = args(PointSizeArgument.Stride) | 0;
-    if (stride < 0) {
-      bridge.host.error(GL.InvalidValue);
-      return;
-    }
-    if (type === GL.Fixed) throw new Error("ES 1 fixed-point client arrays are not implemented.");
-    if (type !== GL.Float) {
-      bridge.host.error(GL.InvalidEnum);
-      return;
-    }
-    current().arrays.set(Attribute.PointSize, {
-      size: 1,
-      type,
-      stride,
-      pointer: args(PointSizeArgument.Pointer),
-      buffer: bridge.host.boundArray(),
-    });
-  });
-}
-export function installArrays(bridge: GraphicsBridge, current: () => FixedState): void {
-  for (const [name, enabled] of [
-    ["EnableClientState", true],
-    ["DisableClientState", false],
-  ] as const)
+
+function installPointers(bridge: GraphicsBridge, current: () => FixedState): void {
+  for (const { name, attribute, size, types } of POINTER_CALLS)
     bridge.register(name, (args) => {
+      const sized = typeof size !== "number",
+        first = Number(sized),
+        components = sized ? args(0) : size,
+        [least, most] = sized ? size : [size, size],
+        type = args(first),
+        stride = args(first + 1) | 0,
+        pointer = args(first + Component.Z);
+      if (stride < 0 || components < least || components > most)
+        return bridge.host.error(GL.InvalidValue);
+      if (!types.includes(type)) return bridge.host.error(GL.InvalidEnum);
       const state = current(),
-        attribute = arrayAttribute(state, args(0));
-      if (attribute === undefined) {
-        bridge.host.error(GL.InvalidEnum);
-        return;
-      }
-      if (enabled) state.enabledArrays.add(attribute);
-      else state.enabledArrays.delete(attribute);
+        buffer = bridge.host.boundArray();
+      state.arrays.set(attribute(state), { size: components, type, stride, pointer, buffer });
     });
-  for (const [name, attribute] of [
-    ["VertexPointer", Attribute.Position],
-    ["ColorPointer", Attribute.Color],
-    ["TexCoordPointer", undefined],
-    ["NormalPointer", NORMAL_COMPONENTS],
-  ] as const)
-    bridge.register(name, (args) => {
-      const state = current(),
-        normal = name === "NormalPointer";
-      const size = normal ? NORMAL_COMPONENTS : args(0),
-        type = args(normal ? 0 : PointerArgument.Type),
-        stride = args(normal ? 1 : PointerArgument.Stride) | 0,
-        pointer = args(normal ? PointerArgument.Stride : PointerArgument.Pointer);
-      if (
-        stride < 0 ||
-        size < MIN_ARRAY_COMPONENTS ||
-        size > COLOR_COMPONENTS ||
-        (name === "ColorPointer" && size !== COLOR_COMPONENTS)
-      ) {
-        bridge.host.error(GL.InvalidValue);
-        return;
-      }
-      if (type === GL.Fixed) throw new Error("ES 1 fixed-point client arrays are not implemented.");
-      if (![GL.Float, GL.Byte, GL.Short, GL.UnsignedByte].some((value) => value === type)) {
-        bridge.host.error(GL.InvalidEnum);
-        return;
-      }
-      const index = normal
-        ? Attribute.Normal
-        : (attribute ?? Attribute.TextureStart + state.clientTexture);
-      state.arrays.set(index, { size, type, stride, pointer, buffer: bridge.host.boundArray() });
-    });
-  installPointSizes(bridge, current);
+}
+
+function installCurrentValues(bridge: GraphicsBridge, current: () => FixedState): void {
   for (const [name, decode] of [
     ["Color4f", floatFromBits],
     ["Color4x", (word: number) => (word | 0) / FIXED_SCALE],
@@ -126,21 +135,60 @@ export function installArrays(bridge: GraphicsBridge, current: () => FixedState)
     });
   }
 }
-export function prepareArrays(bridge: GraphicsBridge, state: FixedState): boolean {
-  if (!state.enabledArrays.has(Attribute.Position)) return false;
-  const saved = bridge.host.boundArray();
-  try {
-    for (const index of drawAttributes(state)) {
-      if (!state.enabledArrays.has(index)) {
-        bridge.call("DisableVertexAttribArray", [index]);
-        continue;
+
+export function installArrays(bridge: GraphicsBridge, current: () => FixedState): void {
+  for (const [name, enabled] of [
+    ["EnableClientState", true],
+    ["DisableClientState", false],
+  ] as const)
+    bridge.register(name, (args) => {
+      const state = current(),
+        attribute = arrayAttribute(state, args(0));
+      if (attribute === undefined) {
+        bridge.host.error(GL.InvalidEnum);
+        return;
       }
+      if (enabled) state.enabledArrays.add(attribute);
+      else state.enabledArrays.delete(attribute);
+    });
+  // A vertex array object holds the client arrays too.
+  for (const name of ["BindVertexArrayOES", "DeleteVertexArraysOES"])
+    bridge.register(name, (args) => {
+      bridge.call(name, [args(0), args(1)]);
+      current().selectArrays(bridge.host.vertexArray());
+    });
+  installPointers(bridge, current);
+  installCurrentValues(bridge, current);
+}
+
+/** Leaves only the arrays of `used` enabled, so that a draw reads no memory in vain. */
+export function disableOthers(bridge: GraphicsBridge, used: readonly number[]): void {
+  for (const index of bridge.host.enabledAttributes())
+    if (!used.includes(index)) bridge.call("DisableVertexAttribArray", [index]);
+}
+
+/** Points the attributes a draw uses at the guest's arrays or current values. */
+export function prepareArrays(
+  bridge: GraphicsBridge,
+  state: FixedState,
+  attributes: readonly number[],
+): boolean {
+  const saved = bridge.host.boundArray(),
+    arrays = attributes.filter((index) => state.enabledArrays.has(index));
+  let bound = saved;
+  const bind = (buffer: number) => {
+    if (buffer !== bound) bridge.call("BindBuffer", [GL.ArrayBuffer, buffer]);
+    bound = buffer;
+  };
+  disableOthers(bridge, arrays);
+  try {
+    for (const index of arrays) {
       const pointer = state.arrays.get(index);
       if (!pointer) {
         bridge.host.error(GL.InvalidOperation);
         return false;
       }
-      bridge.call("BindBuffer", [GL.ArrayBuffer, pointer.buffer]);
+      bind(pointer.buffer);
       bridge.call("VertexAttribPointer", [
         index,
         pointer.size,
@@ -149,15 +197,26 @@ export function prepareArrays(bridge: GraphicsBridge, state: FixedState): boolea
         pointer.stride,
         pointer.pointer,
       ]);
-      bridge.call("EnableVertexAttribArray", [index]);
+      if (!bridge.host.enabledAttributes().has(index))
+        bridge.call("EnableVertexAttribArray", [index]);
     }
-    if (!state.enabledArrays.has(Attribute.Color))
-      bridge.host.gl().vertexAttrib4f(Attribute.Color, ...state.color);
-    applyTextureCoordinates(() => bridge.host.gl(), state.textureCoordinates, state.enabledArrays);
-    if (state.capabilities.has(GL.Lighting) && !state.enabledArrays.has(Attribute.Normal))
-      bridge.host.gl().vertexAttrib3f(Attribute.Normal, ...state.normal);
+    applyCurrentValues(bridge, state, attributes);
     return true;
   } finally {
-    bridge.call("BindBuffer", [GL.ArrayBuffer, saved]);
+    bind(saved);
   }
+}
+
+/** Feeds attributes without an array from the current colour, normal and coordinates. */
+export function applyCurrentValues(
+  bridge: GraphicsBridge,
+  state: FixedState,
+  attributes: readonly number[],
+  arrays: ReadonlySet<number> = state.enabledArrays,
+): void {
+  const constant = (index: number) => attributes.includes(index) && !arrays.has(index);
+  const gl = () => bridge.host.gl();
+  if (constant(Attribute.Color)) gl().vertexAttrib4f(Attribute.Color, ...state.color);
+  applyTextureCoordinates(gl, state.textureCoordinates, constant);
+  if (constant(Attribute.Normal)) gl().vertexAttrib3f(Attribute.Normal, ...state.normal);
 }

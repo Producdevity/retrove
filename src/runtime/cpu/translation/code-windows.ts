@@ -2,6 +2,8 @@ import type { FunctionRange, TranslatedFunction } from "./translation-types";
 
 const THUMB_BIT = 1;
 const HALFWORD_BYTES = 2;
+/** The entry of a window whose code was dropped: its slot may hold other code now. */
+const DROPPED = -1;
 /**
  * Exits after which a window translates again although another window runs the instructions it leaves at. An exit
  * costs microseconds and a translation milliseconds, and by then more of what the window lacks is known.
@@ -14,8 +16,8 @@ interface CodeWindow {
   /** Instructions it was told run, and those of them it can run: decoding cannot keep two that overlap. */
   readonly known: readonly number[];
   readonly runs: readonly number[];
-  /** Function table slot + 1. */
-  readonly entry: number;
+  /** Function table slot + 1, or `DROPPED`. */
+  entry: number;
   /** Times execution left at an instruction the window gave up. */
   exits: number;
 }
@@ -95,6 +97,11 @@ export class CodeWindows {
     if (last && !last.runs.includes(range.start)) return [range.start];
     const recovered = [...this.#recovered].filter((pc) => pc !== range.start && covers(range, pc));
     return [range.start, ...recovered];
+  }
+  /** Notes that the code in `slots`, or in all, was dropped. */
+  dropped(slots?: readonly number[]): void {
+    for (const window of this.#windows.values())
+      if (!slots || slots.includes(window.entry - 1)) window.entry = DROPPED;
   }
   /** Drops what is known about rewritten code. */
   forget(address: number, end: number): void {

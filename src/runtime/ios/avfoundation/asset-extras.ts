@@ -27,7 +27,7 @@ const METADATA = [
 
 /** The media types the page's own elements can play, which is what assets are played with. */
 function playable(host: AvHost, pick: (type: (typeof MEDIA_TYPES)[number]) => string): number {
-  const video = host.createVideo();
+  const video = host.createSilentVideo();
   try {
     const types = MEDIA_TYPES.filter(({ mime }) => video.surface.canPlayType(mime) !== "");
     return host.array(types.map((type) => host.constant(pick(type))));
@@ -42,7 +42,7 @@ function installUrlAssets(host: AvHost): void {
   );
   host.method(AvClass.UrlAsset, true, "audiovisualTypes", () => playable(host, ({ uti }) => uti));
   host.method(AvClass.UrlAsset, true, "isPlayableExtendedMIMEType:", (_klass, args) => {
-    const video = host.createVideo();
+    const video = host.createSilentVideo();
     try {
       return Number(video.surface.canPlayType(host.text(args(Argument.First))) !== "");
     } finally {

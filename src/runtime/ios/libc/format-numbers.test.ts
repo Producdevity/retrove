@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
-import { formatFloat } from "./format-numbers";
+import { Random } from "../../cpu/translation/differential/random";
+import { fixedDigits } from "./decimal-digits";
+import { formatFloat, formatInteger } from "./format-numbers";
 
 /** Formats `value` as printf does for `kind`, with an optional precision. */
 function print(value: number, kind: string, precision?: number, flags = ""): string {
-  const view = new DataView(new ArrayBuffer(Float64Array.BYTES_PER_ELEMENT));
-  view.setFloat64(0, value);
-  const { prefix, s } = formatFloat(view.getBigUint64(0), kind, flags, precision);
+  const { prefix, s } = formatFloat(value, kind, flags, precision);
   return prefix + s;
 }
 
@@ -46,4 +46,37 @@ test("zero, small values and the general form", () => {
     [print(999999.5, "g"), print(100000, "g"), print(1, "g", 3, "#")],
     ["1e+06", "100000", "1.00"],
   );
+});
+
+test("fixed text has the exactly rounded digits for ties and ordinary values", () => {
+  const random = new Random(9);
+  for (let round = 0; round < 3000; round++) {
+    const places = random.below(8),
+      value = random.coin()
+        ? (random.below(100_000) + 1) / 2 ** random.below(10)
+        : (random.word() + 1) / 10 ** random.below(12);
+    const { digits, point } = fixedDigits(value, places);
+    const whole = Math.max(1, point),
+      text = digits.padStart(digits.length + whole - point, "0").padEnd(whole + places, "0");
+    const expected = text.slice(0, whole) + (places ? "." + text.slice(whole) : "");
+    assert.equal(print(value, "f", places), expected, `${value} with ${places} places`);
+  }
+});
+
+test("integers take the width their length names", () => {
+  const integer = (value: number | bigint, kind: string, length?: string): string => {
+    const { prefix, s } = formatInteger(value, kind, "", undefined, length);
+    return prefix + s;
+  };
+  assert.deepEqual(
+    ["hh", "h", undefined].map((length) => integer(0xffff_ff80, "d", length)),
+    ["-128", "-128", "-128"],
+  );
+  assert.deepEqual(
+    ["hh", "h", undefined].map((length) => integer(0xffff_ff80, "u", length)),
+    ["128", "65408", "4294967168"],
+  );
+  assert.equal(integer(0x8000_0000, "d"), "-2147483648");
+  assert.equal(integer(1n << 63n, "d", "ll"), "-9223372036854775808");
+  assert.equal(integer(1n << 63n, "x", "ll"), "8000000000000000");
 });

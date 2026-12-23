@@ -1,3 +1,5 @@
+import type { Eventually } from "../libc/files/eventually";
+import { inOrder, type Pump } from "../runtime/in-order";
 import { DISPLAY_INTERVAL_MS } from "../uikit/application/display-refresh";
 import { ApplicationState } from "../uikit/application/lifecycle";
 import type { Application } from "./application";
@@ -15,7 +17,7 @@ export interface NestedUI {
   /** Whether a display refresh has passed since the last pump. */
   readonly ready: () => boolean;
   /** Pumps animations, events and drawing at most twice per refresh; true when it did. */
-  readonly pump: () => Promise<boolean>;
+  readonly pump: () => Eventually<boolean>;
 }
 /**
  * Games that run their own loop with CFRunLoopRunInMode still get touches and UIKit drawing on the
@@ -26,20 +28,25 @@ export interface NestedUI {
 export function nestedUIPump(core: ObjcCore, application: Application): NestedUI {
   let pumpedAt = -Infinity;
   const started = () => application.state.application !== 0;
+  const input: readonly Pump[] = [
+    () => core.late.input().pumpAlerts(),
+    () => core.late.input().pump(),
+    () => core.late.bindings.controllers?.pumpNested(),
+  ];
+  const pumps: readonly Pump[] = [
+    () => core.late.scheduler().animate(),
+    () => (application.lifecycle.active ? inOrder(input) : undefined),
+  ];
   return {
     started,
     displays: () => application.lifecycle.state !== ApplicationState.Background,
     ready: () => started() && performance.now() - pumpedAt >= DISPLAY_INTERVAL_MS,
-    async pump() {
+    pump() {
       const now = performance.now();
       if (!started() || now - pumpedAt < DISPLAY_INTERVAL_MS * MINIMUM_REFRESHES) return false;
       pumpedAt = now;
-      await core.late.scheduler().animate();
-      if (!application.lifecycle.active) return true;
-      await core.late.input().pumpAlerts();
-      await core.late.input().pump();
-      await core.late.bindings.controllers?.pumpNested();
-      return true;
+      const pumping = inOrder(pumps);
+      return pumping ? pumping.then(() => true) : true;
     },
   };
 }

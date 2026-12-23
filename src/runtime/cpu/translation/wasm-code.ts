@@ -17,11 +17,15 @@ export const ArenaGlobal = 0;
 export const LabelsGlobal = 1;
 export const StateGlobal = 2;
 
+/** Holds the body of most translated functions. */
+const BODY_CAPACITY = 4096;
+/** Bytes around the body: the local groups and its end. */
+const BODY_FRAME = 64;
 const FloatBytes = { Single: 4, Double: 8 } as const;
 
 /** Structured code builder. Labels are resolved by name against the open control stack. */
 export class Code {
-  readonly body = new Bytes();
+  readonly body = new Bytes(BODY_CAPACITY);
   private readonly stack: string[] = [];
   private readonly locals: ValueType[] = [];
 
@@ -199,7 +203,7 @@ export class Code {
       if (last && last.type === type) last.count++;
       else groups.push({ count: 1, type });
     }
-    const out = new Bytes().unsigned(groups.length);
+    const out = new Bytes(this.body.length + BODY_FRAME).unsigned(groups.length);
     for (const { count, type } of groups) out.unsigned(count).byte(type);
     out.append(this.body.values).byte(Op.End);
     return new Bytes().sized(out);

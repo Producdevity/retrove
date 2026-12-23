@@ -75,19 +75,19 @@ export function moviePlayers(host: MovieHost) {
     }
     host.destroy(self);
   });
+  const deliverAll = async (): Promise<void> => {
+    delivering = true;
+    try {
+      for (const task of tasks.splice(0)) await task();
+      for (const [self, player] of players) await deliver(context, self, player);
+    } finally {
+      delivering = false;
+    }
+  };
   return {
     videoForView: (view: unknown) =>
       [...players.values()].find((player) => player.view === view)?.video,
-    async pump(): Promise<void> {
-      if (delivering) return;
-      delivering = true;
-      try {
-        for (const task of tasks.splice(0)) await task();
-        for (const [self, player] of players) await deliver(context, self, player);
-      } finally {
-        delivering = false;
-      }
-    },
+    pump: () => (delivering || !(players.size + tasks.length) ? undefined : deliverAll()),
     close(): void {
       for (const player of players.values()) resetPlayer(player);
       players.clear();

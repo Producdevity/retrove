@@ -97,12 +97,16 @@ export function installKeyValues(ctx: FoundationContext): void {
   for (const cls of ["NSArray", "NSSet"])
     method(cls, false, "valueForKey:", async (self, args) => {
       if (text(args(Argument.First)) === COUNT_KEY) return ctx.h.number(items(self).length);
-      const values: number[] = [];
+      const set = cls === "NSSet",
+        values: number[] = [];
       for (const member of [...items(self)]) {
         const value = await ctx.send(member, "valueForKey:", [args(Argument.First)]);
-        values.push(typeof value === "number" && value ? value : await nullObject(ctx));
+        if (typeof value === "object") return value;
+        if (value) values.push(Number(value));
+        else if (!set) values.push(await nullObject(ctx));
       }
-      return ctx.autorelease(ctx.array(values));
+      const array = ctx.autorelease(ctx.array(values));
+      return set ? ctx.send(ctx.h.classPointer(cls), "setWithArray:", [array]) : array;
     });
   method("NSObject", false, "setValue:forKey:", (self, args) =>
     setProperty(ctx, self, text(args(Argument.Second)), args(Argument.First)),
