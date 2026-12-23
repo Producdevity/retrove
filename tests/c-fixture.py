@@ -7,7 +7,8 @@ compiled twice from the library's upstream headers: as Thumb code that imports t
 tests/fixtures/c-*.ipa, and natively together with the library's own sources, whose output becomes
 tests/c-libraries/expected-*.txt. The native build needs a C compiler and zlib.
 
-tests/c-system, tests/managed-runtime and tests/unity-player check their own results. They and
+tests/c-system, tests/managed-runtime, tests/shared-database and tests/unity-player check their own
+results. They and
 tests/useless-handler become the fixtures of the same names. With --system only those are built, which need nothing but the headers
 of INPUTS.
 """
@@ -40,6 +41,7 @@ SYSTEM = {
     "bench/fault-checks": (),
     "unity-player": (),
     "useless-handler": (),
+    "shared-database": (),
     "managed-runtime": (("Data/Managed/mscorlib.dll", b"Stands in for Mono's class library."),),
 }
 NATIVE = (os.environ.get("CC", "cc"), "-O1", "-w", "-D_GNU_SOURCE")
