@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { defineConfig } from "vite-plus";
 import { runtimeVendors } from "./src/build/runtime-vendor-plugin";
 import { ISOLATION_HEADERS } from "./src/pwa/isolation";
+import { chunkDownloads, playerModules, PlayerScript } from "./src/build/chunk-plugin";
 import { offlineAssets } from "./src/build/offline-plugin";
 
 const DEVELOPMENT_PORT = 8088;
@@ -9,13 +10,15 @@ const SOURCE_LINE_LIMIT = 300;
 const FUNCTION_LINE_LIMIT = 80;
 const TEST_WORKERS = 2;
 
+const playerScript = new PlayerScript();
+
 export default defineConfig({
   define: {
     "import.meta.env.VITE_RETROVE_REVISION": JSON.stringify(
       execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim(),
     ),
   },
-  plugins: [runtimeVendors(), offlineAssets()],
+  plugins: [runtimeVendors(), chunkDownloads(), playerModules(playerScript), offlineAssets()],
   server: {
     host: "127.0.0.1",
     port: DEVELOPMENT_PORT,
@@ -34,6 +37,10 @@ export default defineConfig({
       output: {
         entryFileNames: (chunk) =>
           chunk.name === "service-worker" ? "sw.js" : "assets/[name]-[hash].js",
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [{ name: "runtime", test: playerScript.has }],
+        },
       },
     },
   },
