@@ -55,4 +55,9 @@ export const GlEnum = {
   LinkStatus: 0x8b82,
   InfoLogLength: 0x8b84,
   Float: 0x1406,
+  ArrayBuffer: 0x8892,
+  ArrayBufferBinding: 0x8894,
+  VertexArrayBinding: 0x85b5,
+  StaticDraw: 0x88e4,
+  Triangles: 4,
 } as const;

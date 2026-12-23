@@ -61,8 +61,14 @@ function propertyClass(
   });
   return store;
 }
+/** What other effects build on. */
+export interface BaseEffects {
+  readonly host: GlkHost;
+  readonly stores: EffectStores;
+  readonly programs: (effect: number) => EffectPrograms;
+}
 /** GLKBaseEffect and the property objects it hands out. */
-export function installBaseEffect(host: GlkHost): void {
+export function installBaseEffect(host: GlkHost): BaseEffects {
   host.hostClass(GlkClass.EffectProperty, "NSObject");
   const property = (name: string, specs: readonly PropertySpec[]) =>
     propertyClass(host, name, GlkClass.EffectProperty, specs);
@@ -84,9 +90,13 @@ export function installBaseEffect(host: GlkHost): void {
       stores.effect.write(self, name, host.alloc(host.classNamed(className)));
     return self;
   });
-  host.method(CLASS, false, "prepareToDraw", async (self) => {
+  const programsOf = (self: number): EffectPrograms => {
     let own = programs.get(self);
     if (!own) programs.set(self, (own = new EffectPrograms(host)));
-    await own.prepare(await readState(host, stores, self));
+    return own;
+  };
+  host.method(CLASS, false, "prepareToDraw", async (self) => {
+    await programsOf(self).prepare(await readState(host, stores, self));
   });
+  return { host, stores, programs: programsOf };
 }

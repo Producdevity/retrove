@@ -12,5 +12,5 @@ export function installGLKit(core: ObjcCore, service: ServiceHost): void {
   installGLKView(host);
   installGLKViewController(host);
   installTextureLoader(host);
-  installBaseEffect(host);
+  core.late.bindings.effects = installBaseEffect(host);
 }

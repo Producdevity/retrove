@@ -7,6 +7,7 @@ import type { FileObjects } from "../foundation/foundation-files";
 import type { RunLoopSources } from "../foundation/run-loop-sources";
 import type { RunLoop } from "../foundation/runloop";
 import type { moviePlayers } from "../media/movie";
+import type { BaseEffects } from "../glkit/effect/base-effect";
 import type { NibLoader } from "../uikit/nib/instantiate";
 import type { GlInvoke } from "../../graphics/host-calls";
 import type { DispatchService } from "./runtime-types";
@@ -34,6 +35,8 @@ export interface LateBindings {
   /** Draws a view that paints itself through a canvas, for the frameworks outside the main bundle. */
   viewPainters?: (view: number) => ViewPainter | undefined;
   graphics?: GlInvoke;
+  /** What GLKit's effects outside the main bundle build on. */
+  effects?: BaseEffects;
   /** A class by its name, loading the framework that has it, or 0. */
   classNamed?: (name: string) => number | Promise<number>;
   /** Keeps the screen on for the app and for a player with a controller. */

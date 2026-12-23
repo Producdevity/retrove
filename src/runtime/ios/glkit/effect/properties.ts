@@ -11,6 +11,7 @@ export type PropertyKind =
   | "word"
   | "vector3"
   | "vector4"
+  | "matrix3"
   | "matrix4"
   | "retain"
   | "copy";
@@ -25,6 +26,7 @@ export interface PropertySpec {
 const VECTOR_WORDS = {
   vector3: FloatCount.Vector3,
   vector4: FloatCount.Vector4,
+  matrix3: FloatCount.Matrix3,
   matrix4: FloatCount.Matrix4,
 } as const;
 
@@ -117,6 +119,7 @@ export function installProperties(
     switch (spec.kind) {
       case "vector3":
       case "vector4":
+      case "matrix3":
       case "matrix4":
         installVector(host, className, spec, store, VECTOR_WORDS[spec.kind]);
         break;
