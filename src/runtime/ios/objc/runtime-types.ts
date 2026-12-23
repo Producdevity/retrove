@@ -70,6 +70,10 @@ export interface DispatchService {
   ) => Promise<void>;
   /** Runs the guest function `fn(...args)` on a dispatch queue. */
   readonly enqueueFunction: (queue: number, fn: number, args: readonly number[]) => void;
+  /** Makes a serial queue, which the caller owns. */
+  readonly createQueue: (label: string) => number;
+  /** The queue whose block the calling thread runs. */
+  readonly currentQueue: () => number;
   /** Keeps a queue alive while a host object delivers to it. */
   readonly retainQueue: (queue: number) => void;
   readonly releaseQueue: (queue: number) => Promise<void>;

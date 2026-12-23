@@ -2,7 +2,7 @@ import { write32 } from "../../memory/guest-memory";
 import type { GuestImport } from "../libc/guest-imports";
 import { BlockRuntime, type BlockObjects, type NestedCall } from "./block-runtime";
 import { dataImports } from "./dispatch-data";
-import { functionAt, queueAt, type DispatchCpu } from "./dispatch-context";
+import { functionAt, queueAt, type DispatchContext, type DispatchCpu } from "./dispatch-context";
 import { copiedBlock, jobWork } from "./dispatch-jobs";
 import { groupImports } from "./dispatch-group-imports";
 import { InlineCalls, type HostGate } from "./dispatch-inline";
@@ -25,6 +25,19 @@ const Dispose = { Value: 0, Flags: 1 } as const;
 
 export interface DispatchThreads extends SchedulerThreads {
   readonly stackBottom: number;
+}
+
+/** What host objects need of queues besides running blocks on them. */
+function queueServices(context: DispatchContext, heap: DispatchHeap) {
+  const { scheduler, lifetime } = context;
+  return {
+    enqueueFunction: (handle: number, fn: number, args: readonly number[]): void =>
+      scheduler.post(queueAt(context, handle), { fn: functionAt(fn), args }),
+    createQueue: (label: string): number => scheduler.createQueue(heap.string(label), true).handle,
+    currentQueue: (): number => scheduler.currentQueue().handle,
+    retainQueue: (handle: number): void => lifetime.retain(queueAt(context, handle)),
+    releaseQueue: (handle: number): Promise<void> => lifetime.release(queueAt(context, handle)),
+  };
 }
 
 function createDispatch(
@@ -101,10 +114,7 @@ function createDispatch(
       };
       scheduler.post(queue, jobWork(context, { ...job, dispose }, { extra: args }));
     },
-    enqueueFunction: (handle: number, fn: number, args: readonly number[]): void =>
-      scheduler.post(queueAt(context, handle), { fn: functionAt(fn), args }),
-    retainQueue: (handle: number): void => lifetime.retain(queueAt(context, handle)),
-    releaseQueue: (handle: number): Promise<void> => lifetime.release(queueAt(context, handle)),
+    ...queueServices(context, heap),
     copy: (block: number): Promise<number> => blocks.copy(block),
     release: (block: number, byref?: boolean): Promise<void> => blocks.release(block, byref),
   };

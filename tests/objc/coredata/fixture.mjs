@@ -38,7 +38,7 @@ export async function coreData(t, {files = new Map(), classes = {}, storage = me
     return (await handler(...args)) ?? 0;
   }, files, options);
   await x.objc.loadLinkedFrameworks(LIBRARIES);
-  x.objc.setDispatch({copy: async value => value, release: async () => {}, retainQueue: () => {}, releaseQueue: async () => {}, enqueue: async (queue, block, args, done) => { queued.push({queue, block, args, done}); }, enqueueFunction: (queue, fn, args) => { queued.push({queue, fn, args}); }});
+  x.objc.setDispatch({copy: async value => value, release: async () => {}, createQueue: () => 77, currentQueue: () => 0, retainQueue: () => {}, releaseQueue: async () => {}, enqueue: async (queue, block, args, done) => { queued.push({queue, block, args, done}); }, enqueueFunction: (queue, fn, args) => { queued.push({queue, fn, args}); }});
   let next = 0xa000;
   const code = run => { const pc = next += 0x10; handlers.set(pc, run); return pc; };
   const {cpu, heap, read, write} = x;

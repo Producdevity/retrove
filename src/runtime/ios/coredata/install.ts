@@ -4,6 +4,7 @@ import { systemServices } from "../objc/system-services";
 import type { ServiceHost } from "../services/host";
 import { ErrorCode } from "./constants";
 import { CoreDataError } from "./errors";
+import { installObjectGraph } from "./graph";
 import { installRequests } from "./fetch/request-bindings";
 import { coreDataHost } from "./host";
 import { installEntities } from "./model/entity-bindings";
@@ -48,5 +49,6 @@ export function installCoreData(
     Promise.reject(new CoreDataError(ErrorCode.Migration, mismatch.reason)),
   );
   installStores(objects, stores);
-  return { resolveData: dataSymbols(core, new Map()) };
+  const { conflicts } = installObjectGraph(models, objects, files.readFile);
+  return { resolveData: dataSymbols(core, new Map(conflicts.symbols())) };
 }

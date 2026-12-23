@@ -37,8 +37,17 @@ export const newState = (): UndoState => ({
 /** Objects held by the groups, for releasing when they are dropped. */
 export const heldObjects = (groups: readonly UndoGroup[]): number[] =>
   groups.flatMap((group) => group.actions.map((action) => action.object).filter(Boolean));
-/** Removes the actions aimed at `target` from the groups, dropping groups left empty; returns freed objects. */
-export function removeTarget(groups: UndoGroup[], target: number): number[] {
+/** Removes the actions aimed at `target`, and the finished groups left empty; returns freed objects. */
+export function removeTarget(state: UndoState, target: number): number[] {
+  const open = removeActions(state.open, target);
+  return [state.undoStack, state.redoStack].reduce((freed, groups) => {
+    freed.push(...removeActions(groups, target));
+    for (let index = groups.length - 1; index >= 0; index--)
+      if (!groups[index]?.actions.length) groups.splice(index, 1);
+    return freed;
+  }, open);
+}
+function removeActions(groups: readonly UndoGroup[], target: number): number[] {
   const freed: number[] = [];
   for (const group of groups) {
     const kept = group.actions.filter((action) => action.target !== target);
@@ -46,7 +55,5 @@ export function removeTarget(groups: UndoGroup[], target: number): number[] {
       if (action.target === target && action.object) freed.push(action.object);
     group.actions = kept;
   }
-  for (let index = groups.length - 1; index >= 0; index--)
-    if (!groups[index]?.actions.length) groups.splice(index, 1);
   return freed;
 }

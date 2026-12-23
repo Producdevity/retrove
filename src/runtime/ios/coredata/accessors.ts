@@ -32,7 +32,7 @@ export class Accessors<State extends object> {
   flag(
     name: string,
     get: (state: State) => boolean,
-    set?: (state: State, value: boolean) => void,
+    set?: (state: State, value: boolean) => void | Promise<void>,
     getter = `is${capitalized(name)}`,
   ): void {
     this.host.method(this.className, false, getter, (self) => Number(get(this.of(self))));
@@ -40,7 +40,7 @@ export class Accessors<State extends object> {
     this.host.method(this.className, false, setterName(name), (self, args) => {
       const state = this.of(self);
       this.guard(state);
-      set(state, flag(args, Argument.First));
+      return set(state, flag(args, Argument.First));
     });
   }
   /** A string kept as text. */
