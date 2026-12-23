@@ -1,0 +1,40 @@
+{
+  "CIPhotoEffectChrome": {
+    "saturation": 1.25,
+    "contrast": 1.15,
+    "brightness": 0.02,
+    "tint": [1, 1, 1]
+  },
+  "CIPhotoEffectFade": {
+    "saturation": 0.75,
+    "contrast": 0.8,
+    "brightness": 0.06,
+    "tint": [1, 0.99, 0.96]
+  },
+  "CIPhotoEffectInstant": {
+    "saturation": 0.8,
+    "contrast": 0.9,
+    "brightness": 0.03,
+    "tint": [1, 0.96, 0.86]
+  },
+  "CIPhotoEffectMono": { "saturation": 0, "contrast": 1, "brightness": 0, "tint": [1, 1, 1] },
+  "CIPhotoEffectNoir": { "saturation": 0, "contrast": 1.4, "brightness": -0.03, "tint": [1, 1, 1] },
+  "CIPhotoEffectProcess": {
+    "saturation": 0.9,
+    "contrast": 1.05,
+    "brightness": 0.02,
+    "tint": [0.92, 1, 1]
+  },
+  "CIPhotoEffectTonal": {
+    "saturation": 0,
+    "contrast": 0.85,
+    "brightness": 0.02,
+    "tint": [1, 1, 1]
+  },
+  "CIPhotoEffectTransfer": {
+    "saturation": 0.85,
+    "contrast": 0.95,
+    "brightness": 0.03,
+    "tint": [1, 0.96, 0.88]
+  }
+}

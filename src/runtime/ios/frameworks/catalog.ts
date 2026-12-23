@@ -34,6 +34,7 @@ export const DEMANDED: readonly DemandedFramework[] = [
     () => import("../cfnetwork/extras/framework-cfnetwork-extras"),
   ),
   part("CoreBluetooth", /^CB[A-Z]/u, () => import("../bluetooth/framework-bluetooth")),
+  part("CoreImage", /^k?CI[A-Z]/u, () => import("../core-image/framework-core-image")),
   part(
     "ExternalAccessory",
     /^EA(?:Accessory|Bluetooth|Session)/u,
