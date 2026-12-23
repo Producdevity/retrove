@@ -1,3 +1,4 @@
+import { inOrder, unsettled, type Pump } from "../runtime/in-order";
 import { nextDisplayRefresh, workerSliceMs } from "../uikit/application/display-refresh";
 import type { ApplicationClosing } from "../uikit/application/closing";
 import { launchApplication } from "../uikit/application/launch";
@@ -36,32 +37,36 @@ function hasEventSource({ core, frameworks, displays, runLoop }: MainLoopParts):
     displays.hasLinks()
   );
 }
-/** One turn of the UIKit event loop at the display refresh `time`. */
-async function loopTurn(parts: MainLoopParts, time: number): Promise<void> {
+/** What makes one turn of the UIKit event loop at a display refresh. */
+function loopTurns(parts: MainLoopParts): (refresh: number) => Promise<void> | undefined {
   const { core, application, frameworks, displays, runLoop } = parts;
   const { lifecycle } = application;
-  const { input } = frameworks;
+  const { input, foundation } = frameworks;
   const { runLoopObservers: observers } = runLoop;
-  const loop = displays.getRunLoop(MAIN_THREAD);
-  if (observers.isWaiting(loop)) await observers.afterWaiting(loop, RunLoopMode.Default);
-  await lifecycle.pump();
-  await runLoop.mainQueue.drainOperations();
-  await frameworks.foundation.loopSources.pump(loop, RunLoopMode.Default);
-  await observers.notify(loop, RunLoopMode.Default, RunLoopActivity.BeforeTimers);
-  await runLoop.scheduler.pump();
-  await observers.notify(loop, RunLoopMode.Default, RunLoopActivity.BeforeSources);
-  await observers.performBlocks(loop, RunLoopMode.Default);
-  await runLoop.runLoopSources.perform(loop, RunLoopMode.Default);
-  if (lifecycle.active) await application.notifications.pump();
-  await runLoop.audioPlayers.pump();
-  await input.pumpAlerts();
-  if (lifecycle.active) await input.pump();
-  await runLoop.accelerometer.pump(lifecycle.active);
-  await runLoop.deviceOrientation.pump(lifecycle.active);
-  await core.late.bindings.controllers?.pump(lifecycle.active);
-  if (lifecycle.active) await displays.fireLinks(time, RunLoopMode.Default);
-  await observers.beforeWaiting(loop, RunLoopMode.Default);
-  await core.platform.service(workerSliceMs(time, performance.now()), true);
+  const loop = displays.getRunLoop(MAIN_THREAD),
+    mode = RunLoopMode.Default;
+  const pumps: readonly Pump<number>[] = [
+    () => (observers.isWaiting(loop) ? observers.afterWaiting(loop, mode) : undefined),
+    () => lifecycle.pump(),
+    () => unsettled(runLoop.mainQueue.drainOperations()),
+    () => unsettled(foundation.loopSources.pump(loop, mode)),
+    () => observers.notify(loop, mode, RunLoopActivity.BeforeTimers),
+    () => runLoop.scheduler.pump(),
+    () => observers.notify(loop, mode, RunLoopActivity.BeforeSources),
+    () => observers.performBlocks(loop, mode),
+    () => unsettled(runLoop.runLoopSources.perform(loop, mode)),
+    () => (lifecycle.active ? application.notifications.pump() : undefined),
+    () => runLoop.audioPlayers.pump(),
+    () => input.pumpAlerts(),
+    () => (lifecycle.active ? input.pump() : undefined),
+    () => runLoop.accelerometer.pump(lifecycle.active),
+    () => runLoop.deviceOrientation.pump(lifecycle.active),
+    () => core.late.bindings.controllers?.pump(lifecycle.active),
+    (refresh) => (lifecycle.active ? unsettled(displays.fireLinks(refresh, mode)) : undefined),
+    () => observers.beforeWaiting(loop, mode),
+    (refresh) => core.platform.service(workerSliceMs(refresh, performance.now()), true),
+  ];
+  return (refresh) => inOrder(pumps, refresh);
 }
 async function launch(
   parts: MainLoopParts,
@@ -138,16 +143,20 @@ export function applicationMain(parts: MainLoopParts): (args: GuestArguments) =>
       const loop = parts.displays.getRunLoop(MAIN_THREAD);
       ended = runs.application(loop, MAIN_THREAD);
       await observers.entry(loop, RunLoopMode.Default);
+      const turn = loopTurns(parts);
       while (hasEventSource(parts)) {
         if (options.closing?.requested) await leave(parts, options.closing, loopToken);
-        await application.lifecycle.pump();
+        const changing = application.lifecycle.pump();
+        if (changing) await changing;
         const refresh = nextDisplayRefresh(platform.signal, visibility),
           time = await (guest.threads?.remote ? guest.threads.idle(refresh) : refresh);
         ownership.poolPush(loopToken);
         try {
-          await loopTurn(parts, time);
+          const turning = turn(time);
+          if (turning) await turning;
         } finally {
-          await ownership.poolPop(loopToken, true);
+          const popping = ownership.poolDrain(loopToken, true);
+          if (popping) await popping;
         }
       }
       await observers.exit(loop, RunLoopMode.Default);

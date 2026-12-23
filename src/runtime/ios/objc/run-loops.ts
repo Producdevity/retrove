@@ -92,7 +92,7 @@ export function installRunLoops(
     ...{ sources, observers, text: strings.text },
     currentLoop: () => displays.getRunLoop(),
     poolPush: () => ownership.poolPush(),
-    poolPop: ownership.poolPop,
+    poolPop: (token) => ownership.poolDrain(token),
   });
   const queries: RunLoopQueries = {
     copyModes: async (names) => {

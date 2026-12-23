@@ -57,6 +57,7 @@ export class DelayedItems<T> {
     return true;
   }
   isDue(): boolean {
+    if (!this.waiting.length) return false;
     const now = uptime();
     return this.waiting.some((entry) => entry.due <= now);
   }

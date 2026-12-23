@@ -17,7 +17,7 @@ const LIMITS = {
   'memmove 256': 60, 'snprintf': 15_000, 'mutex trylock and unlock': 150, 'cond signal': 250, 'dispatch_sync_f': 4500,
   'retain and release': 350, 'autorelease pool': 1000, 'message to host class': 450, 'message with argument': 450,
   'message to guest class': 450, 'message to nil': 300, 'qsort 2': 13_000, 'glEnable': 300, 'glUniform4f': 300, 'glUniform4fv': 300,
-  'glUniformMatrix4fv': 300, 'glVertexAttribPointer': 300, 'glDrawElements': 600, 'glBufferSubData 256': 500, 'run loop turn': 40_000,
+  'glUniformMatrix4fv': 300, 'glVertexAttribPointer': 300, 'glDrawElements': 600, 'glBufferSubData 256': 500, 'run loop turn': 10_000,
 };
 const SAMPLING_BYTES = 1024, ATTEMPTS = 3;
 

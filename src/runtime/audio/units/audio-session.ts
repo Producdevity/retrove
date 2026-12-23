@@ -182,18 +182,18 @@ export function audioSession(
     _AudioSessionSetActive: (args) => setActive(!!args(0), 0),
     _AudioSessionSetActiveWithFlags: (args) => setActive(!!args(0), args(1)),
   };
+  const sendAll = async (host: AudioSessionHost): Promise<void> => {
+    sending = true;
+    try {
+      for (const event of events.splice(0)) await deliver(runtime, listeners, host, event);
+    } finally {
+      sending = false;
+    }
+  };
   return {
     funcs,
     control,
-    async pump(host: AudioSessionHost): Promise<void> {
-      if (sending || !events.length) return;
-      sending = true;
-      try {
-        for (const event of events.splice(0)) await deliver(runtime, listeners, host, event);
-      } finally {
-        sending = false;
-      }
-    },
+    pump: (host: AudioSessionHost) => (sending || !events.length ? undefined : sendAll(host)),
     close(): void {
       observed?.removeEventListener?.("statechange", onState);
       if (routeListening)
