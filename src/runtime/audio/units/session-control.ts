@@ -1,4 +1,4 @@
-import { AudioStatus, inCallback, SessionStatus, stopSources } from "./audio-state";
+import { AudioStatus, inCallback, SessionStatus, silence } from "./audio-state";
 import type { AudioRuntime, Session } from "./audio-state";
 import {
   canonicalCategory,
@@ -51,9 +51,7 @@ export function setSessionActive(runtime: AudioRuntime, enabled: boolean): numbe
   runtime.session.active = enabled;
   if (!enabled)
     for (const unit of runtime.units.values()) {
-      const started = unit.started;
-      stopSources(unit);
-      unit.started = started;
+      silence(unit);
       unit.time = 0;
       unit.frame = 0;
     }

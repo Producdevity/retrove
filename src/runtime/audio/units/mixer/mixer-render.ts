@@ -158,6 +158,7 @@ export async function renderToGuest(
   if (args(Render.Bus) !== 0) return AudioStatus.BadElement;
   const status = await renderMixer(runtime, mixer, frames);
   if (status) return status;
+  if (!mixer.initialized) return AudioStatus.Uninitialized;
   const block = outputBlock(runtime, mixer);
   if (!block) return AudioStatus.Allocation;
   block.lend(cpu, list, frames);

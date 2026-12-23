@@ -21,6 +21,7 @@ import {
 import { PacketStream } from "./audio-queue-packets";
 import type { QueueFormat } from "./audio-queue-format";
 import { newClock, pauseClock, resetClock, startClock } from "./audio-queue-timing";
+import { afterCallbacks, freeDisposed } from "./queue-callbacks";
 import { propertyImports } from "./audio-queue-properties";
 import { callbackLoop, QueueService, type QueueLoops } from "./audio-queue-service";
 import { discard, drained, QueueStatus, suspend } from "./audio-queue-state";
@@ -71,6 +72,7 @@ function newQueue(
     nodes: new Set(),
     items: [],
     ended: [],
+    flushed: [],
     active: new Set(),
     scheduled: new Map(),
     volume: 1,
@@ -87,8 +89,8 @@ function newQueue(
     process: undefined,
     loop: undefined,
     thread: undefined,
-    calling: undefined,
-    halting: false,
+    calling: [],
+    haltedUntil: 0,
   };
 }
 
@@ -156,7 +158,7 @@ function transportImports(
         discard(queue);
         queue.started = false;
         resetClock(queue, undefined);
-        return service.afterCallbacks(queue, () => 0);
+        return afterCallbacks(context, queue);
       }
       endStream(queue);
       queue.stopping = true;
@@ -179,11 +181,8 @@ function transportImports(
         queue.stopping = true;
         return 0;
       }
-      discard(queue);
-      return service.afterCallbacks(queue, () => {
-        dispose(queue);
-        return 0;
-      });
+      dispose(queue);
+      return afterCallbacks(context, queue);
     }),
   };
 }
@@ -202,8 +201,8 @@ export function audioQueues(
   threads: AudioThreads,
 ) {
   const queues = new Map<number, AudioQueue>(),
-    context: QueueContext = { cpu, heap, callGuest, queues },
-    service = new QueueService({ queues, callGuest, audio, threads, dispose });
+    context: QueueContext = { cpu, heap, callGuest, queues, threads },
+    service = new QueueService({ ...context, audio, dispose });
   let serial = 0,
     modeText: ((pointer: number) => string) | undefined;
   function dispose(queue: AudioQueue): void {
@@ -212,8 +211,7 @@ export function audioQueues(
     discard(queue);
     queue.packets?.close();
     queue.output?.disconnect();
-    for (const pointer of queue.buffers.keys()) heap.free(pointer);
-    queue.buffers.clear();
+    freeDisposed(context, queue);
   }
   const funcs: Record<string, QueueImport> = {
     _AudioQueueNewOutput: (args) => {

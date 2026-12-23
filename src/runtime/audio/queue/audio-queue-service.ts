@@ -1,13 +1,13 @@
 import { RunLoopMode } from "../../ios/foundation/ports";
 import type { LoopSource } from "../../ios/foundation/loop-sources";
-import type { HostWait } from "../../ios/objc/host";
 import type { LoopPlace } from "../../ios/objc/main-loop-source";
-import type { AudioThreads, AudioWork } from "../audio-threads";
+import type { AudioWork } from "../audio-threads";
 import type { AudioContextSource, GuestCall } from "../guest-host";
 import { notifyRunning } from "./audio-queue-properties";
 import { drained, recycled, startNode } from "./audio-queue-state";
 import type { AudioQueue } from "./audio-queue-state";
 import { resetClock } from "./audio-queue-timing";
+import { calling, type CallbackHost } from "./queue-callbacks";
 
 const SCHEDULE_AHEAD = 0.12;
 /** The part of it that is left when the thread has to schedule more, if nothing else woke it before. */
@@ -19,11 +19,9 @@ export interface QueueLoops {
   readonly belongs: LoopPlace;
   readonly text: (pointer: number) => string;
 }
-interface ServiceHost {
-  readonly queues: ReadonlyMap<number, AudioQueue>;
+interface ServiceHost extends CallbackHost {
   readonly callGuest: GuestCall;
   readonly audio: AudioContextSource;
-  readonly threads: AudioThreads;
   readonly dispose: (queue: AudioQueue) => void;
 }
 
@@ -35,31 +33,21 @@ export class QueueService {
     const plays = queue.started && !queue.offline && this.#output() !== undefined;
     return drained(queue) || (!queue.active.size && !plays);
   }
-  /** Goes on with `then` once no other thread is in a callback of the queue, which takes no buffer meanwhile. */
-  afterCallbacks(queue: AudioQueue, then: () => number): number | HostWait {
-    const { threads } = this.host;
-    if (queue.calling === undefined || queue.calling === threads.current()) return then();
-    queue.halting = true;
-    return {
-      wait() {
-        if (queue.calling !== undefined) return undefined;
-        queue.halting = false;
-        return then();
-      },
-    };
-  }
   /** What the queue's own thread does. */
   work(queue: AudioQueue): AudioWork {
     return {
       ready: () =>
-        (!queue.loop && untold(queue)) || this.#ending(queue) || this.#feeds(queue) !== undefined,
+        (!queue.loop && untold(queue)) ||
+        this.#disposable(queue, 0) ||
+        this.#stops(queue) ||
+        this.#feeds(queue) !== undefined,
       until: () => {
         const output = queue.items.length && queue.started ? this.#output() : undefined;
         if (!output) return Infinity;
         const spare = queue.time - output.currentTime - SCHEDULE_AHEAD * LATEST;
         return performance.now() + spare * MILLISECONDS_PER_SECOND;
       },
-      run: () => this.#calling(queue, () => this.#run(queue)),
+      run: () => calling(this.host, queue, () => this.#run(queue)),
     };
   }
   /** The callbacks of queues that have a run loop for them. */
@@ -77,8 +65,10 @@ export class QueueService {
     };
   }
   async #tellAll(queues: readonly AudioQueue[]): Promise<boolean> {
+    // The callbacks of one may dispose of the next.
     for (const queue of queues)
-      if (untold(queue)) await this.#calling(queue, () => this.#tell(queue));
+      if (this.host.queues.has(queue.id) && untold(queue))
+        await calling(this.host, queue, () => this.#tell(queue));
     return true;
   }
   /** The output, if it plays. */
@@ -86,11 +76,13 @@ export class QueueService {
     const output = this.host.audio();
     return output?.state === "running" ? output : undefined;
   }
-  /** Whether all that a queue waited for before its end is over. */
-  #ending(queue: AudioQueue): boolean {
-    return (
-      (queue.disposing && this.done(queue)) || (queue.stopping && queue.started && drained(queue))
-    );
+  /** Whether a queue can be disposed of, with no more than the `own` thread in its callbacks. */
+  #disposable(queue: AudioQueue, own: number): boolean {
+    return queue.disposing && queue.calling.length <= own && this.done(queue);
+  }
+  /** Whether all that a queue was to play before it stops is over. */
+  #stops(queue: AudioQueue): boolean {
+    return queue.stopping && !queue.disposing && queue.started && drained(queue);
   }
   /** The output that needs the next item of the queue. */
   #feeds(queue: AudioQueue): AudioContext | undefined {
@@ -98,31 +90,22 @@ export class QueueService {
     const output = this.#output();
     return output && queue.time < output.currentTime + SCHEDULE_AHEAD ? output : undefined;
   }
-  async #calling(queue: AudioQueue, run: () => Promise<void>): Promise<void> {
-    const outer = queue.calling;
-    queue.calling = this.host.threads.current();
-    try {
-      await run();
-    } finally {
-      queue.calling = outer;
-    }
-  }
   async #tell(queue: AudioQueue): Promise<void> {
-    const { callGuest } = this.host;
+    const { callGuest, queues } = this.host;
     // Another thread may stop the queue during a callback and enqueue the other buffers again.
     for (let item = queue.ended.shift(); item; item = queue.ended.shift())
       await recycled(callGuest, queue, item);
-    await notifyRunning(callGuest, queue);
+    await notifyRunning(callGuest, queue, () => queues.has(queue.id));
   }
   async #run(queue: AudioQueue): Promise<void> {
     const { queues, dispose } = this.host;
     if (!queue.loop) await this.#tell(queue);
     if (!queues.has(queue.id)) return;
-    if (this.#ending(queue)) {
-      if (queue.disposing) {
-        dispose(queue);
-        return;
-      }
+    if (this.#disposable(queue, 1)) {
+      dispose(queue);
+      return;
+    }
+    if (this.#stops(queue)) {
       queue.started = false;
       resetClock(queue, undefined);
       if (!queue.loop) await this.#tell(queue);

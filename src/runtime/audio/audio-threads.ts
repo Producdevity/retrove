@@ -1,4 +1,4 @@
-import type { GuestArguments, HostRepeat } from "../ios/objc/host";
+import type { GuestArguments, HostRepeat, HostWait } from "../ios/objc/host";
 import { endingBy } from "../ios/threads/timed-wait";
 
 /** What a thread of the audio system does, again and again. */
@@ -28,13 +28,15 @@ interface ThreadHost {
   spawnUrgent(pc: number, args: readonly number[]): number;
   readonly funcs: { readonly _pthread_self: () => number };
 }
+/** Empties what the thread autoreleased; a promise only when something waits. */
+type Drain = (thread: number) => Promise<void> | undefined;
 type Gate = (
   binding: { readonly name: string; readonly library: string },
   run: (args: GuestArguments) => unknown,
 ) => number;
 
 /** Each thread is a host function that the guest thread calls until its work ends. */
-export function audioThreads(threads: ThreadHost, hostGate: Gate): AudioThreads {
+export function audioThreads(threads: ThreadHost, hostGate: Gate, drain: Drain): AudioThreads {
   const running = new Map<number, Running>();
   let serial = 0;
   const wait = (id: number, { work }: Running): HostRepeat => ({
@@ -44,17 +46,28 @@ export function audioThreads(threads: ThreadHost, hostGate: Gate): AudioThreads 
     }, work.until()),
     again: true,
   });
+  const { _pthread_self: current } = threads.funcs;
+  /** The app expects a pool around each callback, as there is one on the system's own threads. */
+  const run = async ({ work }: Running): Promise<void> => {
+    const self = current();
+    try {
+      await work.run();
+    } finally {
+      const draining = drain(self);
+      if (draining) await draining;
+    }
+  };
   const loop = async (args: GuestArguments): Promise<number | HostRepeat> => {
     const id = args(0),
       thread = running.get(id);
     if (!thread) return 0;
-    if (!thread.ended && thread.work.ready()) await thread.work.run();
+    if (!thread.ended && thread.work.ready()) await run(thread);
     if (!thread.ended) return wait(id, thread);
     running.delete(id);
     return 0;
   };
   return {
-    current: threads.funcs._pthread_self,
+    current,
     start(work) {
       const id = ++serial,
         thread: Running = { work, ended: false },
@@ -73,8 +86,9 @@ export function audioThreads(threads: ThreadHost, hostGate: Gate): AudioThreads 
   };
 }
 
-/** Says that a call goes on once `busy` is over, and then starts anew with `first` as its first argument. */
-export const onceIdle = (busy: () => boolean, first: number): HostRepeat => ({
-  wait: () => (busy() ? undefined : first),
-  again: true,
+/** How long a call that ends callbacks waits for one that runs, which may itself wait for the caller. */
+export const CALLBACK_WAIT_MS = 100;
+/** Goes on with `value` once `busy` is over, or at the performance.now() time `until`. */
+export const onceIdle = (busy: () => boolean, until: number, value: number): HostWait => ({
+  wait: endingBy(() => (busy() && performance.now() < until ? undefined : value), until),
 });

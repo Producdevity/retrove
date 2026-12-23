@@ -32,7 +32,9 @@ export function newOutputUnit(): OutputUnit {
     underruns: 0,
     started: false,
     thread: undefined,
-    halting: false,
+    announced: false,
+    stopBy: 0,
+    cut: false,
     time: 0,
     frame: 0,
     lead: new OutputLead(),
@@ -77,6 +79,7 @@ export function startOutput(runtime: AudioRuntime, unit: OutputUnit): number {
     unit.frame = 0;
   }
   unit.started = true;
+  unit.stopBy = 0;
   return 0;
 }
 
@@ -87,9 +90,9 @@ export function changeRunning(
   unit: OutputUnit,
   change: () => number,
 ): number | Promise<number> {
-  const before = unit.started,
-    status = change();
-  if (status || before === unit.started) return status;
+  const status = change();
+  if (status || unit.announced === unit.started) return status;
+  unit.announced = unit.started;
   if (!unit.listeners.some((entry) => entry.property === UnitProperty.IsRunning)) return status;
   return announceProperty(runtime, id, UnitProperty.IsRunning, UnitScope.Global).then(() => status);
 }

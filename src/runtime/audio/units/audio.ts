@@ -7,12 +7,12 @@ import { audioSession } from "./audio-session";
 import { newSession } from "./session-control";
 import type { SessionObjects } from "./session-model";
 import {
-  afterCallbacks,
+  afterRelease,
+  afterStop,
   AudioStatus,
   freeUnused,
   inCallback,
   release,
-  stopSources,
   withUnit,
 } from "./audio-state";
 import type { AudioImport, AudioResult, AudioRuntime, OutputUnit } from "./audio-state";
@@ -37,6 +37,7 @@ async function renderUnit(runtime: AudioRuntime, args: (index: number) => number
   if (args(Render.Bus) !== 0 || !source || !("proc" in source)) return AudioStatus.NoCallback;
   if (args(Render.Frames) > unit.maximum) return AudioStatus.BadFrames;
   if (runtime.rendering.has(unit) || inCallback(runtime)) return AudioStatus.Rendering;
+  unit.cut = false;
   runtime.rendering.set(unit, runtime.threads.current());
   try {
     return Number(
@@ -85,19 +86,14 @@ function unitImports(runtime: AudioRuntime): Record<string, AudioImport> {
     _AudioOutputUnitStart: (args) =>
       setRunning(runtime, args, (unit) => startOutput(runtime, unit)),
     _AudioOutputUnitStop: (args) =>
-      afterCallbacks(runtime, units.get(args(0)), args(0), () =>
-        setRunning(runtime, args, (unit) => {
-          stopSources(unit);
-          return 0;
-        }),
+      withUnit(runtime, args, (unit) =>
+        afterStop(runtime, unit, args(0), () => changeRunning(runtime, args(0), unit, () => 0)),
       ),
     _AudioUnitUninitialize: (args) =>
-      withUnit(runtime, args, (unit) =>
-        afterCallbacks(runtime, unit, args(0), () => {
-          release(runtime, unit);
-          return 0;
-        }),
-      ),
+      withUnit(runtime, args, (unit) => {
+        release(runtime, unit);
+        return afterRelease(runtime, unit);
+      }),
     _AudioComponentInstanceDispose: (args) => {
       const codec = runtime.codecs.get(args(0));
       if (codec) {
@@ -105,13 +101,11 @@ function unitImports(runtime: AudioRuntime): Record<string, AudioImport> {
         runtime.codecs.delete(args(0));
         return 0;
       }
-      return withUnit(runtime, args, (unit) =>
-        afterCallbacks(runtime, unit, args(0), () => {
-          release(runtime, unit);
-          units.delete(args(0));
-          return 0;
-        }),
-      );
+      return withUnit(runtime, args, (unit) => {
+        release(runtime, unit);
+        units.delete(args(0));
+        return afterRelease(runtime, unit);
+      });
     },
   });
 }

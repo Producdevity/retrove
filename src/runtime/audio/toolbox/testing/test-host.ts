@@ -20,7 +20,7 @@ const MEMORY = 1 << 23;
 export type GuestProc = (...args: number[]) => number | Promise<number> | void | Promise<void>;
 
 /** The audio functions of the runtime over real memory, with guest functions written in JavaScript. */
-export function toolboxGuest(extra: ToolboxFunctions = {}) {
+export function toolboxGuest(extra: ToolboxFunctions = {}, currentThread?: () => number) {
   const memory = new Uint8Array(MEMORY),
     view = new DataView(memory.buffer),
     live = new Set<number>(),
@@ -55,7 +55,7 @@ export function toolboxGuest(extra: ToolboxFunctions = {}) {
     cf = fakeCoreFoundation(cpu, heap);
   const callGuest = async (entry: number, args: readonly number[]) =>
     Number((await procs.get(entry)?.(...args)) ?? 0);
-  const threads = pumpedThreads(),
+  const threads = pumpedThreads(currentThread),
     audio = audioImports(cpu, heap, callGuest, () => context.audio, threads),
     queues = audioQueues(cpu, heap, callGuest, () => context.audio, threads),
     files = new Map<number, AudioFileRecord>(),

@@ -1,6 +1,6 @@
 import { write32 } from "../../../memory/guest-memory";
 import { floatWord } from "../../../ios/libc/float-words";
-import { afterCallbacks, AudioStatus } from "../audio-state";
+import { afterStop, AudioStatus } from "../audio-state";
 import type { AudioImport, AudioRuntime } from "../audio-state";
 import { interactionCalls } from "./graph-interactions";
 import {
@@ -49,11 +49,13 @@ const removeNotify: GraphCall = (host, graph, args) => {
   return 0;
 };
 
-/** A call that ends the callbacks of the graph, which it waits for on another thread. */
+/** A call that ends the callbacks of the graph and waits for one on another thread. */
 const ending =
   (call: GraphCall): GraphCall =>
-  (host, graph, args) =>
-    afterCallbacks(host.runtime, outputUnit(host, graph), args(0), () => call(host, graph, args));
+  (host, graph, args) => {
+    graph.running = false;
+    return afterStop(host.runtime, outputUnit(host, graph), args(0), () => call(host, graph, args));
+  };
 
 const stateCalls: Record<string, GraphCall> = {
   _AUGraphOpen: openGraph,

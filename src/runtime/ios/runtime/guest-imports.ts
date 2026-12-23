@@ -77,7 +77,7 @@ export function systemLayer(context: ImportContext) {
     objc: () => initialized(parts.objc, "objc"),
   });
   resources.closeFiles = sys.closeFiles;
-  const callbacks = audioThreads(threads, hostGate);
+  const callbacks = audioThreads(threads, hostGate, (thread) => parts.objc?.drainPools(thread));
   const queues = audioQueues(cpu, heap, nested, audioContext, callbacks);
   resources.queues = queues;
   const audio = audioImports(cpu, heap, nested, audioContext, callbacks);

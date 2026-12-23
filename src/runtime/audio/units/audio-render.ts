@@ -3,7 +3,7 @@ import type { AudioWork } from "../audio-threads";
 import { StreamResampler } from "../stream-output";
 import { WorkletStream } from "../worklet-stream";
 import { withRenderNotifies } from "./audio-unit-extras";
-import { freeUnused } from "./audio-state";
+import { cutShort, freeUnused } from "./audio-state";
 import type { AudioRuntime, OutputUnit } from "./audio-state";
 import { pullUnit } from "./mixer/mixer-input";
 import type { InputSource } from "./mixer/mixer-state";
@@ -79,6 +79,7 @@ async function renderCallback(
   const args = [block.stamp, 0, frames, block.list];
   let failed = false;
   await withRenderNotifies(runtime, unit, block.flags, args, async () => {
+    if (cutShort(runtime)) return;
     const call = [source.ref, block.flags, ...args],
       status = Number(await runtime.callGuest(source.proc, call)) | 0;
     if (status) unit.lastError = status;
@@ -143,8 +144,8 @@ async function render(
   else if ("unit" in source) await renderConnection(runtime, unit, block, source);
   else await renderCallback(runtime, unit, block, source);
   unit.load?.record(performance.now() - began, frames / rate);
-  // An AUGraph can stop while its callbacks run.
-  if (!unit.started || unit.block !== block) return;
+  // The unit, or the sound of the whole app, can stop while its callbacks run.
+  if (unit.cut || !runtime.session.active) return;
   recordPeak(unit);
   unit.samples += frames;
   // One continuous resampler and a sample-exact schedule keep buffer joins click-free.
@@ -164,7 +165,7 @@ async function render(
 const queuedSeconds = (unit: OutputUnit, { currentTime }: AudioContext): number =>
   unit.stream ? unit.stream.queuedSeconds : unit.time - currentTime;
 const behind = (unit: OutputUnit, context: AudioContext): boolean =>
-  unit.started && !unit.halting && queuedSeconds(unit, context) < unit.lead.target;
+  unit.started && queuedSeconds(unit, context) < unit.lead.target;
 
 /** Renders ahead of what plays, with the callbacks on the thread that does this. */
 export function renderWork(runtime: AudioRuntime, unit: OutputUnit): AudioWork {
@@ -194,6 +195,7 @@ async function renderAhead(
   unit: OutputUnit,
   context: AudioContext,
 ): Promise<void> {
+  unit.cut = false;
   runtime.rendering.set(unit, runtime.threads.current());
   try {
     const now = context.currentTime;
@@ -204,8 +206,9 @@ async function renderAhead(
       unit.underruns++;
       unit.lead.underrun();
     }
+    const playing = () => runtime.session.active && behind(unit, context);
     // Cap callback count if guest rendering takes longer than real time.
-    for (let burst = 0; burst < MAX_BURSTS && behind(unit, context); burst++)
+    for (let burst = 0; burst < MAX_BURSTS && !unit.cut && playing(); burst++)
       await render(runtime, unit, context);
   } finally {
     runtime.rendering.delete(unit);
