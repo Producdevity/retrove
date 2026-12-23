@@ -1,4 +1,5 @@
 import { requestResult } from "../../../storage/database";
+import { pageWrites } from "../../../storage/page-writes";
 
 export const TranslationStore = { Profiles: "profiles", Modules: "modules" } as const;
 export type TranslationStore = (typeof TranslationStore)[keyof typeof TranslationStore];
@@ -61,7 +62,11 @@ function completion(transaction: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
     transaction.oncomplete = () => resolve();
     transaction.onerror = transaction.onabort = () =>
-      reject(transaction.error ?? new Error("Translation storage transaction failed."));
+      reject(
+        pageWrites.interruption(transaction) ??
+          transaction.error ??
+          new Error("Translation storage transaction failed."),
+      );
   });
 }
 
@@ -103,6 +108,8 @@ export class TranslationDatabase {
       transaction = db.transaction([store, SIZES[store]], "readwrite", { durability: "relaxed" });
       transaction.objectStore(store).put(value, key);
       transaction.objectStore(SIZES[store]).put(storedBytes(value), key);
+      // Safari may never end a write its page left open, and the next game waits for this store.
+      transaction.commit();
     } catch (error) {
       return Promise.reject(error instanceof Error ? error : new Error(String(error)));
     }
@@ -111,10 +118,7 @@ export class TranslationDatabase {
   /** Deletes modules translated by other builds. */
   async prune(version: string): Promise<void> {
     const sizes = SIZES[TranslationStore.Modules],
-      transaction = (await this.database()).transaction(
-        [TranslationStore.Modules, sizes],
-        "readwrite",
-      );
+      transaction = pageWrites.begin(await this.database(), [TranslationStore.Modules, sizes]);
     for (const name of [TranslationStore.Modules, sizes]) {
       const store = transaction.objectStore(name);
       store.delete(IDBKeyRange.upperBound(version + VERSION_SEPARATOR, true));
@@ -124,10 +128,10 @@ export class TranslationDatabase {
   }
   /** Deletes an app's profile and its modules from every build. */
   async removeApp(app: string): Promise<void> {
-    const transaction = (await this.database()).transaction(
-        [...Object.values(TranslationStore), ...Object.values(SIZES)],
-        "readwrite",
-      ),
+    const transaction = pageWrites.begin(await this.database(), [
+        ...Object.values(TranslationStore),
+        ...Object.values(SIZES),
+      ]),
       modules = transaction.objectStore(TranslationStore.Modules),
       moduleSizes = transaction.objectStore(SIZES[TranslationStore.Modules]),
       marker = VERSION_SEPARATOR + app + SLOT_SEPARATOR,
@@ -148,7 +152,7 @@ export class TranslationDatabase {
   }
   async clear(): Promise<void> {
     const names = [...Object.values(TranslationStore), ...Object.values(SIZES)];
-    const transaction = (await this.database()).transaction(names, "readwrite");
+    const transaction = pageWrites.begin(await this.database(), names);
     for (const name of names) transaction.objectStore(name).clear();
     await completion(transaction);
   }

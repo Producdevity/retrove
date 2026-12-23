@@ -51,6 +51,7 @@ export interface SystemImports {
   readonly setMetadata: FileImports["setMetadata"];
   readonly protection: FileImports["protection"];
   readonly device: (descriptor: number) => DescriptorDevice | undefined;
+  readonly openFiles: FileImports["openFiles"];
   readonly closeFiles: FileImports["closeFiles"];
 }
 
@@ -72,6 +73,7 @@ function fileServices(files: FileImports) {
     setMetadata: (...args: Parameters<FileImports["setMetadata"]>) => files.setMetadata(...args),
     protection: (path: string) => files.protection(path),
     device: (descriptor: number) => files.descriptors.get(descriptor)?.device,
+    openFiles: () => files.openFiles(),
     closeFiles: () => files.closeFiles(),
   };
 }

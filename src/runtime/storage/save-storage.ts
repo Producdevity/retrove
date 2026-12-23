@@ -11,12 +11,13 @@ interface Environment {
   readonly locks: LockManager | null;
   readonly range: Pick<typeof IDBKeyRange, "bound">;
   readonly cacheBytes?: number;
+  readonly letGoLimitMs?: number;
 }
 export class SaveStorage {
   private connection: Promise<IDBDatabase> | undefined;
-  private releaseLease: (() => void) | undefined;
-  private lease: Promise<void> | undefined;
-  private right: CacheRight | undefined;
+  private right: CacheRight | null = null;
+  /** Gives back the locks of the latest connection. */
+  private leave: (() => Promise<void>) | undefined;
   /** Present only while no other tab can write to these saves. */
   private cache: SaveCache | undefined;
   /** Writes asked for and not yet committed; settled even when they fail. */
@@ -35,87 +36,79 @@ export class SaveStorage {
     );
   }
   async database(): Promise<IDBDatabase> {
-    if (this.connection) return this.connection;
-    const open = this.environment.factory.open(
-      SaveDatabase.Prefix + this.namespace,
-      SaveDatabase.Version,
-    );
+    return (this.connection ??= this.open());
+  }
+  private open(): Promise<IDBDatabase> {
+    const { factory, locks, letGoLimitMs } = this.environment;
+    const open = factory.open(SaveDatabase.Prefix + this.namespace, SaveDatabase.Version);
     open.onupgradeneeded = () => {
       const paths = open.result.createObjectStore(SaveStore.Paths);
       open.result.createObjectStore(SaveStore.Inodes, { autoIncrement: true });
       open.result.createObjectStore(SaveStore.Chunks);
       for (const path of homeDirectories) paths.add({ dir: true }, path);
     };
-    this.connection = requestResult(open)
-      .then(async (db) => {
-        db.onversionchange = () => {
-          db.close();
-          this.dropCache();
-          void this.right?.release();
-          this.releaseLease?.();
-          this.connection = undefined;
-        };
-        db.onclose = () => this.dropCache();
-        try {
-          await this.acquireLease(db);
-          await this.openCache();
-          return db;
-        } catch (error) {
-          db.close();
-          throw error;
-        }
-      })
+    const right =
+      locks && new CacheRight(locks, this.namespace, () => this.dropCache(), letGoLimitMs);
+    this.right = right;
+    const connection = requestResult(open)
+      .then((db) => this.enter(db, right))
       .catch((error: unknown) => {
-        this.connection = undefined;
+        if (this.connection === connection) this.connection = undefined;
         throw error;
       });
-    return this.connection;
+    return connection;
   }
-  private async acquireLease(db: IDBDatabase): Promise<void> {
+  /** Takes the locks that the saves need; without them the database is closed again. */
+  private async enter(db: IDBDatabase, right: CacheRight | null): Promise<IDBDatabase> {
+    let releaseLease: (() => Promise<void>) | undefined;
+    const leave = async (): Promise<void> => {
+      await right?.release();
+      await releaseLease?.();
+    };
+    this.leave = leave;
+    db.onversionchange = () => {
+      db.close();
+      this.dropCache();
+      void leave();
+      this.connection = undefined;
+    };
+    db.onclose = () => this.dropCache();
+    try {
+      releaseLease = await this.acquireLease(db);
+      await right?.acquire();
+      if (right?.sole)
+        this.cache = new SaveCache(
+          (delta) => gauges.add(Gauge.FileCacheBytes, delta),
+          this.environment.cacheBytes,
+        );
+      return db;
+    } catch (error) {
+      db.close();
+      await leave();
+      throw error;
+    }
+  }
+  private async acquireLease(db: IDBDatabase): Promise<(() => Promise<void>) | undefined> {
     const manager = this.environment.locks;
-    if (!manager) return;
+    if (!manager) return undefined;
     const name = SaveDatabase.LeasePrefix + this.namespace;
     await manager.request(name, { ifAvailable: true }, async (exclusive) => {
-      if (!exclusive) return;
-      await this.transact(db, "readwrite", async ({ inodes, chunks }) => {
-        for (const id of await inodes.keys()) {
-          const node = await inodes.get(id);
-          if (!node) throw new Error("Guest inode disappeared during recovery.");
-          if (!node.linked) {
-            await chunks.deleteInode(id);
-            await inodes.delete(id);
-          } else if (node.refs) {
-            node.refs = 0;
-            await inodes.put(id, node);
-          }
-        }
+      if (exclusive) await this.transact(db, "readwrite", recover);
+    });
+    return new Promise((ready, failed) => {
+      const lease = manager.request(name, { mode: "shared" }, () => {
+        let release = (): void => undefined;
+        const released = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        ready(async () => {
+          release();
+          await lease.catch(() => undefined);
+        });
+        return released;
       });
+      lease.catch(failed);
     });
-    await new Promise<void>((ready, failed) => {
-      this.lease = manager
-        .request(name, { mode: "shared" }, () => {
-          const released = new Promise<void>((resolve) => {
-            this.releaseLease = resolve;
-          });
-          ready();
-          return released;
-        })
-        .then(
-          () => undefined,
-          (error: unknown) => {
-            failed(error);
-          },
-        );
-    });
-  }
-  private async openCache(): Promise<void> {
-    const { locks, cacheBytes } = this.environment;
-    if (!locks) return;
-    const right = new CacheRight(locks, this.namespace, () => this.dropCache());
-    this.right = right;
-    await right.acquire();
-    if (!right.sole) return;
-    this.cache = new SaveCache((delta) => gauges.add(Gauge.FileCacheBytes, delta), cacheBytes);
   }
   private dropCache(): void {
     this.cache?.close();
@@ -208,17 +201,29 @@ export class SaveStorage {
     return (await run((stores) => readStored(stores, { id, offset, count }, write))).total;
   }
   async close(): Promise<void> {
-    try {
-      if (this.connection) (await this.connection).close();
-    } finally {
-      this.connection = undefined;
-      this.dropCache();
-      await this.right?.release();
-      this.right = undefined;
-      this.releaseLease?.();
-      await this.lease;
-      this.releaseLease = undefined;
-      this.lease = undefined;
+    const { connection } = this;
+    this.right?.stopWaiting();
+    // Whoever opened it has been told why it failed, and nothing of it is left to close.
+    const db = await connection?.catch(() => undefined);
+    // The page may go away right after this, which aborts what is still being written.
+    await Promise.all(this.writes);
+    db?.close();
+    if (this.connection === connection) this.connection = undefined;
+    this.dropCache();
+    await this.leave?.();
+  }
+}
+/** Undoes what a crash left behind: files that no path leads to, and counts of open files. */
+async function recover({ inodes, chunks }: SaveStores): Promise<void> {
+  for (const id of await inodes.keys()) {
+    const node = await inodes.get(id);
+    if (!node) throw new Error("Guest inode disappeared during recovery.");
+    if (!node.linked) {
+      await chunks.deleteInode(id);
+      await inodes.delete(id);
+    } else if (node.refs) {
+      node.refs = 0;
+      await inodes.put(id, node);
     }
   }
 }

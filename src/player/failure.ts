@@ -1,6 +1,7 @@
 import { errorMessage } from "../domain/validation";
 import { DownloadError } from "../pwa/kept-files";
 import { UnsupportedExecutable } from "../runtime/ios/macho/format";
+import { SavesInUse } from "../runtime/storage/saves-in-use";
 
 /** The game or the runtime stopped while it ran, as opposed to never getting to run. */
 export class GameFailure extends Error {
@@ -36,7 +37,12 @@ const DEVICE_MESSAGES = [
   /^Encrypted ZIP entry/u,
 ];
 function outsideGame(cause: unknown): boolean {
-  if (cause instanceof UnsupportedExecutable || cause instanceof DownloadError) return true;
+  if (
+    cause instanceof UnsupportedExecutable ||
+    cause instanceof DownloadError ||
+    cause instanceof SavesInUse
+  )
+    return true;
   if (cause instanceof Error && DEVICE_ERRORS.has(cause.name)) return true;
   const message = errorMessage(cause);
   return DEVICE_MESSAGES.some((pattern) => pattern.test(message));
