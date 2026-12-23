@@ -30,7 +30,7 @@ import { streamIoImports } from "./stream-io-imports";
 import { streamLifecycleImports } from "./stream-imports";
 import { installStandardStreams, writeBytes } from "./streams";
 import { closeDescriptor } from "./transfer";
-import { readFile, replaceFile } from "./whole-files";
+import { checkWritable, readFile, replaceFile } from "./whole-files";
 import type { BundleArchive, DescriptorDevice, DiagnosticSink, OpenFile } from "./types";
 
 export type { BundleArchive, DescriptorDevice, DiagnosticSink, OpenFile } from "./types";
@@ -50,6 +50,8 @@ export interface FileServices {
   readFile(path: string): Promise<Uint8Array | number>;
   /** Replaces a whole file, or none of it; returns an errno, 0 on success. */
   replaceFile(path: string, bytes: Uint8Array): Promise<number>;
+  /** The errno `replaceFile` would return, 0 when the file can be written or created. */
+  checkWritable(path: string): Promise<number>;
   descriptors: DescriptorTable;
   /** Opens the saves before the guest needs them; fails while another tab keeps them. */
   openFiles(): Promise<void>;
@@ -97,6 +99,7 @@ function services(fs: FileSystem): FileServices {
     },
     writeBytes: (fd, bytes) => writeBytes(fs, fd, bytes),
     readFile: (path) => readFile(fs, path).catch(errnoOf),
+    checkWritable: (path) => checkWritable(fs, path).then(() => 0, errnoOf),
     replaceFile: (path, bytes) => replaceFile(fs, path, bytes).then(() => 0, errnoOf),
     descriptors: {
       get: (fd) => fs.fds.get(fd),

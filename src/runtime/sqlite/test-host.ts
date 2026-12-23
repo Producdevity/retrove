@@ -55,7 +55,7 @@ export function guest(files: Map<string, Uint8Array>) {
   const functions = new Map<number, GuestFunction>();
   const warnings: { message: string; details: Record<string, unknown> }[] = [];
   const freed: number[] = [];
-  const disk = { full: false, unreadable: false, writes: 0 };
+  const disk = { full: false, unreadable: false, readOnly: false, writes: 0 };
   const host: SqliteHost = {
     read: (pointer) => view.getUint32(pointer, true),
     write: (pointer, value) => view.setUint32(pointer, value >>> 0, true),
@@ -68,6 +68,7 @@ export function guest(files: Map<string, Uint8Array>) {
       if (disk.unreadable) throw new UnreadableFile("The disk does not answer");
       return files.get(path);
     },
+    writable: async () => !disk.readOnly,
     writeFile: async (path, bytes) => {
       if (disk.full) throw new Error("The disk is full");
       disk.writes++;
