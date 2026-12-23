@@ -1,0 +1,102 @@
+import type { WorkerThreads } from "../../cpu/worker/worker-host";
+import type { ThreadRegisters } from "./thread-registers";
+import type { ThreadTable } from "./thread-table";
+import { asWait, type GuestThread, type SpawnedThread, type ThreadWait } from "./thread-types";
+
+/** Adds to a thread's count, and drops it at zero; the new count. */
+function count(counts: Map<GuestThread, number>, thread: GuestThread, change: number): number {
+  const next = (counts.get(thread) ?? 0) + change;
+  if (next > 0) counts.set(thread, next);
+  else counts.delete(thread);
+  return next;
+}
+
+/** What one guest thread can do to another through Mach: stop it and work on its registers. */
+export class ThreadControl {
+  readonly #suspended = new Map<GuestThread, number>();
+  /** Reasons to keep a worker's thread from running: its suspension, and register accesses. */
+  readonly #holds = new Map<GuestThread, number>();
+  constructor(
+    private readonly table: ThreadTable,
+    private readonly registers: ThreadRegisters,
+    private readonly workers: WorkerThreads | undefined,
+  ) {}
+  /** The main thread or a guest-created one that has not ended. */
+  find(id: number): GuestThread | undefined {
+    if (id === this.table.main.id) return this.table.main;
+    const thread = this.table.workers.get(id);
+    return thread?.done ? undefined : thread;
+  }
+  /** Threads that have not ended, the main one first. */
+  live(): GuestThread[] {
+    return [this.table.main, ...[...this.table.workers.values()].filter((thread) => !thread.done)];
+  }
+  get current(): GuestThread {
+    return this.table.current;
+  }
+  /** Whether the thread is suspended and must not run now. */
+  holds(thread: GuestThread): boolean {
+    return this.#suspended.size > 0 && this.#suspended.has(thread);
+  }
+  suspensions(id: number): number {
+    const thread = this.find(id);
+    return (thread && this.#suspended.get(thread)) ?? 0;
+  }
+  /** Ends the thread's wait in a host call, if it is one that can end early. */
+  interrupt(thread: GuestThread): void {
+    const interrupted = thread.wait?.interrupted;
+    if (interrupted) thread.wait = interrupted;
+  }
+  /** Suspends the thread once more; the result is ready when it stands still. */
+  suspend(thread: GuestThread): 0 | ThreadWait {
+    if (count(this.#suspended, thread, 1) === 1) this.#hold(thread);
+    // A thread that suspends itself returns once another one resumed it.
+    if (thread === this.current) return asWait(() => (this.holds(thread) ? undefined : 0));
+    return asWait(() => (this.#standsStill(thread) ? 0 : undefined));
+  }
+  /** False when the thread was not suspended. */
+  resume(thread: GuestThread): boolean {
+    if (!this.holds(thread)) return false;
+    if (count(this.#suspended, thread, -1) === 0) this.#release(thread);
+    return true;
+  }
+  /**
+   * Runs `body` with the thread's registers in the CPU, stopping it meanwhile if it is running, and
+   * keeps what it changes; `gone` when the thread has ended.
+   */
+  access<T extends number>(thread: GuestThread, body: () => T, gone: T): T | ThreadWait {
+    this.#hold(thread);
+    return asWait(() => {
+      if (!this.#standsStill(thread)) return undefined;
+      try {
+        return this.registers.access(thread, body) ?? gone;
+      } finally {
+        this.#release(thread);
+      }
+    });
+  }
+  /** Drops what is known about a thread that ended. */
+  forget(id: number): void {
+    const thread = this.#spawned(id);
+    if (!thread) return;
+    this.#suspended.delete(thread);
+    this.#holds.delete(thread);
+  }
+  #spawned(id: number): SpawnedThread | undefined {
+    return this.table.workers.get(id);
+  }
+  #hold(thread: GuestThread): void {
+    const remote = this.#spawned(thread.id)?.remote;
+    if (remote && count(this.#holds, thread, 1) === 1) remote.hold();
+  }
+  #release(thread: GuestThread): void {
+    const remote = this.#spawned(thread.id)?.remote;
+    if (remote && count(this.#holds, thread, -1) === 0) remote.release();
+  }
+  /** Only a worker's thread can be running while another one asks. */
+  #standsStill(thread: GuestThread): boolean {
+    const remote = this.#spawned(thread.id)?.remote;
+    if (!remote || this.registers.owns(thread) || remote.stopped) return true;
+    return this.workers?.settle(remote) ?? true;
+  }
+}

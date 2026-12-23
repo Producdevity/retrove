@@ -15,8 +15,7 @@ import {
   type TrapRange,
 } from "./protocol";
 import { WorkerCode } from "./worker-code";
-import { LocalHeap } from "./heap-cache";
-import { Forward, localImports, type LocalImport } from "./local-imports";
+import { LocalGates } from "./local-gates";
 import { HostCalls } from "../translation/host-calls";
 import { Preemption } from "./preemption";
 import { GuestView } from "../../graphics/remote/guest-view";
@@ -42,26 +41,6 @@ const THUMB_BIT = 1;
 const WAKE = { type: ExecutionMessage.Wake } as const;
 const WORD_BYTES = 4;
 const RESULT_REGISTER = 0;
-const Register = { SP: 13, LR: 14 } as const;
-const ARGUMENT_REGISTERS = 4;
-const LOW_WORD = 0xffff_ffffn;
-const HIGH_SHIFT = 32n;
-
-/** The worker's own implementation of each local import gate the main thread listed. */
-function gateImports(
-  start: StartMessage,
-  memory: GuestView,
-  control: WorkerControl,
-): Map<number, LocalImport> {
-  const heap = start.heap && new LocalHeap(start.heap, () => control.ring()),
-    table = localImports(memory, { id: start.thread, timeOrigin: start.timeOrigin }, heap),
-    gates = new Map<number, LocalImport>();
-  for (const [pc, name] of start.imports) {
-    const run = table.get(name);
-    if (run) gates.set(pc, run);
-  }
-  return gates;
-}
 
 /**
  * Table slots kept beyond the main table's length. The main thread can install modules while this
@@ -80,7 +59,7 @@ export class ExecutionThread {
   #layout: StateLayout;
   #codeWaiter: ((message: CodeMessage) => void) | undefined;
   readonly #guest: GuestView;
-  readonly #locals: Map<number, LocalImport>;
+  readonly #locals: LocalGates;
   readonly #host: HostCalls;
   /** Losses reported for each function start in this generation. */
   readonly #losses = new Map<number, number>();
@@ -99,7 +78,13 @@ export class ExecutionThread {
     this.#layout = { ...stateLayout(start.state, start.layout, start.layout.index) };
     if (start.layout.foreign) this.#layout = { ...this.#layout, foreign: start.layout.foreign };
     this.#guest = new GuestView(start.memory, start.layout.arena, start.layout.mask);
-    this.#locals = gateImports(start, this.#guest, this.#control);
+    this.#locals = new LocalGates(
+      start,
+      this.#guest,
+      this.#control,
+      this.#view,
+      () => this.#layout,
+    );
     this.#host = new HostCalls(
       () => this.#view,
       () => this.#layout,
@@ -154,14 +139,29 @@ export class ExecutionThread {
   #request(kind: RequestKind, pc: number, tries = 0, missing = false): ChannelRequest {
     return { kind, pc, tries, missing };
   }
-  async #fetch(pc: number, tries: number, missing: boolean): Promise<void> {
+  /** Goes on once the main thread does not hold this thread; returns where. */
+  async #enter(): Promise<number> {
+    const channel = this.#channel;
+    for (;;) {
+      const signals = channel.signals;
+      if (channel.stopped || channel.park.enter()) return channel.park.pc;
+      this.#view.setUint32(this.#layout.exclusiveAddress, 0, true);
+      const graphics = this.graphics();
+      if (graphics) await this.#serveGraphics(graphics);
+      channel.sleep(signals);
+    }
+  }
+  /** Gets the code at `pc`; returns where the thread goes on. */
+  async #fetch(pc: number, tries: number, missing: boolean): Promise<number> {
     const reply = new Promise<CodeMessage>((resolve) => {
       this.#codeWaiter = resolve;
     });
     const started = performance.now();
+    this.#channel.park.leave(pc);
     this.#channel.post(this.#request(RequestKind.Code, pc, tries, missing));
     await reply;
     this.#channel.waitedForCode(performance.now() - started);
+    return this.#enter();
   }
   /** Whether this worker has an instance of the main thread's translation at `pc`. */
   #ready(pc: number): boolean {
@@ -196,31 +196,17 @@ export class ExecutionThread {
   }
   /** Runs a local import or this worker's own GL call at gate `pc` from inside translated code. */
   #inPlace(pc: number): number | undefined {
-    const local = this.#locals.get(pc);
-    if (local) return this.#runLocal(local);
+    if (this.#locals.has(pc)) {
+      const next = this.#locals.run(pc);
+      if (next !== undefined) this.#channel.local();
+      return next;
+    }
     const graphics = this.graphics();
     if (!graphics?.has(pc)) return undefined;
     const next = graphics.local(pc, this.#callingThread());
     if (typeof next === "number") return next;
     this.#pending = { pc, next };
     return undefined;
-  }
-  #runLocal(local: LocalImport): number | undefined {
-    const view = this.#view,
-      registers = this.#layout.registers;
-    const register = (n: number) => view.getUint32(registers + WORD_BYTES * n, true);
-    const value = local((n) =>
-      n < ARGUMENT_REGISTERS
-        ? register(n)
-        : this.#guest.read32(register(Register.SP) + WORD_BYTES * (n - ARGUMENT_REGISTERS)),
-    );
-    if (value === Forward) return undefined;
-    if (typeof value === "bigint") {
-      view.setUint32(registers, Number(value & LOW_WORD), true);
-      view.setUint32(registers + WORD_BYTES, Number((value >> HIGH_SHIFT) & LOW_WORD), true);
-    } else if (value !== undefined) view.setUint32(registers, value >>> 0, true);
-    this.#channel.local();
-    return register(Register.LR);
   }
   /** Answers the main thread's GL requests; yields when a frame or async GL work waits. */
   async #serveGraphics(graphics: WorkerGraphics): Promise<void> {
@@ -236,11 +222,12 @@ export class ExecutionThread {
       const next = graphics.local(pc, this.#callingThread());
       return typeof next === "number" ? next : await next;
     }
+    this.#channel.park.leave(pc);
     const answer = this.#channel.call(
       this.#request(RequestKind.HostCall, pc),
       graphics && (() => graphics.serve()),
     );
-    return answer.result === ResponseKind.Finish ? undefined : answer.pc;
+    return answer === ResponseKind.Finish ? undefined : this.#enter();
   }
   /** Whether the main thread should hear that `lostIn` left at an instruction it does not translate. */
   #reportsLoss(lostIn: number): boolean {
@@ -250,7 +237,8 @@ export class ExecutionThread {
     return true;
   }
   async run(): Promise<void> {
-    let pc = this.start.pc,
+    const { park } = this.#channel;
+    let pc = await this.#enter(),
       budget = WORKER_SLICE,
       tries = 0,
       missing = false,
@@ -258,6 +246,11 @@ export class ExecutionThread {
     while (!this.#channel.stopped) {
       const graphics = this.graphics();
       if (graphics) await this.#serveGraphics(graphics);
+      if (park.held) {
+        park.leave(pc);
+        [pc, tries] = [await this.#enter(), 0];
+        continue;
+      }
       if (this.#trapped(pc)) {
         const next = await this.#hostCall(pc, graphics);
         if (next === undefined) return;
@@ -265,6 +258,7 @@ export class ExecutionThread {
         continue;
       }
       if ((pc & ~THUMB_BIT) === (this.start.until & ~THUMB_BIT)) {
+        park.leave(pc);
         this.#channel.call(
           this.#request(RequestKind.Exit, pc),
           graphics && (() => graphics.serve()),
@@ -273,7 +267,9 @@ export class ExecutionThread {
       }
       this.#renew(this.#control.generation);
       if (!this.#ready(pc) || tries > 0 || lost) {
-        await this.#fetch(pc, tries, missing);
+        const next = await this.#fetch(pc, tries, missing);
+        if (next !== pc) tries = 0;
+        pc = next;
         missing = lost = false;
         // A flush between the request and its reply leaves the slot empty; ask again.
         if (!this.#ready(pc)) continue;

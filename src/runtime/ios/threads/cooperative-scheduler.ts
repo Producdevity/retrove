@@ -1,6 +1,8 @@
 import { CROSS_THREAD_EXCEPTION, type RemoteService } from "./remote-service";
 import { Scheduling } from "./scheduling";
+import type { ThreadControl } from "./thread-control";
 import type { ThreadExits } from "./thread-exit";
+import type { ThreadRegisters } from "./thread-registers";
 import type { ThreadTable } from "./thread-table";
 import {
   registerValue,
@@ -15,8 +17,6 @@ import {
 const SLICE_STEPS = 8,
   TURN_LIMIT_MS = 8,
   CLOCK_STRIDE = 32;
-const CLEARED_REGISTERS = 13;
-const Register = { Sp: 13, Lr: 14 } as const;
 
 /** How the cooperative scheduler ended each thread's turns. */
 export interface SchedulerTurns {
@@ -38,8 +38,9 @@ export class CooperativeScheduler {
     private readonly cpu: ThreadCpu,
     private readonly table: ThreadTable,
     private readonly exits: ThreadExits,
+    private readonly registers: ThreadRegisters,
+    private readonly control: ThreadControl,
     private readonly remote: RemoteService,
-    private readonly returnAddress: number,
     scheduling: Scheduling,
   ) {
     this.#blockDriven = scheduling === Scheduling.Blocks;
@@ -54,24 +55,27 @@ export class CooperativeScheduler {
       steps: 0,
     };
   }
+  #runnable(t: SpawnedThread): boolean {
+    return !t.done && !t.running && !this.control.holds(t);
+  }
   #ready(): SpawnedThread[] {
-    return [...this.table.workers.values()].filter((t) => !t.done && !t.running && !t.remote);
+    return [...this.table.workers.values()].filter((t) => !t.remote && this.#runnable(t));
   }
   readonly advance = async (step: Step, nested: NestedCall, budgetMs = 0): Promise<void> => {
-    const { cpu, table } = this;
+    const { table } = this;
     if (this.remote.remote) await this.remote.service();
     let batch = this.#ready();
     if (!batch.length) return;
     const deadline = performance.now() + budgetMs;
     const outer = table.current,
-      outerState = cpu.saveState();
+      unpark = this.registers.park();
     try {
       // Each runnable thread gets a turn. The idle application loop can spend
       // its remaining time on further rounds without polling blocked threads.
       do {
         let progressed = false;
         for (const t of batch) {
-          if (t.done || t.running || !table.workers.has(t.id)) continue;
+          if (!this.#runnable(t) || !table.workers.has(t.id)) continue;
           if (await this.#turn(t, step, nested)) progressed = true;
         }
         if (!progressed || performance.now() >= deadline) break;
@@ -79,8 +83,7 @@ export class CooperativeScheduler {
       } while (batch.length);
     } finally {
       table.current = outer;
-      cpu.restoreState(outerState);
-      cpu.freeState(outerState);
+      unpark();
     }
   };
   /** Whether the thread ran: false while its wait has no value yet. */
@@ -95,33 +98,18 @@ export class CooperativeScheduler {
         t.wait = undefined;
         t.resume = registerValue(result);
       }
-      this.#enter(t);
+      this.registers.enter(t);
       if (t.resume !== undefined) {
         cpu.setReg(0, t.resume);
         t.resume = undefined;
       }
       this.turns.turns++;
       await this.#slices(t, step, nested);
-      if (!t.done) t.state = cpu.saveState();
+      this.registers.leave(t);
       return true;
     } finally {
       t.running = false;
     }
-  }
-  /** Loads the thread's saved registers, or its start routine's on its first turn. */
-  #enter(t: SpawnedThread): void {
-    const { cpu } = this;
-    if (t.state !== undefined) {
-      cpu.restoreState(t.state);
-      cpu.freeState(t.state);
-      t.state = undefined;
-      return;
-    }
-    cpu.threadPointer = t.pointer;
-    for (let i = 0; i < CLEARED_REGISTERS; i++) cpu.setReg(i, 0);
-    t.args.forEach((value, i) => cpu.setReg(i, value));
-    cpu.setReg(Register.Sp, t.sp);
-    cpu.setReg(Register.Lr, this.returnAddress);
   }
   async #slices(t: SpawnedThread, step: Step, nested: NestedCall): Promise<void> {
     const { turns, cpu } = this;
@@ -140,6 +128,7 @@ export class CooperativeScheduler {
       t.wait = result.wait;
       // Worker threads wait on their host calls; answer them between this thread's slices.
       if (this.remote.remote?.pending()) await this.remote.service();
+      if (this.control.holds(t)) return;
       if (result.wait) {
         turns.blocked++;
         return;

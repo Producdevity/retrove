@@ -1,0 +1,48 @@
+import "fake-indexeddb/auto";
+import { readFile } from "node:fs/promises";
+import assert from "node:assert/strict";
+import { afterEach, beforeAll, test, vi } from "vite-plus/test";
+import { openIPA } from "../src/runtime/ios/package/ipa.ts";
+import { runGuest } from "../src/runtime/ios/runtime/runtime.ts";
+import { bundleNodeWorker, nodeExecutionPort } from "../src/runtime/cpu/worker/testing/node-port.ts";
+import { configureWorkerThreads } from "../src/runtime/cpu/worker/worker-host.ts";
+
+// The program in tests/managed-runtime, compiled for ARMv7 by tests/c-fixture.py: what Mono and the
+// Boehm collector do with threads, signals and memory. It prints each check that fails.
+const RUN_LIMIT = 60_000;
+const CHECKS = /\w+\.c:\d+: [^\n]*/g;
+const WORKER_SETTINGS = ["retrove.sharedMemory", "retrove.workerThreads"];
+let bundle = "";
+beforeAll(async () => {
+  const core = new URL("../src/runtime/cpu/worker/execution-core.ts", import.meta.url);
+  bundle = await bundleNodeWorker(core, "serveExecution");
+}, RUN_LIMIT);
+afterEach(() => {
+  vi.unstubAllGlobals();
+  configureWorkerThreads({ place: () => false });
+});
+
+async function run(settings) {
+  vi.stubGlobal("localStorage", { getItem: (key) => settings[key] ?? null, setItem() {}, removeItem() {} });
+  const file = await readFile(new URL("./fixtures/managed-runtime.ipa", import.meta.url));
+  let output = "";
+  const result = await runGuest(await openIPA(new Blob([file])), {
+    log: (text) => { output += text; },
+    signal: AbortSignal.timeout(RUN_LIMIT),
+  });
+  assert.deepEqual(output.match(CHECKS) ?? [], []);
+  assert.equal(result.exitStatus, 0);
+}
+
+for (const cpu of ["own", "unicorn"])
+  test(`a managed runtime works with cooperative threads on the ${cpu} CPU`, async () => {
+    await run({ "retrove.cpu": cpu });
+  }, RUN_LIMIT);
+
+test("a managed runtime works with its threads on execution workers", async () => {
+  vi.stubGlobal("crossOriginIsolated", true);
+  let placed = 0;
+  configureWorkerThreads({ place: () => (placed++, true), spawn: () => nodeExecutionPort(bundle) });
+  await run(Object.fromEntries(WORKER_SETTINGS.map((name) => [name, "on"])));
+  assert.ok(placed > 0);
+}, RUN_LIMIT);

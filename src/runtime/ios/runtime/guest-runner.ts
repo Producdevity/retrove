@@ -4,7 +4,8 @@ import { write32 } from "../../memory/guest-memory";
 import type { Startup } from "../macho/load";
 import type { MachOImage } from "../macho/macho";
 import { initialized } from "../objc/runtime-types";
-import { registerValue, type Step, type StepResult } from "../threads/thread-types";
+import { programCounter, setProgramCounter } from "../threads/thread-registers";
+import { registerValue, type Step, type StepResult, type WaitPoll } from "../threads/thread-types";
 import type { GuestThreads } from "../threads/threads";
 import type { GuestReport } from "./guest-report";
 import { THREAD_TIMING_STRIDE, type HostCalls } from "./host-calls";
@@ -94,16 +95,19 @@ export class GuestRunner {
     for (;;) {
       signal?.throwIfAborted();
       try {
+        if (threads.control.holds(threads.control.current)) pc = await this.#held(pc);
         let result = this.step(pc);
         if (result instanceof Promise) result = await result;
         if (!result.done && result.unwind) throw result.unwind;
         if (result.done) return result.value;
         pc = result.pc;
-        if (result.wait) await this.#block(result.wait);
+        // Another thread can read and change this one's registers while it is served.
+        const { wait } = result;
+        if (wait) pc = await this.#outside(pc, () => this.#block(wait));
         // Worker threads wait on their host calls; answer them at every slice boundary.
-        if (threads.remote?.pending()) await threads.serviceRemote();
+        if (threads.remote?.pending()) pc = await this.#outside(pc, threads.serviceRemote);
         if (result.budget || performance.now() - this.#lastService > SERVICE_INTERVAL_MS)
-          await this.service();
+          pc = await this.#outside(pc, this.service);
         if (performance.now() - this.#lastYield > YIELD_INTERVAL_MS) {
           await this.yieldToBrowser();
           this.#lastYield = performance.now();
@@ -121,6 +125,26 @@ export class GuestRunner {
         pc = error.restore(cpu);
       }
     }
+  }
+  /** Runs other threads' work while this one stands at `pc`; returns where it goes on. */
+  async #outside(pc: number, work: () => Promise<void>): Promise<number> {
+    // The slice whose host call started this one still has to unwind, and leaves its own PC behind.
+    await Promise.resolve();
+    setProgramCounter(this.cpu, pc);
+    await work();
+    return programCounter(this.cpu);
+  }
+  /** Keeps a suspended thread at `pc` until another one resumes it. */
+  #held(pc: number): Promise<number> {
+    const { control } = this.threads,
+      thread = control.current;
+    return this.#outside(pc, async () => {
+      while (control.holds(thread)) {
+        this.signal?.throwIfAborted();
+        await this.service(BLOCKED_SERVICE_MS);
+        if (control.holds(thread)) await this.yieldToBrowser();
+      }
+    });
   }
   #callSync(entry: number, args: readonly number[]): number {
     const { cpu, calls } = this,
@@ -159,11 +183,15 @@ export class GuestRunner {
       calls.resumeSlice(sliceStarted);
     }
   }
-  async #block(wait: () => unknown): Promise<void> {
+  async #block(wait: WaitPoll): Promise<void> {
+    const thread = this.threads.control.current,
+      outer = thread.wait;
+    thread.wait = wait;
     for (;;) {
       this.signal?.throwIfAborted();
-      const value = wait();
+      const value = thread.wait();
       if (value !== undefined) {
+        thread.wait = outer;
         this.cpu.setReg(0, registerValue(value));
         return;
       }

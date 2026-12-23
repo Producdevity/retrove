@@ -8,6 +8,7 @@ import { codeReclaim, sharedMemoryEnabled, workerThreadsEnabled } from "../trans
 import { TranslatedTier, type PlannedCode } from "../translation/tier";
 import type { ForeignModule } from "../translation/module-installer";
 import type { TranslationProfile } from "../translation/translation-profile";
+import { FETCH_BYTES, GuestCodeError, GuestFetchFault } from "./faults";
 import { ArenaHeap, crossOriginIsolation } from "./arena-heap";
 import { GuestState, type SavedState } from "./guest-state";
 import { GuestMappings, guestRange, type GuestAtomics } from "./guest-mappings";
@@ -17,7 +18,6 @@ import type { WorkerCpu } from "../worker/remote-thread";
 import { WorkerThreads } from "../worker/worker-host";
 
 const REGISTERS = 16;
-const HEX = 16;
 const MAX_BUDGET = 0x7fff_ffff;
 const DEFAULT_BUDGET = 100_000;
 /** Entries tried for one PC before the instruction there is treated as untranslatable. */
@@ -40,24 +40,6 @@ export interface OwnCpuOptions {
   readonly cache?: string | undefined;
   readonly codeBudget?: number | undefined;
 }
-/** Thrown for guest code that neither translates nor has an interpreted fallback. */
-export class GuestCodeError extends Error {
-  constructor(readonly pc: number) {
-    super(`Guest CPU cannot run the instruction at 0x${pc.toString(HEX)}.`);
-  }
-}
-const FETCH_BYTES = 4;
-/** An instruction fetch from unmapped memory, reported like the interpreter's memory faults. */
-export class GuestFetchFault extends Error {
-  readonly faultAccess = "unmapped instruction fetch";
-  readonly faultSize = FETCH_BYTES;
-  readonly faultAddress: number;
-  constructor(readonly pc: number) {
-    super(`Guest CPU fault at 0x${pc.toString(HEX)}: Invalid instruction fetch (unmapped)`);
-    this.faultAddress = (pc & ~1) >>> 0;
-  }
-}
-
 /**
  * A guest CPU with no interpreter underneath: every instruction runs as translated Wasm, code is
  * translated on the calling thread the first time it runs, and host traps are dispatched when
@@ -171,6 +153,12 @@ export class OwnCpu implements WorkerCpu {
   }
   setReg(register: number, value: number): void {
     this.#state.set(this.#register(register), value);
+  }
+  readVfp(): Uint32Array {
+    return this.#state.vfp;
+  }
+  writeVfp(words: Uint32Array): void {
+    this.#state.vfp = words;
   }
   #register(register: number): number {
     if (!Number.isInteger(register) || register < 0 || register >= REGISTERS)

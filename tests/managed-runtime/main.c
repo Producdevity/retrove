@@ -1,0 +1,16 @@
+/* What the Mono runtime and the Boehm collector inside Unity ask of iOS. */
+#include <unistd.h>
+
+#include "checks.h"
+
+int failures;
+
+void awaitFlag(volatile int *flag) {
+  while (!*flag) usleep(500);
+}
+
+int main(void) {
+  checkSuspension();
+  checkCollector();
+  return failures;
+}

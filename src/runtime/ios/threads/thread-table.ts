@@ -57,6 +57,7 @@ export class ThreadTable {
       tls: new Map(),
       stackBottom: GuestLayout.StackBottom,
       pointer: this.#threadPointer(MAIN_THREAD),
+      wait: undefined,
     };
     if (!this.main.pointer) throw Error("Guest heap exhausted initializing the main thread");
     cpu.threadPointer = this.main.pointer;

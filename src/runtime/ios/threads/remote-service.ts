@@ -1,7 +1,9 @@
 import type { RemoteThread } from "../../cpu/worker/remote-thread";
 import { nextTask } from "../../cpu/worker/next-task";
 import type { WorkerThreads } from "../../cpu/worker/worker-host";
+import type { ThreadControl } from "./thread-control";
 import type { ThreadExits } from "./thread-exit";
+import type { ThreadRegisters } from "./thread-registers";
 import type { ThreadTable } from "./thread-table";
 import {
   registerValue,
@@ -31,6 +33,8 @@ export class RemoteService {
     private readonly cpu: ThreadCpu,
     private readonly table: ThreadTable,
     private readonly exits: ThreadExits,
+    private readonly registers: ThreadRegisters,
+    private readonly control: ThreadControl,
     readonly remote: WorkerThreads | undefined,
   ) {}
   readonly service = async (): Promise<void> => {
@@ -63,6 +67,7 @@ export class RemoteService {
     connected: Connection,
   ): Promise<boolean> {
     const { table, cpu } = this;
+    if (this.control.holds(t)) return false;
     const outer = table.current;
     let moved = false;
     if (t.wait) {
@@ -71,7 +76,7 @@ export class RemoteService {
         const value = t.wait();
         if (value === undefined) return false;
         t.wait = undefined;
-        remote.resume(t.pc, registerValue(value));
+        remote.resume(registerValue(value));
         moved = true;
       } finally {
         table.current = outer;
@@ -79,10 +84,11 @@ export class RemoteService {
     }
     const request = remote.take();
     if (!request) return moved;
-    const outerState = cpu.saveState();
+    const unpark = this.registers.park();
     table.current = t;
     try {
       remote.enter(request.pc);
+      this.registers.adopted(t);
       let result: StepResult | Promise<StepResult> = request.exit
         ? { done: true, value: cpu.getReg(0) }
         : connected.step(request.pc);
@@ -94,14 +100,13 @@ export class RemoteService {
       }
       if (result.unwind && result.unwind.thread !== t.id) throw Error(CROSS_THREAD_EXCEPTION);
       t.pc = result.unwind ? result.unwind.restore(cpu) : result.pc;
-      remote.leave();
+      remote.leave(t.pc);
       if (result.wait) t.wait = result.wait;
-      else remote.resume(t.pc);
+      else remote.resume();
       return true;
     } finally {
       table.current = outer;
-      cpu.restoreState(outerState);
-      cpu.freeState(outerState);
+      unpark();
     }
   }
 }

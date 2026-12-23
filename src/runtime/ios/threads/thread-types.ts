@@ -19,7 +19,11 @@ export const KernReturn = { InvalidArgument: 4, Terminated: 37 } as const;
 export const MAIN_THREAD = 1;
 
 /** Polls a blocked guest call: undefined while it still waits, otherwise the value for r0. */
-export type WaitPoll = () => unknown;
+export interface WaitPoll {
+  (): unknown;
+  /** Ends the wait early, as a signal or thread_abort does; its value goes into r0. */
+  readonly interrupted?: () => unknown;
+}
 /** A host result that blocks the calling guest thread until `wait` returns a value. */
 export interface ThreadWait {
   readonly wait: WaitPoll;
@@ -48,6 +52,7 @@ export type ThreadCpu = Pick<
   | "protect"
   | "getReg"
   | "setReg"
+  | "cpsr"
   | "saveState"
   | "restoreState"
   | "freeState"
@@ -55,6 +60,8 @@ export type ThreadCpu = Pick<
   | "store32"
   | "workers"
   | "threadPointer"
+  | "readVfp"
+  | "writeVfp"
 >;
 export type ThreadHeap = Pick<Heap, "zero" | "alloc" | "free">;
 
@@ -65,6 +72,8 @@ export interface GuestThread {
   readonly stackBottom: number;
   /** pthread_self's word; zero once the thread's memory is freed. */
   pointer: number;
+  /** What the thread waits for in a host call. */
+  wait: WaitPoll | undefined;
 }
 /** A thread the guest created; it runs on the cooperative scheduler or an execution worker. */
 export interface SpawnedThread extends GuestThread {
@@ -84,7 +93,6 @@ export interface SpawnedThread extends GuestThread {
   remote?: RemoteThread | undefined;
   /** CPU registers between the thread's turns. */
   state: unknown;
-  wait: WaitPoll | undefined;
   resume: number | undefined;
   value?: number;
 }

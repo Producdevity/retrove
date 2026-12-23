@@ -137,9 +137,9 @@ async function run(
     const lr = cpu.getReg(14);
     if (request.pc === Guest.Malloc) cpu.setReg(0, heap.alloc(cpu.getReg(0)));
     else heap.free(cpu.getReg(0));
-    thread.leave();
+    thread.leave(lr);
     cpu.restoreState(saved);
-    thread.resume(lr);
+    thread.resume();
     return true;
   };
   const deadline = performance.now() + 20_000;

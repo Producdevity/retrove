@@ -8,7 +8,7 @@ import { deviceBudget } from "../../memory/device-budget";
 import { UnicornBudget } from "./budget";
 import { UnicornContexts } from "./contexts";
 import { openEngine, type LoadedUnicorn, type UnicornEngine, type UnicornModule } from "./module";
-import { UnicornRegisters } from "./registers";
+import { UnicornRegisters, UnicornVfp } from "./registers";
 
 /** One Wasm staging allocation for host transfers; Unicorn.js would copy byte by byte. */
 export const COPY_CHUNK = 1_048_576;
@@ -26,6 +26,7 @@ export interface UnicornParts {
   readonly registerTransfer: UnicornRegisters;
   /** Unicorn ids of r0-r15. */
   readonly registers: readonly number[];
+  readonly vfp: UnicornVfp;
   readonly compiler: TciTier | undefined;
   readonly translation: UnicornTranslation | undefined;
   readonly blocks: UnicornBudget | undefined;
@@ -118,6 +119,7 @@ export function openUnicorn(loaded: LoadedUnicorn, setup: UnicornSetup): Unicorn
     transfer,
     registerTransfer,
     registers,
+    vfp: new UnicornVfp(registerTransfer, loaded.doubles, uc.ARM_REG_FPSCR),
     compiler,
     translation,
     blocks,

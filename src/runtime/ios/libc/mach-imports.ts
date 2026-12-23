@@ -9,7 +9,9 @@ import { HOST_PORT as HOST, Kern, TASK_PORT as TASK, THREAD_PORT_BASE } from "./
 import { exceptionPortImports } from "./mach/exception-ports";
 import { machMemoryImports, type Mappings } from "./mach/memory";
 import { portImports } from "./mach/port-imports";
+import { machThreadImports, type MachThreadServices } from "./mach/thread-imports";
 import { threadInfoImports } from "./mach/thread-info";
+import { threadPolicyImports } from "./mach/thread-policy";
 import type { ProtectableMemory } from "./system/memory-protection";
 
 const MACH_PORT_NULL = 0;
@@ -45,9 +47,6 @@ const TICKS_NS = 10_000_000n;
 const WORD_BITS = 32n;
 const LOW_WORD = 0xffff_ffffn;
 const TaskInfo = { VirtualSize: 1, ResidentSize: 2, Policy: 7 } as const;
-const PolicySet = { Thread: 0, Flavor: 1, Policy: 2, Count: 3 } as const;
-const THREAD_TIME_CONSTRAINT_POLICY = 2;
-const THREAD_TIME_CONSTRAINT_COUNT = 4;
 const Statistics = { Host: 0, Flavor: 1, Buffer: 2, Count: 3 } as const;
 const Ports = { Task: 0, Name: 1, Right: 2, Delta: 3 } as const;
 
@@ -108,12 +107,15 @@ function hostImports(cpu: MappedMemory): Record<string, SystemImport> {
   };
 }
 
+export type MachThreads = Pick<MachThreadServices, "cpu" | "control">;
 export interface MachServices {
   readonly cpu: MappedMemory & ProtectableMemory;
   readonly heap: GuestHeap;
   readonly threadID: () => number;
   readonly threadExists: (id: number) => boolean;
   readonly mappings: Mappings;
+  /** Without it, the calls that act on threads stay missing. */
+  readonly machThreads?: MachThreads | undefined;
 }
 
 /** Mach host, task and port calls over the one emulated host, task and thread. */
@@ -123,6 +125,7 @@ export function machImports({
   threadID,
   threadExists,
   mappings,
+  machThreads,
 }: MachServices): Record<string, SystemImport> {
   const { ports, imports } = portImports(cpu);
   /** Threads go by their mach_thread_self port or by the pthread_mach_thread_np name. */
@@ -141,13 +144,16 @@ export function machImports({
   };
   const known = (a: GuestArguments): number => {
     if (a(Ports.Task) !== TASK) return Kern.SendInvalidDest;
-    return references.has(a(Ports.Name)) ? 0 : Kern.InvalidName;
+    const known = references.has(a(Ports.Name)) || threadOf(a(Ports.Name)) !== undefined;
+    return known ? 0 : Kern.InvalidName;
   };
   return {
     ...hostImports(cpu),
     ...imports,
     ...exceptionPortImports(cpu, ports, threadOf),
-    ...threadInfoImports(cpu, threadOf),
+    ...threadInfoImports(cpu, threadOf, (id) => machThreads?.control.suspensions(id) ?? 0),
+    ...threadPolicyImports(cpu, threadOf),
+    ...(machThreads && machThreadImports({ ...machThreads, mappings, threadOf, retain })),
     ...machMemoryImports(cpu, mappings),
     _mach_host_self: () => retain(HOST),
     _mach_thread_self: () => retain(THREAD_PORT_BASE + threadID()),
@@ -187,12 +193,5 @@ export function machImports({
         words[TaskInfo.ResidentSize] = cpu.mappedBytes;
         words[TaskInfo.Policy] = 1;
       }),
-    _thread_policy_set: (a) =>
-      !a(PolicySet.Thread) ||
-      a(PolicySet.Flavor) !== THREAD_TIME_CONSTRAINT_POLICY ||
-      !a(PolicySet.Policy) ||
-      a(PolicySet.Count) !== THREAD_TIME_CONSTRAINT_COUNT
-        ? Kern.InvalidArgument
-        : Kern.NotSupported,
   };
 }

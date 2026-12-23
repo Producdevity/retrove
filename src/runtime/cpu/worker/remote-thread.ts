@@ -70,7 +70,7 @@ export class RemoteThread {
     readonly channel: ThreadChannel,
     /** Host address of the thread's state block. */
     readonly base: number,
-    private readonly release: () => void,
+    private readonly free: () => void,
     /** The thread's EAGL rendering API and context; read when the thread resumes. */
     private readonly graphicsState: () => readonly [number, number] | undefined = () => undefined,
     /** Whether the worker translates the code it asks for (`retrove.workerTranslation`). */
@@ -166,22 +166,47 @@ export class RemoteThread {
     this.#entered = performance.now();
     this.cpu.adoptThread(this.base, pc);
   }
-  /** Stores the CPU's registers back into the thread's state block. */
-  leave(): void {
+  /** Stores the CPU's registers back into the thread's state block; it goes on at `pc`. */
+  leave(pc: number): void {
     this.cpu.returnThread(this.base);
+    this.channel.park.pc = pc;
     this.hostMs += performance.now() - this.#entered;
   }
-  /** Lets the worker continue at `pc`, with r0 set when a blocking call finished. */
-  resume(pc: number, result?: number): void {
+  /** Whether the thread stands still, with its registers in the state block. */
+  get stopped(): boolean {
+    return this.channel.park.stopped;
+  }
+  /** Stops the thread at the next point where its registers are complete, and keeps it there. */
+  hold(): void {
+    this.channel.park.hold();
+    this.preempt();
+  }
+  release(): void {
+    this.channel.park.release();
+    this.channel.signal();
+    // Its requests were left unanswered meanwhile.
+    this.registry.control.ring();
+  }
+  /** Runs `body` with the stopped thread's registers in the CPU, and keeps them and the PC it leaves. */
+  visit<T>(body: () => T, programCounter: () => number): T {
+    const { park } = this.channel;
+    this.cpu.adoptThread(this.base, park.pc);
+    const result = body();
+    this.cpu.returnThread(this.base);
+    park.pc = programCounter();
+    return result;
+  }
+  /** Lets the worker continue, with r0 set when a blocking call finished. */
+  resume(result?: number): void {
     if (result !== undefined)
       this.cpu.view.setUint32(this.base + WORD_BYTES * RESULT_REGISTER, result >>> 0, true);
     const graphics = this.graphicsState();
     if (graphics) this.channel.setGraphicsState(...graphics);
-    this.channel.respond(ResponseKind.Resume, pc);
+    this.channel.respond(ResponseKind.Resume);
   }
   /** Ends the thread on the worker and frees its state block. */
   finish(): void {
     this.channel.respond(ResponseKind.Finish);
-    this.release();
+    this.free();
   }
 }

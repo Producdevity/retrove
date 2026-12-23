@@ -45,6 +45,9 @@ export interface GuestCPU {
   compareExchange64?(address: number, expected: bigint, replacement: bigint): bigint;
   getReg(index: number): number;
   setReg(index: number, value: number): void;
+  /** D0 to D31 as words, then the FPSCR. */
+  readVfp(): Uint32Array;
+  writeVfp(words: Uint32Array): void;
   run(
     address: number,
     /** `translatingMs`: see `OwnCpu.run`; engines that translate in the background ignore it. */

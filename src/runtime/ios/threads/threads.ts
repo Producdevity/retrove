@@ -15,8 +15,10 @@ import {
 } from "./sync-imports";
 import { SyncAttributes } from "./sync-attributes";
 import { threadFunctions } from "./thread-code";
+import { ThreadControl } from "./thread-control";
 import { ThreadExits, type ExitHandler } from "./thread-exit";
 import { identityImports } from "./thread-identity-imports";
+import { ThreadRegisters } from "./thread-registers";
 import { ThreadTable } from "./thread-table";
 import type { NestedCall, Step, ThreadCpu, ThreadHeap } from "./thread-types";
 
@@ -58,6 +60,8 @@ export interface GuestThreads {
   /** Execution workers for guest threads; only on shared memory with worker threads on. */
   readonly remote: WorkerThreads | undefined;
   readonly serviceRemote: () => Promise<void>;
+  /** Suspends threads and reads their registers for the Mach thread calls. */
+  readonly control: ThreadControl;
   connect(step: Step, nested: NestedCall): void;
   /** Waits for an idle promise (a display refresh, a timer) while answering worker threads. */
   idle<T>(promise: Promise<T>): Promise<T>;
@@ -84,14 +88,21 @@ export function threadImports(
   const nativeFunctions = threadFunctions(cpu, heap);
   const exits = new ThreadExits(table);
   const remote = cpu.workers;
-  const service = new RemoteService(cpu, table, exits, remote);
-  const scheduler = new CooperativeScheduler(cpu, table, exits, service, returnAddress, scheduling);
+  const registers = new ThreadRegisters(cpu, table, returnAddress);
+  const control = new ThreadControl(table, registers, remote);
+  exits.add((id) => {
+    control.forget(id);
+  });
+  const parts = [cpu, table, exits, registers, control] as const;
+  const service = new RemoteService(...parts, remote);
+  const scheduler = new CooperativeScheduler(...parts, service, scheduling);
   return {
     funcs,
     nativeFunctions,
     advance: scheduler.advance,
     schedulerTurns: () => ({ ...scheduler.turns }),
     remote,
+    control,
     serviceRemote: service.service,
     connect(step, nested) {
       service.connected = { step, nested };

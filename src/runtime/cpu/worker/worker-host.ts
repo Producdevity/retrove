@@ -30,6 +30,8 @@ const Register = { SP: 13, LR: 14 } as const;
 const GENERAL_REGISTERS = 13;
 /** Longest idle wait before the doorbell is checked again (a missed wakeup costs at most this). */
 const IDLE_WAIT_MS = 50;
+/** A thread leaves its slice at the next loop head or function entry, normally within microseconds. */
+const SETTLE_MS = 4;
 
 export interface ThreadStart extends ThreadCandidate {
   readonly sp: number;
@@ -130,6 +132,7 @@ export class WorkerThreads {
     const worker = this.#workers[index] ?? this.#spawn(index),
       base = this.#initialize(index, start),
       channel = new ThreadChannel(this.registry.control);
+    channel.park.pc = start.pc;
     const thread = new RemoteThread(
       this.cpu,
       this.registry,
@@ -191,6 +194,17 @@ export class WorkerThreads {
   serviceGraphics(): void {
     const link = this.#graphics?.link;
     if (link) while (link.serve());
+  }
+  /** Waits briefly until a held thread stands still; false when it takes longer than that. */
+  settle(thread: RemoteThread): boolean {
+    for (const deadline = performance.now() + SETTLE_MS; !thread.stopped;) {
+      if (performance.now() >= deadline) return false;
+      // A slice that began meanwhile has a new budget; a call in place may need the heap.
+      thread.preempt();
+      this.serviceGraphics();
+      this.serviceHeap();
+    }
+    return true;
   }
   #spawn(index: number): ExecutionWorker {
     const worker: ExecutionWorker = {

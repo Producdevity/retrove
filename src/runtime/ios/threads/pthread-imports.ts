@@ -88,7 +88,6 @@ export function lifecycleImports(cpu: ThreadCpu, table: ThreadTable, attrs: Thre
     _pthread_self: () => table.current.id,
     _pthread_main_np: () => Number(table.current.id === MAIN_THREAD),
     _pthread_equal: (a: GuestArguments) => Number(a(0) === a(1)),
-    _pthread_mach_thread_np: (a: GuestArguments) => (table.exists(a(0)) ? a(0) : 0),
     _pthread_threadid_np: (a: GuestArguments) => {
       const id = a(0) || table.current.id;
       if (!a(1)) return ThreadError.Invalid;

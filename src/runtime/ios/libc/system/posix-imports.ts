@@ -3,7 +3,7 @@ import { besselImports } from "../bessel-imports";
 import { complexImports } from "../complex-imports";
 import { listImports } from "../list-imports";
 import { numberTextImports } from "../number-text";
-import { machImports } from "../mach-imports";
+import { machImports, type MachThreads } from "../mach-imports";
 import { sortImports } from "../sort-imports";
 import { treeImports } from "../tree-imports";
 import { accountImports } from "./account-imports";
@@ -28,6 +28,7 @@ export interface PosixServices {
   readonly descriptorExists: (fd: number) => boolean;
   readonly programName: string;
   readonly mappings: Mappings;
+  readonly machThreads?: MachThreads | undefined;
 }
 
 /** Process, signal, memory-zone, Mach, math and search calls that need no outside services. */

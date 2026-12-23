@@ -12,6 +12,7 @@ import { darwinAlgorithms } from "./darwin-algorithms";
 import { darwinSystem } from "./darwin-system";
 import { fenvData } from "./fenv";
 import { TASK_PORT } from "./mach/constants";
+import type { MachThreads } from "./mach-imports";
 import { PAGE_BYTES } from "./darwin-memory";
 import { dynamicLoaderImports, type LoaderImage } from "./dynamic-loader";
 import { fileImports, type FileImports } from "./files";
@@ -212,6 +213,7 @@ export function systemImports(
   callGuest: CallGuest,
   image?: BacktraceImage & LoaderImage,
   threadExists: (id: number) => boolean = (id) => id === threadID(),
+  machThreads?: MachThreads,
 ): SystemImports {
   const data = new Map<string, number>();
   const errno = heap.zero(Uint32Array.BYTES_PER_ELEMENT);
@@ -238,6 +240,7 @@ export function systemImports(
     mappings: anonymousMappings(memory),
     descriptorExists: (fd: number) => files.descriptors.exists(fd),
     programName: executableName(ipa) ?? "",
+    machThreads,
   };
   const funcs: Record<string, SystemImport> = {
     ...memory,
