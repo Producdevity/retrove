@@ -40,6 +40,16 @@ export const DEMANDED: readonly DemandedFramework[] = [
     () => import("../accessories/framework-accessories"),
   ),
   part(
+    "File versions",
+    /^NSFileVersion$/u,
+    () => import("../foundation/files/framework-file-versions"),
+  ),
+  part(
+    "Records of motion and movies",
+    /^(?:CMMotionActivity|MPMovie(?:Access|Error)Log(?:Event)?|MPTimedMetadata)$/u,
+    () => import("../services/records/framework-records"),
+  ),
+  part(
     "GLKit cube map effects",
     /^GLK(?:ReflectionMap|Skybox)Effect$/u,
     () => import("../glkit/cube-map/framework-cube-map"),

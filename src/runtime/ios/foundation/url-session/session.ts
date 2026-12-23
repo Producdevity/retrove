@@ -30,6 +30,8 @@ export interface TaskRequest {
   readonly expectedSend: bigint;
   /** The task resumes a download from data the app supplied. */
   readonly resume?: boolean;
+  /** The delegate supplies the body as a stream. */
+  readonly streamed?: boolean;
 }
 
 /** NSURLSession objects and the tasks they own. */
@@ -85,6 +87,7 @@ export class Sessions {
       original: request.request ? ctx.retain(request.request) : 0,
       current: request.request ? ctx.retain(request.request) : 0,
       resume: !!request.resume,
+      streamed: !!request.streamed,
       handler,
       body: request.body ? ctx.retain(request.body) : 0,
       state: TaskState.Suspended,

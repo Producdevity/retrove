@@ -1,6 +1,10 @@
 import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {serviceApp} from './service-app.mjs';
+import {fixture} from './fixture.mjs';
+import {withFiles} from './file-system.mjs';
+import {withFramework} from './framework.mjs';
+import {guestValues} from './guest-values.mjs';
 
 async function setup(t) {
   const x = await serviceApp(t, ['note:']);
@@ -37,11 +41,27 @@ test('an iCloud query without an account gathers no results on the next run loop
   await x.send(x.query, 'release');
 });
 
-test('local files have no other or conflicting versions', async t => {
-  const x = await setup(t);
-  const url = await x.send(x.cls('NSURL'), 'URLWithString:', await x.str('file:///tmp/save.dat'));
+test('a file has its own version and no other or conflicting ones', async t => {
+  const x = await withFramework(await fixture(t, undefined, new Map(), withFiles), 'File versions'), v = guestValues(x);
+  const at = async path => x.send(x.cls('NSURL'), 'fileURLWithPath:', await v.str(path));
+  const url = await at('/Documents/save.dat'), copy = await at('/Documents/copy.dat');
   const versions = x.cls('NSFileVersion');
+  assert.equal(await x.send(versions, 'currentVersionOfItemAtURL:', url), 0);
+  const bytes = x.heap.string('abc');
+  await x.send(await x.send(x.cls('NSData'), 'dataWithBytes:length:', bytes, 3), 'writeToURL:atomically:', url, 1);
   assert.equal(await x.send(await x.send(versions, 'unresolvedConflictVersionsOfItemAtURL:', url), 'count'), 0);
   assert.equal(await x.send(await x.send(versions, 'otherVersionsOfItemAtURL:', url), 'count'), 0);
   assert.equal(await x.send(versions, 'removeOtherVersionsOfItemAtURL:error:', url, 0), 1);
+  const version = await x.send(versions, 'currentVersionOfItemAtURL:', url);
+  assert.equal(await v.text(await x.send(version, 'localizedName')), 'save.dat');
+  assert.deepEqual([await x.send(version, 'isConflict'), await x.send(version, 'isResolved')], [0, 1]);
+  assert.notEqual(await x.send(version, 'modificationDate'), 0);
+  const identifier = await x.send(version, 'persistentIdentifier');
+  assert.notEqual(await x.send(versions, 'versionOfItemAtURL:forPersistentIdentifier:', url, identifier), 0);
+  assert.equal(await x.send(versions, 'versionOfItemAtURL:forPersistentIdentifier:', url, await v.str('older')), 0);
+  assert.equal(await x.send(version, 'replaceItemAtURL:options:error:', copy, 0, 0), copy);
+  assert.equal(await x.send(await x.send(x.cls('NSData'), 'dataWithContentsOfURL:', copy), 'length'), 3);
+  const error = x.heap.zero(4);
+  assert.equal(await x.send(version, 'removeAndReturnError:', error), 0);
+  assert.equal(await x.send(x.read(error), 'code'), 3328);
 });

@@ -6,15 +6,16 @@ import type { Sessions } from "./session";
 
 const SESSION = SessionClass.Session;
 const FIRST = Argument.First;
+type Body = "data" | "file" | "stream" | undefined;
 interface Factory {
   readonly selector: string;
   readonly kind: TaskKind;
   /** The first argument is a URL, not a request. */
   readonly url: boolean;
-  readonly body: "data" | "file" | undefined;
+  readonly body: Body;
   readonly handler: boolean;
 }
-const FORMS: readonly [string, TaskKind, boolean, "data" | "file" | undefined][] = [
+const FORMS: readonly [string, TaskKind, boolean, Body][] = [
   ["dataTaskWithRequest:", SessionClass.Data, false, undefined],
   ["dataTaskWithURL:", SessionClass.Data, true, undefined],
   ["downloadTaskWithRequest:", SessionClass.Download, false, undefined],
@@ -22,10 +23,20 @@ const FORMS: readonly [string, TaskKind, boolean, "data" | "file" | undefined][]
   ["uploadTaskWithRequest:fromData:", SessionClass.Upload, false, "data"],
   ["uploadTaskWithRequest:fromFile:", SessionClass.Upload, false, "file"],
 ];
-const FACTORIES: readonly Factory[] = FORMS.flatMap(([selector, kind, url, body]) => [
-  { selector, kind, url, body, handler: false },
-  { selector: `${selector}completionHandler:`, kind, url, body, handler: true },
-]);
+const FACTORIES: readonly Factory[] = [
+  ...FORMS.flatMap(([selector, kind, url, body]) => [
+    { selector, kind, url, body, handler: false },
+    { selector: `${selector}completionHandler:`, kind, url, body, handler: true },
+  ]),
+  // Only a delegate can supply the stream, so there is no form with a completion handler.
+  {
+    selector: "uploadTaskWithStreamedRequest:",
+    kind: SessionClass.Upload,
+    url: false,
+    body: "stream",
+    handler: false,
+  },
+];
 const RESUME = "downloadTaskWithResumeData:";
 const raise = (name: string, reason: string): GuestRaise => new GuestRaise(name, reason);
 
@@ -50,7 +61,8 @@ export function installTaskFactories(ctx: FoundationContext, sessions: Sessions)
       const request = factory.url ? await requestFor(args(FIRST)) : args(FIRST);
       if (!request)
         throw raise(ExceptionName.InvalidArgument, "*** -[NSURLSession]: request is nil");
-      const body = factory.body ? args(Argument.Second) : 0;
+      const streamed = factory.body === "stream";
+      const body = factory.body && !streamed ? args(Argument.Second) : 0;
       const handler = factory.handler ? args(factory.body ? Argument.Third : Argument.Second) : 0;
       if (session.background && (factory.kind === SessionClass.Data || handler))
         throw raise(
@@ -62,7 +74,10 @@ export function installTaskFactories(ctx: FoundationContext, sessions: Sessions)
       let expectedSend = TRANSFER_SIZE_UNKNOWN;
       if (factory.body === "data") expectedSend = await size(body, "length");
       else if (factory.body === "file") expectedSend = await fileSize(body);
-      return sessions.makeTask(self, { kind: factory.kind, request, handler, body, expectedSend });
+      return sessions.makeTask(self, {
+        kind: factory.kind,
+        ...{ request, handler, body, expectedSend, streamed },
+      });
     });
   }
   for (const handler of [false, true]) {

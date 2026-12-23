@@ -7,8 +7,6 @@ import { PostingStyle } from "./notification-queue";
 
 const QUERY = "NSMetadataQuery";
 const ITEM = "NSMetadataItem";
-const VERSION = "NSFileVersion";
-const BOOL_MASK = 0xff;
 const Gathering = {
   Started: "NSMetadataQueryDidStartGatheringNotification",
   Finished: "NSMetadataQueryDidFinishGatheringNotification",
@@ -26,14 +24,12 @@ interface Query {
 }
 
 /**
- * Spotlight and iCloud metadata on a device without an iCloud account: queries gather no results,
- * and local files have no other versions.
+ * Spotlight and iCloud metadata on a device without an iCloud account: queries gather no results.
  */
 export function installMetadataQuery(ctx: FoundationContext): void {
   const { method } = ctx;
   ctx.hostClass(QUERY, "NSObject");
   ctx.hostClass(ITEM, "NSObject");
-  ctx.hostClass(VERSION, "NSObject");
   const queries = new Map<number, Query>();
   const query = (self: number): Query => {
     let found = queries.get(self);
@@ -99,7 +95,6 @@ export function installMetadataQuery(ctx: FoundationContext): void {
   });
   method(ITEM, false, "valueForAttribute:", () => 0);
   method(ITEM, false, "attributes", () => ctx.autorelease(ctx.array([])));
-  installFileVersions(ctx);
 }
 
 /** Settings a query keeps for the app; with no results there is nothing to group or batch. */
@@ -120,21 +115,4 @@ function installQuerySettings(
   method(QUERY, false, "groupedResults", () => ctx.autorelease(ctx.array([])));
   method(QUERY, false, "valueLists", () => ctx.h.property({}));
   method(ITEM, false, "valuesForAttributes:", () => ctx.h.property({}));
-}
-
-function installFileVersions(ctx: FoundationContext): void {
-  const { method } = ctx;
-  const resolved = new Set<number>();
-  for (const selector of ["otherVersionsOfItemAtURL:", "unresolvedConflictVersionsOfItemAtURL:"])
-    method(VERSION, true, selector, () => ctx.autorelease(ctx.array([])));
-  method(VERSION, true, "removeOtherVersionsOfItemAtURL:error:", () => 1);
-  method(VERSION, false, "isResolved", (self) => Number(resolved.has(self)));
-  method(VERSION, false, "setResolved:", (self, args) => {
-    if (args(Argument.First) & BOOL_MASK) resolved.add(self);
-    else resolved.delete(self);
-  });
-  method(VERSION, false, "dealloc", (self) => {
-    resolved.delete(self);
-    ctx.destroy(self);
-  });
 }

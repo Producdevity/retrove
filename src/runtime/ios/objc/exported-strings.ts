@@ -51,6 +51,11 @@ import { FontSymbols, TextAttributeSymbols, TextNotification } from "../uikit/te
 
 /** Exported NSString constants whose value is their own name. */
 const SELF_NAMED = [
+  "NSFileHandleNotificationMonitorModes",
+  "NSInvocationOperationCancelledException",
+  "NSInvocationOperationVoidResultException",
+  "NSOldStyleException",
+  "NSSystemClockDidChangeNotification",
   "UIApplicationDidFinishLaunchingNotification",
   "UIApplicationWillResignActiveNotification",
   "UIApplicationDidBecomeActiveNotification",
@@ -69,6 +74,7 @@ const SELF_NAMED = [
   "UIImagePickerControllerEditedImage",
   "UIImagePickerControllerCropRect",
   "UIImagePickerControllerMediaURL",
+  "UIImagePickerControllerMediaMetadata",
   "UIImagePickerControllerReferenceURL",
   "UIScreenDidConnectNotification",
   "UIScreenDidDisconnectNotification",
