@@ -222,6 +222,32 @@ describe("reclaim steps", () => {
     expect(clock.ms - started).toBeLessThan(FrameWindowMs);
   });
 
+  it("logs drops past the budget in checks one after another as one event", () => {
+    const { reclaim, install, statistics, nextFrame } = reclaimer(
+      "once,idleMs=60000",
+      Limit / ModuleBytes,
+    );
+    const drops = () => statistics.codeEvents.filter(({ kind }) => kind === "drop");
+    const pastChecks = (count: number): void => {
+      for (let check = 0; check < count; check++) {
+        install(1);
+        reclaim.check();
+        nextFrame();
+      }
+    };
+    // The first check also scans for idle modules, as an event of its own.
+    pastChecks(2);
+    const events = drops().length,
+      { reclaims } = statistics;
+    pastChecks(3);
+    expect(drops()).toHaveLength(events);
+    expect(drops().at(-1)?.steps).toBe(4);
+    expect(statistics.reclaims).toBe(reclaims);
+    reclaim.check();
+    pastChecks(1);
+    expect(drops()).toHaveLength(events + 1);
+  });
+
   it("logs a round of arming spread over frames as one event of several steps", () => {
     const { reclaim, statistics, armed, nextFrame } = reclaimer("frameMs=2", quarter);
     for (let frame = 0; armed().length < quarter && frame < quarter; frame++) {

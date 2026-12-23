@@ -73,6 +73,8 @@ export class CodeReclaimer {
   #rounds = 0;
   #round: Round | undefined;
   #dropping: CodeEpisode | undefined;
+  /** Dropping past the budget in checks one after another, logged as one event. */
+  #past: CodeEpisode | undefined;
   /** Where dropping below the budget goes on from, and when it may start over after finding too little. */
   #scan: Iterator<Tracked> | undefined;
   #rescanAt = 0;
@@ -142,6 +144,7 @@ export class CodeReclaimer {
     this.#installed = 0;
     if (this.#round) this.#events.finish(this.#round.episode);
     this.#round = undefined;
+    this.#endPast();
     this.#finishDropping(0);
   }
   /**
@@ -151,7 +154,8 @@ export class CodeReclaimer {
    */
   #drop(deadline: number): void {
     const spell = this.#scanIdle(deadline);
-    if (this.parts.budget.exceeded) this.#dropPast(spell, deadline);
+    if (this.parts.budget.exceeded) return this.#dropPast(spell, deadline);
+    this.#endPast();
   }
   /** Scans for idle modules; returns the spell it worked in, even one it just ended. */
   #scanIdle(deadline: number): CodeEpisode | undefined {
@@ -210,9 +214,17 @@ export class CodeReclaimer {
         if (done()) break;
         if (may(tracked)) drop(tracked);
       }
-    if (spell) return this.#events.step(spell, started, this.#now(), slots);
-    this.#events.once("drop", started, this.#now(), slots);
+    if (spell) this.#endPast();
+    const episode = spell ?? (this.#past ??= this.#startPast(started));
+    this.#events.step(episode, started, this.#now(), slots);
+  }
+  #startPast(at: number): CodeEpisode {
     this.parts.statistics.reclaims++;
+    return this.#events.start("drop", at);
+  }
+  #endPast(): void {
+    if (this.#past) this.#events.finish(this.#past);
+    this.#past = undefined;
   }
   #startDropping(): void {
     this.#dropping = this.#events.start("drop", this.#now());
