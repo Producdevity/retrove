@@ -30,6 +30,11 @@ export const DEMANDED: readonly DemandedFramework[] = [
     /^k?CGPDF|^CGContext(?:DrawPDFPage|BeginPage|EndPage)$|^UIGraphics\w*PDF/u,
     () => import("../pdf/framework-pdf"),
   ),
+  part(
+    "CoreGraphics extras",
+    /^kCGFontVariationAxis|^CGFont(?:CopyTableTags|CopyVariation|CreateCopyWith|CopyGlyphName|GetGlyphWithGlyphName|GetStemV)|^CGColorSpace(?:CreateLab|CreateIndexed|GetColorTable|CreateWithICCProfile|CopyICCProfile)$/u,
+    () => import("../quartz-extras/framework-quartz-extras"),
+  ),
   part("PassKit", /^PK(?:Pass|Object|AddPasses)/u, () => import("../passkit/framework-passkit")),
 ];
 

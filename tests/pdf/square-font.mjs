@@ -1,6 +1,7 @@
-/** A TrueType file with squares for letters: A is the lower left quarter of the em, B the upper right one. */
-export function squareFont() {
-  const words = (...values) => values.flatMap(value => [(value >> 8) & 255, value & 255]), long = value => words(value >>> 16, value & 0xffff);
+/** A TrueType file with squares for letters: A is the lower left quarter of the em, B the upper right one. `more` adds or replaces tables. */
+export const words = (...values) => values.flatMap(value => [(value >> 8) & 255, value & 255]);
+export const long = value => words(value >>> 16, value & 0xffff);
+export function squareFont(more = {}) {
   const square = [...words(1, 0, 0, 500, 500), ...words(3), ...words(0), 1, 1, 1, 1, ...words(0, 500, 0, -500), ...words(0, 0, 500, 0), 0, 0];
   const moved = [...words(0xffff, 500, 500, 1000, 1000), ...words(0x0003, 1, 500, 500)];
   const names = [...'\x01A\x05other'].map(c => c.charCodeAt(0));
@@ -13,6 +14,7 @@ export function squareFont() {
     glyf: [...square, ...moved],
     cmap: [...words(0, 1, 3, 1), ...long(12), ...words(4, 32, 0, 4, 4, 1, 0, 66, 0xffff, 0, 65, 0xffff, 0x10000 - 64, 1, 0, 0)],
     post: [...long(0x20000), ...Array(28).fill(0), ...words(3, 0, 258, 259), ...names],
+    ...more,
   };
   const entries = Object.entries(tables);
   let at = 12 + entries.length * 16;

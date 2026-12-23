@@ -1,7 +1,6 @@
 import { read32, type GuestMemory } from "../../memory/guest-memory";
 import type { QuartzType } from "../../ios/abi/type-ids";
 import { functionImports } from "./cg-function";
-import { cmykToRgba } from "./cmyk";
 import type { RasterContext } from "./bitmap-context";
 import type { Imports } from "./context-calls";
 import { componentColor } from "./context-drawing";
@@ -39,7 +38,7 @@ function drawingServices(
   paths: QuartzTable<Segment[]>,
 ): AdditionalServices {
   const spaceColor = (space: number, values: readonly number[]) =>
-    componentColor(objects.space(space)?.model === "cmyk" ? cmykToRgba(values) : values);
+    componentColor(objects.space(space)?.toRgba?.(values) ?? values);
   const functions = functionImports(
     {
       ...memory,

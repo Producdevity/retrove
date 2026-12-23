@@ -19,7 +19,8 @@ const PC_MARKER = 0x80;
 /** The four letters `CFF ` as a table tag. */
 const CFF_TAG = 0x4346_4620;
 
-function openType(bytes: Uint8Array): FontProgram | undefined {
+/** The glyphs of a TrueType or OpenType file. */
+export function openTypeFont(bytes: Uint8Array): FontProgram | undefined {
   const compact = tableContents(bytes, CFF_TAG),
     outlines = compact && cffOutlines(compact);
   if (outlines) return { font: outlines, trueType: false };
@@ -37,7 +38,7 @@ export function embeddedFont(
     const font = type1Outlines(bytes);
     return font && { font, trueType: false };
   }
-  const program = openType(bytes);
+  const program = openTypeFont(bytes);
   if (program) return program;
   const bare = cffOutlines(bytes);
   return bare && { font: bare, trueType: false };

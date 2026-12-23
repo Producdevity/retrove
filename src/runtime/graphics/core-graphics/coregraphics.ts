@@ -227,7 +227,7 @@ export function coreGraphics(
   const gradients = gradientImports({
     ...memory,
     floats,
-    spaceComponents: (pointer) => objects.space(pointer)?.components,
+    space: (pointer) => objects.space(pointer),
     colors: (array) => objects.colorArray(array),
     paint,
   });

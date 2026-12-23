@@ -1,3 +1,4 @@
+import type { RGBA } from "./colors/model";
 import { floatFromBits } from "../../ios/abi/scalars";
 import type { GuestArguments } from "../../ios/objc/host";
 import type { AffineTransform } from "./affine";
@@ -113,13 +114,23 @@ export function contextObject(canvas: RasterContext, options: ContextOptions = {
   };
 }
 /** A color space that is not plain gray or RGB. */
-export type SpaceModel = "cmyk" | "pattern";
+export type SpaceModel = "cmyk" | "indexed" | "lab" | "pattern";
+/** What the values of a color space, alpha last, look like on the screen. */
+export type ColorConversion = (values: readonly number[]) => RGBA;
 export interface SpaceObject {
   readonly kind: "space";
   refs: number;
   components: number;
   readonly model?: SpaceModel;
-  /** The retained color space an uncolored pattern space paints through. */
+  /** The conversion of every space that is not gray or RGB; a pattern has none. */
+  readonly toRgba?: ColorConversion;
+  /** The least and greatest value of each component, where they are not 0 and 1. */
+  readonly ranges?: readonly number[];
+  /** The colors of an indexed space, in the bytes of its base. */
+  readonly table?: Uint8Array;
+  /** The ICC profile the space was made from. */
+  readonly profile?: Uint8Array;
+  /** The retained color space of a table, or the one an uncolored pattern paints through. */
   readonly base?: number;
 }
 /** Guest memory a CGDataProviderCreateWithData provider reads, and what to call when it goes. */

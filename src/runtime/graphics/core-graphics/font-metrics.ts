@@ -162,11 +162,14 @@ export function glyphBoxes(bytes: Uint8Array, glyphs: readonly number[]): GlyphB
 
 const NAME_IDS = { family: Name.Family, full: Name.Full, postScript: Name.PostScript } as const;
 
-/** One of the names in the name table; undefined when absent. */
-export function fontName(bytes: Uint8Array, kind: keyof typeof NAME_IDS): string | undefined {
+/** One of the names in the name table, by what it is or by its number; undefined when absent. */
+export function fontName(
+  bytes: Uint8Array,
+  kind: keyof typeof NAME_IDS | number,
+): string | undefined {
   const names = open(bytes, "name");
   if (!names) return undefined;
-  const wanted = NAME_IDS[kind];
+  const wanted = typeof kind === "number" ? kind : NAME_IDS[kind];
   try {
     const { data, at } = names;
     const count = data.getUint16(at + Name.Count),
