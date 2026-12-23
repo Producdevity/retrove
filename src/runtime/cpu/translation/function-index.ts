@@ -6,8 +6,11 @@ const THUMB_BIT = 1;
 
 /** Main-executable halfword -> function table slot + 1, read by translated code; 0 runs on the interpreter. */
 export class FunctionIndex {
-  /** Index entries live in reserved pages; untouched entries cost no memory. */
-  readonly #indexed = new Map<number, FunctionRange>();
+  /**
+   * Ranges that may hold entries, by identity: ranges with the same start can differ in length, and
+   * a flush must clear the longest. Index entries live in reserved pages; untouched ones cost nothing.
+   */
+  readonly #indexed = new Set<FunctionRange>();
   constructor(
     private readonly view: () => DataView,
     private readonly region: () => StateLayout["index"],
@@ -28,12 +31,12 @@ export class FunctionIndex {
   }
   /** Sends every indexed function back to the interpreter, touching only their entries. */
   clear(): void {
-    for (const range of [...this.#indexed.values()]) this.set(range, 0);
+    for (const range of [...this.#indexed]) this.set(range, 0);
   }
   /**
    * Sends back to 0 the halfwords of `range` that still hold `entry`, calling `cleared` for each.
    * Ranges can overlap (windows of large functions, code with no listed function), so halfwords
-   * another module took since stay as they are.
+   * another module took since stay as they are, and stay listed under that module's range.
    */
   release(range: FunctionRange, entry: number, cleared: (address: number) => void): void {
     const view = this.view();
@@ -43,14 +46,13 @@ export class FunctionIndex {
       view.setUint32(address, 0, true);
       cleared(at);
     }
-    if (this.#indexed.get(range.start) === range && !this.get(range.start))
-      this.#indexed.delete(range.start);
+    this.#indexed.delete(range);
   }
   set(range: FunctionRange, entry: number): void {
     const view = this.view();
     for (let at = range.start & ~THUMB_BIT; at < range.end; at += HALFWORD_BYTES)
       view.setUint32(this.#address(at), entry, true);
-    if (entry) this.#indexed.set(range.start, range);
-    else this.#indexed.delete(range.start);
+    if (entry) this.#indexed.add(range);
+    else this.#indexed.delete(range);
   }
 }

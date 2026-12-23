@@ -1,0 +1,150 @@
+import { describe, expect, it } from "vite-plus/test";
+import { CodeSpace } from "./code-space";
+import { LabelAreas } from "./label-areas";
+import { arenaRegion, PageBytes } from "./layout";
+import { parseReclaimTuning } from "./reclaim-tuning";
+import { layout } from "./test-machine";
+import { emptyStatistics } from "./tier-statistics";
+import type { FunctionRange } from "./translation-types";
+
+const Code = 0x10000,
+  CodeSpan = 0x4000,
+  IndexBytes = 2 * CodeSpan,
+  Unit = 100,
+  LabelBytes = 64,
+  MaxRangeBytes = 0x800,
+  Operations = 400,
+  CheckEvery = 8,
+  Seeds = 40,
+  /** Generous, so a slow machine does not fail it: the work is fixed by the seeds. */
+  TimeoutMs = 120_000;
+const TUNINGS = ["once", "spread", "spread,idleMs=0", "frameMs=0.5,watch=0.1,dropAt=0.6,keep=0.3"];
+const BUDGET_UNITS = [2, 3, 5, 12];
+
+/** A Wasm module exporting `f`, which does nothing: a callable table entry. */
+const NOTHING = new Uint8Array([
+  0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 7, 5, 1, 1, 102, 0, 0, 10, 4, 1, 2, 0,
+  11,
+]);
+function nothing(): WebAssembly.ExportValue {
+  const exported = new WebAssembly.Instance(new WebAssembly.Module(NOTHING)).exports.f;
+  if (!exported) throw new Error("The module exports no function");
+  return exported;
+}
+const callable = nothing(),
+  trap = nothing();
+
+/** Numbers from a seed, so a failure can be run again. */
+function random(seed: number) {
+  let state = seed >>> 0;
+  const next = (): number => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let mixed = Math.imul(state ^ (state >>> 15), state | 1);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
+  };
+  const below = (n: number): number => Math.floor(next() * n);
+  return { below, pick: <T>(items: readonly T[]): T | undefined => items[below(items.length)] };
+}
+
+/** A code space under a random mix of installs, entries, flushes, writes and time passing. */
+function session(seed: number, tuning: string, budgetUnits: number) {
+  const time = { ms: 0 },
+    table = new WebAssembly.Table({ element: "anyfunc", initial: 0 }),
+    view = new DataView(new ArrayBuffer(IndexBytes + PageBytes * 2)),
+    labels = new LabelAreas(0, arenaRegion(PageBytes, PageBytes)),
+    code = new CodeSpace({
+      table,
+      view: () => view,
+      layout: () => ({ ...layout, index: { base: 0, start: Code, end: Code + CodeSpan } }),
+      foreign: IndexBytes,
+      labels,
+      statistics: emptyStatistics(),
+      codeBudget: budgetUnits * Unit,
+      reclaim: { trap: () => trap, tuning: parseReclaimTuning(tuning) },
+      now: () => time.ms,
+    }),
+    ranges = new Map<number, FunctionRange>(),
+    { below, pick } = random(seed);
+  const install = (range: FunctionRange): void => {
+    const slot = table.grow(1),
+      block = labels.allocate(LabelBytes) ?? 0;
+    table.set(slot, callable);
+    const bytes = Unit / 2 + below(Unit);
+    ranges.set(slot, range);
+    code.budget.add(bytes);
+    code.placeFunction(range, slot);
+    code.track(
+      {
+        translation: { functions: [] },
+        slots: [slot],
+        bytes,
+        labels: block,
+        labelBytes: LabelBytes,
+      },
+      [{ slot, range }],
+    );
+  };
+  const someRange = (): FunctionRange => {
+    const start = Code + 2 * below(CodeSpan / 2 - 1),
+      end = Math.min(Code + CodeSpan, start + 2 + 2 * below(MaxRangeBytes / 2));
+    return { start: start | below(2), end };
+  };
+  /** A new length for a range already installed, as translating a function again can give. */
+  const sameStart = (): FunctionRange => {
+    const old = pick([...ranges.values()]) ?? someRange(),
+      end = Math.min(Code + CodeSpan, (old.start & ~1) + 2 + 2 * below(MaxRangeBytes / 2));
+    return { start: old.start, end };
+  };
+  const enter = (): void => {
+    const entry = code.entry(Code + 2 * below(CodeSpan / 2));
+    if (entry) code.touch(entry);
+  };
+  const step = (): void => {
+    const roll = below(100);
+    if (roll < 35) install(someRange());
+    else if (roll < 50) install(sameStart());
+    else if (roll < 80) enter();
+    else if (roll < 92) time.ms += below(400);
+    else if (roll < 94) code.clear();
+    else {
+      const range = pick([...ranges.values()]);
+      if (range && code.translated.delete(range.start)) code.index.set(range, 0);
+    }
+    code.reclaim();
+  };
+  /** Entries that lead to an emptied slot, or to a module whose range does not hold them. */
+  const wrong = (): string[] => {
+    const found: string[] = [];
+    for (let pc = Code; pc < Code + CodeSpan; pc += 2) {
+      const entry = code.entry(pc),
+        range = entry ? ranges.get(entry - 1) : undefined;
+      if (!entry) continue;
+      if (table.get(entry - 1) === null) found.push(`${pc.toString(16)} -> emptied ${entry - 1}`);
+      else if (!range || pc < (range.start & ~1) || pc >= range.end)
+        found.push(`${pc.toString(16)} -> ${entry - 1} outside its range`);
+    }
+    return found;
+  };
+  return { step, wrong };
+}
+
+describe("a code space under random use", () => {
+  for (const tuning of TUNINGS)
+    for (const budgetUnits of BUDGET_UNITS)
+      it(
+        `leaves no entry to an emptied slot or a foreign range: ${tuning}, ${budgetUnits} units`,
+        () => {
+          for (let seed = 1; seed <= Seeds; seed++) {
+            const { step, wrong } = session(seed, tuning, budgetUnits);
+            for (let k = 1; k <= Operations; k++) {
+              step();
+              if (k % CheckEvery) continue;
+              const found = wrong();
+              if (found.length) expect({ seed, operation: k, found: found.slice(0, 4) }).toBeNull();
+            }
+          }
+        },
+        TimeoutMs,
+      );
+});

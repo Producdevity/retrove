@@ -130,6 +130,14 @@ describe("dropping overlapping code", () => {
       expect(dangling()).toEqual([]);
     });
   }
+  it("a flush clears the rest of a range that a shorter one with the same start replaced", () => {
+    const { code, install, dangling } = space(),
+      long = filler(0);
+    install(long);
+    install({ start: long.start, end: long.start + FillerBytes / 2 });
+    code.clear();
+    expect(dangling()).toEqual([]);
+  });
 });
 
 describe("tracking code", () => {
