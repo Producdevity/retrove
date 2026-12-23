@@ -1,4 +1,4 @@
-import {test} from 'vite-plus/test';
+import {test, vi} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {openIPA} from '../src/runtime/ios/package/ipa.ts';
@@ -132,6 +132,9 @@ test('with block scheduling a thread keeps running through budget slices until i
   cpu.map(done, 4096, 5);
   const ts = threadImports(cpu, heap, done, {scheduling: 'blocks'});
   ts.spawnDetached(0x1240, []);
+  // A turn also ends after 8 ms, which a busy computer may take over one slice.
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  t.onTestFinished(() => clock.mockRestore());
   const slicesBeforeBlock = 20;
   let slices = 0;
   await ts.advance(async () => ++slices < slicesBeforeBlock ? {budget: true, pc: 0x1244} : {wait: () => undefined, pc: 0x1244});
