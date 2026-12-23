@@ -1,4 +1,5 @@
 import type { CodeBudget } from "./code-budget";
+import type { CodeEventLog } from "./code-events";
 import type { LabelAreas } from "./label-areas";
 import type { TierStatistics } from "./tier-statistics";
 import type { FunctionRange } from "./translation-types";
@@ -30,6 +31,9 @@ export interface ReclaimParts {
   readonly trap: () => WebAssembly.ExportValue;
   /** Sends a place back to untranslated code, if it still leads to the slot. */
   readonly release: (place: CodePlace) => void;
+  readonly events: CodeEventLog;
+  /** Milliseconds since the page started. */
+  readonly now: () => number;
 }
 
 /** Code is watched again after each quarter of the budget installed; a reclaim keeps three quarters. */
@@ -63,29 +67,32 @@ export class CodeReclaimer {
   /** Puts back the module of table slot `entry - 1` if it is armed; returns `entry`. */
   readonly touch = (entry: number): number => {
     const tracked = this.#bySlot.get(entry - 1);
-    if (tracked?.armed) {
-      tracked.armed = false;
-      this.#live.delete(tracked);
-      this.#live.add(tracked);
-      tracked.slots.forEach((slot, k) => this.parts.table.set(slot, tracked.functions[k]));
-      this.parts.statistics.rearmedModules++;
-    }
+    if (!tracked?.armed) return entry;
+    const { now, table, statistics, events } = this.parts,
+      started = now();
+    tracked.armed = false;
+    this.#live.delete(tracked);
+    this.#live.add(tracked);
+    tracked.slots.forEach((slot, k) => table.set(slot, tracked.functions[k]));
+    statistics.rearmedModules++;
+    events.restored(started, now());
     return entry;
   };
   /** Past the budget, drops the modules used least recently; arms every quarter budget installed. */
   check(): void {
-    const { budget, statistics } = this.parts;
+    const { budget, statistics, now, events } = this.parts;
     if (budget.exceeded) {
-      const started = performance.now();
+      const started = now();
+      let slots = 0;
       for (const tracked of [...this.#live]) {
         if (budget.live <= budget.limit * KEEP_SHARE) break;
         this.#drop(tracked);
+        slots += tracked.slots.length;
       }
+      const ended = now();
+      events.once("drop", started, ended, slots);
       statistics.reclaims++;
-      statistics.longestReclaimMs = Math.max(
-        statistics.longestReclaimMs,
-        performance.now() - started,
-      );
+      statistics.longestReclaimMs = Math.max(statistics.longestReclaimMs, ended - started);
     }
     if (this.#installed >= budget.limit * WATCH_SHARE) this.#arm();
   }
@@ -96,14 +103,18 @@ export class CodeReclaimer {
     this.#installed = 0;
   }
   #arm(): void {
-    const { table } = this.parts,
-      trap = this.parts.trap();
+    const { table, now, events } = this.parts,
+      trap = this.parts.trap(),
+      started = now();
+    let slots = 0;
     this.#installed = 0;
     for (const tracked of this.#live) {
       if (tracked.armed) continue;
       tracked.armed = true;
       for (const slot of tracked.slots) table.set(slot, trap);
+      slots += tracked.slots.length;
     }
+    events.once("arm", started, now(), slots);
   }
   #drop(tracked: Tracked): void {
     const { table, budget, labels, statistics } = this.parts;

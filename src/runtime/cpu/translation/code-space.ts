@@ -1,4 +1,5 @@
 import { CodeBudget } from "./code-budget";
+import { CodeEventLog } from "./code-events";
 import { ForeignPages } from "./foreign-pages";
 import { FunctionIndex } from "./function-index";
 import { PageBytes, type StateLayout } from "./layout";
@@ -24,6 +25,8 @@ interface CodeSpaceParts {
   readonly codeBudget: number | undefined;
   /** With a trap for armed slots, code past the budget is reclaimed instead of flushed. */
   readonly trap: (() => WebAssembly.ExportValue) | undefined;
+  /** Milliseconds since the page started. */
+  readonly now?: (() => number) | undefined;
 }
 
 /** Where translated code is installed (the executable's index and foreign pages) and how much lives. */
@@ -33,6 +36,8 @@ export class CodeSpace {
   /** Executable functions with code installed. */
   readonly translated = new Set<number>();
   readonly budget: CodeBudget;
+  readonly events: CodeEventLog;
+  readonly #now: () => number;
   readonly #refetches: Refetches;
   readonly #reclaimer: CodeReclaimer | undefined;
   constructor(private readonly parts: CodeSpaceParts) {
@@ -41,12 +46,16 @@ export class CodeSpace {
     this.foreign = new ForeignPages(parts.foreign, view);
     this.budget = new CodeBudget(parts.codeBudget);
     this.#refetches = new Refetches(statistics);
+    this.events = new CodeEventLog(statistics.codeEvents);
+    this.#now = parts.now ?? (() => performance.now());
     this.#reclaimer =
       trap &&
       new CodeReclaimer({
         ...parts,
         budget: this.budget,
         trap,
+        events: this.events,
+        now: this.#now,
         release: (place) => this.#release(place),
       });
   }
@@ -65,7 +74,8 @@ export class CodeSpace {
   placeFunction(range: FunctionRange, slot: number, milliseconds = 0): void {
     this.index.set(range, slot + 1);
     this.translated.add(range.start);
-    this.#refetches.installed(range.start, milliseconds);
+    if (this.#refetches.installed(range.start, milliseconds))
+      this.events.refetched(this.#now(), milliseconds);
   }
   /** Installs a module translated for a foreign page; false when its table had no room. */
   placePage(page: number, installed: InstalledModule): boolean {
@@ -99,16 +109,22 @@ export class CodeSpace {
   reclaim(): void {
     this.#reclaimer?.check();
   }
-  /** Sends every place back to untranslated code; the caller drops the modules. */
+  /** Sends every place back to untranslated code and logs a flush; the caller drops the modules. */
   clear(): void {
+    const started = this.#now();
     this.index.clear();
     this.#refetches.dropped(this.translated);
     this.translated.clear();
     this.foreign.clear();
     const { table } = this.parts;
-    for (let slot = 0; slot < table.length; slot++) table.set(slot, null);
+    let emptied = 0;
+    for (let slot = 0; slot < table.length; slot++) {
+      if (table.get(slot) !== null) emptied++;
+      table.set(slot, null);
+    }
     this.budget.release();
     this.#reclaimer?.clear();
+    this.events.once("flush", started, this.#now(), emptied);
   }
   #release(place: CodePlace): void {
     if ("page" in place) {

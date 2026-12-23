@@ -17,9 +17,11 @@ export class Refetches {
   has(start: number): boolean {
     return this.#dropped.has(start);
   }
-  installed(start: number, milliseconds = 0): void {
-    if (!this.#dropped.delete(start)) return;
+  /** Counts `start` as translated again if it was dropped; returns whether it was. */
+  installed(start: number, milliseconds = 0): boolean {
+    if (!this.#dropped.delete(start)) return false;
     this.statistics.refetchedFunctions++;
     this.statistics.refetchMs += milliseconds;
+    return true;
   }
 }

@@ -1,3 +1,5 @@
+import type { CodeEvent } from "./code-events";
+
 const ERROR_TEXT = 400;
 export interface TierStatistics {
   translatedFunctions: number;
@@ -25,6 +27,8 @@ export interface TierStatistics {
   reclaimedModules: number;
   rearmedModules: number;
   longestReclaimMs: number;
+  /** The latest rounds of arming, spells of dropping and flushes, with what followed each. */
+  codeEvents: CodeEvent[];
   /** Modules compiled for execution workers without an instance on the main thread. */
   deferredModules: number;
   /** Deferred modules the main thread later instantiated because it entered their code. */
@@ -63,6 +67,7 @@ export function emptyStatistics(): TierStatistics {
     reclaimedModules: 0,
     rearmedModules: 0,
     longestReclaimMs: 0,
+    codeEvents: [],
     deferredModules: 0,
     materializedModules: 0,
     workerModules: 0,

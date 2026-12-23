@@ -33,10 +33,16 @@ function nothing(): WebAssembly.ExportValue {
 }
 const callable = nothing();
 
-function space() {
+/** A clock that moves `tick` ms each time it is read, as if each step took that long. */
+function clock(tick = 0) {
+  const time = { ms: 0 };
+  return { time, now: () => (time.ms += tick) };
+}
+function space(now = clock().now) {
   const table = new WebAssembly.Table({ element: "anyfunc", initial: 0 }),
     view = new DataView(new ArrayBuffer(IndexBytes + PageBytes * 2)),
     labels = new LabelAreas(0, arenaRegion(PageBytes, PageBytes)),
+    statistics = emptyStatistics(),
     index = { base: 0, start: Code, end: Code + CodeSpan },
     code = new CodeSpace({
       table,
@@ -44,9 +50,10 @@ function space() {
       layout: () => ({ ...layout, index }),
       foreign: IndexBytes,
       labels,
-      statistics: emptyStatistics(),
+      statistics,
       codeBudget: Budget,
       trap: () => callable,
+      now,
     });
   /** Installs one function, as a module of `bytes`, at `range`. */
   const install = (range: FunctionRange, bytes = Unit): void => {
@@ -76,7 +83,7 @@ function space() {
     }
     return found;
   };
-  return { code, install, dangling };
+  return { code, table, statistics, install, dangling };
 }
 
 /** Ranges as demand translation makes them, for a function too large to translate at once and for code with no listed function. */
@@ -142,3 +149,33 @@ function trackOnce(code: CodeSpace): WeakRef<object> {
   code.track({ translation, slots: [], bytes: Unit, labels: 0, labelBytes: LabelBytes }, []);
   return new WeakRef(translation);
 }
+
+describe("code events", () => {
+  it("logs arming, dropping and flushing, with what was put back and translated again after each", () => {
+    const { time, now } = clock(1),
+      { code, table, statistics, install } = space(now),
+      used = filler(0);
+    install(used);
+    code.touch(code.entry(used.start));
+    for (let k = 1; k <= 4; k++) install(filler(k));
+    time.ms = 10_000;
+    code.clear();
+    code.placeFunction(used, table.grow(1), 7);
+    time.ms += 1000;
+    code.placeFunction(filler(1), table.grow(1), 5);
+    const events = statistics.codeEvents;
+    expect(events.map((event) => event.kind)).toEqual([
+      "arm",
+      "arm",
+      "arm",
+      "arm",
+      "drop",
+      "arm",
+      "flush",
+    ]);
+    expect(events[0]).toMatchObject({ atMs: 1, spanMs: 1, steps: 1, slots: 1, restored: 1 });
+    expect(events[0]?.restoreMs).toBe(1);
+    expect(events[4]).toMatchObject({ slots: 2, restored: 0 });
+    expect(events[6]).toMatchObject({ atMs: 10_001, slots: 3, refetched: 1, refetchMs: 7 });
+  });
+});
