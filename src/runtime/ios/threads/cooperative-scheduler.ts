@@ -2,6 +2,7 @@ import { CROSS_THREAD_EXCEPTION, type RemoteService } from "./remote-service";
 import { Scheduling } from "./scheduling";
 import type { ThreadExits } from "./thread-exit";
 import type { ThreadTable } from "./thread-table";
+import type { ThreadTurns } from "./thread-turns";
 import {
   registerValue,
   type NestedCall,
@@ -39,6 +40,7 @@ export class CooperativeScheduler {
     private readonly table: ThreadTable,
     private readonly exits: ThreadExits,
     private readonly remote: RemoteService,
+    private readonly pausing: ThreadTurns,
     private readonly returnAddress: number,
     scheduling: Scheduling,
   ) {
@@ -55,7 +57,10 @@ export class CooperativeScheduler {
     };
   }
   #ready(): SpawnedThread[] {
-    return [...this.table.workers.values()].filter((t) => !t.done && !t.running && !t.remote);
+    return [...this.table.workers.values()].filter((t) => this.#alive(t) && !t.remote);
+  }
+  #alive(t: SpawnedThread): boolean {
+    return !t.running && (!t.done || this.pausing.paused(t));
   }
   readonly advance = async (step: Step, nested: NestedCall, budgetMs = 0): Promise<void> => {
     const { cpu, table } = this;
@@ -71,7 +76,7 @@ export class CooperativeScheduler {
       do {
         let progressed = false;
         for (const t of batch) {
-          if (t.done || t.running || !table.workers.has(t.id)) continue;
+          if (!this.#alive(t) || !table.workers.has(t.id)) continue;
           if (await this.#turn(t, step, nested)) progressed = true;
         }
         if (!progressed || performance.now() >= deadline) break;
@@ -85,10 +90,16 @@ export class CooperativeScheduler {
   };
   /** Whether the thread ran: false while its wait has no value yet. */
   async #turn(t: SpawnedThread, step: Step, nested: NestedCall): Promise<boolean> {
-    const { cpu } = this;
+    const { cpu, pausing } = this;
     this.table.current = t;
     t.running = true;
     try {
+      if (pausing.paused(t)) {
+        if (!pausing.ready(t)) return false;
+        this.turns.turns++;
+        await pausing.resume(t);
+        return true;
+      }
       if (t.wait) {
         const result = t.wait();
         if (result === undefined) return false;
@@ -101,8 +112,10 @@ export class CooperativeScheduler {
         t.resume = undefined;
       }
       this.turns.turns++;
-      await this.#slices(t, step, nested);
-      if (!t.done) t.state = cpu.saveState();
+      await pausing.start(t, async () => {
+        await this.#slices(t, step, nested);
+        if (!t.done) t.state = cpu.saveState();
+      });
       return true;
     } finally {
       t.running = false;

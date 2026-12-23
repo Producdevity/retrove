@@ -26,6 +26,8 @@ export interface SchedulerThreads {
     readonly _pthread_main_np: () => number;
   };
   spawnDetached(target: number, args: number[], onExit: () => Promise<void>): number;
+  /** Hears when an exception leaves the frames of the current thread up to a stack pointer. */
+  readonly onUnwind?: (listener: (stackPointer: number) => void) => void;
 }
 interface MainRun {
   readonly work: Work;
@@ -113,9 +115,10 @@ export class DispatchScheduler {
     queue.beginInline(barrier);
     this.executing.push(this.caller(), queue);
   }
-  /** Pops the queue entered inline when its function returned. */
-  leaveInline(): void {
-    this.executing.pop(this.caller())?.endInline();
+  /** Leaves the queue entered inline when its function returned. */
+  leaveInline(queue: DispatchQueue): void {
+    this.executing.pop(this.caller());
+    queue.endInline();
   }
 
   /** Runs the blocks queued so far; true when there was one. */
@@ -142,10 +145,11 @@ export class DispatchScheduler {
     try {
       await this.nested(work.fn, [...work.args]);
     } finally {
-      this.executing.pop(thread);
+      // What is left to do, such as releasing the block, happens on the queue as well.
       try {
         await work.done?.();
       } finally {
+        this.executing.pop(thread);
         finished();
       }
     }
@@ -175,11 +179,11 @@ export class DispatchScheduler {
     const start = (): void => {
       this.#workers++;
       const id = this.threads.spawnDetached(work.fn, [...work.args], async () => {
-        this.executing.clear(id);
-        this.#workers--;
         try {
           await work.done?.();
         } finally {
+          this.executing.clear(id);
+          this.#workers--;
           finished();
           this.#startBacklog();
         }

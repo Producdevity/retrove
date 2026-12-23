@@ -159,10 +159,22 @@ export class GuestRunner {
       calls.resumeSlice(sliceStarted);
     }
   }
+  /** Waits in a guest thread's host call without holding up the main thread below the scheduler. */
+  async #pause(paused: Promise<unknown>): Promise<void> {
+    const { threads, cpu, report } = this,
+      { active } = report.state;
+    const thread = threads.funcs._pthread_self(),
+      own = active.splice(active.findLastIndex((call) => call.thread !== thread) + 1);
+    const value = await paused;
+    active.push(...own);
+    cpu.setReg(0, registerValue(value));
+  }
   async #block(wait: () => unknown): Promise<void> {
     for (;;) {
       this.signal?.throwIfAborted();
-      const value = wait();
+      const value = wait(),
+        paused = value === undefined ? this.threads.pause(wait) : undefined;
+      if (paused) return this.#pause(paused);
       if (value !== undefined) {
         this.cpu.setReg(0, registerValue(value));
         return;

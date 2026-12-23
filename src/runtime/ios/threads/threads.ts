@@ -18,7 +18,8 @@ import { threadFunctions } from "./thread-code";
 import { ThreadExits, type ExitHandler } from "./thread-exit";
 import { identityImports } from "./thread-identity-imports";
 import { ThreadTable } from "./thread-table";
-import type { NestedCall, Step, ThreadCpu, ThreadHeap } from "./thread-types";
+import { ThreadTurns } from "./thread-turns";
+import type { NestedCall, Step, ThreadCpu, ThreadHeap, WaitPoll } from "./thread-types";
 
 export type { SchedulerTurns } from "./cooperative-scheduler";
 export type { NestedCall, Step, StepResult, ThreadCpu, WaitPoll } from "./thread-types";
@@ -67,8 +68,16 @@ export interface GuestThreads {
   exists(id: number): boolean;
   /** Whether a guest-created thread is still running. */
   running(): boolean;
+  /**
+   * Has the current thread wait inside a host call while all others go on, and resolves with what
+   * `wait` gave. The main thread cannot: whoever waits on it has to serve the others.
+   */
+  pause(wait: WaitPoll): Promise<unknown> | undefined;
   /** The current thread's top SjLj function context. */
   unwindTop: number;
+  /** Tells that an exception left every frame of the current thread up to `stackPointer`. */
+  unwound(stackPointer: number): void;
+  onUnwind(listener: (stackPointer: number) => void): void;
   readonly stackBottom: number;
   close(): void;
 }
@@ -83,9 +92,13 @@ export function threadImports(
   const funcs = threadImportFunctions(cpu, table);
   const nativeFunctions = threadFunctions(cpu, heap);
   const exits = new ThreadExits(table);
-  const remote = cpu.workers;
-  const service = new RemoteService(cpu, table, exits, remote);
-  const scheduler = new CooperativeScheduler(cpu, table, exits, service, returnAddress, scheduling);
+  const remote = cpu.workers,
+    turns = new ThreadTurns(cpu),
+    unwindListeners: ((stackPointer: number) => void)[] = [];
+  const service = new RemoteService(cpu, table, exits, remote, turns);
+  const scheduler = new CooperativeScheduler(
+    ...([cpu, table, exits, service, turns, returnAddress, scheduling] as const),
+  );
   return {
     funcs,
     nativeFunctions,
@@ -102,6 +115,16 @@ export function threadImports(
     spawnDetached: (pc, args, onExit) => table.spawn(pc, args, { detached: true }, onExit),
     onExit(handler) {
       exits.add(handler);
+    },
+    pause(wait) {
+      const thread = table.workers.get(table.current.id);
+      return thread && turns.pause(thread, wait);
+    },
+    unwound(stackPointer) {
+      for (const listener of unwindListeners) listener(stackPointer);
+    },
+    onUnwind(listener) {
+      unwindListeners.push(listener);
     },
     get unwindTop() {
       return table.unwindTop;

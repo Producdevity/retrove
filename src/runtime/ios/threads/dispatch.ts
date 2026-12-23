@@ -58,6 +58,7 @@ function createDispatch(
     scheduler = new DispatchScheduler(table, threads, nested, lifetime),
     context = { cpu, objects: table, scheduler, lifetime, blocks, nested };
   const inline = new InlineCalls(context, () => threads.stackBottom, hostGate);
+  threads.onUnwind?.((stackPointer) => inline.unwound(stackPointer));
   const submissions = new Submissions(context, inline);
   const source = sourceImports(context),
     object = objectImports(context, source.sources),

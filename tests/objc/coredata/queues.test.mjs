@@ -13,22 +13,26 @@ const SELECTORS = {
   alloc: 'alloc', init: 'init', concurrency: 'initWithConcurrencyType:', wait: 'performBlockAndWait:', perform: 'performBlock:',
   setName: 'setName:', setEntities: 'setEntities:', arrayWith: 'arrayWithObject:', withModel: 'initWithManagedObjectModel:',
   setCoordinator: 'setPersistentStoreCoordinator:', setParent: 'setParentContext:', insert: 'insertNewObjectForEntityForName:inManagedObjectContext:',
-  save: 'save:', center: 'defaultCenter', observe: 'addObserver:selector:name:object:', string: 'stringWithUTF8String:', noted: 'noted:',
+  save: 'save:', center: 'defaultCenter', observe: 'addObserver:selector:name:object:', operate: 'addOperationWithBlock:', string: 'stringWithUTF8String:', noted: 'noted:',
 };
-const CLASSES = ['NSObject', 'NSManagedObjectContext', 'NSEntityDescription', 'NSArray', 'NSManagedObjectModel', 'NSPersistentStoreCoordinator', 'NSNotificationCenter', 'NSString'];
-const OBJECTS = ['a', 'b', 'm', 'model', 'entity', 'watcher', 'name', 'mode', 'trail', 'started', 'done'];
+const CLASSES = ['NSObject', 'NSManagedObjectContext', 'NSEntityDescription', 'NSArray', 'NSManagedObjectModel', 'NSPersistentStoreCoordinator', 'NSNotificationCenter', 'NSString', 'NSOperationQueue'];
+const OBJECTS = ['a', 'b', 'm', 'model', 'entity', 'watcher', 'name', 'mode', 'trail', 'started', 'done', 'queue', 'nothing'];
 const Kind = {Private: 1, Main: 2};
 const LIBRARIES = ['/System/Library/Frameworks/Foundation.framework/Foundation', '/System/Library/Frameworks/CoreData.framework/CoreData'];
 const SHORT_PAUSE = 1000, LONG_PAUSE = 50_000;
 
-/** Runs `main`, then ends with the trail; `blocks` maps the names of blocks to what they do. */
-async function trail(main, blocks) {
+/** The exception table of a function whose only call site has a catch-all handler. */
+const CATCH_ALL = [0x030d00ff, 0x01010002];
+const CATCH_FRAME_BYTES = 64;
+
+/** Runs `main`, then ends with the trail; `blocks` maps the names of blocks to what they do, `noted` is what the watcher does. */
+async function trail(main, {noted = out => out.where(), ...blocks}) {
   const variables = {
     ...Object.fromEntries(OBJECTS.map(name => [name, {bytes: 4}])),
     ...Object.fromEntries(Object.keys(blocks).map(name => [`block ${name}`, {bytes: 20}])),
     ...Object.fromEntries(CLASSES.map(name => [name, {text: name}])),
     Watcher: {text: 'Watcher'}, types: {text: 'v@:@'}, entityName: {text: 'Thing'}, modeName: {text: 'kCFRunLoopDefaultMode'},
-    changed: {text: 'NSObjectsChangedInManagingContextNotification'}, saved: {text: 'NSManagingContextDidSaveChangesNotification'},
+    handlers: {bytes: 16}, changed: {text: 'NSObjectsChangedInManagingContextNotification'}, saved: {text: 'NSManagingContextDidSaveChangesNotification'},
   };
   const program = guestProgram({selectors: SELECTORS, variables}, out => {
     const {a, call, address, load, store, selector} = out;
@@ -49,6 +53,18 @@ async function trail(main, blocks) {
     out.runLoop = () => { load(0, 'mode'); a.li(1, 0x47ae147b).li(2, 0x3f847ae1).movImm(3, 0); call('_CFRunLoopRunInMode'); };
     out.insert = context => { out.cls('NSEntityDescription'); load(2, 'name'); load(3, context); out.send('insert'); };
     out.save = context => { load(0, context); a.movImm(2, 0); out.send('save'); out.digit(); };
+    out.operate = name => { out.make('NSOperationQueue', 'queue'); address(2, `block ${name}`); out.send('operate'); };
+    /** Runs what throws, and goes on after catching it. */
+    out.caught = body => {
+      const pad = `catch${a.pc}`;
+      a.subImm(13, 13, CATCH_FRAME_BYTES).movImm(0, 1).str(0, 13, 4).str(4, 13, 24);
+      address(0, 'handlers'); CATCH_ALL.forEach((word, k) => a.li(1, word).str(1, 0, 4 * k));
+      a.str(0, 13, 28).str(7, 13, 32).la(0, pad).str(0, 13, 36).str(13, 13, 40).mov(0, 13); call('__Unwind_SjLj_Register');
+      body(); out.mark(8);
+      a.label(pad).ldr(0, 13, 8); call('_objc_begin_catch'); call('_objc_end_catch');
+      a.mov(0, 13); call('__Unwind_SjLj_Unregister'); a.addImm(13, 13, CATCH_FRAME_BYTES);
+    };
+    out.raise = () => out.insert('nothing');
     /** Has the watcher add where it was told to the trail. */
     out.observe = (context, note) => {
       out.text(note, 'started'); out.cls('NSNotificationCenter'); out.send('center');
@@ -66,7 +82,7 @@ async function trail(main, blocks) {
     load(0, 'trail');
     return () => {
       for (const [name, body] of Object.entries(blocks)) { out.enter(`run ${name}`); body(out); out.leave(); }
-      out.enter('noted'); out.where(); out.leave();
+      out.enter('noted'); noted(out); out.leave();
     };
   });
   vi.stubGlobal('localStorage', {getItem: () => null, setItem() {}, removeItem() {}});
@@ -120,4 +136,53 @@ test('saves into a busy private context when its turn has come', async () => {
     out.block('a', 'slow', 'perform'); out.until('started', () => out.pause(SHORT_PAUSE));
     out.insert('m'); out.save('m'); out.mark(9);
   }, {slow})).toBe(52219);
+}, 20_000);
+test('saves into the main context from an operation', async () => {
+  expect(await trail(out => {
+    family(out, 'm', 'a'); out.observe('m', 'changed'); out.observe('a', 'saved');
+    out.operate('saving'); out.until('done', out.runLoop); out.mark(9);
+  }, {saving: out => { out.insert('a'); out.save('a'); out.where(); out.set('done'); }})).toBe(21119);
+}, 20_000);
+test('saves into the main context while an observer on another thread hears of a save', async () => {
+  expect(await trail(out => {
+    family(out, 'm', 'a'); out.load(0, 'b'); out.load(2, 'm'); out.send('setParent'); out.observe('b', 'saved');
+    out.block('b', 'saving', 'perform'); out.until('done', out.runLoop); out.mark(9);
+  }, {
+    saving: out => { out.insert('b'); out.save('b'); out.mark(4); out.set('done'); },
+    noted: out => { out.where(); out.insert('a'); out.save('a'); out.block('m', 'inner'); out.where(); },
+    inner: out => out.where(),
+  })).toBe(1121149);
+}, 20_000);
+test('waits for the main context in operations while others go on', async () => {
+  expect(await trail(out => { out.operate('first'); out.until('done', out.runLoop); out.mark(9); }, {
+    first: out => { out.block('a', 'second', 'perform'); out.block('m', 'third'); out.until('started', () => out.pause(SHORT_PAUSE)); out.where(); out.set('done'); },
+    second: out => { out.block('m', 'third'); out.set('started'); },
+    third: out => out.where(),
+  })).toBe(2219);
+}, 20_000);
+test.each([['a', 139], ['m', 239]])('lets an observer enter context %s again once a block of it is processed', async (context, expected) => {
+  expect(await trail(out => {
+    family(out, context, 'b'); out.observe(context, 'changed');
+    out.block(context, 'inserting', 'perform'); out.until('done', out.runLoop); out.mark(9);
+  }, {
+    inserting: out => out.insert(context), inner: out => out.where(),
+    noted: out => { out.block(context, 'inner'); out.mark(3); out.set('done'); },
+  })).toBe(expected);
+}, 20_000);
+test('leaves the queue of a block whose exception was caught', async () => {
+  expect(await trail(out => {
+    out.block('a', 'catching'); out.mark(7);
+    out.block('a', 'slow', 'perform'); out.until('started', () => out.pause(SHORT_PAUSE));
+    out.block('a', 'last'); out.mark(9);
+  }, {
+    catching: out => { out.caught(() => out.block('a', 'throwing')); out.block('a', 'last'); out.mark(6); },
+    throwing: out => out.raise(), slow, last: out => out.where(),
+  })).toBe(267529);
+}, 20_000);
+test('leaves the queue of an outermost block whose exception was caught', async () => {
+  expect(await trail(out => {
+    out.caught(() => out.block('a', 'throwing')); out.mark(7);
+    out.block('a', 'slow', 'perform'); out.until('started', () => out.pause(SHORT_PAUSE));
+    out.block('a', 'last'); out.mark(9);
+  }, {throwing: out => out.raise(), slow, last: out => out.where()})).toBe(7529);
 }, 20_000);
