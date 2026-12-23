@@ -40,12 +40,18 @@ const CLOSES: ReadonlyArray<readonly [RegExp, RegExp, RegExp]> = [
 ];
 const DATA_URL = /^data:[^,;]*(;[^,]*)?,([^]*)$/u;
 
+/** The bytes of a data URL, or nothing for another or a broken one. */
 function dataUrlBytes(url: string): Uint8Array | undefined {
   const [, parameters, body] = DATA_URL.exec(url) ?? [];
   if (body === undefined) return undefined;
-  if (!/;base64/iu.test(parameters ?? ""))
-    return new TextEncoder().encode(decodeURIComponent(body));
-  return Uint8Array.from(atob(body.replace(/\s/gu, "")), (character) => character.charCodeAt(0));
+  try {
+    if (!/;base64/iu.test(parameters ?? ""))
+      return new TextEncoder().encode(decodeURIComponent(body));
+    return Uint8Array.from(atob(body.replace(/\s/gu, "")), (character) => character.charCodeAt(0));
+  } catch (error) {
+    if (error instanceof URIError || error instanceof DOMException) return undefined;
+    throw error;
+  }
 }
 
 class HtmlReader {

@@ -118,4 +118,12 @@ describe("the formats of an HTML document", () => {
     expect(run?.text).toBe("\ufffc");
     expect(run?.image).toEqual({ data: Uint8Array.of(1, 2, 3), width: 4, height: 5 });
   });
+  test.each(["data:image/png;base64,A", "data:image/png;base64,%%", "data:text/plain,%E0%A4%A"])(
+    "a broken image %s is left out",
+    (url) => {
+      const runs = readHtml(`<p>before<img src="${url}">after</p>`);
+      expect(runs.map(({ text }) => text).join("")).toContain("beforeafter");
+      expect(runs.every(({ image }) => image === undefined)).toBe(true);
+    },
+  );
 });
