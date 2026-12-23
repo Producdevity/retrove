@@ -3,43 +3,44 @@ import { FrameMetricLimit } from "./frame-metrics";
 export const GraphicsMetricOperation = { Present: "EAGL presentation" };
 const OPERATION_LIMIT = 256;
 const SNAPSHOT_LIMIT = 12;
-interface Operation {
-  calls: number;
-  milliseconds: number;
+/** One GL function's cost in the frame being drawn, in each of the last frames, and in all of those. */
+class Operation {
+  readonly #calls = new Uint32Array(FrameMetricLimit.Samples);
+  readonly #milliseconds = new Float64Array(FrameMetricLimit.Samples);
+  #frameCalls = 0;
+  #frameMilliseconds = 0;
+  calls = 0;
+  milliseconds = 0;
+  add(milliseconds: number): void {
+    this.#frameCalls++;
+    this.#frameMilliseconds += milliseconds;
+  }
+  /** Files the frame just drawn in place of the oldest one. */
+  present(frame: number): void {
+    this.calls += this.#frameCalls - (this.#calls[frame] ?? 0);
+    this.milliseconds += this.#frameMilliseconds - (this.#milliseconds[frame] ?? 0);
+    this.#calls[frame] = this.#frameCalls;
+    this.#milliseconds[frame] = this.#frameMilliseconds;
+    this.#frameCalls = 0;
+    this.#frameMilliseconds = 0;
+  }
 }
 export class GraphicsMetrics {
-  private current = new Map<string, Operation>();
-  private readonly frames: ReadonlyMap<string, Operation>[] = [];
-  private readonly totals = new Map<string, Operation>();
+  readonly #operations = new Map<string, Operation>();
+  #presented = 0;
   record(name: string, milliseconds: number): void {
     if (!Number.isFinite(milliseconds) || milliseconds < 0) return;
-    const previous = this.current.get(name);
-    if (previous) {
-      previous.calls++;
-      previous.milliseconds += milliseconds;
-    } else if (this.current.size < OPERATION_LIMIT)
-      this.current.set(name, { calls: 1, milliseconds });
+    let operation = this.#operations.get(name);
+    if (!operation) {
+      if (this.#operations.size >= OPERATION_LIMIT) return;
+      operation = new Operation();
+      this.#operations.set(name, operation);
+    }
+    operation.add(milliseconds);
   }
   present(): void {
-    for (const [name, operation] of this.current) {
-      const previous = this.totals.get(name);
-      if (previous) {
-        previous.calls += operation.calls;
-        previous.milliseconds += operation.milliseconds;
-      } else this.totals.set(name, { ...operation });
-    }
-    this.frames.push(this.current);
-    this.current = new Map();
-    if (this.frames.length <= FrameMetricLimit.Samples) return;
-    const expired = this.frames.shift();
-    if (!expired) return;
-    for (const [name, operation] of expired) {
-      const total = this.totals.get(name);
-      if (!total) continue;
-      total.calls -= operation.calls;
-      total.milliseconds -= operation.milliseconds;
-      if (!total.calls) this.totals.delete(name);
-    }
+    const frame = this.#presented++ % FrameMetricLimit.Samples;
+    for (const operation of this.#operations.values()) operation.present(frame);
   }
   snapshot(): {
     readonly frames: number;
@@ -49,15 +50,17 @@ export class GraphicsMetrics {
       readonly millisecondsPerFrame: number;
     }[];
   } {
+    const frames = Math.min(this.#presented, FrameMetricLimit.Samples);
     return {
-      frames: this.frames.length,
-      operations: [...this.totals]
+      frames,
+      operations: [...this.#operations]
+        .filter(([, operation]) => operation.calls > 0)
         .sort((left, right) => right[1].milliseconds - left[1].milliseconds)
         .slice(0, SNAPSHOT_LIMIT)
         .map(([name, operation]) => ({
           name,
-          callsPerFrame: operation.calls / this.frames.length,
-          millisecondsPerFrame: Math.max(0, operation.milliseconds / this.frames.length),
+          callsPerFrame: operation.calls / frames,
+          millisecondsPerFrame: Math.max(0, operation.milliseconds / frames),
         })),
     };
   }

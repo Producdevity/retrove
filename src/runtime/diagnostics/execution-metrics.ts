@@ -12,28 +12,39 @@ const HEXADECIMAL = 16;
 const SNAPSHOT_LIMIT = 12;
 export const ExecutionMetricLimit = { Samples: 4096 };
 export class ExecutionMetrics {
-  private readonly samples = new Map<string, Sample>();
-  private readonly recent: (string | undefined)[] = [];
+  /** Samples by thread and then address. */
+  private readonly samples = new Map<number, Map<number, Sample>>();
+  private readonly recent: Sample[] = [];
   private cursor = 0;
   sample(thread: number, pc: number, symbol?: SymbolLocation): void {
-    const address = symbol ? pc - symbol.offset : pc;
-    const name = symbol?.name ?? `0x${address.toString(HEXADECIMAL)}`;
-    const key = `${thread}:${address}`;
-    const expiredKey = this.recent[this.cursor];
-    const expired = expiredKey === undefined ? undefined : this.samples.get(expiredKey);
-    if (expired && --expired.samples === 0 && expiredKey !== undefined)
-      this.samples.delete(expiredKey);
-    this.recent[this.cursor] = key;
+    const address = symbol ? pc - symbol.offset : pc,
+      expired = this.recent[this.cursor];
+    if (expired && --expired.samples === 0) {
+      const addresses = this.samples.get(expired.thread);
+      addresses?.delete(expired.address);
+      if (!addresses?.size) this.samples.delete(expired.thread);
+    }
+    let addresses = this.samples.get(thread);
+    if (!addresses) {
+      addresses = new Map<number, Sample>();
+      this.samples.set(thread, addresses);
+    }
+    let sample = addresses.get(address);
+    if (sample) sample.samples++;
+    else {
+      const name = symbol?.name ?? `0x${address.toString(HEXADECIMAL)}`;
+      sample = { thread, symbol: name, address, samples: 1 };
+      addresses.set(address, sample);
+    }
+    this.recent[this.cursor] = sample;
     this.cursor = (this.cursor + 1) % ExecutionMetricLimit.Samples;
-    const previous = this.samples.get(key);
-    if (previous) previous.samples++;
-    else this.samples.set(key, { thread, symbol: name, address, samples: 1 });
   }
   get sampleCount(): number {
     return this.recent.length;
   }
   snapshot(): ReadonlyArray<Readonly<Sample>> {
     return [...this.samples.values()]
+      .flatMap((addresses) => [...addresses.values()])
       .sort((left, right) => right.samples - left.samples)
       .slice(0, SNAPSHOT_LIMIT)
       .map((sample) => ({ ...sample }));
