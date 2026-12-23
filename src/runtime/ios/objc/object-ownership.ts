@@ -134,7 +134,8 @@ function hostRelease(
   release: ObjectOwnership["release"],
 ): (self: number) => Promise<unknown> | undefined {
   let levels = 0;
-  const later: number[] = [];
+  /** What the outermost of the nested releases does after its own dealloc. */
+  let later: number[] = [];
   /** The guest's dealloc, when this release is the last and the guest has one. */
   const guestDealloc = (self: number, object: OwnedObject | undefined): number | undefined => {
     if (object?.count !== 1) return undefined;
@@ -157,20 +158,39 @@ function hostRelease(
       levels--;
     }
   };
-  const finishLater = (first: Promise<unknown> | undefined): Promise<unknown> | undefined => {
-    const waiting = first ? [first] : [];
-    for (let self = later.shift(); self !== undefined; self = later.shift()) {
-      const pending = start(self);
-      if (pending) waiting.push(pending);
+  /** Starts a release that `queue` kept; what it leaves for later joins the queue. */
+  const startQueued = (self: number, queue: number[]): Promise<unknown> | undefined => {
+    const others = later;
+    later = queue;
+    try {
+      return start(self);
+    } finally {
+      later = others;
     }
-    return waiting.length > 1 ? Promise.all(waiting) : waiting[0];
+  };
+  /** Each release starts after the one before ended: guest calls on a thread nest, they never overlap. */
+  const finishAfter = async (first: Promise<unknown>, queue: number[], next: number) => {
+    await first;
+    for (let at = next; at < queue.length; at++) await startQueued(queue[at] ?? 0, queue);
+  };
+  const finishQueue = (queue: number[]): Promise<unknown> | undefined => {
+    for (let at = 0; at < queue.length; at++) {
+      const pending = startQueued(queue[at] ?? 0, queue);
+      if (pending) return finishAfter(pending, queue, at + 1);
+    }
+    return undefined;
   };
   const releaseNow = (self: number): Promise<unknown> | undefined => {
     if (levels < STACK_LEVELS) {
       const pending = start(self);
-      return levels || !later.length ? pending : finishLater(pending);
+      if (levels || !later.length) return pending;
+      // Others that release while this one waits have a queue of their own.
+      const queue = later;
+      later = [];
+      return pending ? finishAfter(pending, queue, 0) : finishQueue(queue);
     }
     const object = owned.get(self);
+    // Its caller waits for this promise, and the outermost release for the caller.
     if (guestDealloc(self, object) !== undefined)
       return Promise.resolve().then(() => releaseNow(self));
     if (object && object.count > 1) return start(self);
