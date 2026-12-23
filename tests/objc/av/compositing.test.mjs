@@ -6,7 +6,7 @@ import {FakeChunk, fakeDecoder, openFrames} from './fake-decoder.mjs';
 
 const BGRA = 0x42475241, IDENTITY = [1,0,0,1,0,0];
 let drawn;
-/** A canvas that notes what is drawn: fills, and pictures by their number. */
+/** A canvas that notes what is drawn: fills, and pictures by their time. */
 class FakeCanvas {
   constructor(width, height) { this.width = width; this.height = height; }
   getContext() {
@@ -15,7 +15,7 @@ class FakeCanvas {
       setTransform: (...values) => { transform = values; }, rect: (...box) => { clip = box; }, clip() {},
       save: () => saved.push([transform, context.globalAlpha, clip]), restore: () => { [transform, context.globalAlpha, clip] = saved.pop(); },
       fillRect: (...box) => drawn.push({fill: context.fillStyle, box}),
-      drawImage: (source, ...box) => { if (source.number !== undefined) drawn.push({number: source.number, alpha: context.globalAlpha, transform: transform.map(value => value + 0), box, ...(clip && {clip})}); },
+      drawImage: (source, ...box) => { if (source.timestamp !== undefined) drawn.push({picture: source.timestamp / 1e6, alpha: context.globalAlpha, transform: transform.map(value => value + 0), box, ...(clip && {clip})}); },
       getImageData: (_x, _y, width, height) => ({data: new Uint8ClampedArray(width * height * 4)})};
     return context;
   }
@@ -58,7 +58,8 @@ test('tracks are drawn at the frame times with ramps of opacity, transform and c
   assert.deepEqual(samples.map(sample => [sample.time, sample.duration]), [0,1,2,3,4].map(at => [at / 10, 0.1]));
   assert.equal(await x.f('_CVPixelBufferGetWidth', first.image), 64);
   const box = [0,0,32,16], fill = {fill: 'black', box: [0,0,64,48]}, moved = [2,0,0,2,0,8];
-  const pictures = drawn.filter(({number}) => number !== undefined);
+  const pictures = drawn.filter(({picture}) => picture !== undefined);
+  assert.deepEqual(pictures.map(({picture}) => picture), [0.2, 0.3, 0.4, 0.5]);
   assert.deepEqual(pictures.map(({alpha}) => alpha), [1, 1, 1, 0.75]);
   assert.deepEqual(pictures.map(({transform}) => transform), [IDENTITY, moved, moved, moved]);
   assert.deepEqual(pictures.map(({clip}) => clip), [undefined, undefined, undefined, [4,4,8,8]]);
