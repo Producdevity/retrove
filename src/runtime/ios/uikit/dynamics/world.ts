@@ -82,10 +82,9 @@ export class DynamicsWorld {
     this.#slots[slot] = undefined;
   }
 
-  /** Follows the behaviors, once every item of theirs has a body. */
-  follow(behaviors: readonly Behavior[], bounds: ReadonlyMap<CollisionBehavior, Boundary>): void {
-    const attachments = ofKind(behaviors, AttachmentBehavior),
-      collisions = ofKind(behaviors, CollisionBehavior);
+  /** Drops the bodies and joints that no behavior needs any more. */
+  prune(behaviors: readonly Behavior[]): void {
+    const attachments = ofKind(behaviors, AttachmentBehavior);
     for (const [attachment, { slot }] of this.#joints)
       if (!attachments.includes(attachment)) {
         this.engine.removeJoint(slot);
@@ -97,6 +96,12 @@ export class DynamicsWorld {
         this.#drop(body.slot);
         this.bodies.delete(body.item);
       }
+  }
+  /** Follows the behaviors, once every item of theirs has a body. */
+  follow(behaviors: readonly Behavior[], bounds: ReadonlyMap<CollisionBehavior, Boundary>): void {
+    const attachments = ofKind(behaviors, AttachmentBehavior),
+      collisions = ofKind(behaviors, CollisionBehavior);
+    this.prune(behaviors);
     this.#followFixed(attachments, collisions, bounds);
     this.#followGravity(ofKind(behaviors, GravityBehavior));
     for (const body of this.bodies.values())

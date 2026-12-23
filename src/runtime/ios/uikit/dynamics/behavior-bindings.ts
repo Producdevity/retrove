@@ -44,12 +44,15 @@ export function installBehaviors(dynamics: Dynamics): void {
   });
   method("removeChildBehavior:", async (self, args) => {
     const parent = dynamics.behavior(self),
-      child = dynamics.behavior(args(Argument.First)),
-      index = parent.children.indexOf(child);
-    if (index < 0) return;
+      child = dynamics.behavior(args(Argument.First));
+    if (!parent.children.includes(child)) return;
     if (parent.animator) await tellMoving(dynamics, child, 0);
+    const index = parent.children.indexOf(child);
+    // Its own answer to that message may have removed it.
+    if (index < 0) return;
     parent.children.splice(index, 1);
     child.parent = undefined;
+    parent.animator?.prune();
     await dynamics.changed(parent);
     await host.release(child.pointer);
   });
@@ -103,15 +106,9 @@ export function installItems(
     dynamics.addItem(state, args(Argument.First));
     await dynamics.changed(state);
   });
-  host.method(className, false, "removeItem:", async (self, args) => {
-    const state = dynamics.behavior(self),
-      item = args(Argument.First),
-      index = state.items.indexOf(item);
-    if (index < 0) return;
-    state.items.splice(index, 1);
-    await dynamics.changed(state);
-    await host.release(item);
-  });
+  host.method(className, false, "removeItem:", (self, args) =>
+    dynamics.removeItem(dynamics.behavior(self), args(Argument.First)),
+  );
 }
 
 /** `angle`, `magnitude` and the vector of a gravity or a push. */

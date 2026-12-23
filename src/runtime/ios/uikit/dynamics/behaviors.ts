@@ -19,6 +19,8 @@ export class Behavior {
   get animator(): Animator | undefined {
     return this.owner ?? this.parent?.animator;
   }
+  /** Drops what it keeps for an item that was removed. */
+  forget(_item: number): void {}
   *[Symbol.iterator](): Generator<Behavior> {
     yield this;
     for (const child of this.children) yield* child;
@@ -73,6 +75,9 @@ export class PushBehavior extends Behavior {
   ) {
     super(pointer);
   }
+  override forget(item: number): void {
+    this.offsets.delete(item);
+  }
 }
 export class SnapBehavior extends Behavior {
   damping = DEFAULT_SNAP_DAMPING;
@@ -121,6 +126,9 @@ export class ItemBehavior extends Behavior {
   allowsRotation = true;
   /** Velocities added before the item was part of an animation. */
   readonly pending = new Map<number, Motion>();
+  override forget(item: number): void {
+    this.pending.delete(item);
+  }
 }
 
 export class AttachmentBehavior extends Behavior {

@@ -109,12 +109,20 @@ function animatorHost(
     return { identifier: 0, path: 0, segments: rectangle([x, y, width, height]) };
   };
   return {
+    retain: (object) => host.retain(object),
+    release: (object) => host.release(object),
     place: (item) => items.place(item),
     move: (body) => items.move(body),
     bounds,
     touched: (collision, touch) => tellTouch(dynamics, collision, touch),
     act: async ({ action }: Behavior) => {
-      await host.callBlock(action, []);
+      // The action may replace itself while it runs.
+      const block = await host.copyBlock(action);
+      try {
+        await host.callBlock(block, []);
+      } finally {
+        await host.releaseBlock(block);
+      }
     },
     moved: async () => {
       const { layout } = animator().reference;
@@ -124,7 +132,8 @@ function animatorHost(
       const { delegate, pointer } = animator();
       const selector = running ? "dynamicAnimatorWillResume:" : "dynamicAnimatorDidPause:";
       if (delegate) await host.send(delegate, selector, [pointer], true);
-      await frames().run(running);
+      // The delegate may have changed that.
+      await frames().run(animator().running);
     },
   };
 }
@@ -211,11 +220,14 @@ function installMembership(
     await animator.wake();
   });
   const remove = async (animator: Animator, behavior: Behavior): Promise<void> => {
-    const index = animator.behaviors.indexOf(behavior);
-    if (index < 0) return;
+    if (!animator.behaviors.includes(behavior)) return;
     await tellMoving(dynamics, behavior, 0);
+    const index = animator.behaviors.indexOf(behavior);
+    // Its own answer to that message may have removed it.
+    if (index < 0) return;
     animator.behaviors.splice(index, 1);
     behavior.owner = undefined;
+    animator.prune();
     await animator.wake();
     await host.release(behavior.pointer);
   };

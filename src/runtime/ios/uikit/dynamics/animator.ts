@@ -22,6 +22,9 @@ const Arrived = { Distance: 0.5, Angle: 0.01, Speed: 5, Spin: 0.1 } as const;
 
 /** What an animator needs from the app. */
 export interface AnimatorHost {
+  /** Keeps a guest object alive until it is released. */
+  retain(object: number): number;
+  release(object: number): Promise<void>;
   place(item: number): Promise<Place>;
   move(body: Body): Promise<void>;
   /** The rectangle its reference bounds make, inset. */
@@ -43,6 +46,8 @@ export class Animator {
   #world: DynamicsWorld | undefined;
   /** Time that is not yet a whole unit of the engine. */
   #rest = 0;
+  /** Something changed during the frame, which therefore is not the last one. */
+  #changed = false;
   constructor(
     readonly pointer: number,
     /** The view whose coordinates it uses, or the collection view layout it animates. */
@@ -60,6 +65,7 @@ export class Animator {
     return [...(this.#world?.bodies.values() ?? [])];
   }
   close(): void {
+    this.running = false;
     this.#world?.close();
     this.#world = undefined;
   }
@@ -67,14 +73,21 @@ export class Animator {
   /** Starts again after something changed. */
   async wake(): Promise<void> {
     this.#world?.wake();
+    this.#changed = true;
     if (this.running || !this.behaviors.length) return;
     this.running = true;
     await this.host.run(true);
   }
+  /** Forgets how the items moved that no behavior has any more: they start anew if they return. */
+  prune(): void {
+    this.#world?.prune(this.all);
+  }
   async replace(item: number): Promise<void> {
     const body = this.body(item);
     if (!body) return;
-    body.put(await this.host.place(item));
+    const place = await this.host.place(item);
+    if (this.body(item) !== body) return;
+    body.put(place);
     this.#world?.reshape(body);
     await this.wake();
   }
@@ -85,27 +98,50 @@ export class Animator {
       units = Math.floor(time * UNITS_PER_SECOND);
     this.#rest = time - units / UNITS_PER_SECOND;
     if (!units) return;
-    const world = (this.#world ??= new DynamicsWorld(await createEngineWorld())),
-      behaviors = this.all;
-    await this.#follow(world, behaviors);
+    const held = new Set<number>();
+    /** Keeps what a frame works with alive, as the app may let go of it in any message. */
+    const hold = (behaviors: readonly Behavior[]): void => {
+      for (const { pointer, items } of behaviors)
+        for (const object of [pointer, ...items])
+          if (!held.has(object)) held.add(this.host.retain(object));
+    };
+    this.host.retain(this.pointer);
+    try {
+      const world = (this.#world ??= new DynamicsWorld(await createEngineWorld()));
+      hold(this.all);
+      this.#changed = false;
+      hold(await this.#follow(world));
+      await this.#advance(world, units);
+    } finally {
+      for (const object of held) await this.host.release(object);
+      await this.host.release(this.pointer);
+    }
+  }
+  async #advance(world: DynamicsWorld, units: number): Promise<void> {
+    const behaviors = this.all;
     const pushing = this.#push(world, behaviors),
       snapping = this.#snap(world, ofKind(behaviors, SnapBehavior), units / UNITS_PER_SECOND);
     world.step(units);
     this.elapsed += units / UNITS_PER_SECOND;
     await this.#report(world, ofKind(behaviors, CollisionBehavior));
-    for (const behavior of behaviors) if (behavior.action) await this.host.act(behavior);
-    if (pushing || snapping || [...world.bodies.values()].some(({ resting }) => !resting)) return;
+    for (const behavior of behaviors)
+      if (behavior.action && behavior.animator === this) await this.host.act(behavior);
+    if (this.#changed || pushing || snapping) return;
+    if ([...world.bodies.values()].some(({ resting }) => !resting)) return;
     this.running = false;
     await this.host.run(false);
   }
-  async #follow(world: DynamicsWorld, behaviors: readonly Behavior[]): Promise<void> {
-    for (const { items } of behaviors)
-      for (const item of items)
+  /** Makes the world what the behaviors describe, and returns them. */
+  async #follow(world: DynamicsWorld): Promise<Behavior[]> {
+    for (const { items } of this.all)
+      for (const item of [...items])
         if (!world.bodies.has(item)) world.add(item, await this.host.place(item));
     const bounds = new Map<CollisionBehavior, Boundary>();
-    for (const collision of ofKind(behaviors, CollisionBehavior))
+    for (const collision of ofKind(this.all, CollisionBehavior))
       if (collision.insets) bounds.set(collision, await this.host.bounds(collision));
+    const behaviors = this.all;
     world.follow(behaviors, bounds);
+    return behaviors;
   }
   /** Applies the pushes, and returns whether one goes on. */
   #push(world: DynamicsWorld, behaviors: readonly Behavior[]): boolean {
@@ -163,11 +199,20 @@ export class Animator {
       const { first, other } = touch;
       const tell =
         "behavior" in other ? [other.behavior] : sharedBy(first.item, other.item, collisions);
-      for (const collision of tell) await this.host.touched(collision, touch);
+      for (const collision of tell)
+        if (collision.animator === this && stillThere(collision, touch))
+          await this.host.touched(collision, touch);
     }
   }
 }
 
+/** Whether a behavior still has everything that touched. */
+function stillThere({ items, boundaries }: CollisionBehavior, { first, other }: Touch): boolean {
+  if (!items.includes(first.item)) return false;
+  if (!("behavior" in other)) return items.includes(other.item);
+  const { identifier } = other;
+  return !identifier || boundaries.some((boundary) => boundary.identifier === identifier);
+}
 function arrived(body: Body, [x, y]: Readonly<Point>): boolean {
   return (
     Math.hypot(body.x - x, body.y - y) < Arrived.Distance &&

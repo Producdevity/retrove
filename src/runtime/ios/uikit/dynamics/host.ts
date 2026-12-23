@@ -51,6 +51,16 @@ export class Dynamics {
     if (!item) this.host.invalid("A dynamic item must not be nil");
     if (!state.items.includes(item)) state.items.push(this.host.retain(item));
   }
+  /** Lets go of an item, together with everything that is known by its address. */
+  async removeItem(state: Behavior, item: number): Promise<void> {
+    const index = state.items.indexOf(item);
+    if (index < 0) return;
+    state.items.splice(index, 1);
+    state.forget(item);
+    state.animator?.prune();
+    await this.changed(state);
+    await this.host.release(item);
+  }
   /** Lets a running or resting animation notice that a behavior is different now. */
   async changed(state: Behavior): Promise<void> {
     await state.animator?.wake();

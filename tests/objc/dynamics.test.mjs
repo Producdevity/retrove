@@ -162,3 +162,92 @@ test('a group hands its children to the animator, tells them, and runs actions',
   await x.turn();
   assert.equal((await x.center(box))[1], stopped);
 });
+
+/** An item that falls fast, with the gravity that makes it. */
+async function falling(x) {
+  const box = await x.view(0, 0, 50, 50), gravity = await x.make('UIGravityBehavior', 'initWithItems:', await x.items(box));
+  await x.add(gravity);
+  await x.run(0.3);
+  assert.ok((await x.center(box))[1] > 40);
+  return {box, gravity};
+}
+
+test('an item that every behavior let go of starts anew from where the app puts it', async t => {
+  const x = await stage(t);
+  const {box, gravity} = await falling(x);
+  await x.send(x.animator, 'removeAllBehaviors');
+  await x.send(box, 'setCenter:', ...bits([200, 100]));
+  const material = await x.make('UIDynamicItemBehavior', 'initWithItems:', await x.items(box));
+  await x.add(gravity);
+  await x.add(material);
+  assert.deepEqual(await x.floats(material, 'linearVelocityForItem:', 2, box), [0, 0]);
+  await x.run(0.05);
+  near((await x.center(box))[0], 200, 0.1);
+  near((await x.center(box))[1], 100, 15);
+  await x.send(x.animator, 'removeBehavior:', material);
+  await x.send(gravity, 'removeItem:', box);
+  await x.send(box, 'setCenter:', ...bits([50, 60]));
+  await x.send(gravity, 'addItem:', box);
+  await x.run(0.05);
+  near((await x.center(box))[0], 50, 0.1);
+  near((await x.center(box))[1], 60, 15);
+});
+
+test('an item keeps its motion while one behavior still has it', async t => {
+  const x = await stage(t), box = await x.view(0, 0, 50, 50);
+  const material = await x.make('UIDynamicItemBehavior', 'initWithItems:', await x.items(box));
+  await x.add(material);
+  const gravity = await x.make('UIGravityBehavior', 'initWithItems:', await x.items(box));
+  await x.add(gravity);
+  await x.run(0.3);
+  await x.send(x.animator, 'removeBehavior:', gravity);
+  assert.ok((await x.floats(material, 'linearVelocityForItem:', 2, box))[1] > 100);
+});
+
+test('an action may release every behavior, item and the animator itself', async t => {
+  const x = await stage(t), {pointer} = x.block(), ran = [];
+  const boxes = [await x.view(0, 0, 50, 50), await x.view(100, 0, 50, 50)];
+  for (const box of boxes) {
+    const gravity = await x.make('UIGravityBehavior', 'initWithItems:', await x.items(box));
+    await x.send(gravity, 'setAction:', pointer);
+    await x.add(gravity);
+    await x.send(gravity, 'release');
+    await x.send(box, 'removeFromSuperview');
+    await x.send(box, 'release');
+  }
+  await x.turn(); // what the test made is autoreleased by now
+  x.hooks.set(Guest.Block, async () => {
+    ran.push(await x.send(await x.send(x.animator, 'behaviors'), 'count'));
+    if (ran.length > 1) return;
+    await x.send(x.animator, 'removeAllBehaviors');
+    await x.send(x.animator, 'release');
+  });
+  for (let turn = 0; turn < 20 && !ran.length; turn++) await x.turn();
+  await x.turn();
+  assert.deepEqual(ran, [2]);
+});
+
+test('a delegate that lets go of an item hears no more of it, and one that adds a behavior restarts', async t => {
+  const names = ['collisionBehavior:beganContactForItem:withBoundaryIdentifier:atPoint:', 'dynamicAnimatorDidPause:'];
+  const x = await stage(t, names), left = await x.view(0, 400, 50, 50), right = await x.view(200, 400, 50, 50);
+  const both = await x.items(left, right);
+  const collision = await x.make('UICollisionBehavior', 'initWithItems:', both);
+  await x.send(collision, 'setTranslatesReferenceBoundsIntoBoundary:', 1);
+  await x.send(collision, 'setCollisionDelegate:', x.state.observer);
+  await x.add(collision);
+  await x.add(await x.make('UIGravityBehavior', 'initWithItems:', both));
+  const met = [];
+  x.hooks.set(x.selectorFor(0), async args => {
+    met.push(args[3]);
+    await x.send(x.animator, 'removeAllBehaviors');
+  });
+  const late = await x.view(100, 0, 50, 50);
+  let paused = 0;
+  x.hooks.set(x.selectorFor(1), async () => {
+    if (!paused++) await x.add(await x.make('UIGravityBehavior', 'initWithItems:', await x.items(late)));
+  });
+  for (let turn = 0; turn < 60 && !paused; turn++) await x.turn();
+  assert.equal(met.length, 1);
+  await x.run(0.2);
+  assert.ok((await x.center(late))[1] > 30);
+}, 60_000);
