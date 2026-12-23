@@ -116,7 +116,8 @@ test('named, calibrated and ICC color spaces map onto the gray and RGB spaces', 
   const rgb = call('_CGColorSpaceCreateCalibratedRGB', 0, 0, 0, 0);
   expect(call('_CGColorSpaceGetNumberOfComponents', gray)).toBe(1);
   expect(call('_CGColorSpaceGetNumberOfComponents', rgb)).toBe(3);
-  expect(call('_CGColorSpaceCreateICCBased', 4, 0, 0, 0)).toBe(0);
+  expect(call('_CGColorSpaceCreateICCBased', 2, 0, 0, 0)).toBe(0);
+  expect(call('_CGColorSpaceGetModel', call('_CGColorSpaceCreateICCBased', 4, 0, 0, 0))).toBe(2);
   expect(call('_CGColorSpaceGetNumberOfComponents', call('_CGColorSpaceCreateICCBased', 3, 0, 0, 0))).toBe(3);
   expect(call('_CGColorSpaceGetBaseColorSpace', rgb)).toBe(0);
   expect(call('_CGColorSpaceGetColorTableCount', rgb)).toBe(0);
