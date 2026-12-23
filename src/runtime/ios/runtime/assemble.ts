@@ -133,7 +133,7 @@ export async function assemble(
     ...{ ipa, options, report, cpu, heap, image, gates, threads, runner, prepared, resources },
   };
   const system = systemLayer(context);
-  runner.signals = system.sys.signals?.delivery;
+  runner.signals = calls.signals = system.sys.signals?.delivery;
   const remoteGraphics = await graphicsWorker(context);
   const frameworks = frameworkLayer(context, system, remoteGraphics);
   const { funcs, words } = collectFunctions(context, system, frameworks, remoteGraphics);

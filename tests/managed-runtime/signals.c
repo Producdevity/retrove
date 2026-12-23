@@ -75,7 +75,8 @@ static void suspendHere(int number) {
   count(number);
 }
 static void *sleeping(void *data) {
-  struct timespec wanted = {30, 0}, left = {0, 0};
+  struct timespec wanted = {30, 0}, left = {0, 0}, first = {0, 1000};
+  CHECK(nanosleep(&first, NULL) == 0);
   *(volatile int *)data = 1;
   int status = nanosleep(&wanted, &left);
   CHECK(status == -1 && errno == EINTR);
@@ -84,14 +85,20 @@ static void *sleeping(void *data) {
 }
 static void suspension(void) {
   volatile int ready = 0;
+  struct sigaction action;
   pthread_t thread;
   stopped = sem_open("/retrove.stopped", O_CREAT, 0600, 0);
   CHECK(stopped != SEM_FAILED);
-  catches(SIGINFO, suspendHere, SA_RESTART);
+  /* The handler blocks the signal that ends it until it waits for it, or it could come too early. */
+  action.sa_handler = suspendHere;
+  action.sa_flags = SA_RESTART;
+  sigemptyset(&action.sa_mask);
+  sigaddset(&action.sa_mask, SIGUSR2);
+  CHECK(sigaction(SIGINFO, &action, NULL) == 0);
   catches(SIGUSR2, count, SA_RESTART);
   CHECK(pthread_create(&thread, NULL, sleeping, (void *)&ready) == 0);
   awaitFlag(&ready);
-  usleep(2000);
+  usleep(SETTLE);
   CHECK(pthread_kill(thread, SIGINFO) == 0);
   CHECK(sem_wait(stopped) == 0);
   usleep(2000);
@@ -171,7 +178,7 @@ static void successive(void) {
 
 /* Calls that end with EINTR, and one that goes on after the handler. */
 static void *interrupts(void *target) {
-  usleep(3000);
+  usleep(SETTLE);
   CHECK(pthread_kill(*(pthread_t *)target, SIGUSR2) == 0);
   return NULL;
 }

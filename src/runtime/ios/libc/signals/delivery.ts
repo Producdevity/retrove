@@ -2,11 +2,13 @@ import type { MemoryAccess } from "../../../cpu/translation/runner";
 import { write32 } from "../../../memory/guest-memory";
 import type { ThreadControl } from "../../threads/thread-control";
 import { programCounter } from "../../threads/thread-registers";
+import { readThreadState } from "../../threads/thread-state";
 import type { GuestThread, ThreadCpu, WaitPoll } from "../../threads/thread-types";
 import type { GuestResume } from "../../objc/host";
 import { Errno } from "../bsd-errno";
 import type { SystemValue } from "../system/types";
 import type { IntervalTimers } from "./timers";
+import { FaultRetries, type FaultAttempt } from "./fault-retries";
 import { enterHandler, leaveHandler, SENT, type SignalCause } from "./frame";
 import type { SignalStacks } from "./stacks";
 import { ActionFlag, Signal, signalBit, type SignalTable } from "./table";
@@ -19,12 +21,13 @@ const Exception = { Prefetch: 3, Data: 4 } as const;
 /** The fault status of an access to an unmapped page, and the bit a write adds. */
 const FaultStatus = { Translation: 0x5, Write: 0x800 } as const;
 
-/** A handler that has not returned: its frame, and the wait it interrupted. */
+/** A handler that has not returned: its frame, and the wait or fault it interrupted. */
 interface Interrupted {
   readonly frame: number;
   /** Whether the frame is on the alternate stack. */
   readonly alternate: boolean;
   readonly wait: WaitPoll | undefined;
+  readonly fault: FaultAttempt | undefined;
 }
 
 interface DeliveryParts {
@@ -42,6 +45,7 @@ export class SignalDelivery {
   readonly #interrupted = new Map<number, Interrupted[]>();
   /** Masks sigsuspend replaced, which come back once the handler returned. */
   readonly #replaced = new Map<number, number>();
+  readonly #retries = new FaultRetries();
   /** Timer signals for worker threads that did not stand still yet. */
   #sending: WaitPoll[] = [];
   private readonly cpu: ThreadCpu;
@@ -57,7 +61,11 @@ export class SignalDelivery {
   arrive(pc: number): number {
     return this.#arrive(pc).resume;
   }
-  /** `wait` is what the code at `pc` still waits for: the first handler's frame keeps it. */
+  /** The same for a thread whose host call begins to wait, and returns to `pc` afterwards. */
+  begin(pc: number, wait: WaitPoll): GuestResume {
+    return this.#arrive(pc, wait);
+  }
+  /** `wait` is what the code at `pc` waits for: the first handler ends it, or its frame keeps it. */
   #arrive(pc: number, wait?: WaitPoll): GuestResume {
     const { table } = this,
       thread = this.control.current;
@@ -65,8 +73,9 @@ export class SignalDelivery {
     for (;;) {
       const number = table.take(thread.id, ~table.mask(thread.id) & ALL_SIGNALS);
       if (!number) return at;
-      if (this.#caught(number))
-        at = { resume: this.#start(thread, number, at.resume, SENT, at.wait) };
+      if (!this.#caught(number)) continue;
+      const wait = at.wait && this.#cut(at.wait);
+      at = { resume: this.#start(thread, number, at.resume, SENT, { wait }) };
     }
   }
   /** Ends a host call of the current thread with `value`, after the signals that wait for it. */
@@ -88,13 +97,9 @@ export class SignalDelivery {
     if (blocked || !control.interruptible(thread)) return value;
     const start = (): number => {
       if (table.take(thread.id, signalBit(number)))
-        this.#start(
-          thread,
-          number,
-          programCounter(this.cpu),
-          SENT,
-          this.#interrupt(thread, number),
-        );
+        this.#start(thread, number, programCounter(this.cpu), SENT, {
+          wait: this.#interrupt(thread, number),
+        });
       return value;
     };
     return control.access(thread, start, Errno.NoSuchProcess);
@@ -131,29 +136,36 @@ export class SignalDelivery {
         if (typeof sent === "object" && "wait" in sent && sent.wait) this.#sending.push(sent.wait);
       } else if (this.#caught(number)) {
         if (control.interruptible(thread))
-          this.#start(
-            thread,
-            number,
-            programCounter(this.cpu),
-            SENT,
-            this.#interrupt(thread, number),
-          );
+          this.#start(thread, number, programCounter(this.cpu), SENT, {
+            wait: this.#interrupt(thread, number),
+          });
         else table.post(number, thread.id);
       }
     }
   }
-  /** Starts the handler for a fault at `pc`; undefined when the guest does not catch it. */
+  /** Whether `called` has anything to note. */
+  get retrying(): boolean {
+    return this.#retries.any;
+  }
+  /** Notes that the thread calls the system, so a fault after it is no retry. */
+  called(thread: number): void {
+    this.#retries.forget(thread);
+  }
+  /** Starts the handler for a fault at `pc`; undefined when the guest does not catch it, or not to any effect. */
   fault(pc: number, { address, access }: MemoryAccess): number | undefined {
     const { table, control } = this,
       thread = control.current;
     if (!table.handler(Signal.Segment) || table.blocks(thread.id, Signal.Segment)) return undefined;
+    const attempt = this.#retries.next(thread.id, pc, address, readThreadState(this.cpu));
+    if (!attempt) return undefined;
     const fetch = access === "fetch",
       status = FaultStatus.Translation | (access === "write" ? FaultStatus.Write : 0);
-    return this.#start(thread, Signal.Segment, pc, {
+    const cause: SignalCause = {
       code: NOT_MAPPED,
       address,
       exception: [fetch ? Exception.Prefetch : Exception.Data, status, address],
-    });
+    };
+    return this.#start(thread, Signal.Segment, pc, cause, { fault: attempt });
   }
   /** Replaces the thread's mask until a handler ran. */
   replaceMask(mask: number): void {
@@ -174,11 +186,13 @@ export class SignalDelivery {
     frames.length = at;
     const { pc, mask } = leaveHandler(cpu, interrupted.frame);
     this.table.setMask(id, mask);
+    if (interrupted.fault) this.#retries.returned(id, interrupted.fault, pc);
     return this.#arrive(pc, interrupted.wait);
   };
   forget(thread: number): void {
     this.#interrupted.delete(thread);
     this.#replaced.delete(thread);
+    this.#retries.forget(thread);
   }
   /** Whether a handler catches the signal; one that ends the process does so now. */
   #caught(number: number): boolean {
@@ -187,13 +201,13 @@ export class SignalDelivery {
     if (!table.handler(number)) throw new Error(`Guest received Darwin signal ${number}`);
     return true;
   }
-  /** `wait` is what the interrupted code goes on waiting for once the handler returned. */
+  /** `wait` is what the interrupted code goes on waiting for once the handler returned, `fault` what stopped it. */
   #start(
     thread: GuestThread,
     number: number,
     pc: number,
     cause: SignalCause,
-    wait?: WaitPoll,
+    { wait, fault }: Partial<Pick<Interrupted, "wait" | "fault">>,
   ): number {
     const { table, cpu, control } = this,
       { stacks } = this.parts,
@@ -218,7 +232,7 @@ export class SignalDelivery {
     const frames = (this.#interrupted.get(id) ?? []).filter(
       (left) => left.alternate !== alternate || left.frame > frame,
     );
-    this.#interrupted.set(id, [...frames, { frame, alternate, wait }]);
+    this.#interrupted.set(id, [...frames, { frame, alternate, wait, fault }]);
     const own = flags & ActionFlag.NoDefer ? 0 : signalBit(number);
     table.setMask(id, table.mask(id) | mask | own);
     if (flags & ActionFlag.ResetHandler) table.resetAction(number);
@@ -234,6 +248,10 @@ export class SignalDelivery {
     if (!wait) return undefined;
     // The scheduler puts a wait's value in r0, where the handler expects the signal.
     thread.wait = () => number;
+    return this.#cut(wait);
+  }
+  /** Ends a wait that can end early, its value in r0; the result is one that goes on later. */
+  #cut(wait: WaitPoll): WaitPoll | undefined {
     if (!wait.interrupted) return wait;
     this.#interruptedCall();
     this.cpu.setReg(0, Number(wait.interrupted()));

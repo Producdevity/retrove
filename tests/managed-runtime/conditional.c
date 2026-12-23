@@ -64,7 +64,7 @@ static void everyBlock(void) {
       CHECK(blocks[k].run(&word, &other, 1) == blocks[k].taken);
       CHECK(blocks[k].run(&word, &other, 0) == blocks[k].skipped);
       faults = 0;
-      {int got = blocks[k].run(NULL, NULL, 1); if (got != blocks[k].taken) printf("q.c:1: %s turn %d got %d faults %d cpsr %x\n", blocks[k].name, turn, got, faults, conditions[0]);}
+      CHECK(blocks[k].run(NULL, NULL, 1) == blocks[k].taken);
       CHECK(faults == blocks[k].faults);
       CHECK(blocks[k].run(NULL, NULL, 0) == blocks[k].skipped);
       CHECK(faults == blocks[k].faults);
