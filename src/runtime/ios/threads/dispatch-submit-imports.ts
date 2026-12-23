@@ -8,6 +8,8 @@ import type { DispatchQueue, Work } from "./dispatch-queues";
 type Args = (index: number) => number;
 /** Reads the job a call passes from its arguments. */
 type JobSource = (a: Args) => Promise<Job> | Job;
+/** The same for calls that finish before their caller goes on. */
+type CallerJobSource = (a: Args) => Job;
 const Call = { Queue: 0, Block: 1, Context: 1, Function: 2 } as const;
 /** The 64-bit time fills the first two argument words. */
 const After = { Queue: 2, Block: 3, Context: 3, Function: 4 } as const;
@@ -42,9 +44,15 @@ export class Submissions {
     return queueAt(this.context, a(at));
   }
 
-  async #async(a: Args, source: JobSource, barrier: boolean): Promise<void> {
-    const queue = this.#queue(a, Call.Queue);
-    this.context.scheduler.post(queue, jobWork(this.context, await source(a), { barrier }));
+  #async(a: Args, source: JobSource, barrier: boolean): Promise<void> | undefined {
+    const queue = this.#queue(a, Call.Queue),
+      post = (job: Job) => {
+        this.context.scheduler.post(queue, jobWork(this.context, job, { barrier }));
+      },
+      job = source(a);
+    if (job instanceof Promise) return job.then(post);
+    post(job);
+    return undefined;
   }
 
   async #after(a: Args, source: JobSource): Promise<void> {
@@ -60,16 +68,16 @@ export class Submissions {
     if (!this.delayed.add(wideArgument(a, 0), { queue, work, dispose })) await dispose();
   }
 
-  async #sync(a: Args, source: JobSource, barrier: boolean) {
-    const job = await source(a);
+  #sync(a: Args, source: CallerJobSource, barrier: boolean) {
+    const job = source(a);
     return this.inline.sync(this.#queue(a, Call.Queue), job.fn, job.arg, barrier);
   }
 
-  async #apply(a: Args, source: JobSource) {
+  #apply(a: Args, source: CallerJobSource) {
     const { scheduler } = this.context;
     const queue = this.#queue(a, Apply.Queue),
       total = a(Apply.Iterations),
-      job = await source(a);
+      job = source(a);
     if (!total) return 0;
     if (scheduler.deadlockedOn(queue, false))
       throw new Error("dispatch_apply on a queue the calling thread already owns would deadlock");
@@ -94,11 +102,11 @@ export class Submissions {
       (a) =>
         copiedBlock(context, a(at));
     const inPlace =
-      (at: number): JobSource =>
+      (at: number): CallerJobSource =>
       (a) =>
         blockInPlace(context, a(at));
     const callback =
-      (target: number, fn: number): JobSource =>
+      (target: number, fn: number): CallerJobSource =>
       (a) =>
         functionJob(a(fn), a(target));
     return {

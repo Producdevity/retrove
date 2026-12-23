@@ -57,8 +57,8 @@ export class InlineCalls {
     });
   }
 
-  async once(at: number, fn: number, arg: number): Promise<HostWait | GuestJump | undefined> {
-    const { cpu, nested } = this.context;
+  once(at: number, fn: number, arg: number): HostWait | GuestJump | Promise<undefined> | undefined {
+    const { cpu } = this.context;
     // Guest code tests the predicate inline, so claiming and publishing it must be atomic.
     const claimed = compareExchange32(cpu, at, 0, ONCE_PENDING);
     if (claimed === UINT32_MAX) return undefined;
@@ -69,6 +69,11 @@ export class InlineCalls {
       });
       return this.#invokeOnCaller(fn, arg, at, this.#onceReturn);
     }
+    return this.#nestedOnce(at, fn, arg);
+  }
+
+  async #nestedOnce(at: number, fn: number, arg: number): Promise<undefined> {
+    const { cpu, nested } = this.context;
     try {
       await nested(fn, [arg]);
       store32(cpu, at, UINT32_MAX);
