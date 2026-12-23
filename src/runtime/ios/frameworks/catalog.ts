@@ -63,6 +63,11 @@ export const DEMANDED: readonly DemandedFramework[] = [
     () => import("../uikit/parts/framework-parts"),
   ),
   part(
+    "View controller transitions",
+    /^UI(?:PercentDrivenInteractiveTransition|ModalTransitionContext|TransitionContext(?:From|To)ViewControllerKey)$/u,
+    () => import("../uikit/transitions/framework-transitions"),
+  ),
+  part(
     "UIKit Dynamics",
     /^UI(?:Dynamic(?:Animator(?:Target)?|Behavior|ItemBehavior)|(?:Attachment|Collision|Gravity|Push|Snap)Behavior)$/u,
     () => import("../uikit/dynamics/framework-dynamics"),

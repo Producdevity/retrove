@@ -8,7 +8,7 @@ import { GestureState } from "./states";
 import { MAX_INTERVAL_SECONDS } from "./tap-tracker";
 import type { GestureTracker } from "./tracker";
 
-const SHOULD_BEGIN = "gestureRecognizer:shouldBegin:";
+const SHOULD_BEGIN = "gestureRecognizerShouldBegin:";
 const SHOULD_RECEIVE = "gestureRecognizer:shouldReceiveTouch:";
 /** Only UIControl implements it. */
 const CONTROL_SELECTOR = "allControlEvents";
@@ -131,7 +131,7 @@ export class Gestures {
     }
     recognized.sort((a, b) => this.get(b).tap.taps - this.get(a).tap.taps);
     for (const self of recognized) {
-      if (!(await this.allows(this.get(self).delegate, SHOULD_BEGIN, [self]))) continue;
+      if (!(await this.shouldBegin(self))) continue;
       const verdict = await this.arbitration.verdict(self, touch.recognizers);
       if (verdict === Verdict.Fail) continue;
       if (verdict === Verdict.Defer) {
@@ -187,10 +187,16 @@ export class Gestures {
     return claimed;
   }
   private async mayBegin(self: number, peers: readonly number[]): Promise<boolean> {
-    const { delegate } = this.get(self);
     return (
-      (await this.allows(delegate, SHOULD_BEGIN, [self])) &&
-      (await this.arbitration.verdict(self, peers)) === Verdict.Go
+      (await this.shouldBegin(self)) && (await this.arbitration.verdict(self, peers)) === Verdict.Go
+    );
+  }
+  /** The recognizer's view and its delegate can both hold it back. */
+  private async shouldBegin(self: number): Promise<boolean> {
+    const { view, delegate } = this.get(self);
+    return (
+      (await this.allows(view, SHOULD_BEGIN, [self])) &&
+      (await this.allows(delegate, SHOULD_BEGIN, [self]))
     );
   }
   private async preempt(self: number, peers: readonly number[]): Promise<void> {

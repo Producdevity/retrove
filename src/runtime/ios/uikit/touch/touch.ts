@@ -14,6 +14,7 @@ import { installImages } from "./images";
 import { describeScene } from "./scene";
 import type { Fonts } from "../fonts";
 import { createServices, createTouchState, classPointer, NO_ARGUMENTS } from "./context";
+import type { ControllerTree } from "../navigation/host";
 import type { TouchBase, TouchContext, TouchParams, UiContext } from "./context";
 import { installConversions } from "./conversions";
 import {
@@ -110,6 +111,7 @@ export interface TouchUIKit {
   readonly pump: () => Promise<void>;
   readonly cancelTouches: () => Promise<void>;
   readonly hasWindow: () => boolean;
+  readonly controllerTree: ControllerTree;
   readonly launchStoryboard: (application: number) => Promise<void>;
   readonly items: (pointer: number) => number[];
   readonly array: (items: number[], mutable?: boolean) => number;
@@ -200,6 +202,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
     },
     cancelTouches,
     hasWindow: () => !!state.window,
+    controllerTree: services.controllerTree.get(),
     launchStoryboard: (application) => launchMainStoryboard(ctx, application),
     items: collections.items,
     array: (items, mutable) =>
