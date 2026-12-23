@@ -8,12 +8,12 @@ const LIMIT = 3000, NO_PICTURE = -11821;
 beforeEach(() => { vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']}); });
 afterEach(() => vi.useRealTimers());
 const frames = () => readFile(new URL('../../fixtures/frames.mp4', import.meta.url)).then(bytes => new Uint8Array(bytes));
-/** Runs what does not wait for a timer, and says whether the promise has settled. */
-async function settled(promise) {
-  let done = false;
-  promise.finally(() => { done = true; }).catch(() => {});
-  for (let left = 200; left && !done; left--) await new Promise(resolve => setImmediate(resolve));
-  return done;
+/** What a promise comes to and how long it waited. The timers stand still otherwise, so whatever is awaited without this waits for none. */
+async function timed(promise) {
+  let [waited, done] = [0, false];
+  const ended = promise.finally(() => { done = true; });
+  for (; !done; waited += 100) { await vi.advanceTimersByTimeAsync(100); await new Promise(resolve => setImmediate(resolve)); }
+  return {result: await ended, waited};
 }
 async function opened(t, options) {
   const {Video, made} = elements({width: 32, height: 16, duration: 1.2, ...options});
@@ -32,33 +32,22 @@ async function opened(t, options) {
 }
 
 test('a file that gives no picture in time holds up an app only once', async t => {
-  const x = await opened(t, {events: ['loadedmetadata']}), first = x.still(x.asset('a.mp4'));
-  assert.equal(await settled(first), false);
-  await vi.advanceTimersByTimeAsync(LIMIT);
-  assert.equal(await first, NO_PICTURE);
-  for (const asset of [x.asset('a.mp4'), x.asset('a.mp4')]) {
-    const again = x.still(asset);
-    assert.equal(await settled(again), true);
-    assert.equal(await again, NO_PICTURE);
-  }
+  const x = await opened(t, {events: ['loadedmetadata']}), {result, waited} = await timed(x.still(x.asset('a.mp4')));
+  assert.equal(result, NO_PICTURE);
+  assert.ok(waited >= LIMIT);
+  for (const asset of [x.asset('a.mp4'), x.asset('a.mp4')]) assert.equal(await x.still(asset), NO_PICTURE);
 });
 test('a file that the app writes anew gets another chance', async t => {
-  const x = await opened(t, {events: ['loadedmetadata']}), bytes = await frames(), first = x.still(x.file(bytes));
-  assert.equal(await settled(first), false);
-  await vi.advanceTimersByTimeAsync(LIMIT);
-  await first;
-  assert.equal(await settled(x.still(x.file(bytes))), true);
-  const other = x.still(x.file([...bytes, 0, 0, 0, 8, 102, 114, 101, 101]));
-  assert.equal(await settled(other), false);
-  await vi.advanceTimersByTimeAsync(LIMIT);
-  assert.equal(await other, NO_PICTURE);
+  const x = await opened(t, {events: ['loadedmetadata']}), bytes = await frames();
+  await timed(x.still(x.file(bytes)));
+  assert.equal(await x.still(x.file(bytes)), NO_PICTURE);
+  const {result, waited} = await timed(x.still(x.file([...bytes, 0, 0, 0, 8, 102, 114, 101, 101])));
+  assert.equal(result, NO_PICTURE);
+  assert.ok(waited >= LIMIT);
 });
 test('metadata that was late once is read from the file at once from then on', async t => {
-  const x = await opened(t, {events: []}), duration = async () => x.seconds(await x.structure(await x.asset('a.mp4'), 'duration', 6)), first = duration();
-  assert.equal(await settled(first), false);
-  await vi.advanceTimersByTimeAsync(LIMIT);
-  assert.ok(Math.abs(await first - 1.2) < 0.01);
-  const again = duration();
-  assert.equal(await settled(again), true);
-  assert.equal(await again, await first);
+  const x = await opened(t, {events: []}), duration = async () => x.seconds(await x.structure(await x.asset('a.mp4'), 'duration', 6)), {result, waited} = await timed(duration());
+  assert.ok(Math.abs(result - 1.2) < 0.01);
+  assert.ok(waited >= LIMIT);
+  assert.equal(await duration(), result);
 });
