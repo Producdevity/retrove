@@ -12,6 +12,8 @@ import { photoAlbumFunctions } from "../services/photo-album";
 import type { ServiceHost } from "../services/host";
 import { replyLater } from "../services/host";
 import { accessibilityConversions } from "../uikit/view/accessibility-geometry";
+import { volumeAlertFunctions } from "../media/volume-alert";
+import { receiptFunctions } from "../storekit/receipt-exit";
 import { accessibilityFunctions } from "../uikit/accessibility-functions";
 import type { Exceptions } from "./app-services";
 import { arcFunctions } from "./arc-functions";
@@ -210,6 +212,8 @@ export interface FunctionParts {
 function assistiveFunctions({ core, services }: FunctionParts): GuestFunctions {
   return {
     ...accessibilityFunctions(),
+    ...volumeAlertFunctions(),
+    ...receiptFunctions(),
     ...accessibilityConversions({
       ...standardHost(core),
       toWindow: (point, view) => core.late.input().toWindow(point, view),

@@ -6,6 +6,7 @@ import type { GlkHost } from "./host";
 import { classOf } from "./host";
 import { RECT_WORDS, ViewDisplay } from "./view-display";
 import { installViewProperties } from "./view-properties";
+import { installSnapshot } from "./snapshot";
 import type { ViewState } from "./view-state";
 
 /** GLKView: a UIView backed by a CAEAGLLayer that manages the framebuffer a context draws into. */
@@ -41,6 +42,7 @@ export function installGLKView(host: GlkHost): void {
     if (previous) await host.release(previous);
   });
   installViewProperties(host, stateOf);
+  installSnapshot(host, CLASS, display);
   const pixelSize = async (self: number) => {
     const layer = await host.object(self, "layer");
     const geometry = host.core.late.input().drawableGeometry(layer);

@@ -41,6 +41,7 @@ async function player(file: number, shown: number) {
   const memory = new Map<number, number>();
   const players = moviePlayers({
     hostClass: () => undefined,
+    later: () => undefined,
     method: (_class, _meta, selector, implementation) => methods.set(selector, implementation),
     names: new Map([["UIView", "UIView"]]),
     alloc: () => PLAYER,

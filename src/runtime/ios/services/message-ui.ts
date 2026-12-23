@@ -1,4 +1,5 @@
 import { installInstanceValues } from "../objc/instance-values";
+import { installMessageAttachments } from "./message-attachments";
 import { endWhenShown, type ServiceHost } from "./host";
 
 const PARENT = "UINavigationController";
@@ -58,4 +59,5 @@ export function installMessageComposers(host: ServiceHost): void {
     host.method(MAIL, false, selector, () => undefined);
   host.method(MESSAGE, true, "canSendAttachments", () => 0);
   host.method(MESSAGE, true, "canSendSubject", () => 0);
+  installMessageAttachments(host, MESSAGE);
 }

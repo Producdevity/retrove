@@ -16,6 +16,7 @@ function fixture() {
   const sent: unknown[][] = [];
   const host: MovieHost = {
     hostClass: () => undefined,
+    later: () => undefined,
     method: () => undefined,
     names: new Map([["UIView", "UIView"]]),
     alloc: () => VIEW,

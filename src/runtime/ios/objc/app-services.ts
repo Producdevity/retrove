@@ -38,7 +38,13 @@ import type { Application } from "./application";
 import { installApplicationServices } from "./application";
 import type { ObjcCore } from "./core";
 import { standardHost } from "./core";
+import { floatFromBits } from "../abi/scalars";
+import { installLeaderboardRange } from "../gamekit/leaderboard-range";
+import { installMediaGeometry } from "../media/media-geometry";
 import { constantString } from "./exported-data";
+import { structureSender } from "./structure-send";
+
+const SIZE_WORDS = 2;
 import type { FoundationFrameworks } from "./foundation-frameworks";
 import type { HostResult } from "./host";
 import type { MoviePlayers } from "./late-bindings";
@@ -122,8 +128,16 @@ function installNetworkServices(
   });
   const structures = { ...service, structure: registry.method };
   installLocationValues(structures);
-  installLocationRegions(structures);
+  installLocationRegions({
+    ...structures,
+    data: (bytes) => frameworks.foundation.property(bytes),
+  });
   installMotionManager(structures);
+  installLeaderboardRange(structures);
+  const sendStructure = structureSender(core);
+  installMediaGeometry(structures, async (image) =>
+    (await sendStructure(image, "size", [], SIZE_WORDS)).map(floatFromBits),
+  );
 }
 /** NSException and NSNumberFormatter. */
 function installFoundationServices(
@@ -164,6 +178,7 @@ function installMovies(
     text: strings.text,
     send: messenger.send,
     write: core.memory.write,
+    later: (task) => core.late.scheduler().later(task),
     ipa,
     mediaHost: options.mediaHost,
     needsMovieResume: (needed) => resume.set(MOVIE_PLAYERS, needed),

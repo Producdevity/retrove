@@ -27,6 +27,7 @@ import { MovieNotification, MovieUserInfo } from "../media/movie-playback";
 import { MusicPlayerSymbols } from "../media/music-player";
 import { MediaPlayerSymbols } from "../media/player-symbols";
 import { SecuritySymbols } from "../security/constants";
+import { MessageSymbols } from "../services/message-attachments";
 import { StoreKitSymbols } from "../storekit/constants";
 import { AccountSymbols } from "../services/accounts";
 import { LocationSymbols } from "../services/core-location";
@@ -155,6 +156,7 @@ export function exportedStringNames(): Map<string, string> {
   add(SecuritySymbols);
   add(MediaPlayerSymbols);
   add(StoreKitSymbols);
+  add(MessageSymbols);
   add(GameKitSymbols);
   for (const [name, value] of Object.entries(ImageIoSymbols)) names.set(symbol(name), value);
   for (const [name, value] of Object.entries(CoreTextSymbols)) names.set(symbol(name), value);

@@ -3,10 +3,11 @@ import { Argument } from "../objc/host";
 import { installInstanceValues, type InstanceValues } from "../objc/instance-values";
 import { pointerResult } from "../objc/runtime-types";
 import { structureMethod, type UIKitHost } from "../uikit/host";
+import { BEACON_KEY, beaconAdvertisement, MEASURED_POWER } from "./beacon-advertisement";
 import type { ServiceHost } from "./host";
 import { coordinateAt, distance } from "./location-values";
 
-type RegionHost = ServiceHost & Pick<UIKitHost, "structure">;
+type RegionHost = ServiceHost & Pick<UIKitHost, "structure"> & { data(bytes: Uint8Array): number };
 const REGION = "CLRegion";
 const CIRCULAR = "CLCircularRegion";
 const BEACON_REGION = "CLBeaconRegion";
@@ -115,6 +116,25 @@ function installBeacons(host: RegionHost, base: InstanceValues): void {
     "initWithProximityUUID:major:minor:identifier:",
     initializer(BeaconNumbers.MajorAndMinor),
   );
+  host.method(BEACON_REGION, false, "peripheralDataWithMeasuredPower:", async (self, args) => {
+    const uuid = region.get(self, "proximityUUID");
+    if (!uuid) return 0;
+    const power = args(Argument.First)
+      ? pointerResult(await host.send(args(Argument.First), "charValue"))
+      : MEASURED_POWER;
+    const number = async (name: string) => {
+      const value = region.get(self, name);
+      return value ? pointerResult(await host.send(value, "unsignedShortValue")) : 0;
+    };
+    const text = host.text(pointerResult(await host.send(uuid, "UUIDString")));
+    const data = beaconAdvertisement(text, await number("major"), await number("minor"), power);
+    return pointerResult(
+      await host.send(host.classNamed("NSMutableDictionary"), "dictionaryWithObject:forKey:", [
+        host.data(data),
+        host.string(BEACON_KEY),
+      ]),
+    );
+  });
   host.hostClass(BEACON, "NSObject");
   installInstanceValues(host, BEACON, {
     objects: ["proximityUUID", "major", "minor"],

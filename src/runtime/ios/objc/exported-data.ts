@@ -2,7 +2,12 @@ import { WORD_BYTES } from "../abi/scalars";
 import type { CoreFoundation } from "../foundation/corefoundation";
 import { GameKitIntervals } from "../gamekit/constants";
 import { IOSPlatform } from "../platform";
-import { LocationAccuracy, LocationFilters, LocationLimits } from "../services/core-location";
+import {
+  COORDINATE_CONSTANTS,
+  LocationAccuracy,
+  LocationFilters,
+  LocationLimits,
+} from "../services/core-location";
 import { DOWNLOAD_TIME_REMAINING_UNKNOWN } from "../storekit/constants";
 import { CORE_MEDIA_CONSTANTS } from "../media/core-media-time";
 import { PasteboardTypeLists } from "../uikit/pasteboard";
@@ -34,6 +39,10 @@ const DOUBLE_CONSTANTS = new Map<string, number>([
   ["_kCFCoreFoundationVersionNumber", IOSPlatform.CoreFoundationVersion],
   ["_NSFoundationVersionNumber", IOSPlatform.FoundationVersion],
 ]);
+const STRUCTURE_CONSTANTS: ReadonlyMap<string, Uint8Array> = new Map([
+  ...CORE_MEDIA_CONSTANTS,
+  ...COORDINATE_CONSTANTS,
+]);
 // UIBackgroundTaskInvalid is an exported integer; apps compare task identifiers against it.
 const INTEGER_CONSTANTS = new Map<string, number>([
   ["_UIBackgroundTaskInvalid", 0],
@@ -56,7 +65,7 @@ export function dataSymbolNames(): string[] {
     ...LONG_CONSTANTS.keys(),
     ...TEXT_DATA.keys(),
     ...ARRAY_DATA.keys(),
-    ...CORE_MEDIA_CONSTANTS.keys(),
+    ...STRUCTURE_CONSTANTS.keys(),
     ...exportedStringNames().keys(),
     ...CALLBACK_SYMBOLS,
     ...BLOCK_KINDS.map((kind) => `__NSConcrete${kind}Block`),
@@ -153,7 +162,7 @@ function scalarData(core: ObjcCore, sources: DataSources) {
     const integer = INTEGER_CONSTANTS.get(name);
     if (integer !== undefined)
       return integers(name, WORD_BYTES, (slot) => memory.write(slot, integer));
-    const bytes = CORE_MEDIA_CONSTANTS.get(name);
+    const bytes = STRUCTURE_CONSTANTS.get(name);
     if (bytes !== undefined)
       return integers(name, bytes.length, (slot) => memory.writeBytes(slot, bytes));
     const strings = ARRAY_DATA.get(name);

@@ -6,7 +6,8 @@ import { pointerResult } from "../../objc/runtime-types";
 import { DataField } from "../../foundation/data";
 import { AddressBookProperties, AddressBookSymbols, PersonKinds } from "./constants";
 import type { AddressBookHost } from "./host";
-import { addressBookFunctions } from "./index";
+import { installContactScreens } from "./contact-screens";
+import { addressBook } from "./index";
 
 const MILLISECONDS_PER_SECOND = 1000;
 
@@ -56,8 +57,10 @@ export function install(framework: FrameworkHost): FrameworkExports {
     slots.set(symbol, address);
     return address;
   };
+  const { functions, records, multi } = addressBook(addressBookHost(framework));
+  installContactScreens(framework, records, multi);
   return {
-    functions: addressBookFunctions(addressBookHost(framework)),
+    functions,
     strings: new Map(Object.entries(AddressBookSymbols)),
     data: (symbol) => {
       const property = AddressBookProperties[symbol],

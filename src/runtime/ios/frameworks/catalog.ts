@@ -43,13 +43,18 @@ export const DEMANDED: readonly DemandedFramework[] = [
   part("MultipeerConnectivity", /^k?MC[A-Z]/u, () => import("../multipeer/framework-multipeer")),
   part("PassKit", /^PK(?:Pass|Object|AddPasses)/u, () => import("../passkit/framework-passkit")),
   part(
+    "Calendar and preview screens",
+    /^(?:EK(?:Alarm|CalendarChooser|Event(?:Edit)?ViewController|EventStoreChangedNotification|Participant|Recurrence\w+|Source|StructuredLocation)|EventKitUIBundle|QLPreviewController|SSReadingList)$/u,
+    () => import("../system-screens/framework-system-screens"),
+  ),
+  part(
     "UIKit's less used classes",
     /^UI(?:ActivityItemProvider|DictationPhrase|Document(?:StateChanged.*)?|PopoverBackgroundView|SearchDisplayController|SplitViewController|Text(?:Checker|InputMode|SelectionRect)|VideoEditorController)$/u,
     () => import("../uikit/parts/framework-parts"),
   ),
   part(
     "UIKit Dynamics",
-    /^UI(?:Dynamic(?:Animator|Behavior|ItemBehavior)|(?:Attachment|Collision|Gravity|Push|Snap)Behavior)$/u,
+    /^UI(?:Dynamic(?:Animator(?:Target)?|Behavior|ItemBehavior)|(?:Attachment|Collision|Gravity|Push|Snap)Behavior)$/u,
     () => import("../uikit/dynamics/framework-dynamics"),
   ),
 ];

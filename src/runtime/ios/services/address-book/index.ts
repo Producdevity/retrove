@@ -2,10 +2,10 @@ import { Argument } from "../../objc/host";
 import { replyLater } from "../host";
 import { AddressBookError, AuthorizationStatus, ERROR_DOMAIN } from "./constants";
 import type { AddressBookFunctions, AddressBookHost } from "./host";
-import { installMultiValues } from "./multi-value";
+import { installMultiValues, type MultiValues } from "./multi-value";
 import { groupFunctions, GroupMembers } from "./groups";
 import { nameOrder, personFunctions, PersonImages } from "./person-functions";
-import { installRecords } from "./records";
+import { installRecords, type AddressRecords } from "./records";
 import { cardFunctions } from "./vcards";
 
 const BOOK_CLASS = "ABAddressBook";
@@ -22,7 +22,11 @@ const ErrorArgument = {
  * An address book the user has not shared: the authorization status is denied, the book opens
  * empty and refuses every change, and an access request is answered with a denial.
  */
-export function addressBookFunctions(host: AddressBookHost): AddressBookFunctions {
+export function addressBook(host: AddressBookHost): {
+  readonly functions: AddressBookFunctions;
+  readonly records: AddressRecords;
+  readonly multi: MultiValues;
+} {
   const book = host.hostClass(BOOK_CLASS, "NSObject");
   const multi = installMultiValues(host);
   const images = new PersonImages(host),
@@ -35,7 +39,7 @@ export function addressBookFunctions(host: AddressBookHost): AddressBookFunction
   const none = () => 0;
   const refuse = (errorArgument: number) => (a: (index: number) => number) =>
     records.fail(a(errorArgument), AddressBookError.NotPermittedByUser);
-  return {
+  const functions: AddressBookFunctions = {
     _ABAddressBookCreate: () => host.alloc(book),
     _ABAddressBookGetAuthorizationStatus: () => AuthorizationStatus.Denied,
     _ABAddressBookCreateWithOptions: (a) =>
@@ -81,4 +85,5 @@ export function addressBookFunctions(host: AddressBookHost): AddressBookFunction
       setImage: (person, bytes) => images.set(person, bytes.length ? host.data(bytes) : 0),
     }),
   };
+  return { functions, records, multi };
 }

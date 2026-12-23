@@ -53,6 +53,15 @@ export const LocationLimits: Readonly<Record<string, number>> = {
   _CLTimeIntervalMax: Number.MAX_VALUE,
 };
 
+const INVALID_DEGREES = -180;
+/** kCLLocationCoordinate2DInvalid: a latitude and a longitude outside the globe. */
+export const COORDINATE_CONSTANTS: ReadonlyMap<string, Uint8Array> = new Map([
+  [
+    "_kCLLocationCoordinate2DInvalid",
+    new Uint8Array(new Float64Array([INVALID_DEGREES, INVALID_DEGREES]).buffer),
+  ],
+]);
+
 export function installLocationManager(host: ServiceHost): void {
   host.hostClass(CLASS, "NSObject");
   const delegates = new Map<number, number>();

@@ -45,6 +45,7 @@ export interface MovieHost {
   string(value: string): unknown;
   text(pointer: unknown): string;
   send(self: unknown, selector: string, args?: readonly unknown[]): Promise<unknown>;
+  later(task: () => void | Promise<void>): void;
   ipa: MovieArchive;
   mediaHost: HTMLElement | null | undefined;
   diagnostic: MovieDiagnostic;

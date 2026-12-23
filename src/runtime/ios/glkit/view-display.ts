@@ -1,7 +1,12 @@
 import { floatBits } from "../abi/scalars";
 import { COLOR_FORMAT_KEY } from "../objc/eagl-contexts";
 import { GlkClass } from "./constants";
-import { createDrawable, destroyDrawable, layerColorFormat } from "./drawable";
+import {
+  createDrawable,
+  destroyDrawable,
+  layerColorFormat,
+  type DrawableObjects,
+} from "./drawable";
 import { GlEnum } from "./gl-constants";
 import type { GlkHost } from "./host";
 import { classOf } from "./host";
@@ -75,7 +80,19 @@ export class ViewDisplay {
     await host.gl.call("BindFramebuffer", GlEnum.Framebuffer, state.drawable.framebuffer);
     return true;
   }
-  async display(view: number, state: ViewState): Promise<void> {
+  display(view: number, state: ViewState): Promise<void> {
+    const { host } = this;
+    return this.draw(view, state, async ({ color }) => {
+      await host.gl.call("BindRenderbuffer", GlEnum.Renderbuffer, color);
+      await host.send(state.context, "presentRenderbuffer:", [GlEnum.Renderbuffer]);
+    });
+  }
+  /** Draws the view, then hands its drawable to `finish`. */
+  async draw(
+    view: number,
+    state: ViewState,
+    finish: (drawable: DrawableObjects) => Promise<void>,
+  ): Promise<void> {
     const { host } = this;
     if (state.drawing || !state.context) return;
     state.drawing = true;
@@ -83,8 +100,7 @@ export class ViewDisplay {
       if (!(await this.bind(view, state)) || !state.drawable) return;
       const bounds = await host.structureOf(view, "bounds", [], RECT_WORDS);
       await host.send(view, "drawRect:", bounds);
-      await host.gl.call("BindRenderbuffer", GlEnum.Renderbuffer, state.drawable.color);
-      await host.send(state.context, "presentRenderbuffer:", [GlEnum.Renderbuffer]);
+      if (state.drawable) await finish(state.drawable);
     } finally {
       state.drawing = false;
     }
