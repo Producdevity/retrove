@@ -44,6 +44,15 @@ export class FrameOrder {
     }
     return Math.max(0, low - 1);
   }
+  /** The positions of the last key frame up to a position and of the next one. */
+  keysAround(position: number): number[] {
+    const { keys } = this.samples,
+      sample = this.sample(position) ?? 0;
+    if (!keys) return position + 1 < this.count ? [position, position + 1] : [position];
+    const next = keys.find((key) => key > sample),
+      before = this.position(this.key(sample));
+    return next === undefined ? [before] : [before, this.position(next)];
+  }
   isKey(sample: number): boolean {
     return this.#keys?.has(sample) ?? true;
   }

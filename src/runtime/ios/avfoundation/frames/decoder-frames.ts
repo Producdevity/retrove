@@ -20,6 +20,7 @@ const pictureOf = (frame: VideoFrame): Picture => ({
   frame,
   width: frame.displayWidth,
   height: frame.displayHeight,
+  ...(frame.visibleRect ? { stored: frame.visibleRect } : {}),
   close: () => frame.close(),
 });
 

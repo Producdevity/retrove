@@ -29,7 +29,7 @@ export function simpleQueueFunctions(host: MediaHost): Record<string, CoreFounda
   return {
     _CMSimpleQueueCreate: (a) => {
       const [capacity, result] = [a(Argument.Second) | 0, a(Argument.Third)];
-      if (!result) return SimpleQueueStatus.RequiredParameterMissing;
+      if (!result || !capacity) return SimpleQueueStatus.RequiredParameterMissing;
       if (capacity < 0) return SimpleQueueStatus.ParameterOutOfRange;
       if (allocatorDenied(host, a(0))) return SimpleQueueStatus.AllocationFailed;
       host.write(result, queues.create({ capacity, elements: [] }));

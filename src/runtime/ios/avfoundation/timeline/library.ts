@@ -7,7 +7,7 @@ import { visualSize } from "../frames/codec";
 import { decoderFrames } from "../frames/decoder-frames";
 import { elementFrames } from "../frames/element-frames";
 import { FrameOrder } from "../frames/frame-order";
-import { trackPicture, unturned } from "../frames/geometry";
+import { trackPicture, storedAt, unturned } from "../frames/geometry";
 import type { FrameSource } from "../frames/picture";
 import { PictureCanvas } from "../frames/pixels";
 import { fileSound, movieSound } from "../sound/sound-media";
@@ -101,19 +101,22 @@ export class MediaLibrary {
       ...visualSize(track),
       frames: async () =>
         (await decoderFrames(movie, track)) ??
-        unturned(
-          elementFrames(() => this.host.createSilentVideo(), await source.href(), {
-            order: new FrameOrder(track.samples),
-            seconds: (at) => {
-              const time = ticks(at, track.timescale);
-              const part =
-                parts.find(({ media: shown, from }) => shown && compare(time, endOf(from)) < 0) ??
-                parts[0];
-              return part ? secondsOfTime(toTrack(part, time)) : 0;
-            },
-          }),
-          trackPicture(track).transform,
-          new PictureCanvas(),
+        storedAt(
+          unturned(
+            elementFrames(() => this.host.createSilentVideo(), await source.href(), {
+              order: new FrameOrder(track.samples),
+              seconds: (at) => {
+                const time = ticks(at, track.timescale);
+                const part =
+                  parts.find(({ media: shown, from }) => shown && compare(time, endOf(from)) < 0) ??
+                  parts[0];
+                return part ? secondsOfTime(toTrack(part, time)) : 0;
+              },
+            }),
+            trackPicture(track).transform,
+            new PictureCanvas(),
+          ),
+          visualSize(track),
         ),
     };
     const parts = editedParts(movie, track, mediaTicks(track), media);

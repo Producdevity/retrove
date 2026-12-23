@@ -157,8 +157,8 @@ export class SampleMaker {
   async pixels(picture: Picture, format: PictureFormat): Promise<number> {
     const { code, attributes } = format,
       size = {
-        width: format.width ?? picture.width,
-        height: format.height ?? picture.height,
+        width: format.width ?? (picture.stored ?? picture).width,
+        height: format.height ?? (picture.stored ?? picture).height,
       };
     return this.fill(code, size, attributes, (strides) =>
       picturePlanes(picture, { code, ...size, strides }, this.canvas),

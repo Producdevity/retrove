@@ -4,6 +4,8 @@ export interface Picture {
   /** The size it is shown at before any rotation. */
   readonly width: number;
   readonly height: number;
+  /** The size it is stored at, which differs where its pixels are not square. */
+  readonly stored?: { readonly width: number; readonly height: number };
   /** The decoder's own frame, whose pixels can be copied without a canvas. */
   readonly frame?: VideoFrame;
   close(): void;

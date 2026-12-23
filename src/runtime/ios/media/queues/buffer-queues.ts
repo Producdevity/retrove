@@ -12,6 +12,12 @@ import type { QueueState, Trigger } from "./triggers";
 const CLASS = "CMBufferQueue";
 const BECAME_READY = "bufferBecameReady:";
 
+/** What a check of the triggers is about: a reset of the queue, or a trigger that is new. */
+interface Scope {
+  readonly wasReset?: boolean;
+  readonly only?: number;
+}
+
 /** CMBufferQueue: retained buffers in the order of their times, with triggers for its changes. */
 export class BufferQueues {
   private readonly objects: MediaObjects<BufferQueue>;
@@ -112,21 +118,29 @@ export class BufferQueues {
         queue.entries = [];
         queue.ended = false;
       },
-      true,
+      { wasReset: true },
     );
     for (const { buffer } of gone) await host.release(buffer);
     return QueueStatus.Ok;
   }
-  /** Adds a trigger and returns its token. */
-  async install(pointer: number, trigger: Omit<Trigger, "holds">): Promise<number> {
+  /**
+   * Adds a trigger, which runs at once when its condition holds already. `tell` gets the token
+   * before that.
+   */
+  async install(
+    pointer: number,
+    trigger: Omit<Trigger, "holds">,
+    tell: (token: number) => void,
+  ): Promise<void> {
     const queue = this.objects.get(pointer);
-    if (!queue) return 0;
-    const token = ++this.lastToken,
-      installed = { ...trigger, holds: false };
+    if (!queue) return;
+    const thread = this.host.getRunLoop(),
+      token = ++this.lastToken,
+      state = this.state(queue);
+    tell(token);
     if (trigger.condition === Condition.DataReady) await this.observe(pointer, queue);
-    installed.holds = await holds(installed, this.state(queue));
-    queue.triggers.set(token, installed);
-    return token;
+    queue.triggers.set(token, { ...trigger, holds: false });
+    await this.evaluate(pointer, queue, state, thread, { only: token });
   }
   removeTrigger(pointer: number, token: number): boolean {
     return this.objects.get(pointer)?.triggers.delete(token) ?? false;
@@ -209,24 +223,25 @@ export class BufferQueues {
     queue: BufferQueue,
     thread: number,
     change: () => void,
-    wasReset = false,
+    scope: Scope = {},
   ): Promise<void> {
     const before = queue.triggers.size ? this.state(queue) : undefined;
     change();
-    if (before) await this.evaluate(pointer, queue, before, thread, wasReset);
+    if (before) await this.evaluate(pointer, queue, before, thread, scope);
   }
   private async evaluate(
     pointer: number,
     queue: BufferQueue,
     before: QueueState,
     thread: number,
-    wasReset = false,
+    { wasReset = false, only }: Scope = {},
   ): Promise<void> {
     const after = this.state(queue);
     this.host.retain(pointer);
     queue.firing.push(thread);
     try {
       for (const [token, trigger] of [...queue.triggers]) {
+        if (only !== undefined && token !== only) continue;
         const held = trigger.holds;
         trigger.holds = await holds(trigger, after);
         const fires = (trigger.holds && !held) || happened(trigger, before, after, wasReset);

@@ -70,7 +70,13 @@ test("a timebase moves with its rate and keeps its time when that changes", asyn
   const out = x.heap.zero(24);
   await x.f("_CMTimebaseGetTimeWithTimeScale", out, base, 600, 1);
   expect(x.readWords(out, 3)).toEqual([30000, 0, 600]);
-  expect(await x.status("_CMTimebaseSetTime", base, 0, 0, 0, 0, 0, 0)).toBe(-12749);
+  const nowhere = [0, 0, 0, 0, 0, 0],
+    infinite = [0, 0, 0, 5, 0, 0];
+  for (const unusable of [nowhere, infinite])
+    expect(await x.status("_CMTimebaseSetTime", base, ...unusable)).toBe(-12748);
+  expect(await x.status("_CMTimebaseSetAnchorTime", base, ...time(9, 1), ...nowhere)).toBe(0);
+  expect(await x.status("_CMTimebaseSetAnchorTime", base, ...nowhere, ...time(9, 1))).toBe(-12749);
+  expect(await baseTime(x, base)).toBe(50);
   expect(await x.status("_CMTimebaseSetRate", 0, ...double(1))).toBe(-12748);
   await x.release(base);
   await x.f("_objc_autoreleasePoolPop", pool);

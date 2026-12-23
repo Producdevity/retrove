@@ -95,16 +95,18 @@ test("triggers run when their condition starts to hold", async (t) => {
     refused.push(await x.status("_CMBufferQueueEnqueue", q, extra));
     return 0;
   });
+  const drain = async () => calls.splice(0);
   const install = (condition: number, threshold = NONE) =>
     x.create("_CMBufferQueueInstallTrigger", q, fired, condition, condition, ...threshold);
   const filled = await install(Condition.GreaterOrEqual, time(2, 10));
+  expect(await drain()).toEqual([]);
   await install(Condition.Less, time(2, 10));
+  expect(await drain()).toEqual([Condition.Less]);
   await install(Condition.Minimum);
   await install(Condition.End);
   await install(Condition.Reset);
   const counted = "_CMBufferQueueInstallTriggerWithIntegerThreshold",
     over = await x.create(counted, q, fired, Condition.Over, Condition.Over, 1);
-  const drain = async () => calls.splice(0);
   await x.f("_CMBufferQueueEnqueue", q, await sample(x, 10));
   expect(await drain()).toEqual([Condition.Minimum]);
   expect(await x.f("_CMBufferQueueTestTrigger", q, filled)).toBe(0);
@@ -209,6 +211,7 @@ test("a simple queue holds a fixed number of pointers", async (t) => {
   expect(await call("Reset")).toBe(0);
   expect(await call("GetCount")).toBe(0);
   expect(await x.create("_CMSimpleQueueCreate", 0, -1)).toBe(-12772);
+  expect(await x.create("_CMSimpleQueueCreate", 0, 0)).toBe(-12771);
   expect(await x.create("_CMSimpleQueueCreate", x.constant("kCFAllocatorNull"), 1)).toBe(-12770);
   expect(await x.f("_CFGetTypeID", q)).toBe(await x.f("_CMSimpleQueueGetTypeID"));
 });

@@ -25,7 +25,11 @@ function encoderFrame(
 ): VideoFrame {
   const timestamp = microseconds(presentation),
     { frame } = picture;
-  return frame?.displayWidth === width && frame.displayHeight === height
+  const stored = frame?.visibleRect;
+  return stored?.width === width &&
+    stored.height === height &&
+    frame?.displayWidth === width &&
+    frame.displayHeight === height
     ? new VideoFrame(frame, { timestamp })
     : scaler.draw(picture.source, picture, timestamp);
 }

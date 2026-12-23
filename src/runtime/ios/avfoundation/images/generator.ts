@@ -14,7 +14,7 @@ import type { Picture } from "../frames/picture";
 import type { ReadingContext } from "../reading/context";
 import { floatArguments, timeArgument } from "../reading/guest-values";
 import { Instances, INVALID_ARGUMENT, releaseAll, replace } from "../reading/instances";
-import { readTime, TIME_WORDS, timeWords, writeSize, writeTime } from "../time";
+import { readTime, secondsTime, TIME_WORDS, timeWords, writeSize, writeTime } from "../time";
 import type { VideoMedia } from "../timeline/library";
 import { ticks } from "../timeline/timeline";
 import type { Time } from "../../media/time/rational";
@@ -60,7 +60,7 @@ class Images {
     if (state.composition) return this.#composed(state, time);
     state.finder ??= this.#finder(state.asset);
     const finder = await state.finder;
-    if (!(secondsOfTime(time) >= 0)) throw missing();
+    if (!(secondsOfTime(time) > -Infinity)) throw missing();
     const found = await finder.at(time, state.tolerance);
     if (!found) throw missing();
     try {
@@ -97,7 +97,8 @@ class Images {
         AvError.OperationNotSupportedForAsset,
         "The asset has no video that can be read",
       );
-    return new FrameFinder(timeline.parts);
+    const { duration } = await registry.asset(asset).source.load();
+    return new FrameFinder(timeline.parts, { ...secondsTime(duration), epoch: 0n });
   }
   #draw({ maximum, turned }: GeneratorState, picture: Picture, { track }: VideoMedia): number {
     const shown = trackPicture(track),
@@ -238,7 +239,11 @@ function installGenerating({ host, maker }: ReadingContext, images: Images): voi
         },
       );
     if (state.round !== round) return reply(0, NEVER, Result.Cancelled);
-    const made = await images.at(state, time).catch((error: unknown) => codeOf(error));
+    const made = await images.at(state, time).catch((error: unknown) => {
+      if (error instanceof MediaFailure) return error.code;
+      host.note("A picture cannot be made", error);
+      return AvError.Unknown;
+    });
     if (typeof made !== "number") return reply(made.image, made.time, Result.Succeeded);
     return reply(0, NEVER, Result.Failed, host.retain(host.error(made, AV_ERROR_DOMAIN)));
   };
@@ -258,14 +263,17 @@ function installGenerating({ host, maker }: ReadingContext, images: Images): voi
       }
       const { round } = state;
       host.retain(self);
-      state.queue = state.queue.then(async () => {
+      const series = async () => {
         try {
           for (const time of times) await deliver(state, round, time, block);
         } finally {
           await host.releaseBlock(block);
           host.later(async () => await host.release(self));
         }
-      });
+      };
+      state.queue = state.queue
+        .then(series)
+        .catch((error: unknown) => host.note("A series of pictures ended early", error));
     },
   );
   host.method(GENERATOR, false, "cancelAllCGImageGeneration", (self) => {

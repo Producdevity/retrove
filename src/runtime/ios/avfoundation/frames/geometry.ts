@@ -55,24 +55,31 @@ export function turnedBack(
   return { source: context.canvas, width, height, close: () => picture.close() };
 }
 
+/** The pictures of a source after a change. */
+const changed = (source: FrameSource, change: (picture: Picture) => Picture): FrameSource => ({
+  open(ticks) {
+    const cursor = source.open(ticks);
+    return {
+      async next() {
+        const frame = await cursor.next();
+        return frame && { ...frame, picture: change(frame.picture) };
+      },
+      close: () => cursor.close(),
+    };
+  },
+  close: () => source.close(),
+});
+
 /** Undoes the rotation that a video element applies, as readers give pictures as they are stored. */
-export function unturned(
+export const unturned = (
   source: FrameSource,
   transform: TrackTransform,
   canvas: PictureCanvas,
-): FrameSource {
-  if (isIdentity(transform)) return source;
-  return {
-    open(ticks) {
-      const cursor = source.open(ticks);
-      return {
-        async next() {
-          const frame = await cursor.next();
-          return frame && { ...frame, picture: turnedBack(frame.picture, transform, canvas) };
-        },
-        close: () => cursor.close(),
-      };
-    },
-    close: () => source.close(),
-  };
-}
+): FrameSource =>
+  isIdentity(transform)
+    ? source
+    : changed(source, (picture) => turnedBack(picture, transform, canvas));
+
+/** Pictures of a video element, which tells only the size at which it shows them. */
+export const storedAt = (source: FrameSource, stored: Size): FrameSource =>
+  stored.width && stored.height ? changed(source, (picture) => ({ ...picture, stored })) : source;

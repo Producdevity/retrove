@@ -1,5 +1,5 @@
 /** Stands in for WebCodecs: every picture is gray, as bright as its number in decoding order. */
-export function fakeDecoder(created = []) {
+export function fakeDecoder(created = [], shown = {}) {
   return class extends EventTarget {
     state = 'unconfigured'; decodeQueueSize = 0; count = 0; held = [];
     static isConfigSupported = async config => ({supported: config.codec.startsWith('avc1.'), config});
@@ -7,7 +7,7 @@ export function fakeDecoder(created = []) {
     configure(config) { this.config = config; this.state = 'configured'; }
     decode(chunk) {
       if (!this.count && chunk.type !== 'key') throw Error('A key frame is required');
-      this.held.push(frame(chunk.timestamp, this.count++));
+      this.held.push(Object.assign(frame(chunk.timestamp, this.count++), shown));
       this.held.sort((left, right) => left.timestamp - right.timestamp);
       if (this.held.length > 2) { const shown = this.held.shift(); queueMicrotask(() => this.output(shown)); }
     }

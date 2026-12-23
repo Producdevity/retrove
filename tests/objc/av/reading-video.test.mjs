@@ -33,6 +33,13 @@ test('a movie is read as pixel buffers in the order and at the times it shows th
   assert.equal(await x.send(reader, 'status'), 2);
   assert.equal(openFrames.count, 0);
 });
+test('a movie with pixels that are not square is read at the size it is stored', async t => {
+  vi.stubGlobal('VideoDecoder', fakeDecoder([], {displayWidth: 64}));
+  const {x, reader, output} = await open(t, {PixelFormatType: VIDEO_RANGE});
+  await x.send(reader, 'startReading');
+  const {image} = await x.sample(await x.send(output, 'copyNextSampleBuffer'));
+  assert.deepEqual([await x.f('_CVPixelBufferGetWidth', image), await x.f('_CVPixelBufferGetHeight', image)], [32, 16]);
+});
 test('a range that starts inside a picture shows that picture from the start of the range', async t => {
   const {x, reader, output} = await open(t, {PixelFormatType: VIDEO_RANGE});
   await x.send(reader, 'setTimeRange:', ...time(150), ...time(120));

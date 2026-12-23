@@ -106,3 +106,15 @@ test('a reader that is cancelled ends its outputs', async t => {
   assert.equal(await status(), 4);
   assert.equal(await x.send(output, 'copyNextSampleBuffer'), 0);
 });
+test('a reader without outputs is done at once', async t => {
+  const {x, asset} = await open(t, {'a.wav': wave(1, 100, ramp)}, 'a.wav', {AVFormatIDKey: LPCM}), empty = await x.reader(asset);
+  assert.equal(await x.send(empty, 'startReading'), 1);
+  assert.equal(await x.send(empty, 'status'), 2);
+});
+test('a reader that is cancelled before it starts cannot start', async t => {
+  const {x, reader, status} = await open(t, {'a.wav': wave(1, 100, ramp)}, 'a.wav', {AVFormatIDKey: LPCM});
+  await x.send(reader, 'cancelReading');
+  assert.equal(await status(), 4);
+  await assert.rejects(async () => x.send(reader, 'startReading'));
+  assert.equal(await status(), 4);
+});

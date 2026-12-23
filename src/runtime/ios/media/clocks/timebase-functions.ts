@@ -89,7 +89,8 @@ function setters(clocks: Clocks): Record<string, CoreFoundationFunction> {
   return {
     _CMTimebaseSetTime: async (a) => {
       const time = timeArgument(a, 1),
-        refused = refusal(a(0), isNumeric(time));
+        refused = refusal(a(0));
+      if (!isNumeric(time)) return TimebaseStatus.MissingRequiredParameter;
       if (refused) return refused;
       await clocks.change(
         a(0),
@@ -101,8 +102,10 @@ function setters(clocks: Clocks): Record<string, CoreFoundationFunction> {
     _CMTimebaseSetAnchorTime: async (a) => {
       const anchor = timeArgument(a, AnchorWord.Time),
         masterAnchor = timeArgument(a, AnchorWord.Master),
-        refused = refusal(a(0), isNumeric(anchor) && isNumeric(masterAnchor));
+        refused = refusal(a(0), isNumeric(anchor));
       if (refused) return refused;
+      // Core Media reports no error for a master time that it cannot use.
+      if (!isNumeric(masterAnchor)) return TimebaseStatus.Ok;
       await clocks.change(a(0), (base) => Object.assign(base, { anchor, masterAnchor }), true);
       return TimebaseStatus.Ok;
     },

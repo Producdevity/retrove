@@ -78,7 +78,7 @@ function triggerFunctions(
     // Without a callback and a token the trigger could never be used.
     if (!queues.get(pointer) || (!trigger.callback && !result))
       return QueueStatus.RequiredParameterMissing;
-    store(host, result, await queues.install(pointer, trigger));
+    await queues.install(pointer, trigger, (token) => store(host, result, token));
     return QueueStatus.Ok;
   };
   return {

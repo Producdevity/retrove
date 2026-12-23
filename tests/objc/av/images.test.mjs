@@ -39,6 +39,31 @@ test('a picture may come from the key frame before it unless the tolerance is na
   assert.equal(openFrames.count, 0);
   assert.equal(await copy(900), -11832);
 });
+test('the nearest key frame stands in for a picture', async t => {
+  const {copy} = await open(t);
+  assert.equal((await copy(300)).actual, 0.6);
+  assert.equal((await copy(60)).actual, 0);
+});
+test('the ends of the asset show its first and last picture, and nothing lies behind', async t => {
+  const opened = await open(t), {x, generator, copy} = opened;
+  await exactly(opened);
+  const duration = x.seconds(await x.structure(await x.send(generator, 'asset'), 'duration', 6)) * 600;
+  assert.ok(Math.abs((await copy(duration)).actual - (await copy(duration - 1)).actual) < 1e-9);
+  assert.equal((await copy(-60)).actual, 0);
+  assert.equal(await copy(duration + 1), -11832);
+});
+test('a series goes on after a picture that failed for another reason, and so do later series', async t => {
+  const {x, generator} = await open(t), results = [], handler = x.block(async (...words) => { results.push([words[13], words[14] && await x.send(words[14], 'code') | 0]); });
+  const times = await x.array(await Promise.all([0, 300].map(value => x.send(x.cls('NSValue'), 'valueWithCMTime:', ...time(value)))));
+  const generate = () => x.send(generator, 'generateCGImagesAsynchronouslyForTimes:completionHandler:', times, handler);
+  vi.stubGlobal('OffscreenCanvas', class { getContext() { throw new RangeError('no memory'); } });
+  await generate();
+  await vi.waitFor(() => assert.equal(results.length, 2));
+  vi.stubGlobal('OffscreenCanvas', FakeCanvas);
+  await generate();
+  await vi.waitFor(() => assert.equal(results.length, 4));
+  assert.deepEqual(results, [[1, -11800], [1, -11800], [0, 0], [0, 0]]);
+});
 test('a picture is made smaller to fit the largest size', async t => {
   const {x, generator, copy} = await open(t);
   await x.send(generator, 'setMaximumSize:', float(16), float(16));

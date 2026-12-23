@@ -53,6 +53,7 @@ class Readers {
       }
       output.stream = opened;
     }
+    if (!state.outputs.length) state.status = Status.Completed;
     return 1;
   }
   async next(output: OutputState, stream: SampleStream): Promise<number> {
@@ -72,7 +73,8 @@ class Readers {
     return 0;
   }
   async cancel(state: ReaderState): Promise<void> {
-    if (state.status === Status.Reading) state.status = Status.Cancelled;
+    if (state.status === Status.Unknown || state.status === Status.Reading)
+      state.status = Status.Cancelled;
     await this.#endAll(state);
   }
   async #endAll(state: ReaderState): Promise<void> {
