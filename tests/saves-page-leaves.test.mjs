@@ -6,6 +6,7 @@ import { Flag, countTransactions, pattern, saveStorage, savedFileHost } from "./
 const page = vi.hoisted(() => {
   const target = new EventTarget();
   vi.stubGlobal("window", target);
+  vi.stubGlobal("document", { hidden: false });
   return target;
 });
 const leave = () => page.dispatchEvent(new Event("pagehide"));
@@ -25,7 +26,9 @@ function start(factory, namespace) {
 /** What the next page finds in the file. */
 async function nextPage(factory, namespace, length) {
   const guest = start(factory, namespace), fd = await guest.open(FILE, Flag.Read);
-  return guest.pread(fd, length, 0);
+  const found = await guest.pread(fd, length, 0);
+  await end(guest);
+  return found;
 }
 async function end(guest) {
   open.splice(open.indexOf(guest), 1);
@@ -52,11 +55,32 @@ test("a write that leaving interrupts fails, and the cache goes back to what is 
     count.stop();
   }
   expect(await guest.pread(reader, old.length, 0)).toEqual(old);
+  await end(guest).catch((error) => expect(error.errno).toBe(EIO));
   comeBack();
-  expect(await guest.pwrite(writer, Uint8Array.of(77), 0)).toBe(1);
-  expect((await guest.pread(reader, old.length, 0))[0]).toBe(77);
-  await end(guest);
-  expect(await nextPage(factory, "app", old.length)).toEqual(Uint8Array.of(77, ...old.subarray(1)));
+  expect(await nextPage(factory, "app", old.length)).toEqual(old);
+});
+
+test.each([
+  ["the page comes back", comeBack],
+  ["the page is only seen again", () => page.dispatchEvent(new Event("visibilitychange"))],
+])("a stopped game cannot change its saves when %s, but a new one can", async (_, back) => {
+  const factory = new IDBFactory(), old = pattern(100), guest = start(factory, "app");
+  const fd = await guest.open(FILE, New);
+  await guest.write(fd, old);
+  leave();
+  expect(await guest.pwrite(fd, Uint8Array.of(1), 0)).toBe(-1);
+  back();
+  // What a game may do after a failed save.
+  expect(await guest.call("_ftruncate", fd, 0, 0)).toBe(-1);
+  expect(await guest.call("_unlink", FILE)).toBe(-1);
+  expect(await guest.call("_rename", FILE, "/Documents/b")).toBe(-1);
+  expect(await guest.open(FILE, New)).toBe(-1);
+  expect(await guest.pwrite(fd, Uint8Array.of(1), 0)).toBe(-1);
+  expect(await guest.pread(fd, old.length, 0)).toEqual(old);
+  await end(guest).catch((error) => expect(error.errno).toBe(EIO));
+  expect(await nextPage(factory, "app", old.length)).toEqual(old);
+  const next = start(factory, "app"), again = await next.open(FILE, Flag.Both);
+  expect(await next.pwrite(again, Uint8Array.of(77), 0)).toBe(1);
 });
 
 test("whenever the page leaves, every confirmed write is saved and no other one is", async () => {

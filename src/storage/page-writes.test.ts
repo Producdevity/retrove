@@ -5,14 +5,21 @@ import {
   TranslationDatabase,
   TranslationStore,
 } from "../runtime/cpu/translation/translation-store";
-import { requestResult, transaction } from "./database";
+import { requestResult, transaction, type TransactionOptions } from "./database";
 import { LibraryDatabase } from "./library-database";
+import { pageWrites } from "./page-writes";
 
 const page = vi.hoisted(() => {
   const target = new EventTarget();
   vi.stubGlobal("window", target);
+  vi.stubGlobal("document", { hidden: false });
   return target;
 });
+/** The browser tells the document, from where the event reaches the window. */
+const show = (hidden: boolean): void => {
+  Reflect.set(document, "hidden", hidden);
+  page.dispatchEvent(new Event("visibilitychange"));
+};
 const leave = (): boolean => page.dispatchEvent(new Event("pagehide"));
 const comeBack = (): boolean => page.dispatchEvent(new Event("pageshow"));
 const STORE = "store";
@@ -81,6 +88,34 @@ describe("writes of a page that goes away", () => {
     await write("back");
     expect(await read()).toBe("back");
   });
+  it("work again once the page is seen, even if nothing said that it came back", async () => {
+    leave();
+    show(true);
+    await expect(write("late")).rejects.toMatchObject(ABORTED);
+    show(false);
+    await write("back");
+    expect(await read()).toBe("back");
+  });
+  it("are refused for an earlier visit, and only for that", async () => {
+    const visit = (options: TransactionOptions): Promise<void> =>
+      transaction(
+        db,
+        [STORE],
+        "readwrite",
+        async (tx) => {
+          await requestResult(tx.objectStore(STORE).put("visited", "key"));
+        },
+        options,
+      );
+    const { visit: first } = pageWrites;
+    // The first showing of a page is no return.
+    comeBack();
+    await visit({ visit: first });
+    leave();
+    comeBack();
+    await expect(visit({ visit: first })).rejects.toMatchObject(ABORTED);
+    await visit({ visit: pageWrites.visit });
+  });
   it("stay when they are already committing", async () => {
     const committing = transaction(db, [STORE], "readwrite", (tx) => {
       tx.objectStore(STORE).put("kept", "key");
@@ -93,9 +128,10 @@ describe("writes of a page that goes away", () => {
   });
   it("go on while the page is only in the background", async () => {
     const saving = write("kept");
-    page.dispatchEvent(new Event("visibilitychange"));
+    show(true);
     await saving;
     await write("also kept", "other");
+    show(false);
     expect(await read()).toBe("kept");
     expect(await read("other")).toBe("also kept");
   });

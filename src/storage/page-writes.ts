@@ -22,20 +22,25 @@ export class PageWrites {
   readonly #open = new Set<IDBTransaction>();
   readonly #interrupted = new WeakMap<IDBTransaction, DOMException>();
   #left = false;
+  #visit = 0;
   /** Without a page, as in a worker, writes are never interrupted. */
   constructor(page?: EventTarget) {
     page?.addEventListener("pagehide", () => this.#leave());
     // The back/forward cache can bring the page back.
-    page?.addEventListener("pageshow", () => {
-      this.#left = false;
-    });
+    page?.addEventListener("pageshow", () => this.#return());
+    page?.addEventListener("visibilitychange", () => document.hidden || this.#return());
+  }
+  /** Changes when the page comes back; a write for an earlier visit is refused. */
+  get visit(): number {
+    return this.#visit;
   }
   begin(
     db: IDBDatabase,
     stores: string[],
     durability: IDBTransactionDurability = "default",
+    visit = this.#visit,
   ): IDBTransaction {
-    if (this.#left) throw interrupted();
+    if (this.#left || visit !== this.#visit) throw interrupted();
     const transaction = db.transaction(stores, "readwrite", { durability }),
       ended = (): void => void this.#open.delete(transaction);
     this.#open.add(transaction);
@@ -46,6 +51,11 @@ export class PageWrites {
   /** The error of a write that leaving the page aborted. */
   interruption(transaction: IDBTransaction): DOMException | undefined {
     return this.#interrupted.get(transaction);
+  }
+  #return(): void {
+    if (!this.#left) return;
+    this.#left = false;
+    this.#visit++;
   }
   #leave(): void {
     this.#left = true;
