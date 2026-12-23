@@ -88,6 +88,8 @@ export interface TouchUIKit {
   readonly colors: ReturnType<UiContext["services"]["uiColors"]["get"]>;
   readonly screenScale: number;
   readonly fonts: Fonts;
+  /** The fonts, styles and attributed strings of UIKit text. */
+  readonly text: ReturnType<UiContext["services"]["textViews"]["get"]>["text"];
   readonly webViews: ReturnType<UiContext["services"]["webViews"]["get"]>;
   readonly drawableGeometry: TouchContext["geo"]["drawableGeometry"];
   readonly snapshot: () => unknown;
@@ -164,6 +166,7 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
     colors: services.uiColors.get(),
     screenScale: ctx.phoneScreen.scale,
     fonts: services.textViews.get().text.fonts,
+    text: services.textViews.get().text,
     webViews: services.webViews.get(),
     drawableGeometry: ctx.geo.drawableGeometry,
     snapshot: () => ({

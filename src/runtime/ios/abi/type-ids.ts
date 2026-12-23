@@ -67,6 +67,11 @@ export const QUARTZ_TYPES = [
   "CTRun",
   "CTTypesetter",
   "CTParagraphStyle",
+  "CTRunDelegate",
+  "CTFontDescriptor",
+  "CTFontCollection",
+  "CTTextTab",
+  "CTGlyphInfo",
 ] as const;
 export type QuartzType = (typeof QUARTZ_TYPES)[number];
 

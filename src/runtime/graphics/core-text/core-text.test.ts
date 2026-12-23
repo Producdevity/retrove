@@ -71,7 +71,13 @@ function platform(attributed: HostAttributed, box: readonly [number, number, num
     string: () => 1,
     array: (pointers) => pointers.length + 100,
     fontError: async () => 1,
+    retain: (pointer) => pointer,
     release: () => {},
+    font: () => undefined,
+    color: () => undefined,
+    paragraph: () => undefined,
+    tabs: () => undefined,
+    defaultTabs: async () => 0,
   };
   const state = {
     font: 0,
@@ -90,6 +96,10 @@ function platform(attributed: HostAttributed, box: readonly [number, number, num
   const canvas: TextCanvas = {
     font: "",
     fillStyle: "",
+    strokeStyle: "",
+    lineWidth: 1,
+    letterSpacing: "0px",
+    fillRect: () => undefined,
     textAlign: "left",
     textBaseline: "alphabetic",
     measureText: () => {

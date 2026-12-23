@@ -13,6 +13,8 @@ import { cgPathImports, type Segment } from "./paths";
 import { createQuartzImage, quartzPixels, type DecodedImage } from "./quartz-images";
 import { QuartzObjects, type CoreGraphicsObjc, type QuartzHeap } from "./quartz-objects";
 import type { QuartzTable, TableMemory } from "./quartz-table";
+import type { HandleTable } from "./quartz-types";
+import type { CoreTextAccess } from "../core-text/index";
 import type { Face } from "../core-text/faces";
 import { InstalledFonts } from "../fonts/installed";
 import { canvasMeasurer, type TextMeasurer } from "../fonts/measure";
@@ -58,6 +60,10 @@ export interface CoreGraphics {
   paint(pointer: number, draw: (canvas: RasterContext) => void): boolean;
   currentCanvas(): RasterContext | null;
   readonly imageContexts: ImageContexts;
+  /** CoreText's objects, for the parts of it that load on demand. */
+  readonly coreText: CoreTextAccess | undefined;
+  /** Makes the handles of a table retainable objects of a type. */
+  readonly addTable: (table: HandleTable, type: QuartzType) => void;
 }
 
 /** File-backed providers and the images decoded from any provider. */
@@ -220,6 +226,14 @@ export function coreGraphics(
   const extras = additionalServices(objects, cpu, memory, paint, paths.paths, urlPath);
   objects.tables.push(layers.layers, files.table, paths.paths, gradients.gradients, ...text.tables);
   objects.tables.push(...hosted.tables, ...extras.tables);
+  const types: Array<readonly [HandleTable, QuartzType]> = [
+    [layers.layers, "CGLayer"],
+    [paths.paths, "CGPath"],
+    [gradients.gradients, "CGGradient"],
+    [text.fonts, "CGFont"],
+    ...hosted.types,
+    ...extras.types,
+  ];
   objects.forgetContext = (pointer) => void text.forget(pointer);
   const funcs: Imports = {
     ...paths.imports,
@@ -240,14 +254,12 @@ export function coreGraphics(
     owns: objects.owns.bind(objects),
     retainCount: objects.retainCount.bind(objects),
     ...objectIdentity(objects),
-    typeId: quartzTypeOf(objects, [
-      [layers.layers, "CGLayer"],
-      [paths.paths, "CGPath"],
-      [gradients.gradients, "CGGradient"],
-      [text.fonts, "CGFont"],
-      ...hosted.types,
-      ...extras.types,
-    ]),
+    typeId: quartzTypeOf(objects, types),
+    addTable: (table, type) => {
+      objects.tables.push(table);
+      types.push([table, type]);
+    },
+    coreText: hosted.coreText,
     ...objectSurface(objects, paths.paths),
     paint,
     imageContexts: imageContexts(objects),

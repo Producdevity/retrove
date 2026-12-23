@@ -29,6 +29,10 @@ function setup() {
   const canvas: TextCanvas = {
     font: "",
     fillStyle: "",
+    strokeStyle: "",
+    lineWidth: 1,
+    letterSpacing: "0px",
+    fillRect: () => undefined,
     textAlign: "left",
     textBaseline: "alphabetic",
     measureText: (text) => new Metrics(text.length * CHAR_WIDTH),

@@ -9,7 +9,8 @@ import {
   styleValue,
   type ParagraphStyle,
 } from "./paragraph";
-import { lineOf, visibleText } from "./pieces";
+import type { TabStop } from "../../ios/uikit/text/layout";
+import { LineBuilder, piece, runAt, tokens } from "./line-builder";
 import { justified, truncated, Truncation } from "./reshape";
 import type { Shared } from "./shared";
 
@@ -22,6 +23,29 @@ export interface TextRun {
   readonly style?: ParagraphStyle | undefined;
   /** The run's attribute dictionary. */
   readonly attributes?: number;
+  /** The tab stops of its paragraph; undefined for the default ones. */
+  readonly tabs?: readonly TabStop[] | undefined;
+  /** Space after each character. */
+  readonly kern?: number;
+  readonly underline?: Underline | undefined;
+  readonly stroke?: Stroke | undefined;
+  /** What a run delegate says about each of its characters, which draw nothing. */
+  readonly delegate?: DelegateMetrics | undefined;
+}
+export interface DelegateMetrics {
+  readonly width: number;
+  readonly ascent: number;
+  readonly descent: number;
+}
+/** CTUnderlineStyle, with a color of its own when it has one. */
+export interface Underline {
+  readonly style: number;
+  readonly color: Rgba | undefined;
+}
+/** An outline as a share of the font size; the text is filled too when it is negative. */
+export interface Stroke {
+  readonly width: number;
+  readonly color: Rgba | undefined;
 }
 export interface AttributedInput {
   readonly text: string;
@@ -37,6 +61,8 @@ export interface LinePiece {
   /** The characters of the piece, paragraph breaks included. */
   readonly text: string;
   readonly width: number;
+  /** A tab, which reaches up to its stop. */
+  readonly tab?: boolean;
 }
 export interface TextLine {
   readonly start: number;
@@ -56,10 +82,10 @@ export interface TextLine {
   readonly x: number;
   readonly gap: number;
 }
-export type Measure = (font: CtFont, text: string) => number;
+/** The width of a piece's text without its paragraph break. */
+export type Measure = (run: Pick<TextRun, "font" | "kern" | "delegate">, text: string) => number;
 
 const BREAKS = /\r\n|[\n\r\u2028\u2029]/g;
-const SPACE = /^[ \t]$/;
 const ELLIPSIS = "\u2026";
 const TRUNCATIONS: ReadonlyMap<number, number> = new Map([
   [BreakMode.TruncatingHead, Truncation.Start],
@@ -67,56 +93,6 @@ const TRUNCATIONS: ReadonlyMap<number, number> = new Map([
   [BreakMode.TruncatingMiddle, Truncation.Middle],
 ]);
 const HALF = 0.5;
-
-function runAt(runs: readonly TextRun[], index: number): TextRun | undefined {
-  return runs.find((run) => index >= run.start && index < run.start + run.length) ?? runs.at(-1);
-}
-
-interface Token {
-  readonly start: number;
-  readonly end: number;
-  readonly run: TextRun;
-  readonly space: boolean;
-}
-function tokens(input: AttributedInput, start: number, end: number): Token[] {
-  const result: Token[] = [];
-  for (let index = start; index < end; index++) {
-    const run = runAt(input.runs, index);
-    if (!run) break;
-    const space = SPACE.test(input.text.charAt(index)),
-      last = result.at(-1);
-    if (last && last.run === run && last.space === space)
-      result[result.length - 1] = { ...last, end: index + 1 };
-    else result.push({ start: index, end: index + 1, run, space });
-  }
-  return result;
-}
-
-class LineBuilder {
-  pieces: LinePiece[] = [];
-  width = 0;
-  trailing = 0;
-  hasWord = false;
-  constructor(private readonly start: number) {}
-  add(piece: LinePiece, space: boolean): void {
-    const last = this.pieces.at(-1);
-    if (last && last.run === piece.run && last.end === piece.start)
-      this.pieces[this.pieces.length - 1] = {
-        ...last,
-        end: piece.end,
-        text: last.text + piece.text,
-        width: last.width + piece.width,
-      };
-    else this.pieces.push(piece);
-    this.width += piece.width;
-    this.trailing = space ? this.trailing + piece.width : 0;
-    this.hasWord ||= !space;
-  }
-  finish(end: number, fallback: CtFont | undefined): TextLine {
-    const range = { start: this.start, length: end - this.start };
-    return lineOf(this.pieces, range, this.trailing, fallback);
-  }
-}
 
 /** One line holding all of the text, as CTLineCreateWithAttributedString makes. */
 export function layoutSingleLine(
@@ -127,18 +103,10 @@ export function layoutSingleLine(
 ): TextLine {
   const line = new LineBuilder(start);
   for (const token of tokens(input, start, end))
-    line.add(piece(input, token, measure), token.space);
+    if (token.tab) line.addTab(token, 0);
+    else line.add(piece(input, token, measure), token.space);
   return line.finish(end, runAt(input.runs, start)?.font);
 }
-function piece(
-  input: AttributedInput,
-  token: Pick<Token, "start" | "end" | "run">,
-  measure: Measure,
-): LinePiece {
-  const text = input.text.slice(token.start, token.end);
-  return { ...token, text, width: measure(token.run.font, visibleText(text)) };
-}
-
 /** Greedy wrapping at spaces; words wider than the line break between characters. */
 export function layoutLines(input: AttributedInput, width: number, measure: Measure): TextLine[] {
   const lines: TextLine[] = [];
@@ -230,27 +198,31 @@ function wrapParagraph(
     byCharacter = styleValue(style, Specifier.LineBreakMode) === BreakMode.CharWrapping;
   const lines: TextLine[] = [];
   let line = new LineBuilder(start),
-    room = lineSpan(style, width, true).width;
+    { x: indent, width: room } = lineSpan(style, width, true);
   const flush = (to: number) => {
     lines.push(line.finish(to, run?.font));
     line = new LineBuilder(to);
-    room = lineSpan(style, width, false).width;
+    ({ x: indent, width: room } = lineSpan(style, width, false));
   };
   for (const token of tokens(input, start, end)) {
+    if (token.tab) {
+      line.addTab(token, indent);
+      continue;
+    }
     const whole = piece(input, token, measure);
     if (token.space) {
       line.add(whole, true);
       continue;
     }
-    if (!byCharacter && line.hasWord && line.width + whole.width > room) flush(token.start);
-    if (line.width + whole.width <= room || (!byCharacter && whole.width <= room)) {
+    if (!byCharacter && line.hasWord && line.widthWith(whole) > room) flush(token.start);
+    if (line.widthWith(whole) <= room || (!byCharacter && whole.width <= room)) {
       line.add(whole, false);
       continue;
     }
     let from = token.start;
     for (const char of input.text.slice(token.start, token.end)) {
       const part = piece(input, { ...token, start: from, end: from + char.length }, measure);
-      if (line.pieces.length && line.width + part.width > room) flush(from);
+      if (line.pieces.length && line.widthWith(part) > room) flush(from);
       line.add(part, false);
       from += char.length;
     }
