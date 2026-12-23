@@ -215,7 +215,14 @@ function serviceHost(
   return {
     ...standardHost(core),
     later: (task) => runLoop.scheduler.later(task),
+    delay: (milliseconds, task) => runLoop.scheduler.delay(milliseconds, task),
     classNamed: (name) => registry.names.get(name) ?? 0,
+    onBackground: (task) =>
+      application.lifecycle.onBackground(async () => {
+        // The undo groups of the last event end first, as they count as changes only then.
+        await runLoop.mainQueue.drainOperations();
+        await task();
+      }),
     onForeground: (task) => application.lifecycle.onForeground(task),
     post: async (notification, object) => {
       const centers = registry.names.get("NSNotificationCenter") ?? 0,

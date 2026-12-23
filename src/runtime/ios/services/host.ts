@@ -11,8 +11,15 @@ export interface ServiceHost extends FoundationHost {
     optional?: boolean,
   ): Promise<HostResult>;
   later(task: () => Promise<void>): void;
+  /** Runs a task after a time, unless the function it returns is called. */
+  delay(milliseconds: number, task: () => Promise<void>): () => void;
   /** A class pointer by name, or 0 when the runtime has no such class. */
   classNamed(name: string): number;
+  /**
+   * Runs `task` each time the app has entered the background, after the app itself. The page may be
+   * frozen or gone right after it, so it must not leave work for a later turn.
+   */
+  onBackground(task: () => Promise<void>): void;
   /** Runs `task` each time the app has returned from the background. */
   onForeground(task: () => void): void;
   /** Posts to the default NSNotificationCenter. */

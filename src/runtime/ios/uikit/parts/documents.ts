@@ -43,6 +43,7 @@ export class Documents {
         state: DocumentState.Closed,
         undo: 0,
         modified: 0,
+        cancel: undefined,
       });
       return self;
     });
@@ -55,13 +56,7 @@ export class Documents {
     );
     this.#method("documentState", (self) => this.store.get(self).state);
     this.#method("dealloc", async (self) => {
-      const document = this.store.documents.get(self);
-      if (document) {
-        await this.store.observe(self, document.undo, false);
-        for (const held of [document.url, document.undo, document.modified])
-          if (held) await host.release(held);
-      }
-      this.store.documents.delete(self);
+      await this.store.forget(self);
       host.destroy(self);
     });
     for (const [selector, change] of [
@@ -79,13 +74,9 @@ export class Documents {
       document.modified = date ? host.retain(date) : 0;
       if (old) await host.release(old);
     });
-    this.#method("performAsynchronousFileAccessUsingBlock:", async (_self, args) => {
-      const block = await host.copyBlock(args(Argument.First));
-      host.later(async () => {
-        await host.callBlock(block, []);
-        await host.releaseBlock(block);
-      });
-    });
+    this.#method("performAsynchronousFileAccessUsingBlock:", (self, args) =>
+      this.store.finish([self], args(Argument.First), () => Promise.resolve(undefined)),
+    );
   }
   #installReading(): void {
     const { host } = this.store;
@@ -95,7 +86,7 @@ export class Documents {
       return host.string(text ? identifierForTag(TagClass.FilenameExtension, text) : ANY_DATA);
     });
     this.#method("openWithCompletionHandler:", (self, args) =>
-      this.store.finish(args(Argument.First), async () => {
+      this.store.finish([self], args(Argument.First), async () => {
         const done = await this.store.read(self, this.store.get(self).url);
         if (done) await this.store.setState(self, DocumentState.Normal);
         return done;
@@ -103,7 +94,9 @@ export class Documents {
     );
     this.#method("revertToContentsOfURL:completionHandler:", (self, args) => {
       const url = args(Argument.First);
-      return this.store.finish(args(Argument.Second), () => this.store.read(self, url));
+      return this.store.finish([self, url], args(Argument.Second), () =>
+        this.store.read(self, url),
+      );
     });
     this.#method("readFromURL:error:", async (self, args) => {
       const data = await this.store.send(
@@ -141,30 +134,38 @@ export class Documents {
     this.#method("saveToURL:forSaveOperation:completionHandler:", (self, args) => {
       const url = args(Argument.First),
         operation = args(Argument.Second);
-      return this.store.finish(args(Argument.Third), async () => {
+      return this.store.finish([self, url], args(Argument.Third), async () => {
         const done = await this.store.save(self, url, operation);
         const { state } = this.store.get(self);
         // Creating a document's file also opens the document.
         if (done && operation !== OVERWRITING)
           await this.store.setState(self, state & ~DocumentState.Closed);
+        // Changes made during the save wait for the next one.
+        if (done) this.store.follow(self);
         return done;
       });
     });
-    const saveChanges = (self: number) =>
-      this.store.get(self).changes.changed
-        ? this.store.save(self, this.store.get(self).url, OVERWRITING)
-        : YES;
     for (const selector of [
       "autosaveWithCompletionHandler:",
       "savePresentedItemChangesWithCompletionHandler:",
     ])
-      this.#method(selector, (self, args) =>
-        this.store.finish(args(Argument.First), async () => saveChanges(self)),
-      );
+      this.#method(selector, async (self, args) => {
+        const block = args(Argument.First);
+        if (await this.store.send(self, "hasUnsavedChanges"))
+          await host.send(self, "saveToURL:forSaveOperation:completionHandler:", [
+            this.store.get(self).url,
+            OVERWRITING,
+            block,
+          ]);
+        else await this.store.finish([self], block, () => Promise.resolve(YES));
+      });
     this.#method("closeWithCompletionHandler:", (self, args) =>
-      this.store.finish(args(Argument.First), async () => {
-        const done = await saveChanges(self);
+      this.store.finish([self], args(Argument.First), async () => {
+        const done = (await this.store.send(self, "hasUnsavedChanges"))
+          ? await this.store.save(self, this.store.get(self).url, OVERWRITING)
+          : YES;
         await this.store.setState(self, this.store.get(self).state | DocumentState.Closed);
+        this.store.follow(self);
         return done;
       }),
     );
@@ -229,6 +230,7 @@ export class Documents {
       });
     this.#method("updateChangeCount:", (self, args) => {
       this.store.get(self).changes.update(args(Argument.First));
+      this.store.follow(self);
     });
     this.#method("hasUnsavedChanges", (self) => Number(this.store.get(self).changes.changed));
     this.#method("changeCountTokenForSaveOperation:", (self) =>
@@ -239,6 +241,7 @@ export class Documents {
     this.#method("updateChangeCountWithToken:forSaveOperation:", async (self, args) => {
       const token = await this.store.send(args(Argument.First), "intValue");
       this.store.get(self).changes.saved(token | 0);
+      this.store.follow(self);
     });
   }
   async #nested(self: number): Promise<boolean> {

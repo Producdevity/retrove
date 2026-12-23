@@ -65,3 +65,28 @@ test("a hidden launch enters background without a false active transition", asyn
     lifecycle.close();
   }
 });
+test("work for the background runs after the app has heard of it, before the page may freeze", async () => {
+  const source = new Visibility(),
+    calls: string[] = [];
+  const lifecycle = new ApplicationLifecycle({
+    delegate: () => Promise.resolve(),
+    notify: (name) => {
+      calls.push(name);
+      return Promise.resolve();
+    },
+  });
+  await lifecycle.start(source);
+  calls.length = 0;
+  lifecycle.onBackground(async () => {
+    await Promise.resolve();
+    calls.push("saved");
+  });
+  source.show(false);
+  await lifecycle.pump();
+  expect(calls).toEqual([
+    LifecycleEvent.Inactive.notification,
+    LifecycleEvent.Background.notification,
+    "saved",
+  ]);
+  lifecycle.close();
+});

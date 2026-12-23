@@ -27,3 +27,14 @@ test("a save keeps the changes made while it ran", () => {
   count.saved(count.token());
   expect(count.changed).toBe(false);
 });
+test("a save forgets no new work that replaced what it wrote", () => {
+  const count = new ChangeCount();
+  count.update(ChangeKind.Done);
+  count.update(ChangeKind.Done);
+  const token = count.token();
+  count.update(ChangeKind.Undone);
+  count.update(ChangeKind.Done);
+  expect(count.changed).toBe(true);
+  count.saved(token);
+  expect(count.changed).toBe(true);
+});

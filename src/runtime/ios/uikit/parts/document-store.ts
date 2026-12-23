@@ -1,4 +1,5 @@
 import { ExceptionName, GuestRaise } from "../../foundation/exceptions";
+import { HostBlocks } from "../../foundation/url-session/host-block";
 import type { ObjcCore } from "../../objc/core";
 import type { ServiceHost } from "../../services/host";
 import type { ChangeCount } from "./document-state";
@@ -8,6 +9,8 @@ const STATE_CHANGED = "UIDocumentStateChangedNotification";
 const COCOA_ERRORS = "NSCocoaErrorDomain";
 /** NSFileReadUnknownError and NSFileWriteUnknownError. */
 const CocoaError = { Read: 256, Write: 512 } as const;
+/** How long changes wait, so that a few of them make one save. Apple names no time. */
+const AUTOSAVE_MS = 15_000;
 const YES = 1;
 const NO = 0;
 /** NSUndoManager's notifications and the change each one reports. */
@@ -23,16 +26,35 @@ interface Document {
   state: number;
   undo: number;
   modified: number;
+  /** Stops the next autosave, while one waits. */
+  cancel: (() => void) | undefined;
 }
-export type DocumentCore = Pick<ObjcCore, "memory" | "registry" | "guest">;
+export type DocumentCore = Pick<ObjcCore, "memory" | "registry" | "guest" | "options">;
 
 /** The open documents of an app, and how they are read and written. */
 export class DocumentStore {
   readonly documents = new Map<number, Document>();
+  readonly #blocks: HostBlocks;
+  /** The completion block of the saves nobody asked for. */
+  #ignored = 0;
+  /** What is left for a later turn. */
+  readonly #tasks: (() => Promise<void>)[] = [];
   constructor(
     readonly core: DocumentCore,
     readonly host: ServiceHost,
-  ) {}
+  ) {
+    const { memory, guest, registry, options } = core;
+    this.#blocks = new HostBlocks(
+      {
+        hostGate: options.hostGate,
+        heap: { zero: memory.zero, free: (address) => guest.heap.free(address) },
+        names: registry.names,
+        write: memory.write,
+      },
+      "UIDocument block",
+    );
+    host.onBackground(() => this.#suspend());
+  }
   get(self: number): Document {
     const document = this.documents.get(self);
     if (!document)
@@ -60,15 +82,76 @@ export class DocumentStore {
       this.core.guest.heap.free(at);
     }
   }
-  /** Runs `task` on a later turn and tells the completion block how it went. */
-  async finish(block: number, task: () => Promise<number>): Promise<void> {
-    const copy = block ? await this.host.copyBlock(block) : 0;
-    this.host.later(async () => {
-      const done = await task();
-      if (!copy) return;
-      await this.host.callBlock(copy, [done]);
-      await this.host.releaseBlock(copy);
-    });
+  /**
+   * Runs `task` on a later turn and tells the completion block how it went. The app may release the
+   * document and the other objects right after asking.
+   */
+  async finish(
+    held: readonly number[],
+    block: number,
+    task: () => Promise<number | undefined>,
+  ): Promise<void> {
+    const { host } = this,
+      objects = held.filter(Boolean).map((object) => host.retain(object));
+    const copy = block ? await host.copyBlock(block) : 0;
+    const run = async (): Promise<void> => {
+      const index = this.#tasks.indexOf(run);
+      if (index < 0) return;
+      this.#tasks.splice(index, 1);
+      try {
+        const done = await task();
+        if (copy) await host.callBlock(copy, done === undefined ? [] : [done]);
+      } finally {
+        if (copy) await host.releaseBlock(copy);
+        for (const object of objects) await host.release(object);
+      }
+    };
+    this.#tasks.push(run);
+    host.later(run);
+  }
+  async #runTasks(): Promise<void> {
+    for (const run of [...this.#tasks]) await run();
+  }
+  /** Writes everything unsaved before the app stops running. */
+  async #suspend(): Promise<void> {
+    await this.#runTasks();
+    for (const self of [...this.documents.keys()]) await this.#autosave(self);
+    await this.#runTasks();
+  }
+  /** Has an open document save itself, through the methods its class may override. */
+  async #autosave(self: number): Promise<void> {
+    const document = this.documents.get(self);
+    if (!document || document.state & DocumentState.Closed) return;
+    this.host.retain(self);
+    try {
+      if (!(await this.send(self, "hasUnsavedChanges"))) return;
+      this.#ignored ||= this.#blocks.create(() => undefined);
+      await this.send(self, "autosaveWithCompletionHandler:", [this.#ignored]);
+    } finally {
+      await this.host.release(self);
+    }
+  }
+  /** Lets an autosave wait while there are changes. It does not keep the document alive. */
+  follow(self: number): void {
+    const document = this.documents.get(self);
+    if (!document) return;
+    if (!document.changes.changed || document.state & DocumentState.Closed) {
+      document.cancel?.();
+      document.cancel = undefined;
+    } else
+      document.cancel ??= this.host.delay(AUTOSAVE_MS, () => {
+        document.cancel = undefined;
+        return this.#autosave(self);
+      });
+  }
+  async forget(self: number): Promise<void> {
+    const document = this.documents.get(self);
+    if (!document) return;
+    this.documents.delete(self);
+    document.cancel?.();
+    await this.observe(self, document.undo, false);
+    for (const held of [document.url, document.undo, document.modified])
+      if (held) await this.host.release(held);
   }
   /** Reads the file into the app's model; a failure goes to handleError:… and answers NO. */
   async read(self: number, url: number): Promise<number> {
@@ -80,6 +163,7 @@ export class DocumentStore {
       return NO;
     }
     this.get(self).changes.clear();
+    this.follow(self);
     await this.#remember(self, url);
     return YES;
   }
