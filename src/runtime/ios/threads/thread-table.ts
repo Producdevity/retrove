@@ -64,6 +64,8 @@ export class ThreadTable {
       signalStack: undefined,
       pointer: this.#threadPointer(MAIN_THREAD),
       wait: undefined,
+      between: false,
+      caller: undefined,
     };
     if (!this.main.pointer) throw Error("Guest heap exhausted initializing the main thread");
     cpu.threadPointer = this.main.pointer;
@@ -170,6 +172,8 @@ export class ThreadTable {
       onExit,
       state: undefined,
       wait: undefined,
+      between: false,
+      caller: undefined,
       resume: undefined,
     };
     this.workers.set(id, thread);

@@ -64,6 +64,7 @@ export type ThreadCpu = Pick<
   | "getReg"
   | "setReg"
   | "cpsr"
+  | "leaveBlock"
   | "saveState"
   | "restoreState"
   | "freeState"
@@ -86,6 +87,12 @@ export function onStack({ address, size }: StackMemory, sp: number): boolean {
   const offset = sp - address;
   return offset > 0 && offset <= size;
 }
+/** A host call that runs a guest function: what it waits for once that returned, and what it runs in. */
+export interface OuterCall {
+  wait: WaitPoll | undefined;
+  readonly between: boolean;
+  readonly caller: OuterCall | undefined;
+}
 /** The application's main thread: it runs on the CPU the runtime drives. */
 export interface GuestThread {
   readonly id: number;
@@ -97,6 +104,10 @@ export interface GuestThread {
   pointer: number;
   /** What the thread waits for in a host call. */
   wait: WaitPoll | undefined;
+  /** Whether the thread stands between two instructions while others run. */
+  between: boolean;
+  /** The innermost host call that runs a guest function on the thread. */
+  caller: OuterCall | undefined;
 }
 /** A thread the guest created; it runs on the cooperative scheduler or an execution worker. */
 export interface SpawnedThread extends GuestThread {

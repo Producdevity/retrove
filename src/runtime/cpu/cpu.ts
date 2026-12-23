@@ -57,6 +57,8 @@ export interface GuestCPU {
   /** Handlers receive the CPU object the runtime holds. */
   trap(address: number, handler: TrapHandler): () => void;
   trapRange(first: number, last: number, handler: TrapHandler): () => void;
+  /** Forgets the IT block the stopped code is in, for a function that starts in its registers. */
+  leaveBlock(): void;
   saveState(): unknown;
   restoreState(state: unknown): void;
   freeState(state: unknown): void;

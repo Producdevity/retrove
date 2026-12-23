@@ -45,12 +45,12 @@ export function nestedCall(runner: GuestRunner): RuntimeCall {
     const { cpu, threads } = runner,
       stack = nestedStack(runner, args),
       state = cpu.saveState(),
-      returned = threads.control.callback();
+      thread = threads.control.callback();
     try {
       const lo = await runner.call(entry, args, false, stack);
       return wide ? (BigInt(cpu.getReg(Register.High)) << HIGH_WORD_SHIFT) | BigInt(lo) : lo;
     } finally {
-      returned();
+      threads.control.returned(thread);
       cpu.restoreState(state);
       cpu.freeState(state);
     }

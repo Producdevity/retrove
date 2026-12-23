@@ -7,7 +7,7 @@ import type { SignalDelivery } from "../libc/signals/delivery";
 import type { Startup } from "../macho/load";
 import type { MachOImage } from "../macho/macho";
 import { initialized } from "../objc/runtime-types";
-import { leaveBlock, programCounter } from "../threads/thread-registers";
+import { programCounter } from "../threads/thread-registers";
 import { type FaultStep, type Step, type StepResult } from "../threads/thread-types";
 import type { GuestThreads } from "../threads/threads";
 import type { GuestReport } from "./guest-report";
@@ -172,7 +172,7 @@ export class GuestRunner {
   /** Sets the registers and stack a function called at `sp` finds. */
   #enter(args: readonly number[], sp: number): void {
     const { cpu } = this;
-    leaveBlock(cpu);
+    cpu.leaveBlock();
     cpu.setReg(Register.Sp, sp);
     cpu.setReg(Register.Lr, RETURN);
     for (const [i, arg] of args.entries()) {
@@ -185,7 +185,7 @@ export class GuestRunner {
       { sliceStarted } = calls,
       sp = nestedStack(this, args),
       state = cpu.saveState(),
-      returned = threads.control.callback();
+      thread = threads.control.callback();
     try {
       this.#enter(args, sp);
       for (let pc = entry; ;) {
@@ -204,7 +204,7 @@ export class GuestRunner {
         pc = result.pc;
       }
     } finally {
-      returned();
+      threads.control.returned(thread);
       cpu.restoreState(state);
       cpu.freeState(state);
       calls.resumeSlice(sliceStarted);

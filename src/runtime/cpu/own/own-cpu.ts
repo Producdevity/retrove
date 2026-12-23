@@ -156,11 +156,8 @@ export class OwnCpu implements WorkerCpu {
   setReg(register: number, value: number): void {
     this.#state.set(this.#register(register), value);
   }
-  readVfp(): Uint32Array {
-    return this.#state.vfp;
-  }
-  writeVfp(words: Uint32Array): void {
-    this.#state.vfp = words;
+  get state(): GuestState {
+    return this.#state;
   }
   #register(register: number): number {
     if (!Number.isInteger(register) || register < 0 || register >= REGISTERS)
@@ -318,7 +315,9 @@ export class OwnCpu implements WorkerCpu {
     this.#state.restore(saved.translated);
     this.#state.threadPointer = saved.threadPointer;
   }
-  freeState(): void {}
+  freeState(saved: { readonly translated: SavedState }): void {
+    this.#state.release(saved.translated);
+  }
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
