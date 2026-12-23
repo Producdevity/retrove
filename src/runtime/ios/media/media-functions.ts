@@ -1,6 +1,9 @@
 import type { CoreFoundationFunction } from "../foundation/core-foundation/types";
+import { Deferred } from "../objc/deferred";
 import { BlockBuffers } from "./blocks/block-buffers";
 import { blockBufferFunctions } from "./blocks/block-functions";
+import type { Clocks } from "./clocks/clocks";
+import { hostTimeFunctions } from "./clocks/host-time-functions";
 import { deferredMediaFunctions } from "./deferred-functions";
 import { audioFormatFunctions } from "./formats/audio-format-functions";
 import { FormatDescriptions } from "./formats/format-descriptions";
@@ -25,6 +28,8 @@ import { timeObjectFunctions } from "./time/dictionaries";
 export interface MediaParts extends SampleParts {
   readonly host: MediaHost;
   readonly attachments: Attachments;
+  /** CMClock and CMTimebase; loaded by the first use. */
+  readonly clocks: Deferred<Clocks>;
 }
 export function mediaParts(host: MediaHost): MediaParts {
   const attachments = new Attachments(host);
@@ -35,6 +40,7 @@ export function mediaParts(host: MediaHost): MediaParts {
     formats: new FormatDescriptions(host),
     images: { attachments, pixels: new PixelBuffers(host, attachments) },
     samples: new SampleBuffers(host, attachments),
+    clocks: new Deferred(async () => new (await import("./clocks/clocks")).Clocks(host)),
   };
 }
 
@@ -58,6 +64,7 @@ export function mediaFunctions(parts: MediaParts): Record<string, CoreFoundation
     ...poolFunctions(host, pixels),
     ...textureFunctions(host, images),
     ...sampleBufferFunctions(host, parts),
+    ...hostTimeFunctions,
     ...deferredMediaFunctions(parts),
   };
 }
