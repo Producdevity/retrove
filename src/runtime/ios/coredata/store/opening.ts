@@ -68,11 +68,15 @@ export class Stores {
     try {
       return await this.#attach(request, file);
     } catch (failure) {
-      if (failure instanceof LayoutMismatch) {
-        const metadata = readMetadata(file.database);
-        if (metadata && !this.#sameHashes(request, metadata)) throw new ModelMismatch(metadata);
+      try {
+        if (failure instanceof LayoutMismatch) {
+          const metadata = readMetadata(file.database);
+          if (metadata && !this.#sameHashes(request, metadata)) throw new ModelMismatch(metadata);
+        }
+        throw failure;
+      } finally {
+        file.closeUnheld();
       }
-      throw failure;
     }
   }
   #sameHashes(request: OpenRequest, metadata: Metadata): boolean {
@@ -109,7 +113,12 @@ export class Stores {
     };
     const state = new StoreState(request, file, schema, metadata);
     state.setMetadata(metadata);
-    await file.flush();
+    try {
+      await file.flush();
+    } catch (failure) {
+      state.close();
+      throw failure;
+    }
     return state;
   }
   /** The metadata of a store file nobody needs to have open. */
@@ -120,12 +129,17 @@ export class Stores {
       return metadata;
     });
   }
+  /** Changes the metadata of a store file, and of the store that has it open. */
   async setMetadataAt(path: string, metadata: Metadata): Promise<void> {
-    const image = await this.#withFile(path, (database) => {
-      writeMetadata(database, metadata);
-      return database.image();
-    });
-    await this.files.copy(path, image);
+    const file = await this.files.open(path, false);
+    try {
+      if (!readLayout(file.database))
+        throw new CoreDataError(ErrorCode.NoSuchFile, `There is no store at ${path}`);
+      writeMetadata(file.database, metadata);
+      await file.flush();
+    } finally {
+      file.closeUnheld();
+    }
   }
   async #withFile<Result>(path: string, use: (database: Database) => Result): Promise<Result> {
     const found = await this.files.read(path);

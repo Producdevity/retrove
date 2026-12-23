@@ -9,6 +9,8 @@ import type { Properties } from "./properties";
 import type { ObjectState } from "./state";
 
 const WORD_BYTES = 4;
+/** The key Core Data's own error for such a relationship has in its userInfo. */
+const DANGLING = "Dangling reference to an invalid object.";
 const VALIDATE_VALUE = "validateValue:forKey:error:";
 export const Validate = {
   Insert: "validateForInsert:",
@@ -125,8 +127,21 @@ export class Validator {
       }),
     );
   }
+  /** Whether a relationship leads to an object that is deleted or was never inserted. */
+  #dangles(property: PropertyState, value: number): boolean {
+    if (property.kind !== "relationship" || !value) return false;
+    const members = isToMany(property) ? this.#host.items(value) : [value];
+    return members.some((member) => {
+      const other = this.#objects.states.find(member);
+      return other !== undefined && (other.deleted || !other.context);
+    });
+  }
   /** The error a value breaks the model's rules with, or 0. */
   async #failure(state: ObjectState, property: PropertyState, value: number): Promise<number> {
+    if (state.context && this.#dangles(property, value))
+      return this.#error(state, property, value, ErrorCode.Validation, [
+        [DANGLING, await this.#host.object(this.#host.classNamed("NSNull"), "null")],
+      ]);
     if (property.kind === "relationship" && isToMany(property)) {
       const count = value ? this.#host.items(value).length : 0;
       if (!count && property.optional) return 0;

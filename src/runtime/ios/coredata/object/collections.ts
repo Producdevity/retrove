@@ -1,8 +1,9 @@
-import { CdClass } from "../constants";
-import { invalid, Table } from "../host";
+import { CdClass, ROOT_CLASS } from "../constants";
+import { invalid, Table, type CdHost } from "../host";
 import type { RelationshipState } from "../model/state";
-import { Argument } from "../../objc/host";
-import { callImplementation } from "../../objc/registrars";
+import { Argument, type GuestArguments, type HostResult } from "../../objc/host";
+import { ClassField } from "../../objc/class-registry";
+import { callImplementation, type Implementation } from "../../objc/registrars";
 import { FaultingClass } from "./objects";
 import type { Properties } from "./properties";
 import type { ObjectState } from "./state";
@@ -32,7 +33,14 @@ const ORDERED_EDITS = [
 interface Proxy {
   readonly state: ObjectState;
   readonly relationship: RelationshipState;
+  /** The relationship's collection as last seen, retained, whose members the proxy shares. */
+  source: number;
 }
+type ProxyMethod = (
+  proxy: Proxy,
+  self: number,
+  args: GuestArguments,
+) => HostResult | Promise<HostResult>;
 
 /** The collections to-many relationships hold, and the ones that change them with notifications. */
 export function installRelationshipCollections(properties: Properties): void {
@@ -52,7 +60,7 @@ export function installRelationshipCollections(properties: Properties): void {
         throw invalid(`${selector} does not suit relationship '${relationship.name}'`);
       const collection = await properties.objects.value(state, relationship.name);
       const proxy = host.make(name);
-      proxies.set(proxy, { state, relationship });
+      proxies.set(proxy, { state, relationship, source: host.retain(collection) });
       host.retain(self);
       host.share(proxy, host.items(collection));
       return proxy;
@@ -101,39 +109,67 @@ function installProxy(
     { registry } = host.core;
   const parent = host.classNamed(base);
   registry.hostClass(name, base, registry.record(parent).size);
-  const follow = async (self: number, { state, relationship }: Proxy) =>
-    host.share(self, host.items(await objects.value(state, relationship.name)));
-  host.method(name, false, "containsObject:", (self, args) =>
+  const refollow = async (self: number, proxy: Proxy): Promise<void> => {
+    const collection = await objects.value(proxy.state, proxy.relationship.name),
+      old = proxy.source;
+    proxy.source = host.retain(collection);
+    host.share(self, host.items(collection));
+    await host.release(old);
+  };
+  // A refresh gives the relationship another collection, so every message looks for it first.
+  const own = (selector: string, body: ProxyMethod) =>
+    host.method(name, false, selector, (self, args) => {
+      const proxy = proxies.of(self);
+      if (proxy.state.values.get(proxy.relationship.name) === proxy.source)
+        return body(proxy, self, args);
+      const words = Array.from({ length: ARGUMENT_WORDS }, (_, index) => args(index));
+      return refollow(self, proxy).then(() => body(proxy, self, (index) => words[index] ?? 0));
+    });
+  for (const [selector, implementation] of inheritedMethods(host, base))
+    own(selector, (_, self, args) => callImplementation(implementation, self, args));
+  own("containsObject:", (_, self, args) =>
     Number(host.items(self).includes(args(Argument.First))),
   );
-  host.method(name, false, "addObject:", async (self, args) => {
-    const proxy = proxies.of(self);
-    await relationships.add(proxy.state, proxy.relationship, [args(Argument.First)]);
-    await follow(self, proxy);
-  });
-  host.method(name, false, "removeObject:", async (self, args) => {
-    const proxy = proxies.of(self);
-    await relationships.remove(proxy.state, proxy.relationship, [args(Argument.First)]);
-    await follow(self, proxy);
-  });
+  own("addObject:", (proxy, _, args) =>
+    relationships.add(proxy.state, proxy.relationship, [args(Argument.First)]),
+  );
+  own("removeObject:", (proxy, _, args) =>
+    relationships.remove(proxy.state, proxy.relationship, [args(Argument.First)]),
+  );
   // Every other change happens on a plain copy, whose result the relationship then takes.
   for (const selector of edits)
     if (host.lookup(parent, selector))
-      host.method(name, false, selector, async (self, args) => {
-        const proxy = proxies.of(self),
-          words = Array.from({ length: ARGUMENT_WORDS }, (_, index) => args(index)),
+      own(selector, async (proxy, self, args) => {
+        const words = Array.from({ length: ARGUMENT_WORDS }, (_, index) => args(index)),
           copy = host.alloc(base);
         host.items(copy).push(...host.items(self).map(host.retain));
         await host.send(copy, selector, words);
         await relationships.replace(proxy.state, proxy.relationship, [...host.items(copy)]);
         await host.release(copy);
-        await follow(self, proxy);
       });
   host.method(name, false, "dealloc", async (self) => {
     const proxy = proxies.find(self);
     proxies.delete(self);
     host.share(self, []);
     await callImplementation(host.lookup(parent, "dealloc"), self, () => 0);
-    if (proxy) await host.release(proxy.state.pointer);
+    if (!proxy) return;
+    await host.release(proxy.source);
+    await host.release(proxy.state.pointer);
   });
+}
+/** The methods a collection class and its superclasses have before NSObject's. */
+function inheritedMethods(host: CdHost, className: string): Map<string, Implementation> {
+  const { registry, memory } = host.core,
+    parent = host.classNamed(className),
+    found = new Map<string, Implementation>();
+  for (let cls = parent; cls; cls = memory.read(cls + ClassField.Superclass)) {
+    const { name, methods } = registry.record(cls);
+    if (name === ROOT_CLASS) break;
+    for (const selector of methods.keys()) {
+      const implementation = host.lookup(parent, selector);
+      if (typeof implementation === "function" && selector !== "dealloc")
+        found.set(selector, implementation);
+    }
+  }
+  return found;
 }

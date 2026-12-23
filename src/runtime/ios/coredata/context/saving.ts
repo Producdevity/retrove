@@ -7,6 +7,7 @@ import { changedProperties, presentCell } from "../object/snapshots";
 import { hasChanges, type ContextState, type ObjectState } from "../object/state";
 import { Validate, type Validator } from "../object/validation";
 import type { Cell, LinkChange, ObjectId, RowChange } from "../store/cells";
+import { commit } from "../store/commit";
 import { storeFor, type CoordinatorState } from "../store/coordinator";
 import type { StoreState } from "../store/state";
 import type { Conflicts } from "./conflicts";
@@ -133,8 +134,7 @@ export class Saving {
       if (change.cells.size || change.links.size) of(state).updated.push(change);
     }
     for (const state of written.deleted) of(state).deleted.push(state.id.current);
-    for (const [store, changes] of byStore) store.save(changes);
-    for (const store of new Set([...byStore.keys()].map(({ file }) => file))) await store.flush();
+    await commit(byStore);
     return written;
   }
   #readOnly(coordinator: CoordinatorState, { id, entity }: ObjectState): void {

@@ -23,11 +23,22 @@ export const split = value => {
 
 /** An app that links Core Data. `classes` maps a class name to [base, {selector: run | [run, types]}, properties]. */
 export async function coreData(t, {files = new Map(), classes = {}, storage = memoryStorage()} = {}) {
-  const blocks = new Map(), handlers = new Map(), queued = [];
+  const blocks = new Map(), handlers = new Map(), queued = [], disk = {refuses: () => false, delays: () => false};
+  disk.started = new Promise(done => { disk.begin = done; });
   let sys;
   const options = (cpu, heap) => {
     const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {}, has: path => files.has(path), read: async path => files.get(path), entries: new Map([...files].map(([path, bytes]) => [path, {size: bytes.length}]))};
     sys = {funcs: {...fileImports(cpu, ipa, heap, errno, () => {}, storage), ___error: () => errno}};
+    // Tests refuse or slow down the writes to the files `disk.refuses` or `disk.delays` picks.
+    const {_open: open, _write: write} = sys.funcs, paths = new Map();
+    const cString = at => { const bytes = []; for (let byte; (byte = cpu.read(at + bytes.length, 1)[0]);) bytes.push(byte); return new TextDecoder().decode(Uint8Array.from(bytes)); };
+    sys.funcs._open = async args => { const path = cString(args(0)), fd = await open(args); paths.set(fd, path); return fd; };
+    sys.funcs._write = async args => {
+      const path = paths.get(args(0)) ?? '', words = [args(0), args(1), args(2)];
+      if (disk.refuses(path)) return -1;
+      if (disk.delays(path)) disk.begin?.(), await new Promise(done => setTimeout(done, 5));
+      return write(i => words[i]);
+    };
     return {sys};
   };
   const x = await fixture(t, async (pc, args) => {
@@ -58,7 +69,7 @@ export async function coreData(t, {files = new Map(), classes = {}, storage = me
   const make = async (name, initializer = 'init', ...args) => send(await send(base(name), 'alloc'), initializer, ...args);
   const io = guestFiles(cpu, heap, sys);
   const kit = {
-    ...x, ...values, storage, queued, make, code, defined, handlers,
+    ...x, ...values, storage, disk, queued, make, code, defined, handlers,
     D, readFile: io.readFile, writeFile: io.writeFile,
     double: async (self, selector, ...args) => doubleFromBits(...split(await send(self, selector, ...args))),
     numberOf: value => send(cls('NSNumber'), 'numberWithInt:', value),

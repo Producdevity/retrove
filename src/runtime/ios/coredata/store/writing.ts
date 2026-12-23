@@ -1,3 +1,5 @@
+import { ErrorCode } from "../constants";
+import { CoreDataError } from "../errors";
 import { rootOf } from "../model/structure";
 import type { EntityState } from "../model/state";
 import { ObjectId, type Cell, type LinkChange, type RowChange, type SaveSet } from "./cells";
@@ -11,7 +13,17 @@ const ORDER_STEP = 1024;
 const FIRST_VERSION = 1;
 
 type Write = readonly [string, SqlValue];
-const plain = (cell: Cell): SqlValue => (cell instanceof ObjectId ? cell.current.key : cell);
+/** The key of a saved record; a temporary one would lead to an unrelated record later. */
+function keyOf(id: ObjectId): number {
+  const { current } = id;
+  if (current.temporary)
+    throw new CoreDataError(
+      ErrorCode.ReferentialIntegrity,
+      `A relationship leads to an unsaved object of ${current.entity.name}`,
+    );
+  return current.key;
+}
+const plain = (cell: Cell): SqlValue => (cell instanceof ObjectId ? keyOf(cell) : cell);
 
 /** Writes saves into the tables of a store. */
 export class Writer {
@@ -129,18 +141,18 @@ export class Writer {
   #joinLinks(id: ObjectId, link: JoinLink, change: LinkChange): void {
     const pair = `${link.source} = ? AND ${link.target} = ?`;
     for (const member of change.removed)
-      this.#database.all(`DELETE FROM ${link.table} WHERE ${pair}`, [id.key, member.current.key]);
+      this.#database.all(`DELETE FROM ${link.table} WHERE ${pair}`, [id.key, keyOf(member)]);
     for (const member of change.added)
       this.#database.all(
         `INSERT OR IGNORE INTO ${link.table} (${link.source}, ${link.target}) VALUES (?, ?)`,
-        [id.key, member.current.key],
+        [id.key, keyOf(member)],
       );
     if (link.order && change.order)
       for (const [index, member] of change.order.entries())
         this.#database.all(`UPDATE ${link.table} SET ${link.order} = ? WHERE ${pair}`, [
           (index + 1) * ORDER_STEP,
           id.key,
-          member.current.key,
+          keyOf(member),
         ]);
   }
   #foreignLinks(id: ObjectId, link: ForeignLink, change: LinkChange): void {
@@ -154,12 +166,12 @@ export class Writer {
       for (const member of change.removed)
         this.#database.all(
           `UPDATE ${link.table} SET ${link.column} = NULL WHERE ${Reserved.Key} = ? AND ${link.column} = ?`,
-          [member.current.key, id.key],
+          [keyOf(member), id.key],
         );
-      for (const member of change.added) set(`${link.column} = ?`, [id.key, member.current.key]);
+      for (const member of change.added) set(`${link.column} = ?`, [id.key, keyOf(member)]);
     }
     if (link.order && change.order)
       for (const [index, member] of change.order.entries())
-        set(`${link.order} = ?`, [(index + 1) * ORDER_STEP, member.current.key]);
+        set(`${link.order} = ?`, [(index + 1) * ORDER_STEP, keyOf(member)]);
   }
 }

@@ -29,18 +29,18 @@ function checksum(view, from, to, [a, b]) {
 }
 /** A write-ahead log that turns `before` into `after`, in big-endian checksums. */
 export function writeLog(before, after) {
-  const pages = after.length / PAGE, changed = [];
-  for (let page = 0; page < pages; page++) { const bytes = after.subarray(page * PAGE, (page + 1) * PAGE), old = before.subarray(page * PAGE, (page + 1) * PAGE); if (old.length !== PAGE || bytes.some((byte, i) => byte !== old[i])) changed.push([page + 1, bytes]); }
-  const log = new Uint8Array(32 + changed.length * (24 + PAGE)), view = new DataView(log.buffer);
-  [0x377f0683, 3007000, PAGE, 0, 0x1234, 0x5678].forEach((word, i) => view.setUint32(i * 4, word));
+  const size = after[16] << 8 | after[17], pages = after.length / size, changed = [];
+  for (let page = 0; page < pages; page++) { const bytes = after.subarray(page * size, (page + 1) * size), old = before.subarray(page * size, (page + 1) * size); if (old.length !== size || bytes.some((byte, i) => byte !== old[i])) changed.push([page + 1, bytes]); }
+  const log = new Uint8Array(32 + changed.length * (24 + size)), view = new DataView(log.buffer);
+  [0x377f0683, 3007000, size, 0, 0x1234, 0x5678].forEach((word, i) => view.setUint32(i * 4, word));
   let sum = checksum(view, 0, 24, [0, 0]);
   view.setUint32(24, sum[0]); view.setUint32(28, sum[1]);
   changed.forEach(([page, bytes], i) => {
-    const at = 32 + i * (24 + PAGE);
+    const at = 32 + i * (24 + size);
     view.setUint32(at, page); view.setUint32(at + 4, i === changed.length - 1 ? pages : 0);
     view.setUint32(at + 8, 0x1234); view.setUint32(at + 12, 0x5678);
     log.set(bytes, at + 24);
-    sum = checksum(view, at + 24, at + 24 + PAGE, checksum(view, at, at + 8, sum));
+    sum = checksum(view, at + 24, at + 24 + size, checksum(view, at, at + 8, sum));
     view.setUint32(at + 16, sum[0]); view.setUint32(at + 20, sum[1]);
   });
   return log;

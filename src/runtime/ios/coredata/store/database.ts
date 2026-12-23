@@ -31,7 +31,12 @@ export class Database {
     const opened = engine.open(encoder.encode(MEMORY), OpenFlag.ReadWrite | OpenFlag.Create);
     this.#db = opened.db;
     this.#check(opened.code);
-    this.#check(engine.load(this.#db, image, false));
+    this.load(image);
+  }
+  /** Replaces everything the database holds. */
+  load(image: Uint8Array): void {
+    this.#finalize();
+    this.#check(this.engine.load(this.#db, image, false));
   }
   #check(code: number): void {
     if (code === SqliteCode.Ok || code === SqliteCode.Row || code === SqliteCode.Done) return;

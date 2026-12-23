@@ -100,6 +100,9 @@ export class Records {
   forget(id: ObjectId): void {
     this.#cache.delete(id);
   }
+  forgetAll(): void {
+    this.#cache.clear();
+  }
   row(id: ObjectId): Row | undefined {
     const known = this.#cache.get(id);
     if (known) return known;

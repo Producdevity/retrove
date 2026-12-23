@@ -155,7 +155,7 @@ function installAdding(objects: StoreObjects, stores: Stores, migrate: Migrate):
       return reporting(host, args(Argument.Fifth), async () => {
         const addition = { type: host.text(type), configuration, url, options };
         if (addition.type !== StoreType.InMemory)
-          await stores.files.copy(await pathOf(objects, url), source.file.database.image());
+          await stores.files.replace(await pathOf(objects, url), source.file.database.image());
         else throw invalid("A store cannot move into memory");
         const added = await add(self, addition),
           { metadata } = objects.stores.of(added);
@@ -163,6 +163,7 @@ function installAdding(objects: StoreObjects, stores: Stores, migrate: Migrate):
           ...metadata,
           values: { ...metadata.values, [Key.StoreType]: addition.type },
         });
+        await objects.stores.of(added).file.flush();
         await remove(objects, self, source);
         return added;
       });
