@@ -1,9 +1,11 @@
 import type { Eventually } from "../../libc/files/eventually";
+import { ExceptionName, GuestRaise } from "../exceptions";
 import { OperationClass, type OperationHost } from "./host";
 const DEFAULT_CONCURRENCY = -1;
 const WORKER_LIMIT = 4;
 const MAIN_THREAD = 1;
 interface Queue {
+  readonly pointer: number;
   readonly pending: number[];
   readonly active: Set<number>;
   readonly main: boolean;
@@ -15,6 +17,18 @@ interface Queue {
   /** and whether it has to look again, because something changed meanwhile. */
   changed: boolean;
 }
+const BEGUN = [
+  ["isExecuting", "executing"],
+  ["isFinished", "finished"],
+] as const;
+const emptyQueue = (pointer: number, main: boolean): Queue => ({
+  ...{ pointer, main, pending: [], active: new Set(), name: 0 },
+  maximum: main ? 1 : DEFAULT_CONCURRENCY,
+  ...{ suspended: false, pumping: false, changed: false },
+});
+const isIdle = ({ pending, active }: Queue): boolean => pending.length + active.size === 0;
+const refused = (reason: string): GuestRaise =>
+  new GuestRaise(ExceptionName.InvalidArgument, `*** -[NSOperationQueue addOperation:]: ${reason}`);
 export class OperationQueues {
   private readonly queues = new Map<number, Queue>();
   private readonly queued = new Set<number>();
@@ -30,15 +44,7 @@ export class OperationQueues {
   main(): number {
     if (!this.mainPointer) {
       this.mainPointer = this.host.alloc(this.queueClass);
-      this.queues.set(this.mainPointer, {
-        pending: [],
-        active: new Set(),
-        main: true,
-        maximum: 1,
-        suspended: false,
-        name: 0,
-        ...{ pumping: false, changed: false },
-      });
+      this.queues.set(this.mainPointer, emptyQueue(this.mainPointer, true));
     }
     return this.mainPointer;
   }
@@ -49,40 +55,43 @@ export class OperationQueues {
   }
   private async start(queue: number, operation: number): Promise<void> {
     const thread = this.host.currentThread();
-    this.running.set(thread, queue);
+    this.running.set(thread, this.host.retain(queue));
     try {
       await this.host.send(operation, "start");
     } finally {
       this.running.delete(thread);
       await this.host.release(operation);
+      await this.host.release(queue);
     }
+  }
+  /** Whether a worker thread runs the operation for a queue. */
+  runs(operation: number): boolean {
+    for (const { active, main } of this.queues.values())
+      if (!main && active.has(operation)) return true;
+    return false;
   }
   get(self: number): Queue {
     let state = this.queues.get(self);
     if (!state) {
-      state = {
-        pending: [],
-        active: new Set(),
-        main: false,
-        maximum: DEFAULT_CONCURRENCY,
-        suspended: false,
-        name: 0,
-        ...{ pumping: false, changed: false },
-      };
+      state = emptyQueue(self, false);
       this.queues.set(self, state);
     }
     return state;
   }
   async add(self: number, operation: number): Promise<void> {
     if (!this.host.isKind(operation, OperationClass.Base)) throw new Error("Expected NSOperation.");
-    if (
-      this.queued.has(operation) ||
-      (await this.host.send(operation, "isExecuting")) ||
-      (await this.host.send(operation, "isFinished"))
-    )
-      throw new Error("Operation is already running or enqueued.");
+    if (this.queued.has(operation)) throw refused("operation is already enqueued on a queue");
+    // Another thread can add it as well while it answers.
     this.queued.add(operation);
-    this.get(self).pending.push(this.host.retain(operation));
+    for (const [state, name] of BEGUN)
+      if (await this.host.send(operation, state)) {
+        this.queued.delete(operation);
+        throw refused(`operation is ${name} and cannot be enqueued`);
+      }
+    const queue = this.get(self);
+    // A queue lives until its operations have finished.
+    if (isIdle(queue)) this.host.retain(self);
+    queue.pending.push(this.host.retain(operation));
     await this.pump(false);
   }
   /**
@@ -172,7 +181,9 @@ export class OperationQueues {
   private async finished(state: Queue, operation: number): Promise<void> {
     if (!state.active.delete(operation)) return;
     this.queued.delete(operation);
+    const idle = isIdle(state);
     await this.host.release(operation);
+    if (idle) await this.host.release(state.pointer);
   }
   pending(): number {
     let count = 0;

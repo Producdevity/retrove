@@ -13,7 +13,7 @@ const DATA_FLAGS = 3;
 const WORD = 4;
 const GENERIC_TYPES = "v@:";
 /** Argument positions shared by the class_* and object_* calls. */
-const Arg = { Target: 0, Name: 1, Value: 2, Count: 1, Second: 1 } as const;
+const Arg = { Target: 0, Name: 1, Value: 2, Types: 3, Count: 1, Second: 1 } as const;
 
 export interface RuntimeMethodsHost {
   read(pointer: number): number;
@@ -29,6 +29,7 @@ export interface RuntimeMethodsHost {
   classList(): readonly number[];
   address(value: MethodValue, name: string): number;
   typeEncoding(value: MethodValue): string | undefined;
+  setTypeEncoding(implementation: number, types: string): void;
   /** A fresh C string the guest may free(). */
   copyString(value: string): number;
   setRegister(register: number, value: number): void;
@@ -151,6 +152,10 @@ function classImports(host: RuntimeMethodsHost, handles: MethodHandles): Imports
     const start = meta ? host.read(a(Arg.Target) + Class.Isa) : a(Arg.Target);
     return handles.find(start, host.cString(a(Arg.Name)));
   };
+  const define = (methods: Map<string, MethodValue>, name: string, a: GuestArguments): void => {
+    methods.set(name, a(Arg.Value));
+    if (a(Arg.Types)) host.setTypeEncoding(a(Arg.Value), host.cString(a(Arg.Types)));
+  };
   return {
     _class_getInstanceMethod: (a) => lookup(a),
     _class_getClassMethod: (a) => lookup(a, true),
@@ -163,7 +168,7 @@ function classImports(host: RuntimeMethodsHost, handles: MethodHandles): Imports
       const methods = host.methods(a(Arg.Target)),
         name = host.cString(a(Arg.Name));
       if (!methods || methods.has(name)) return 0;
-      methods.set(name, a(Arg.Value));
+      define(methods, name, a);
       return 1;
     },
     _class_replaceMethod: (a) => {
@@ -171,7 +176,7 @@ function classImports(host: RuntimeMethodsHost, handles: MethodHandles): Imports
         name = host.cString(a(Arg.Name));
       if (!methods) return 0;
       const old = methods.get(name);
-      methods.set(name, a(Arg.Value));
+      define(methods, name, a);
       return old === undefined ? 0 : host.address(old, name);
     },
     _class_copyMethodList: (a) => {

@@ -23,6 +23,8 @@ export interface Registration {
   readonly path: readonly string[];
   readonly chain: Link[];
   readonly pending: Pending[];
+  /** Counts how often its links were made again; one that waits meanwhile leaves them to the next. */
+  relinks: number;
   /** Set once the observer hears no more, which can happen while another thread notifies it. */
   removed: boolean;
 }
@@ -75,6 +77,7 @@ export function registrationIndex(): RegistrationIndex {
       path: keyPath.split("."),
       chain: [],
       pending: [],
+      relinks: 0,
       removed: false,
     }),
     add: (registration) =>

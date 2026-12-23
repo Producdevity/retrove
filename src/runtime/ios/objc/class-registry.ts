@@ -54,6 +54,7 @@ export interface ClassRegistry {
   readonly loadMethods: (list: number, table: MethodTable) => void;
   readonly register: (pointer: number, isMeta: boolean, owner: number) => void;
   readonly typeEncoding: (value: MethodValue | null) => string | undefined;
+  readonly setTypeEncoding: (implementation: number, types: string) => void;
   readonly coverage: () => { classes: string[]; selectors: string[] };
   readonly hostClasses: () => HostClass[];
 }
@@ -232,7 +233,7 @@ export function classRegistry(memory: GuestAccess, heap: ObjcHeap): ClassRegistr
     referencedSelectors: new Set(),
     appClasses: new Set(),
   };
-  const { classes, names, methodTypes } = tables;
+  const { classes, names, methodTypes, referencedSelectors, appClasses } = tables;
   const selectors = new Map<string, number>();
   const selectorNames = new Map<number, string>();
   const selector = (name: string): number => {
@@ -277,8 +278,7 @@ export function classRegistry(memory: GuestAccess, heap: ObjcHeap): ClassRegistr
   return {
     classes,
     names,
-    referencedSelectors: tables.referencedSelectors,
-    appClasses: tables.appClasses,
+    ...{ referencedSelectors, appClasses },
     selector,
     selectorName: (pointer) => selectorNames.get(pointer) ?? memory.cString(pointer),
     isSelector: (pointer) => selectorNames.has(pointer),
@@ -293,6 +293,7 @@ export function classRegistry(memory: GuestAccess, heap: ObjcHeap): ClassRegistr
     subclass: (start, ancestor) => isSubclass(classes, read, start, ancestor),
     ...imageClasses(tables, memory, selector),
     typeEncoding: (value) => (typeof value === "number" ? methodTypes.get(value) : undefined),
+    setTypeEncoding: (implementation, types) => void methodTypes.set(implementation, types),
     coverage: () => classCoverage(tables),
     hostClasses: () => implementedClasses(tables, read),
   };

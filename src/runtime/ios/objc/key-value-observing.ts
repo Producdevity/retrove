@@ -1,3 +1,4 @@
+import type { GuestLandingPad } from "../../cxx/landing-pad";
 import { ExceptionName } from "../foundation/exceptions";
 import type { ObjcCore } from "./core";
 import type { HostResult } from "./host";
@@ -33,31 +34,43 @@ export function keyValueObserving(core: ObjcCore): KeyValueObserving {
   const index = registrationIndex();
   const delivery = keyValueDelivery(core);
   const subclasses = keyValueSubclasses(core);
-  /** Rebuilds the links from position `from` on and makes their objects notify. */
+  const valueOf = async (object: number, key: string): Promise<number | GuestLandingPad> => {
+    const value = await messenger.send(object, "valueForKey:", [strings.string(key)]);
+    if (isLandingPad(value)) return value;
+    return typeof value === "number" ? value : 0;
+  };
+  /**
+   * Rebuilds the links from position `from` on and makes their objects notify. Each link counts
+   * before its value is read, so a change that another thread makes meanwhile rebuilds the rest.
+   */
   const link = async (registration: Registration, from: number): Promise<HostResult> => {
-    if (registration.removed) return;
-    index.unindex(registration);
     const { chain, path } = registration;
+    // A link before may have changed meanwhile, which leaves out those after it.
+    if (registration.removed || from > chain.length) return;
+    const turn = ++registration.relinks,
+      over = () => registration.removed || registration.relinks !== turn;
+    index.unindex(registration);
     chain.length = from;
+    index.index(registration);
+    const previous = chain.at(-1);
     let object = registration.target;
-    const previous = chain[from - 1];
     if (previous) {
-      const value = await messenger.send(previous.object, "valueForKey:", [
-        strings.string(previous.key),
-      ]);
-      if (isLandingPad(value)) return value;
-      object = typeof value === "number" ? value : 0;
+      const value = await valueOf(previous.object, previous.key);
+      if (typeof value === "object") return value;
+      object = value;
     }
     for (let position = from; object && position < path.length; position++) {
+      if (over()) return;
       const key = path[position] ?? "";
-      chain.push({ object, key });
       await subclasses.observe(object, key);
+      if (over()) return;
+      chain.push({ object, key });
+      index.index(registration);
       if (position + 1 === path.length) break;
-      const next = await messenger.send(object, "valueForKey:", [strings.string(key)]);
-      if (isLandingPad(next)) return next;
-      object = typeof next === "number" ? next : 0;
+      const next = await valueOf(object, key);
+      if (typeof next === "object") return next;
+      object = next;
     }
-    if (!registration.removed) index.index(registration);
   };
   const notify = keyValueNotifications(core, index, delivery, link);
   ownership.onDestroy((object) => {
@@ -69,9 +82,13 @@ export function keyValueObserving(core: ObjcCore): KeyValueObserving {
     ...notify,
     add: async (target, observer, keyPath, options, context) => {
       const registration = index.create(target, observer, keyPath, options, context);
-      const linked = await link(registration, 0);
-      if (isLandingPad(linked)) return linked;
       index.add(registration);
+      const linked = await link(registration, 0);
+      if (isLandingPad(linked)) {
+        index.take(target, observer, keyPath, context);
+        return linked;
+      }
+      if (registration.removed) return;
       if (!(options & ObservingOption.Initial)) return;
       const initial =
         options & ObservingOption.New ? await delivery.valueAt(target, keyPath) : undefined;

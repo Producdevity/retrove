@@ -1,3 +1,5 @@
+import type { Eventually } from "../../libc/files/eventually";
+import { ExceptionName, GuestRaise } from "../exceptions";
 import { OperationClass, type OperationHost, pointer } from "./host";
 interface Invocation {
   /** The object the message goes to, or the NSInvocation to invoke. */
@@ -20,9 +22,15 @@ interface Operation {
   name: number;
   readonly blocks: number[];
 }
+const refused = (reason: string): GuestRaise =>
+  new GuestRaise(ExceptionName.InvalidArgument, `*** -[NSOperation start]: ${reason}`);
 export class Operations {
   private readonly states = new Map<number, Operation>();
-  constructor(private readonly host: OperationHost) {}
+  constructor(
+    private readonly host: OperationHost,
+    /** Hears of an operation that ended or may have become ready, before a completion block runs. */
+    private readonly settled: (self: number, lingers: boolean) => Eventually<unknown>,
+  ) {}
   get(self: number): Operation {
     let operation = this.states.get(self);
     if (!operation) {
@@ -44,26 +52,37 @@ export class Operations {
   async ready(self: number): Promise<boolean> {
     const state = this.get(self);
     if (state.cancelled) return true;
-    for (const dependency of state.dependencies)
-      if (!(await this.host.send(dependency, "isFinished"))) return false;
+    for (const dependency of state.dependencies) {
+      this.host.retain(dependency);
+      const finished = await this.host.send(dependency, "isFinished");
+      await this.host.release(dependency);
+      // Another thread may have removed it meanwhile.
+      if (!finished && state.dependencies.has(dependency)) return false;
+    }
     return true;
   }
   addDependency(self: number, dependency: number): void {
     if (self === dependency || !this.host.isKind(dependency, OperationClass.Base))
       throw new Error("Invalid operation dependency.");
     const state = this.get(self);
-    if (state.state !== "ready") throw new Error("Cannot change dependencies after starting.");
     if (!state.dependencies.has(dependency)) state.dependencies.add(this.host.retain(dependency));
   }
   async removeDependency(self: number, dependency: number): Promise<void> {
-    if (this.get(self).dependencies.delete(dependency)) await this.host.release(dependency);
+    if (!this.get(self).dependencies.delete(dependency)) return;
+    await this.host.release(dependency);
+    await this.settled(self, false);
+  }
+  cancel(self: number): Eventually<unknown> {
+    const state = this.get(self);
+    state.cancelled = true;
+    return state.dependencies.size ? this.settled(self, false) : undefined;
   }
   async start(self: number): Promise<void> {
     const state = this.get(self);
     if (state.state === "finished") return;
-    if (state.state !== "ready") throw new Error("Operation is already executing.");
-    if (!(await this.host.send(self, "isReady")))
-      throw new Error("Operation dependencies are unfinished.");
+    const ready = await this.host.send(self, "isReady");
+    if (state.state !== "ready") throw refused("receiver is already executing");
+    if (!ready) throw refused("receiver is not yet ready to execute");
     if (!state.cancelled) {
       state.state = "executing";
       try {
@@ -71,17 +90,18 @@ export class Operations {
       } finally {
         state.state = "finished";
       }
-    } else state.state = "finished";
-    await this.complete(self);
+    }
+    await this.finish(self, state);
   }
-  /** Runs the completion block once, after the operation finishes; iOS clears it afterwards. */
-  async complete(self: number): Promise<void> {
-    const state = this.get(self),
-      block = state.completion;
-    if (!block) return;
-    state.completion = 0;
+  /** Runs the completion block once; iOS clears it afterwards. */
+  private async finish(self: number, state: Operation): Promise<void> {
+    state.state = "finished";
     this.host.retain(self);
     try {
+      const block = state.completion;
+      state.completion = 0;
+      await this.settled(self, block !== 0);
+      if (!block) return;
       await this.host.blocks.call(block);
       await this.host.blocks.release(block);
     } finally {
@@ -144,10 +164,8 @@ export class Operations {
   }
   async changed(self: number): Promise<void> {
     const state = this.states.get(self);
-    if (state && state.state !== "finished" && (await this.host.send(self, "isFinished"))) {
-      state.state = "finished";
-      await this.complete(self);
-    }
+    if (state && state.state !== "finished" && (await this.host.send(self, "isFinished")))
+      await this.finish(self, state);
   }
   async destroy(self: number): Promise<void> {
     const state = this.states.get(self);

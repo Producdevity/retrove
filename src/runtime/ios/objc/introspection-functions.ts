@@ -43,6 +43,7 @@ export function introspectionFunctions(
           .map((info) => info.pointer),
       address: (value, name) => root.implementationAddress(value, name),
       typeEncoding: (value) => registry.typeEncoding(value),
+      setTypeEncoding: registry.setTypeEncoding,
     }),
     ...classPairImports(memory, registry, created, copyString),
     ...classInformationImports({
