@@ -1,6 +1,7 @@
 import type { Fields } from "./encoding";
 import { at, form, type Access, type Form, type FormOptions } from "./form";
 import { compareWithUnicorn } from "./differential";
+import { faultsLikeUnicorn } from "./fault-cases";
 
 const SP = 13;
 const PC = 15;
@@ -221,3 +222,4 @@ const control: readonly Form[] = [
 const thumb2Forms: readonly Form[] = [...data, ...multiply, ...memory, ...control];
 
 compareWithUnicorn("32-bit Thumb instructions", thumb2Forms);
+faultsLikeUnicorn("32-bit Thumb memory instructions", thumb2Forms);

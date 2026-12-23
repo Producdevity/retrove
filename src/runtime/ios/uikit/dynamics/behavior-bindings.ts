@@ -59,9 +59,10 @@ export function installBehaviors(dynamics: Dynamics): void {
   method("action", (self) => dynamics.behavior(self).action);
   method("setAction:", async (self, args) => {
     const state = dynamics.behavior(self),
-      old = state.action,
-      block = args(Argument.First);
-    state.action = block ? await host.copyBlock(block) : 0;
+      block = args(Argument.First),
+      copy = block ? await host.copyBlock(block) : 0,
+      old = state.action;
+    state.action = copy;
     if (old) await host.releaseBlock(old);
   });
   method("dealloc", async (self) => {

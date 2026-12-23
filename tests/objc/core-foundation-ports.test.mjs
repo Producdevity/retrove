@@ -78,6 +78,7 @@ test('a request waits on its thread for the answer of another', async t => {
   const send = await request(x, remote, 1, 0, {mode: 'Waiting', out});
   const parked = await x.on(2, send);
   assert.equal(parked.again, true);
+  assert.equal(Math.round(parked.wait.until - performance.now()), 1000, 'the thread wakes when the time is up');
   assert.equal(parked.wait(), undefined);
   assert.equal(await x.run(0.1, DEFAULT, 1), 4);
   assert.equal(parked.wait(), remote, 'the call is made again with its first argument');
@@ -88,6 +89,24 @@ test('a request waits on its thread for the answer of another', async t => {
   await x.f('_CFMessagePortInvalidate', local);
   assert.equal(late.wait(), remote);
   assert.equal(await x.on(2, send), -5, 'the port went away');
+});
+
+test('the info of a port stays until the callout that uses it returns', async t => {
+  const x = await setup(t), name = await x.str('ends'), log = [];
+  const callout = x.guest(async port => { await x.f('_CFMessagePortInvalidate', port); log.push('returns'); });
+  const local = await x.f('_CFMessagePortCreateLocal', 0, name, callout, context(x, 5, {retain: info => info, release: () => {log.push('release');}}), 0);
+  await schedule(x, local);
+  await (await request(x, await x.f('_CFMessagePortCreateRemote', 0, name), 1, 0))();
+  await x.run(0.1, DEFAULT, 1);
+  assert.deepEqual(log, ['returns', 'release']);
+});
+
+test('threads that create a port of one name at once share it', async t => {
+  const x = await setup(t), name = await x.str('shared'), log = [], release = info => {log.push(info);};
+  let first;
+  const waits = context(x, 1, {release, retain: async info => { first = await x.f('_CFMessagePortCreateLocal', 0, name, 0, context(x, 2, {release}), 0); return info; }});
+  assert.equal(await x.f('_CFMessagePortCreateLocal', 0, name, 0, waits, 0), first);
+  assert.deepEqual(log, [1]);
 });
 
 test('a message port can be renamed and deliver to a dispatch queue', async t => {

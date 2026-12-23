@@ -185,6 +185,7 @@ function installRegionCalls(host: ServiceHost, delegates: Map<number, number>): 
         selector,
         [self, args(Argument.First)],
         () => host.error(code, DOMAIN),
+        args(Argument.First),
       ),
     );
   for (const name of ["stopMonitoringForRegion:", "stopRangingBeaconsInRegion:"])

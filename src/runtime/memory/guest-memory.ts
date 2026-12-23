@@ -169,6 +169,11 @@ export class Heap {
     return this.#next;
   }
 
+  /** The bytes the heap has taken for its blocks, used and free. */
+  get reservedBytes(): number {
+    return this.#mapped - HEAP_BASE;
+  }
+
   alloc(bytes: number, alignment = HEAP_ALIGNMENT): number {
     if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > HEAP_LIMIT - HEAP_BASE) return 0;
     const size = blockSize(bytes);

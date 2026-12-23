@@ -112,10 +112,10 @@ export class SampleBuffers {
   async invalidate(pointer: number): Promise<number> {
     const state = this.objects.get(pointer);
     if (!state?.valid) return this.absence(pointer);
-    if (state.invalidate) {
-      const { target, context } = state.invalidate;
-      await this.host.callGuest(target, [pointer, ...context]);
-    }
+    const { invalidate } = state;
+    // The callback runs once, and still finds a valid buffer.
+    state.invalidate = undefined;
+    if (invalidate) await this.host.callGuest(invalidate.target, [pointer, ...invalidate.context]);
     state.valid = false;
     return SampleStatus.Ok;
   }

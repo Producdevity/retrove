@@ -14,6 +14,7 @@ import { optional } from "./optional";
 import { installItemExtras, releaseItemExtras, storeLoadedKeys } from "./item-extras";
 import { watchMetadata } from "../media/timed-cues";
 import { TIMED_METADATA } from "./item-extras";
+import { finishLater } from "./player-extras";
 import { ItemMedia } from "./item-media";
 import { installItemTracks } from "./item-tracks";
 import type { ItemChange } from "./item-media";
@@ -102,13 +103,14 @@ async function tellMetadata(host: AvHost, registry: AvRegistry, self: number): P
   const state = registry.items.get(self);
   if (!state) return;
   const items = await optional(
-      host,
-      () => import("./metadata/timed-metadata"),
-      ({ timedItems }) => timedItems(host, registry, state.media.surface),
-      () => 0,
-    ),
-    previous = state.props.get(TIMED_METADATA) ?? 0;
+    host,
+    () => import("./metadata/timed-metadata"),
+    ({ timedItems }) => timedItems(host, registry, state.media.surface),
+    () => 0,
+  );
+  let previous = 0;
   await host.changeValue(self, TIMED_METADATA, () => {
+    previous = state.props.get(TIMED_METADATA) ?? 0;
     if (items) state.props.set(TIMED_METADATA, host.retain(items));
     else state.props.delete(TIMED_METADATA);
   });
@@ -130,16 +132,9 @@ async function seek(
   completion: number,
 ): Promise<void> {
   const { media } = registry.item(self);
+  const seconds = timeSeconds(readTime(args, Argument.First));
   const block = completion ? await host.copyBlock(completion) : 0;
-  const finished = await media.seek(timeSeconds(readTime(args, Argument.First)));
-  if (!block) return;
-  host.later(async () => {
-    try {
-      await host.callBlock(block, [Number(finished)]);
-    } finally {
-      await host.releaseBlock(block);
-    }
-  });
+  void media.seek(seconds).then((finished) => block && finishLater(host, block, finished));
 }
 
 function installSeeking(host: AvHost, registry: AvRegistry): void {
@@ -152,9 +147,9 @@ function installSeeking(host: AvHost, registry: AvRegistry): void {
     ["seekToTime:toleranceBefore:toleranceAfter:completionHandler:", SEEK_WORDS + TOLERANCE_WORDS],
   ] as const;
   for (const [selector, handler] of variants)
-    host.method(AvClass.Item, false, selector, (self, args) => {
-      void seek(host, registry, self, args, handler === 0 ? 0 : args(handler));
-    });
+    host.method(AvClass.Item, false, selector, (self, args) =>
+      seek(host, registry, self, args, handler === 0 ? 0 : args(handler)),
+    );
   host.method(AvClass.Item, false, "cancelPendingSeeks", (self) => {
     registry.item(self).media.cancelSeeks();
   });

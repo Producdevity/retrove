@@ -8,7 +8,7 @@ import {configureWorkerThreads} from '../src/runtime/cpu/worker/worker-host.ts';
 
 let bundle = '';
 beforeAll(async () => {
-  bundle = await bundleNodeWorker(new URL('../src/runtime/cpu/worker/execution-core.ts', import.meta.url), 'serveExecution');
+  bundle = await bundleNodeWorker(new URL('../src/runtime/cpu/worker/serve-execution.ts', import.meta.url), 'serveExecution');
 }, 60_000);
 afterEach(() => {
   vi.unstubAllGlobals();

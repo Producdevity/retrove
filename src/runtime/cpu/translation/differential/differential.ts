@@ -12,11 +12,11 @@ import type { Fields } from "./encoding";
 import { hex } from "./encoding";
 import type { Access, Form } from "./form";
 import { Random } from "./random";
-import { ReferenceCpu } from "./reference";
+import { ReferenceCpu, REFUSED } from "./reference";
 import { TranslatedCpu } from "./subject";
 
-const CODE_START = 0x10_0000;
-const CODE_BYTES = 0x4_0000;
+export const CODE_START = 0x10_0000;
+export const CODE_BYTES = 0x4_0000;
 const WORD_BYTES = 4;
 const HALF_BITS = 16;
 const HALF_BYTES = 2;
@@ -32,11 +32,10 @@ const IT_ODDS = 6;
 const PC_ODDS = 12;
 const PC = 15;
 const It = { Base: 0xbf00, Conditions: 14, Shift: 4, Single: 8 } as const;
-const REFUSED = -1;
 const EXAMPLES = 3;
 const DIFFERENCES = 4;
 
-interface Case {
+export interface Case {
   readonly form: Form;
   readonly fields: Fields;
   readonly word: number;
@@ -84,7 +83,11 @@ function drawFields(form: Form, random: Random): Fields | undefined {
 }
 
 /** Places generated instructions in memory, wrapping some Thumb ones in an IT block. */
-function placeCases({ forms, encodings }: DifferentialOptions, random: Random, code: Uint8Array) {
+export function placeCases(
+  { forms, encodings }: Pick<DifferentialOptions, "forms" | "encodings">,
+  random: Random,
+  code: Uint8Array,
+) {
   const view = new DataView(code.buffer),
     cases: Case[] = [];
   let at = Margin;
@@ -127,7 +130,7 @@ function placeCases({ forms, encodings }: DifferentialOptions, random: Random, c
   return cases;
 }
 
-function caseState({ form, fields, access }: Case, random: Random): CpuState {
+export function caseState({ form, fields, access }: Case, random: Random): CpuState {
   const lanes = typeof form.lanes === "function" ? form.lanes(fields) : (form.lanes ?? "integer");
   const state = randomState(random, lanes);
   if (access) {
@@ -150,7 +153,7 @@ function target(random: Random): number {
   return (value & 1 ? value : value & ~(WORD_BYTES - 1)) >>> 0;
 }
 
-function describe(c: Case, state: CpuState, lines: readonly string[]): string {
+export function describe(c: Case, state: CpuState, lines: readonly string[]): string {
   const registers = [...new Set((c.form.registers ?? "") + (c.form.pc ?? ""))]
     .map((letter) => c.fields[letter] ?? 0)
     .filter((n) => n < PC)

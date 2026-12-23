@@ -152,11 +152,7 @@ export function bufferQueueFunctions(
     _CMBufferQueueCallForEachBuffer: async (a) => {
       const [queue, target, refcon] = [queues.get(a(0)), a(1), a(Argument.Third)];
       if (!queue || !target) return QueueStatus.RequiredParameterMissing;
-      for (const { buffer } of [...queue.entries]) {
-        const status = (await host.callGuest(target, [buffer, refcon])) | 0;
-        if (status) return status;
-      }
-      return QueueStatus.Ok;
+      return queues.visit(queue, { target, refcon }, (status) => status !== 0);
     },
   };
 }

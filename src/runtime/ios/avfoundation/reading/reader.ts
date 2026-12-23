@@ -33,6 +33,8 @@ interface ReaderState {
 class Readers {
   readonly readers = new Instances<ReaderState>(READER);
   readonly outputs = new Instances<OutputState>("AVAssetReaderOutput");
+  /** The streams that make a sample now, each for any number of threads. */
+  readonly #reading: SampleStream[] = [];
   constructor(private readonly context: ReadingContext) {}
 
   async start(self: number): Promise<number> {
@@ -59,7 +61,14 @@ class Readers {
   async next(output: OutputState, stream: SampleStream): Promise<number> {
     const state = this.readers.find(output.reader);
     if (!state || state.status !== Status.Reading) return 0;
-    const buffer = await this.#try(state, () => stream.next());
+    let buffer: number | undefined;
+    this.#reading.push(stream);
+    try {
+      buffer = await this.#try(state, () => stream.next());
+    } finally {
+      this.#reading.splice(this.#reading.indexOf(stream), 1);
+    }
+    if (output.stream !== stream) await this.#close(stream);
     if (buffer) {
       if (output.stream === stream) return buffer;
       await this.context.host.release(buffer);
@@ -84,7 +93,11 @@ class Readers {
     const { stream } = output;
     output.stream = undefined;
     output.ended = true;
-    await stream?.close();
+    if (stream) await this.#close(stream);
+  }
+  /** Another thread that reads the stream closes it when it has its sample. */
+  async #close(stream: SampleStream): Promise<void> {
+    if (!this.#reading.includes(stream)) await stream.close();
   }
   #outputs(state: ReaderState): OutputState[] {
     return state.outputs.map((output) => this.outputs.get(output));

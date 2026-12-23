@@ -1,4 +1,6 @@
 import { WORD_BYTES } from "../../abi/scalars";
+import { write32 } from "../../../memory/guest-memory";
+import { Errno, raise } from "./errno";
 import type { FileSystem } from "./file-system";
 import { pathStat } from "./stat";
 
@@ -50,6 +52,25 @@ export async function writeVolume(fs: FileSystem, path: number, output: number):
   await pathStat(fs, fs.locate(path));
   fs.cpu.write(output, volumeBytes());
   return 0;
+}
+
+/** getmntinfo and getfsstat list the one volume statfs describes. */
+export function mountImports(fs: FileSystem, checked: FileSystem["checked"]) {
+  let shared = 0;
+  return {
+    _getmntinfo: checked((a) => {
+      if (!shared) shared = fs.heap.alloc(Field.Bytes) || raise(Errno.NoMemory);
+      fs.cpu.write(shared, volumeBytes());
+      write32(fs.cpu, a(0), shared);
+      return 1;
+    }, 0),
+    _getfsstat: checked((a) => {
+      if (!a(0)) return 1;
+      if ((a(1) | 0) < Field.Bytes) return 0;
+      fs.cpu.write(a(0), volumeBytes());
+      return 1;
+    }),
+  };
 }
 
 const VfsField = {

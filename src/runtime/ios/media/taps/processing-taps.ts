@@ -136,9 +136,11 @@ export class ProcessingTaps {
     const tap = this.objects.get(pointer),
       prepared = tap?.prepared;
     if (!prepared) return;
-    if (tap.callbacks.unprepare) await this.host.callGuest(tap.callbacks.unprepare, [pointer]);
+    const processing = tap.source !== undefined;
     tap.prepared = undefined;
-    this.host.heap.free(prepared.address);
+    if (tap.callbacks.unprepare) await this.host.callGuest(tap.callbacks.unprepare, [pointer]);
+    // A process callback of another thread uses the memory until it ends.
+    if (!processing) this.host.heap.free(prepared.address);
   }
   /**
    * Runs the app's process callback for up to `frames` frames. The app pulls its input from
@@ -173,14 +175,16 @@ export class ProcessingTaps {
       tap.source = undefined;
     }
     const made = Math.min(host.read(results + ResultWord.Frames * WORD_BYTES), count),
-      entries = readBufferList(host.cpu, prepared.address, prepared.buffers) ?? [];
-    return {
-      frames: entries.length ? made : 0,
-      flags: host.read(results + ResultWord.Flags * WORD_BYTES),
-      buffers: entries.map(({ data }) =>
-        host.cpu.read(data, made * frameBytes(prepared.format)).slice(),
-      ),
-    };
+      entries = readBufferList(host.cpu, prepared.address, prepared.buffers) ?? [],
+      audio = {
+        frames: entries.length ? made : 0,
+        flags: host.read(results + ResultWord.Flags * WORD_BYTES),
+        buffers: entries.map(({ data }) =>
+          host.cpu.read(data, made * frameBytes(prepared.format)).slice(),
+        ),
+      };
+    if (tap.prepared !== prepared) host.heap.free(prepared.address);
+    return audio;
   }
   /** MTAudioProcessingTapGetSourceAudio, which works only while the process callback runs. */
   async sourceAudio(pointer: number, frames: number, out: SourceResults): Promise<number> {

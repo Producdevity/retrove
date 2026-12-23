@@ -67,7 +67,9 @@ function assembleCore(
   const emptyCache = memory.zero(EMPTY_CACHE_BYTES);
   const registry = classRegistry(memory, guest.heap);
   const ownership = objectOwnership(guest, memory, registry);
-  const messages = messenger(guest, memory, registry, ownership.threadId);
+  const messages = messenger(
+    ...([guest, memory, registry, ownership.threadId, options.hostGate] as const),
+  );
   const root = installRootObject({
     guest,
     memory,

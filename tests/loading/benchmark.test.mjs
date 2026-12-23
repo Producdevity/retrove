@@ -57,7 +57,7 @@ vi.mock('../../src/runtime/memory/device-budget.ts', async original => {
 
 let bundle = '';
 beforeAll(async () => {
-  if (enabled) bundle = await bundleNodeWorker(new URL('../../src/runtime/cpu/worker/execution-core.ts', import.meta.url), 'serveExecution');
+  if (enabled) bundle = await bundleNodeWorker(new URL('../../src/runtime/cpu/worker/serve-execution.ts', import.meta.url), 'serveExecution');
 }, 60_000);
 
 for (const [name, {program: options, codeBudget = 0, modes: only}] of Object.entries(SCENARIOS))

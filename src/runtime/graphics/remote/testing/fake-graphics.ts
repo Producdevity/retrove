@@ -1,5 +1,5 @@
 import { WorkerControl } from "../../../cpu/worker/channel";
-import { serveExecution, type GraphicsService } from "../../../cpu/worker/execution-core";
+import { serveExecution, type GraphicsService } from "../../../cpu/worker/serve-execution";
 import type { WorkerPort } from "../../../cpu/worker/protocol";
 import type { WorkerGraphics } from "../graphics-owner";
 import { CallKind, GraphicsChannel, HeapOperation } from "../graphics-channel";

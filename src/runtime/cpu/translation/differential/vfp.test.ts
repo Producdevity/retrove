@@ -1,6 +1,7 @@
 import type { Fields } from "./encoding";
 import { at, form, type Access, type Form, type FormOptions, thumbVector } from "./form";
 import { compareWithUnicorn } from "./differential";
+import { faultsLikeUnicorn } from "./fault-cases";
 
 const PC = 15;
 const WORD_BYTES = 4;
@@ -106,3 +107,4 @@ const vfpForms: readonly Form[] = [...data, ...moves, ...memory];
 
 compareWithUnicorn("VFP instructions in ARM code", vfpForms);
 compareWithUnicorn("VFP instructions in Thumb code", vfpForms.map(thumbVector));
+faultsLikeUnicorn("VFP memory instructions", vfpForms);

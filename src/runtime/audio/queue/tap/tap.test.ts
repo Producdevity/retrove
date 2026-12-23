@@ -110,6 +110,22 @@ test("a queue takes one tap with one place in the chain", async () => {
   expect(await x.call("AudioQueueProcessingTapGetQueueTime", x.word(out), format, 0)).toBe(-66669);
 });
 
+test("a tap that is disposed of keeps its memory until its callback ends", async () => {
+  const x = toolboxGuest(),
+    id = await queue(x);
+  let memory = 0;
+  await tap(x, id, PRE, async (_, tapId = 0, _frames, _stamp, _flags, _out, list = 0) => {
+    memory = list;
+    expect(await x.call("AudioQueueProcessingTapDispose", tapId)).toBe(0);
+    expect(x.live.has(memory)).toBe(true);
+  });
+  await enqueue(x, id, 16384);
+  await x.call("AudioQueueStart", id, 0);
+  await x.queues.pump();
+  expect(x.live.has(memory)).toBe(false);
+  expect([...(x.context.played[0]?.channels[0] ?? [])]).toEqual([0.5]);
+});
+
 test("device times translate between samples and host time", async () => {
   const x = toolboxGuest(),
     id = await queue(x),

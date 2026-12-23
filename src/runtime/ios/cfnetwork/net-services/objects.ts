@@ -13,6 +13,7 @@ const Client = { Info: 1, Retain: 2, Release: 3 } as const;
 /** CFStreamError: domain word, then error word. */
 const ErrorField = { Domain: 0, Code: 1 } as const;
 const ERROR_BYTES = 8;
+const NO_CLIENT = { callback: 0, info: 0, releaseInfo: 0 };
 const CLASS_NAMES: readonly (readonly [NetKind, string])[] = [
   ["service", "__CFNetService"],
   ["browser", "__CFNetServiceBrowser"],
@@ -90,29 +91,31 @@ export class NetObjects {
   private async dispose(entry: NetEntry): Promise<void> {
     await this.sources.invalidate(entry.source);
     await this.host.release(entry.source);
-    await this.releaseInfo(entry);
+    await this.replaceClient(entry);
     for (const value of entry.owned) await this.host.release(value);
     if (entry.service?.txt) await this.host.release(entry.service.txt);
   }
-  private async releaseInfo(entry: NetEntry): Promise<void> {
-    if (entry.releaseInfo && entry.info) await this.host.callGuest(entry.releaseInfo, [entry.info]);
-    entry.info = 0;
-    entry.releaseInfo = 0;
+  /** Sets the client at once, and only then releases the info of the one before. */
+  private async replaceClient(
+    entry: NetEntry,
+    client: Pick<NetEntry, "callback" | "info" | "releaseInfo"> = NO_CLIENT,
+  ): Promise<void> {
+    const { info, releaseInfo } = entry;
+    Object.assign(entry, client);
+    if (releaseInfo && info) await this.host.callGuest(releaseInfo, [info]);
   }
   async setClient(pointer: number, callback: number, context: number): Promise<void> {
     const entry = this.entries.get(pointer);
     if (!entry) return;
+    if (!callback || !context) {
+      this.cancel(pointer);
+      return this.replaceClient(entry);
+    }
+    const word = (index: number): number => this.host.read(context + index * WORD_BYTES);
+    const [retain, given, releaseInfo] = [Client.Retain, Client.Info, Client.Release].map(word);
+    const info = retain ? await this.host.callGuest(retain, [given ?? 0]) : given;
     this.cancel(pointer);
-    await this.releaseInfo(entry);
-    const word = (index: number): number =>
-      context ? this.host.read(context + index * WORD_BYTES) : 0;
-    entry.callback = context ? callback : 0;
-    if (!entry.callback) return;
-    const retain = word(Client.Retain);
-    entry.info = retain
-      ? await this.host.callGuest(retain, [word(Client.Info)])
-      : word(Client.Info);
-    entry.releaseInfo = word(Client.Release);
+    await this.replaceClient(entry, { callback, info: info ?? 0, releaseInfo: releaseInfo ?? 0 });
   }
   async schedule(pointer: number, loop: number, mode: number): Promise<void> {
     const entry = this.entries.get(pointer);
@@ -173,8 +176,7 @@ export class NetObjects {
     if (!entry || entry.invalid) return;
     this.cancel(pointer);
     entry.invalid = true;
-    entry.callback = 0;
-    await this.releaseInfo(entry);
+    await this.replaceClient(entry);
     for (const [loop, mode] of [...entry.scheduled.values()])
       await this.unschedule(pointer, loop, mode);
   }
@@ -192,6 +194,11 @@ export class NetObjects {
       browser: [pointer, 0, 0, failure, entry.info],
       monitor: [pointer, entry.owned[0] ?? 0, entry.recordType, 0, failure, entry.info],
     };
-    await this.host.callGuest(entry.callback, args[entry.kind]);
+    this.host.retain(pointer);
+    try {
+      await this.host.callGuest(entry.callback, args[entry.kind]);
+    } finally {
+      await this.host.release(pointer);
+    }
   }
 }

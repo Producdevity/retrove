@@ -65,8 +65,13 @@ export async function callListener(
 ): Promise<void> {
   const { cpu, callGuest } = host.runtime;
   if ("block" in destination) {
-    const { block } = destination;
-    await callGuest(read32(cpu, block + BLOCK_INVOKE_OFFSET), [block, ...args]);
+    // The listener may be disposed of while its block runs.
+    const block = await host.call("__Block_copy", destination.block);
+    try {
+      await callGuest(read32(cpu, block + BLOCK_INVOKE_OFFSET), [block, ...args]);
+    } finally {
+      await host.call("__Block_release", block);
+    }
   } else await callGuest(destination.proc, [destination.user, ...args]);
 }
 

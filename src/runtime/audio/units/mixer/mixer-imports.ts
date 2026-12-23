@@ -76,7 +76,7 @@ export function uninitializeMixer(runtime: AudioRuntime, mixer: MixerUnit): void
 }
 
 function teardown(runtime: AudioRuntime, mixer: MixerUnit, remove: boolean): number {
-  if (mixer.rendering) return AudioStatus.Rendering;
+  if (runtime.mixing.has(mixer)) return AudioStatus.Rendering;
   uninitializeMixer(runtime, mixer);
   if (remove) runtime.mixers.delete(mixer.id);
   return 0;

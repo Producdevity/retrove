@@ -106,6 +106,23 @@ test('a reader that is cancelled ends its outputs', async t => {
   assert.equal(await status(), 4);
   assert.equal(await x.send(output, 'copyNextSampleBuffer'), 0);
 });
+test('a reader that is cancelled during a tap ends the tap after its callback', async t => {
+  const {x, asset, track} = await open(t, {'a.wav': wave(1, 10000, () => 10000)}, 'a.wav', {AVFormatIDKey: LPCM}), calls = [];
+  let reader;
+  const unprepare = x.callback(() => { calls.push('unprepare'); return 0; });
+  const process = x.callback(async () => { calls.push('process'); await x.send(reader, 'cancelReading'); calls.push('processed'); return 0; });
+  const tap = await x.create('_MTAudioProcessingTapCreate', 0, x.words(0, 0, 0, 0, 0, unprepare, process), 1);
+  const parameters = await x.send(x.cls('AVMutableAudioMixInputParameters'), 'audioMixInputParametersWithTrack:', track), mix = await x.send(x.cls('AVMutableAudioMix'), 'audioMix');
+  await x.send(parameters, 'setAudioTapProcessor:', tap);
+  await x.send(mix, 'setInputParameters:', await x.array([parameters]));
+  const output = await x.send(x.cls('AVAssetReaderAudioMixOutput'), 'assetReaderAudioMixOutputWithAudioTracks:audioSettings:', await x.array([track]), 0);
+  await x.send(output, 'setAudioMix:', mix);
+  reader = await x.reader(asset, output);
+  await x.send(reader, 'startReading');
+  assert.equal(await x.send(output, 'copyNextSampleBuffer'), 0);
+  assert.equal(calls.at(-1), 'unprepare');
+  assert.equal(calls.indexOf('unprepare'), calls.length - 1);
+});
 test('a reader without outputs is done at once', async t => {
   const {x, asset} = await open(t, {'a.wav': wave(1, 100, ramp)}, 'a.wav', {AVFormatIDKey: LPCM}), empty = await x.reader(asset);
   assert.equal(await x.send(empty, 'startReading'), 1);

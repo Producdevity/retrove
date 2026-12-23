@@ -99,6 +99,26 @@ export class BufferQueues {
     });
     return QueueStatus.Ok;
   }
+  /** Shows the callback each buffer until `stops` says so of a result, which it returns. */
+  async visit(
+    queue: ReadableQueue,
+    { target, refcon }: Callback,
+    stops: (status: number) => boolean,
+  ): Promise<number> {
+    const { host } = this;
+    for (const entry of [...queue.entries]) {
+      // Another thread may take a buffer out during a callback.
+      if (!queue.entries.includes(entry)) continue;
+      host.retain(entry.buffer);
+      try {
+        const status = (await host.callGuest(target, [entry.buffer, refcon])) | 0;
+        if (stops(status)) return status;
+      } finally {
+        await host.release(entry.buffer);
+      }
+    }
+    return QueueStatus.Ok;
+  }
   /** Empties the queue and lets it take buffers again; `callback` sees each buffer before. */
   async reset(pointer: number, callback?: Callback): Promise<number> {
     const { host } = this,
@@ -106,9 +126,7 @@ export class BufferQueues {
     if (!queue) return QueueStatus.RequiredParameterMissing;
     const thread = this.thread(queue);
     if (queue.firing.includes(thread)) return QueueStatus.CannotModifyFromTrigger;
-    if (callback)
-      for (const { buffer } of [...queue.entries])
-        await host.callGuest(callback.target, [buffer, callback.refcon]);
+    if (callback) await this.visit(queue, callback, () => false);
     const gone = queue.entries;
     await this.modify(
       pointer,
@@ -240,12 +258,17 @@ export class BufferQueues {
     this.host.retain(pointer);
     queue.firing.push(thread);
     try {
+      const fired: [number, Trigger][] = [];
       for (const [token, trigger] of [...queue.triggers]) {
         if (only !== undefined && token !== only) continue;
         const held = trigger.holds;
         trigger.holds = await holds(trigger, after);
-        const fires = (trigger.holds && !held) || happened(trigger, before, after, wasReset);
-        if (fires && trigger.callback && queue.triggers.has(token))
+        if ((trigger.holds && !held) || happened(trigger, before, after, wasReset))
+          fired.push([token, trigger]);
+      }
+      // Another thread may change the queue during a callback, so what holds is settled before.
+      for (const [token, trigger] of fired) {
+        if (trigger.callback && queue.triggers.has(token))
           await this.host.callGuest(trigger.callback, [trigger.refcon, token]);
       }
     } finally {

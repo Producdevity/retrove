@@ -159,7 +159,8 @@ async function reportFinished(
   players: ReadonlyMap<number, Player>,
 ): Promise<void> {
   for (const [self, p] of [...players])
-    if (p.transport.takeCompletion() && p.delegate)
+    // Another thread may release a player while the delegate of the one before is told.
+    if (players.get(self) === p && p.transport.takeCompletion() && p.delegate)
       await host.send(p.delegate, FINISHED_SELECTOR, [self, 1], true);
 }
 export function installAudioPlayers(host: PlayerHost) {

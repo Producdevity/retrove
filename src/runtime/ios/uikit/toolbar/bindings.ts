@@ -47,13 +47,13 @@ async function setItems(
   array: number,
 ): Promise<void> {
   const state = views.get(self),
-    old = state.items,
     previous = views.elements(self),
     next = array ? host.elements(array) : [];
   for (const pointer of previous) {
     const custom = views.item(pointer)?.customView;
     if (custom && !next.includes(pointer)) await host.send(custom, "removeFromSuperview");
   }
+  const old = state.items;
   state.items = array ? host.retain(array) : 0;
   for (const pointer of next) {
     const custom = views.item(pointer)?.customView;

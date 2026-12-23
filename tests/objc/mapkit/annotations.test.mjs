@@ -98,6 +98,30 @@ test('selecting shows a callout whose accessory reports its taps', async t => {
   assert.equal(await x.send(view, 'isSelected'), 0);
 });
 
+test('the delegate can remove an annotation while the map removes or shows it', async t => {
+  const {x, map} = await setup(t), [annotation, other] = [await x.annotation(0, 0, 'Here'), await x.annotation(0, 0)];
+  /** The references that are gone after a selected annotation is removed. */
+  const released = async () => {
+    await x.send(map, 'addAnnotation:', annotation);
+    await x.send(map, 'selectAnnotation:animated:', annotation, 0);
+    await x.turn();
+    const before = await x.send(annotation, 'retainCount');
+    await x.send(map, 'removeAnnotation:', annotation);
+    return before - await x.send(annotation, 'retainCount');
+  };
+  const once = await released();
+  x.answer(DESELECTED, () => x.send(map, 'removeAnnotation:', annotation));
+  assert.equal(await released(), once);
+  assert.deepEqual(await x.list(await x.send(map, 'annotations')), []);
+
+  const shown = [];
+  x.answer(VIEW_FOR, async asked => { if (asked === other) await x.send(map, 'removeAnnotation:', annotation); return 0; });
+  x.answer(ADDED, async views => { shown.push(...await x.list(views)); });
+  await x.send(map, 'addAnnotations:', await x.array([annotation, other]));
+  await x.turn();
+  assert.deepEqual(shown, [await x.send(map, 'viewForAnnotation:', other)]);
+});
+
 test('a view takes the size of its image and keeps its offset from the place', async t => {
   const {x, map, center} = await setup(t), annotation = await x.annotation(0, 0);
   await x.f('_UIGraphicsBeginImageContextWithOptions', ...x.floats(20, 30), 0, ...x.floats(1));

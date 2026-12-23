@@ -1,5 +1,6 @@
 import type { ExecutionBudget } from "../execution-budget";
-import type { RunResult, TrapHandler } from "../own/own-cpu";
+import type { RunResult } from "../own/own-cpu";
+import type { TrapHandler } from "../own/traps";
 import type { TciTierStatistics } from "../tci/tier";
 import type { RegisterBridge } from "../translation/register-bridge";
 import { runTranslated } from "../translation/runner";
@@ -7,13 +8,13 @@ import type { TierStatistics } from "../translation/tier-statistics";
 import { Gauge, gauges } from "../../diagnostics/gauges";
 import type { UnicornContexts } from "./contexts";
 import { UnicornMemory } from "./memory";
+import { uint32, type UnicornVfp } from "./registers";
 import type { UnicornParts } from "./setup";
 import { memoryFaultHook, startUserMode, type MemoryFault } from "./startup";
 
 const PC = 15;
 const THUMB_SHIFT = 5;
 const HEX = 16;
-const UINT32_MAX = 0xffff_ffff;
 const MAX_BUDGET = 0x7fff_ffff;
 const DEFAULT_BUDGET = 100_000;
 /** Translated code must not run into the instruction after a trap range either. */
@@ -35,12 +36,6 @@ export interface RunLimits {
 export type UnicornState =
   | { readonly unicorn: ReturnType<UnicornContexts<number>["save"]> }
   | { readonly translated: ReturnType<RegisterBridge["save"]>; readonly threadPointer: number };
-
-function uint32(value: number, label: string): number {
-  if (!Number.isInteger(value) || value < 0 || value > UINT32_MAX)
-    throw new RangeError(`${label} must be an unsigned 32-bit integer`);
-  return value;
-}
 
 /** The Unicorn interpreter, with the translated tier in front of it when translation is enabled. */
 export class UnicornCpu {
@@ -149,6 +144,11 @@ export class UnicornCpu {
     const { uc, registerTransfer } = this.#parts;
     this.#bridge?.leave();
     registerTransfer.write(uc.ARM_REG_CPSR, value >>> 0);
+  }
+  /** D0 to D31 and the FPSCR, once Unicorn has them. */
+  get vfp(): UnicornVfp {
+    this.#bridge?.leave();
+    return this.#parts.vfp;
   }
   get nextPC(): number {
     const bridge = this.#bridge;

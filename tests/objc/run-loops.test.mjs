@@ -117,3 +117,19 @@ test('CFStringNormalize, CFShow and CFSocketIsValid answer as CoreFoundation doe
   assert.equal(await after(1),'e\u0301fi');assert.equal(await after(3),'éfi');
   assert.equal(await x.f('_CFSocketIsValid',0),0);
 });
+
+test('a run loop passes a timer over while another thread is still in its method',async t=>{
+  const x=await setup(t),timer=await x.timer(0.1),ends=[],running=[];
+  x.onCall=()=>new Promise(end=>ends.push(end));
+  for(const id of [2,3]){
+    const count=ends.length;running.push(x.on(id,()=>x.send(timer,'fire')));
+    while(ends.length===count)await new Promise(resolve=>setImmediate(resolve));
+  }
+  x.onCall=undefined;ends[0]();await running[0];
+  vi.advanceTimersByTime(200);
+  await x.on(1,async()=>x.send(await x.loop(),'runUntilDate:',await x.until(0)));
+  assert.deepEqual(x.fired(),[2,3]);
+  ends[1]();await running[1];
+  await x.on(1,async()=>x.send(await x.loop(),'runUntilDate:',await x.until(0)));
+  assert.equal(x.fired().length,3);
+});

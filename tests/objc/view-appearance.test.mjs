@@ -6,13 +6,13 @@ const Phase = {
   0x7000: 'viewWillAppear:', 0x7010: 'viewDidAppear:', 0x7020: 'viewWillDisappear:', 0x7030: 'viewDidDisappear:',
 };
 async function screens(t) {
-  const calls = [];
-  const x = await fixture(t, (pc, args) => { calls.push([Phase[pc], args[0]]); return 0; });
+  const calls = [], during = new Map();
+  const x = await fixture(t, (pc, args) => { calls.push([Phase[pc], args[0]]); return during.get(Phase[pc])?.(args[0]) ?? 0; });
   const screen = x.instance('Screen', Object.entries(Phase).map(([pc, name]) => [name, Number(pc)]), [], x.cls('UIViewController'));
   x.install({__objc_classlist: [screen]});
   const make = async cls => x.send(await x.send(cls, 'alloc'), 'init');
   const heard = self => calls.splice(0).map(([name, receiver]) => { assert.equal(receiver, self); return name; });
-  return {...x, calls, heard, window: await make(x.cls('UIWindow')), plain: () => make(x.cls('UIView')), screen: () => make(screen)};
+  return {...x, calls, during, heard, window: await make(x.cls('UIWindow')), plain: () => make(x.cls('UIView')), screen: () => make(screen)};
 }
 const Shown = ['viewWillAppear:', 'viewDidAppear:'], Hidden = ['viewWillDisappear:', 'viewDidDisappear:'];
 
@@ -47,4 +47,20 @@ test('a presented controller hears each change once', async t => {
   assert.deepEqual(x.heard(sheet), Shown);
   await x.send(root, 'dismissModalViewControllerAnimated:', 0);
   assert.deepEqual(x.heard(sheet), Hidden);
+});
+test('an app that repeats a removal or dismissal it hears of does not let go of anything twice', async t => {
+  const x = await screens(t), root = await x.screen(), sheet = await x.screen(), nested = await x.screen();
+  await x.send(x.window, 'setRootViewController:', root);
+  await x.send(x.window, 'makeKeyAndVisible');
+  const count = self => x.send(self, 'retainCount'), before = [await count(sheet), await count(nested)];
+  await x.send(root, 'presentModalViewController:animated:', sheet, 0);
+  await x.send(sheet, 'presentModalViewController:animated:', nested, 0);
+  x.during.set('viewDidDisappear:', self => self === nested ? x.send(root, 'dismissModalViewControllerAnimated:', 0) : 0);
+  await x.send(root, 'dismissModalViewControllerAnimated:', 0);
+  assert.deepEqual([await count(sheet), await count(nested)], before);
+  const controller = await x.screen(), view = await x.send(controller, 'view'), held = await count(view);
+  await x.send(x.window, 'addSubview:', view);
+  x.during.set('viewWillDisappear:', () => x.send(view, 'removeFromSuperview'));
+  await x.send(view, 'removeFromSuperview');
+  assert.equal(await count(view), held);
 });

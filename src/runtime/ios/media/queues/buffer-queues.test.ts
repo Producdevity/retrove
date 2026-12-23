@@ -130,6 +130,48 @@ test("triggers run when their condition starts to hold", async (t) => {
   expect(await install(77)).toBe(-12767);
 });
 
+test("a trigger stays armed when the queue changes while the callback of another waits", async (t) => {
+  let thread = 1;
+  const threads = {
+    funcs: { _pthread_self: () => thread, _pthread_main_np: () => Number(thread === 1) },
+    onExit: () => undefined,
+  };
+  const x = await guestMedia(t, { threads }),
+    q = await queue(x),
+    counted = "_CMBufferQueueInstallTriggerWithIntegerThreshold";
+  let answer: (value: number) => void = () => undefined,
+    calls = 0;
+  const waiting = new Promise<number>((resolve) => (answer = resolve)),
+    slow = x.callback(() => waiting),
+    quick = x.callback(() => ++calls);
+  await x.create(counted, q, slow, 0, Condition.Over, 0);
+  await x.create(counted, q, quick, 0, Condition.Over, 0);
+  const first = x.f("_CMBufferQueueEnqueue", q, await sample(x, 10));
+  await new Promise((resolve) => setTimeout(resolve));
+  thread = 2;
+  const second = x.f("_CMBufferQueueDequeueAndRetain", q);
+  answer(0);
+  await first;
+  expect(await second).toBeGreaterThan(0);
+  await x.f("_CMBufferQueueEnqueue", q, await sample(x, 20));
+  expect(calls).toBe(2);
+});
+
+test("a buffer that is taken out during a callback for each is not shown", async (t) => {
+  const x = await guestMedia(t),
+    q = await queue(x),
+    [first, second] = [await sample(x, 10), await sample(x, 20)],
+    seen: (number | undefined)[] = [];
+  for (const buffer of [first, second]) await x.f("_CMBufferQueueEnqueue", q, buffer);
+  const show = x.callback(async (buffer) => {
+    seen.push(buffer);
+    for (let left = 2; left; left--) await x.f("_CMBufferQueueDequeueAndRetain", q);
+    return 0;
+  });
+  expect(await x.status("_CMBufferQueueCallForEachBuffer", q, show, 0)).toBe(0);
+  expect(seen).toEqual([first]);
+});
+
 test("a buffer that becomes ready at the head sets off the trigger", async (t) => {
   const x = await guestMedia(t),
     q = await queue(x),

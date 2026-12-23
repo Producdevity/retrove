@@ -73,7 +73,8 @@ export interface AudioQueue {
 }
 
 export async function recycled(callGuest: GuestCall, queue: AudioQueue, item: QueueItem) {
-  if (!item.last) return;
+  // An earlier buffer's callback may have disposed of the queue.
+  if (!item.last || !queue.buffers.has(item.p)) return;
   queue.active.delete(item.p);
   if (queue.callback) await callGuest(queue.callback, [queue.user, queue.id, item.p]);
 }

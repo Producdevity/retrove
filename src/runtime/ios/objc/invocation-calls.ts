@@ -5,7 +5,7 @@ import { standardHost } from "./core";
 import type { HostResult } from "./host";
 import { installInvocations } from "./invocation/bindings";
 import type { MethodEncoding } from "./invocation/encoding";
-import type { ForwardInvocation, Messenger } from "./messaging";
+import { followed, type ForwardInvocation, type Messenger } from "./messaging";
 import { invocationForwarding } from "./invocation/forwarding";
 import { protocolImports } from "./protocols";
 import { pointerResult, returnsStructure } from "./runtime-types";
@@ -55,21 +55,19 @@ function invocationCall(core: ObjcCore) {
     await messenger.initialize(registry.record(memory.read(target)).owner);
     const name = memory.cString(selector),
       implementation = replacement ?? registry.lookup(memory.read(target), name);
-    const argument = (index: number) => args[index] ?? 0;
+    const argument = (index: number) => args[index] ?? 0,
+      words = [target, selector, ...args],
+      wide = !structure && type.size > WORD_BYTES;
     try {
       let value: HostResult;
       if (typeof implementation === "number")
-        value = await guest.callGuest(
-          implementation,
-          structure ? [output, target, selector, ...args] : [target, selector, ...args],
-          !structure && type.size > WORD_BYTES,
-        );
+        value = await guest.callGuest(implementation, structure ? [output, ...words] : words, wide);
       else if (implementation) {
         if (returnsStructure(implementation) !== structure)
           throw new Error(`Invocation return ABI mismatch for ${name}`);
         value = returnsStructure(implementation)
           ? await implementation(target, argument, output)
-          : await implementation(target, argument);
+          : await followed(guest, implementation(target, argument), words, wide);
       } else value = await forwarded(target, selector, argument, structure ? output : undefined);
       if (structure) return memory.bytes(output, type.size);
       return resultBytes(value, type.size);

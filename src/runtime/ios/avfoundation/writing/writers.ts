@@ -66,18 +66,21 @@ export class Writers {
   #isWriting = ({ status }: WriterState): boolean => status === WriterStatus.Writing;
 
   /** Hands samples to an input; false once its writer has failed. */
-  append(self: number, add: (sink: InputSink) => Promise<void>): Promise<number> {
+  async append(self: number, add: (sink: InputSink) => Promise<void>): Promise<number> {
     const input = this.inputs.get(self),
       added = input.order.then(async () => {
         const state = this.writers.find(input.writer),
           { sink } = input;
-        if (!state || state.status !== WriterStatus.Writing || !sink) return 0;
+        if (!state || state.status !== WriterStatus.Writing || !sink) return undefined;
         await this.#try(input.writer, () => add(sink));
-        await this.refresh(self);
-        return Number(state.status === WriterStatus.Writing);
+        return state;
       });
     input.order = added.catch(() => undefined);
-    return added;
+    const state = await added;
+    if (!state) return 0;
+    // An observer may append as well, so it runs when the next samples can go in.
+    await this.refresh(self);
+    return Number(this.#isWriting(state));
   }
   async finishInput(self: number): Promise<void> {
     const input = this.inputs.get(self);

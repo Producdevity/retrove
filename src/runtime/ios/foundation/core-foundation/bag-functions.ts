@@ -22,7 +22,8 @@ interface BagState {
 
 async function find(target: BagState, value: number): Promise<Entry | undefined> {
   for (const entry of target.entries)
-    if (await target.behaviour.equal(entry.value, value)) return entry;
+    if ((await target.behaviour.equal(entry.value, value)) && target.entries.includes(entry))
+      return entry;
   return undefined;
 }
 async function add(target: BagState, value: number): Promise<void> {
@@ -31,9 +32,9 @@ async function add(target: BagState, value: number): Promise<void> {
   else target.entries.push({ value: await target.behaviour.retain(value), count: 1 });
 }
 async function replace(target: BagState, entry: Entry, value: number): Promise<void> {
-  const previous = entry.value;
-  entry.value = await target.behaviour.retain(value);
-  await target.behaviour.release(previous);
+  let unused = await target.behaviour.retain(value);
+  if (target.entries.includes(entry)) [entry.value, unused] = [unused, entry.value];
+  await target.behaviour.release(unused);
 }
 async function clear(target: BagState): Promise<void> {
   for (const entry of target.entries.splice(0)) await target.behaviour.release(entry.value);

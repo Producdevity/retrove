@@ -6,7 +6,7 @@ function translatedEntry(value: unknown): value is TranslatedEntry {
   return typeof value === "function";
 }
 export type WorkerSlice =
-  | { readonly reason: "budget" | "until"; readonly pc: number }
+  | { readonly reason: "budget" | "until" | "fault"; readonly pc: number }
   | {
       readonly reason: "fallback";
       readonly pc: number;
@@ -41,6 +41,7 @@ export function runWorkerSlice(
     pc = run(pc) >>> 0;
     const stopped = view.getUint32(L.stopped, true);
     if (stopped === StopState.Budget) return { reason: "budget", pc };
+    if (stopped === StopState.Fault) return { reason: "fault", pc };
     if (stopped === StopState.Unwind) view.setUint32(L.stopped, StopState.Running, true);
     if (stopped === StopState.Exit) {
       missing = pc === entered || view.getUint32(L.missingLabel, true) === pc;

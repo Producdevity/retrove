@@ -33,13 +33,17 @@ interface HostRecord {
 class Hosts {
   readonly #records = new Map<number, HostRecord>();
   readonly #class: number;
-  readonly #error: number;
+  /** The errors clients are told, which stay the same while a callback on any thread reads one. */
+  readonly #none: number;
+  readonly #unreachable: number;
   constructor(
     private readonly host: CFNetworkHost,
     private readonly sources: RunLoopSources,
   ) {
     this.#class = host.hostClass(CLASS, "NSObject");
-    this.#error = host.zero(ERROR_BYTES);
+    this.#none = host.zero(ERROR_BYTES);
+    this.#unreachable = host.zero(ERROR_BYTES);
+    this.#writeError(this.#unreachable, false);
     host.method(CLASS, false, "dealloc", async (self) => {
       const record = this.#records.get(self);
       this.#records.delete(self);
@@ -134,25 +138,28 @@ class Hosts {
     const record = this.#records.get(self),
       kind = record?.pending.shift();
     if (!record?.callback || kind === undefined) return;
-    this.#writeError(this.#error, this.#resolve(record, kind));
+    const error = this.#resolve(record, kind) ? this.#none : this.#unreachable;
     this.host.retain(self);
     try {
       const { callback, context } = record;
-      await this.host.callGuest(callback, [self, kind, this.#error, context?.info ?? 0]);
+      await this.host.callGuest(callback, [self, kind, error, context?.info ?? 0]);
     } finally {
       await this.host.release(self);
     }
   }
   async setClient(record: HostRecord, callback: number, context: number): Promise<void> {
-    const before = record.context;
-    record.context = callback ? await GuestContext.copy(this.host, context) : undefined;
+    const next = callback ? await GuestContext.copy(this.host, context) : undefined;
+    const { context: before, source } = record;
+    record.context = next;
     record.callback = callback;
+    if (!callback) {
+      record.pending.length = 0;
+      record.source = 0;
+    }
     await before?.release();
-    if (callback || !record.source) return;
-    record.pending.length = 0;
-    await this.sources.invalidate(record.source);
-    await this.host.release(record.source);
-    record.source = 0;
+    if (callback || !source) return;
+    await this.sources.invalidate(source);
+    await this.host.release(source);
   }
   async schedule(self: number, loop: number, mode: number): Promise<void> {
     const record = this.#records.get(self);

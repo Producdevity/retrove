@@ -21,6 +21,7 @@ const PUSH_LR = 0xe92d4000,
   RETURN = 0xe12fff1e;
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -69,6 +70,7 @@ function play(cpu: OwnCpu): void {
 }
 
 test("past the budget, code that keeps running stays and code that ran once is dropped", () => {
+  vi.spyOn(performance, "now").mockReturnValue(0);
   const cpu = machine(MODULES_IN_BUDGET * moduleBytes());
   try {
     play(cpu);

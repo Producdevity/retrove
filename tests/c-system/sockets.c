@@ -70,7 +70,8 @@ static void interfaces(void) {
   CHECK(!if_indextoname(9, name) && errno == ENXIO);
   struct if_nameindex *list = if_nameindex();
   CHECK(list[0].if_index == 1 && !strcmp(list[0].if_name, "lo0"));
-  CHECK(list[1].if_index == 0 && list[1].if_name == NULL);
+  CHECK(list[1].if_index == 2 && !strcmp(list[1].if_name, "en0"));
+  CHECK(list[2].if_index == 0 && list[2].if_name == NULL);
   if_freenameindex(list);
 }
 

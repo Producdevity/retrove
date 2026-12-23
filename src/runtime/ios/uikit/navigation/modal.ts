@@ -70,6 +70,9 @@ class ModalPresentation {
     if (!controller || tree.beingDismissed.has(controller)) return this.complete(completion);
     if (tree.presented.has(controller)) await this.#dismiss(controller, 0, 0);
     const view = objectResult(await host.send(controller, "view"));
+    // The app may have dismissed it when it heard that the nested one is gone.
+    if (tree.presented.get(presenter) !== controller || tree.beingDismissed.has(controller))
+      return this.complete(completion);
     tree.beingDismissed.add(controller);
     const finish = async (completed: boolean): Promise<void> => {
       try {

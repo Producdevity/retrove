@@ -108,3 +108,21 @@ test('undo groups post their notifications in order and removeAllActionsWithTarg
   await x.send(x.manager, 'removeAllActionsWithTarget:', x.target);
   assert.equal(await x.ask('canUndo'), 0);
 });
+test('keeps an empty open group when an unrelated object is deallocated', async t => {
+  const x = await serviceApp(t, []), manager = await x.make('NSUndoManager');
+  await x.send(manager, 'beginUndoGrouping');
+  await x.send(await x.make('NSObject'), 'release');
+  assert.equal(await x.send(manager, 'groupingLevel'), 1);
+});
+
+test('the end of a turn leaves the open group of a deallocated undo manager alone', async t => {
+  const x = await setup(t), pool = await x.make('NSAutoreleasePool');
+  await x.send(x.manager, 'registerUndoWithTarget:selector:object:', x.target, x.revert, x.objects[0]);
+  await x.send(x.manager, 'release');
+  await x.send(pool, 'drain');
+  await x.turn();
+  const next = await x.make('NSUndoManager');
+  await x.send(next, 'registerUndoWithTarget:selector:object:', x.target, x.revert, x.objects[1]);
+  await x.turn();
+  assert.equal(await x.send(next, 'groupingLevel'), 0);
+});

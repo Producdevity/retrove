@@ -57,7 +57,7 @@ export class RunLoopTimers {
       valid: true,
       loop: 0,
       modes: new Set(),
-      firing: false,
+      firing: 0,
     };
     this.timers.set(pointer, timer);
     if (options.schedule) this.add(host.runLoop(), pointer, RunLoopMode.Default);
@@ -163,13 +163,17 @@ export class RunLoopTimers {
   private async fire(pointer: number): Promise<void> {
     const timer = this.timers.get(pointer);
     if (!timer?.valid) return;
-    const { firing } = timer;
-    timer.firing = true;
+    const { host } = this,
+      { target } = timer;
+    // The method, or another thread while it waits, may invalidate the timer.
+    const held = [host.retain(pointer), host.retain(target)];
+    timer.firing++;
     try {
-      await this.host.send(timer.target, timer.name, [pointer]);
+      await host.send(target, timer.name, [pointer]);
     } finally {
-      timer.firing = firing;
+      timer.firing--;
       if (!timer.repeats) await this.invalidate(pointer);
+      for (const object of held) await host.release(object);
     }
   }
 

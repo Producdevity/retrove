@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
-import { GuestCodeError, OwnCpu } from "./own-cpu";
+import { GuestCodeError } from "./faults";
+import { OwnCpu } from "./own-cpu";
 import { Code, Header, image, thumbWords } from "./test-host";
 
 const Return = 0x8000;

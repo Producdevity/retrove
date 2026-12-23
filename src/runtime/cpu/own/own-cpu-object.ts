@@ -1,5 +1,6 @@
 import type { ExecutionBudget } from "../execution-budget";
-import { OwnCpu, type OwnCpuOptions, type TrapHandler } from "./own-cpu";
+import { OwnCpu, type OwnCpuOptions } from "./own-cpu";
+import type { TrapHandler } from "./traps";
 import type { SavedState } from "./guest-state";
 import type { HostHandler } from "../translation/host-calls";
 
@@ -73,6 +74,8 @@ export function ownCpuObject(budget: ExecutionBudget, options: OwnCpuOptions) {
       own.atomics.compareExchange64(address, expected, replacement),
     getReg: (register: number) => own.getReg(register),
     setReg: (register: number, value: number) => own.setReg(register, value),
+    readVfp: () => own.readVfp(),
+    writeVfp: (words: Uint32Array) => own.writeVfp(words),
     branch: (target: number) => own.branch(target),
     trap: (address: number, fn: TrapHandler) => own.trap(address, fn),
     trapRange: (first: number, last: number, fn: TrapHandler) => own.trapRange(first, last, fn),

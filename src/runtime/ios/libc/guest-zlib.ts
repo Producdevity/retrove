@@ -1,5 +1,6 @@
 import type { GuestArguments } from "../objc/host";
 import { read32, write32, type GuestMemory, type Heap } from "../../memory/guest-memory";
+import type { HostGate } from "../objc/runtime-types";
 
 const PAGE = 4096;
 const Z_STREAM_ERROR = -2;
@@ -55,10 +56,6 @@ function isInitFunction(name: string): name is keyof typeof InitVersionArgument 
 export interface ZlibCpu extends GuestMemory {
   protect(address: number, size: number, permissions: number): void;
 }
-export type HostGate = (
-  descriptor: { readonly library: string; readonly name: string },
-  implementation: (args: GuestArguments) => number | void,
-) => number;
 type ZlibResult = number | { readonly jump: number };
 
 export function guestZlibStreams(

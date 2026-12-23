@@ -51,7 +51,9 @@ function installConstruction(ctx: FoundationContext): void {
   method(MUTABLE_SET, false, "filterUsingPredicate:", async (self, args) => {
     for (const object of [...items(self)]) {
       if (await ctx.send(args(0), "evaluateWithObject:", [object])) continue;
-      items(self).splice(items(self).indexOf(object), 1);
+      const at = items(self).indexOf(object);
+      if (at < 0) continue;
+      items(self).splice(at, 1);
       await ctx.release(object);
     }
   });

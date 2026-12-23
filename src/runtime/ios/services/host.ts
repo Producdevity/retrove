@@ -78,17 +78,26 @@ export function endWhenShown(
   });
 }
 
-/** Tells a weak delegate about a failure on the next run loop turn, if it still listens. */
+/**
+ * Tells a weak delegate about a failure on the next run loop turn, if it still listens. The object
+ * `kept` stays alive until then.
+ */
 export function failLater(
   host: ServiceHost,
   delegate: () => number,
   selector: string,
   leading: number[],
   error: () => number,
+  kept = 0,
 ): void {
+  if (kept) host.retain(kept);
   host.later(async () => {
-    const target = delegate();
-    if (target) await host.send(target, selector, [...leading, error()], true);
+    try {
+      const target = delegate();
+      if (target) await host.send(target, selector, [...leading, error()], true);
+    } finally {
+      if (kept) await host.release(kept);
+    }
   });
 }
 

@@ -63,26 +63,22 @@ async function defaultConfiguration(ctx: FoundationContext): Promise<number> {
 
 function installLifecycle(ctx: FoundationContext, sessions: Sessions): void {
   const { method } = ctx;
-  const answer = (block: number, args: number[]): void => {
-    if (block) sessions.later(block, args);
+  const answer = async (block: number, args: () => number[] = () => []): Promise<void> => {
+    if (block) await sessions.later(block, args);
   };
   method(SESSION, false, "finishTasksAndInvalidate", (self) => sessions.invalidate(self, false));
   method(SESSION, false, "invalidateAndCancel", (self) => sessions.invalidate(self, true));
-  method(SESSION, false, "flushWithCompletionHandler:", (_, args) => answer(args(FIRST), []));
+  method(SESSION, false, "flushWithCompletionHandler:", (_, args) => answer(args(FIRST)));
   method(SESSION, false, "resetWithCompletionHandler:", (self, args) => {
     for (const task of [...sessions.record(self).tasks.values()]) sessions.flow.cancel(task);
-    answer(args(FIRST), []);
+    return answer(args(FIRST));
   });
   method(SESSION, false, "getTasksWithCompletionHandler:", (self, args) => {
     const kinds = [SessionClass.Data, SessionClass.Upload, SessionClass.Download];
-    const groups = kinds.map((kind) =>
-      [...sessions.record(self).tasks.values()]
-        .filter((task) => task.kind === kind)
-        .map((task) => task.pointer),
-    );
-    answer(
-      args(FIRST),
-      groups.map((group) => ctx.array(group)),
+    const { tasks } = sessions.record(self);
+    const ofKind = (kind: string) => [...tasks.values()].filter((task) => task.kind === kind);
+    return answer(args(FIRST), () =>
+      kinds.map((kind) => ctx.array(ofKind(kind).map((task) => task.pointer))),
     );
   });
   method(SESSION, false, "dealloc", (self) => sessions.destroy(self));

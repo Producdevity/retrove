@@ -93,6 +93,14 @@ function stringOperations(host: CoreFoundationHost): HeapOperations {
   };
 }
 
+/** Exchanges what is there now: another thread may have changed the heap during a comparison. */
+function exchange(values: number[], left: number, right: number): void {
+  const [first, second] = [values[left], values[right]];
+  if (first === undefined || second === undefined) return;
+  values[left] = second;
+  values[right] = first;
+}
+
 async function siftUp(target: HeapState, start: number): Promise<void> {
   const { values, operations } = target;
   let index = start;
@@ -100,8 +108,7 @@ async function siftUp(target: HeapState, start: number): Promise<void> {
     const parent = Math.floor((index - 1) / FANOUT);
     const [child, above] = [values[index] ?? 0, values[parent] ?? 0];
     if ((await operations.compare(above, child)) <= 0) return;
-    values[parent] = child;
-    values[index] = above;
+    exchange(values, parent, index);
     index = parent;
   }
 }
@@ -118,9 +125,7 @@ async function siftDown(target: HeapState): Promise<void> {
       )
         smallest = child;
     if (smallest === index) return;
-    const moved = values[smallest] ?? 0;
-    values[smallest] = values[index] ?? 0;
-    values[index] = moved;
+    exchange(values, smallest, index);
     index = smallest;
   }
 }

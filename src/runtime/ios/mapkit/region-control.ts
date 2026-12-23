@@ -45,13 +45,13 @@ export class RegionControl {
   async show(state: MapState, rect: MapRect, animated: boolean, insets?: Insets): Promise<void> {
     const { width, height } = state.viewport;
     const target = Viewport.fitting([width, height], rect, insets);
-    await this.set(state, target, animated);
-    if (!insets) state.wanted = rect;
+    await this.set(state, target, animated, insets ? undefined : rect);
   }
   /** Shows `target`, unless a gesture of the user's or the state of the map prevents it. */
-  async set(state: MapState, target: Viewport, animated: boolean): Promise<void> {
+  async set(state: MapState, target: Viewport, animated: boolean, wanted?: MapRect): Promise<void> {
     await this.stop(state);
-    state.wanted = undefined;
+    // Before the delegate hears of it, which may choose another region.
+    state.wanted = wanted;
     if (state.viewport.same(target)) return;
     const from = state.viewport;
     const moves = animated && (await this.host.object(state.pointer, "window")) !== 0;

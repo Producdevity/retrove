@@ -44,7 +44,8 @@ export class Appearances {
   readonly #tracked = new Set<string>();
   /** Counts the customizations, so a view that enters a window again gets the new ones. */
   #version = 0;
-  #applying = false;
+  /** How many objects each thread is customizing, one inside the other. */
+  readonly #applying = new Map<number, number>();
   constructor(private readonly ctx: UiContext) {}
 
   readonly #key = (selector: string, axes: readonly number[]) => [selector, ...axes].join(" ");
@@ -85,7 +86,7 @@ export class Appearances {
     this.#tracked.add(name);
     const axes = Math.max(0, selector.split(":").length - VALUE_AND_END);
     const method: HostMethod = (self, args) => {
-      if (!this.#applying)
+      if (!this.#applying.has(ctx.helpers.thread()))
         ctx.stored.set(self, ownName(this.#key(selector, this.#axisWords(args, axes))), 1);
       if (typeof own === "number") return { jump: own };
       if ("stret" in own) throw new Error(`${selector} returns a structure`);
@@ -176,15 +177,25 @@ export class Appearances {
       for (const [key, invocation] of proxy.customizations)
         if (!ctx.stored.get(object, ownName(key))) chosen.set(key, invocation);
     }
-    this.#applying = true;
+    if (chosen.size) await this.#invoke([...chosen.values()], object);
+  }
+  async #invoke(invocations: readonly number[], object: number): Promise<void> {
+    const { ctx } = this,
+      thread = ctx.helpers.thread(),
+      depth = this.#applying.get(thread) ?? 0;
+    // A setter of the app may replace a customization, which releases its invocation.
+    for (const invocation of invocations) ctx.retain(invocation);
+    this.#applying.set(thread, depth + 1);
     try {
-      for (const invocation of chosen.values()) {
+      for (const invocation of invocations) {
         await ctx.send(invocation, "invokeWithTarget:", [object]);
         // The invocation keeps its target only for the call.
         await ctx.send(invocation, "setTarget:", [0]);
       }
     } finally {
-      this.#applying = false;
+      if (depth) this.#applying.set(thread, depth);
+      else this.#applying.delete(thread);
+      for (const invocation of invocations) await ctx.releaseFromHost(invocation);
     }
   }
   install(): void {

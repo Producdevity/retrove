@@ -2,7 +2,7 @@ import { inOrder, type Pump } from "../../runtime/in-order";
 import { launchMainStoryboard } from "../storyboard/launch";
 import { callImplementation } from "../../objc/registrars";
 import { TALL_SCREEN } from "../screen";
-import { installCollections, createCollections } from "./collections";
+import { installCollections, createCollections, type Collections } from "./collections";
 import { createViewKit } from "./kit";
 import { createGeometry } from "./geometry";
 import { createHelpers } from "./helpers";
@@ -117,6 +117,7 @@ export interface TouchUIKit {
   readonly controllerTree: ControllerTree;
   readonly launchStoryboard: (application: number) => Promise<void>;
   readonly items: (pointer: number) => number[];
+  readonly shareItems: Collections["share"];
   readonly array: (items: number[], mutable?: boolean) => number;
 }
 
@@ -133,8 +134,9 @@ function closeServices({ services }: UiContext): void {
 
 const collectionAccess = (
   collections: TouchContext["collections"],
-): Pick<TouchUIKit, "items" | "array"> => ({
+): Pick<TouchUIKit, "items" | "shareItems" | "array"> => ({
   items: collections.items,
+  shareItems: collections.share,
   array: (items, mutable) => collections.collection(mutable ? "NSMutableArray" : "NSArray", items),
 });
 

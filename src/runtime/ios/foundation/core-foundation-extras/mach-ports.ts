@@ -4,7 +4,7 @@ import type { LoopSource } from "../loop-sources";
 import { allocatorDenied } from "../core-foundation/allocator";
 import { Argument } from "../core-foundation/types";
 import type { ExtrasHost, Functions } from "./extras-host";
-import { GuestContext } from "../core-foundation/guest-context";
+import { PortContext } from "./port-context";
 
 const CLASS = "CFMachPort";
 const { First, Second, Third, Fourth, Fifth } = Argument;
@@ -19,7 +19,7 @@ interface Watched {
   /** Whether the port was made with the object and goes with it. */
   readonly owned: boolean;
   readonly callout: number;
-  readonly context: GuestContext;
+  readonly context: PortContext;
   invalidation: number;
   source: number;
   valid: boolean;
@@ -73,6 +73,12 @@ class MachPorts implements LoopSource {
     system("_mach_port_insert_right", [TASK_PORT, port, port, Disposition.MakeSend]);
     return port;
   }
+  /** The valid object of a port, retained, or 0. */
+  #known(port: number): number {
+    for (const [self, watched] of this.#watched)
+      if (watched.valid && watched.port === port) return this.host.cf.retain(self);
+    return 0;
+  }
   /** The object of a port and whether it was there before. */
   async create(
     port: number,
@@ -81,10 +87,16 @@ class MachPorts implements LoopSource {
     context: number,
   ): Promise<{ self: number; existed: boolean }> {
     const { cf } = this.host;
-    for (const [self, watched] of this.#watched)
-      if (watched.valid && watched.port === port) return { self: cf.retain(self), existed: true };
+    const known = this.#known(port);
+    if (known) return { self: known, existed: true };
     if (!port || !this.#has(port)) return { self: 0, existed: true };
-    const held = await GuestContext.copy(cf, context);
+    const held = await PortContext.copy(cf, context);
+    // Another thread can have made the object while the app retained the info.
+    const made = this.#known(port);
+    if (made) {
+      await held.release();
+      return { self: made, existed: true };
+    }
     const self = cf.alloc(this.#class);
     await cf.send(self, "init");
     const state = { invalidation: 0, source: 0, valid: true };
@@ -135,7 +147,9 @@ class MachPorts implements LoopSource {
     cf.retain(self);
     try {
       if (this.#receive(watched.port, message, size + TRAILER_BYTES) === 0 && watched.callout)
-        await cf.callGuest(watched.callout, [self, message, size, watched.context.info]);
+        await watched.context.use((info) =>
+          cf.callGuest(watched.callout, [self, message, size, info]),
+        );
     } finally {
       cf.heap.free(message);
       await cf.release(self);

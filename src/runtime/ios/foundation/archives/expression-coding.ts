@@ -3,7 +3,7 @@ import { PredicateClass, PrivateExpression, UTILITIES } from "../predicates/clas
 import { scopeFor } from "../predicates/evaluation";
 import { ExpressionType, expressionType, SET_TYPES } from "../predicates/expression-types";
 import { isFunctionName } from "../predicates/function-names";
-import type { Operand, SetOperation } from "../predicates/nodes";
+import type { Element, Operand, SetOperation } from "../predicates/nodes";
 import type { PredicateObjects } from "../predicates/objects";
 import { ArchiveFormatError } from "./graph";
 import {
@@ -28,10 +28,12 @@ const Key = {
   Right: "NSRightExpression",
   Searched: "NSExpression",
   Subpredicate: "NSSubpredicate",
+  Token: "NSToken",
 } as const;
 const PathSelector = { Key: "valueForKey:", KeyPath: "valueForKeyPath:" } as const;
 /** A path that is more than the name of one property. */
 const COMPOUND_PATH = /^@|\./u;
+const ELEMENTS: readonly Element[] = ["FIRST", "LAST", "SIZE"];
 const SELF: Operand = { kind: "self" };
 const SET_OPERATIONS: readonly SetOperation[] = ["UNION", "INTERSECT", "MINUS"];
 
@@ -130,6 +132,12 @@ class ExpressionReader {
   async specifier(reader: ObjectReader): Promise<Operand> {
     return { kind: "path", path: await reader.requiredText(Key.Path) };
   }
+  async symbol(reader: ObjectReader): Promise<Operand> {
+    const token = await reader.requiredText(Key.Token),
+      name = ELEMENTS.find((element) => element === token);
+    if (name) return { kind: "element", name };
+    throw new ArchiveFormatError(`Archived expression has the unknown symbol ${token}`);
+  }
   async path(reader: ObjectReader): Promise<Operand> {
     const target = await this.operand(reader, Key.Operand),
       name = await reader.requiredText(Key.Selector),
@@ -215,6 +223,7 @@ export function installExpressionCoding(
   install(PrivateExpression.Aggregate, (reader) => read.list(reader));
   install(PrivateExpression.Set, (reader) => read.set(reader));
   install(PrivateExpression.Subquery, (reader) => read.subquery(reader));
+  install(PrivateExpression.Symbolic, (reader) => read.symbol(reader));
   install(PrivateExpression.Block, () => {
     throw new ArchiveFormatError("Archived NSExpression with a block cannot be read");
   });

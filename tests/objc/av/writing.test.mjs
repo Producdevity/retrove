@@ -97,6 +97,22 @@ test('pictures are encoded, and an input says when the encoder is behind', async
   assert.deepEqual(samples.map(({bytes}) => bytes[0]), [0, 1, 2, 3, 4, 5, 6]);
   assert.ok(Math.abs(samples[3].duration - 0.1) < 1e-9);
 });
+test('samples go in while an observer of the append before still runs', async t => {
+  const {Encoder, made: encoders} = fakeEncoder({held: true});
+  vi.stubGlobal('VideoEncoder', Encoder); vi.stubGlobal('VideoFrame', FakeFrame);
+  const w = await writing(t), made = await w.writer('a.mov', MOVIE), input = await w.input('vide', w.h264), adaptor = await w.adaptor(input);
+  await w.start(made, input);
+  const image = await w.pixels(), results = [];
+  let count = 0;
+  const append = async () => results.push(await w.send(adaptor, 'appendPixelBuffer:withPresentationTime:', image, ...time(60 * count++)));
+  const watcher = w.x.instance('Watcher', [['observeValueForKeyPath:ofObject:change:context:', w.callback(async () => { encoders[0].release(); if (count === 6) await append(); return 0; })]]);
+  w.x.install({'__objc_classlist': [watcher]});
+  const observer = await w.send(watcher, 'new');
+  await w.send(input, 'addObserver:forKeyPath:options:context:', observer, await w.str('readyForMoreMediaData'), 0, 0);
+  while (count < 6) await append();
+  await w.send(input, 'removeObserver:forKeyPath:', observer, await w.str('readyForMoreMediaData'));
+  assert.deepEqual(results, new Array(7).fill(1));
+});
 test('the block of an input runs until the input is finished', async t => {
   const w = await writing(t, {'in.wav': ramp}), made = await w.writer('a.wav', 'com.microsoft.waveform-audio'), input = await w.input('soun', PCM);
   const asset = await w.asset('in.wav'), [track] = await w.tracks(asset, 'soun'), output = await w.trackOutput(track, await w.dictionary({AVFormatIDKey: LPCM}));

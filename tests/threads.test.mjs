@@ -61,7 +61,8 @@ test('Darwin longjmp restores copied ARM state, VFP data and the saved SjLj chai
   try {
     const heap=new Heap(cpu),end=0x1000;
     cpu.map(end,4096);const threads=threadImports(cpu,heap,end);
-    const j=nonlocalJumps(cpu,heap,threads),buf=heap.alloc(112),copy=heap.alloc(112);
+    const j=nonlocalJumps(cpu,heap,threads),buf=heap.alloc(116),copy=heap.alloc(116);
+    let mask=0;const jumps=j.longjmps(m=>{mask=m;});
     const write=(p,x)=>write32(cpu,p,x);
     const regcode=heap.alloc(4096,4096);
     // VLDR D8,[R0], BX LR, VSTR D8,[R0], BX LR
@@ -70,12 +71,13 @@ test('Darwin longjmp restores copied ARM state, VFP data and the saved SjLj chai
     const d=heap.alloc(16);write(d,0x76543210);write(d+4,0xffeeddcc);
     cpu.setReg(14,end);cpu.setReg(0,d);cpu.run(regcode,{until:end});
     for(let n=4;n<=11;n++)cpu.setReg(n,n*100);cpu.setReg(13,0x68000000);cpu.setReg(0,buf);threads.unwindTop=0x20123200;
-    cpu.run(j.save,{until:end});assert.equal(cpu.getReg(0),0);
-    cpu.write(copy,cpu.read(buf,112));write(d,0);write(d+4,0);
+    threads.control.keepMask(1,0x40000);cpu.setReg(1,1);
+    cpu.run(j.saves._sigsetjmp,{until:end});assert.equal(cpu.getReg(0),0);
+    cpu.write(copy,cpu.read(buf,116));write(d,0);write(d+4,0);
     cpu.setReg(0,d);cpu.run(regcode,{until:end});
     cpu.setReg(4,0);cpu.setReg(13,0x65000000);
-    threads.unwindTop=0;const transfer=j.longjmp(i=>[copy,0][i]);cpu.run(transfer.restore(cpu),{until:end});
-    assert.equal(threads.unwindTop,0x20123200);assert.equal(cpu.getReg(4),400);assert.equal(cpu.getReg(13),0x68000000);assert.equal(cpu.getReg(0),1);
+    threads.unwindTop=0;const transfer=jumps._siglongjmp(i=>[copy,0][i]);cpu.run(transfer.restore(cpu),{until:end});
+    assert.equal(mask,0x40000);assert.equal(threads.unwindTop,0x20123200);assert.equal(cpu.getReg(4),400);assert.equal(cpu.getReg(13),0x68000000);assert.equal(cpu.getReg(0),1);
     cpu.setReg(0,d);cpu.run(regcode+8,{until:end});
     assert.equal(read32(cpu,d),0x76543210);assert.equal(read32(cpu,d+4),0xffeeddcc);
     threads.close();

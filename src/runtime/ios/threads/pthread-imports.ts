@@ -60,17 +60,25 @@ export function attributeImports(cpu: ThreadCpu, table: ThreadTable, attrs: Thre
   };
 }
 
-/** Thread creation, identity, exit, detach and join. */
-export function lifecycleImports(cpu: ThreadCpu, table: ThreadTable, attrs: ThreadAttributes) {
-  const create = (a: GuestArguments): number => {
+/** Creates the thread pthread_create's arguments describe. */
+export function threadCreator(cpu: ThreadCpu, table: ThreadTable, attrs: ThreadAttributes) {
+  return (a: GuestArguments, suspended = false): number => {
     const [out, attr, pc, arg] = [a(0), a(1), a(Arg.Third), a(Arg.Fourth)];
     if (!out || !pc || (attr && !attrs.has(attr))) return ThreadError.Invalid;
     const options = attrs.get(attr);
-    const id = table.spawn(pc, [arg], options ? spawnOptions(options) : {});
+    const id = table.spawn(pc, [arg], { ...(options && spawnOptions(options)), suspended });
     if (!id) return ThreadError.Again;
     write32(cpu, out, id);
     return 0;
   };
+}
+
+/** Thread creation, identity, exit, detach and join. */
+export function lifecycleImports(
+  cpu: ThreadCpu,
+  table: ThreadTable,
+  create: ReturnType<typeof threadCreator>,
+) {
   const join = (thread: SpawnedThread | undefined, id: number, pointer: number) => {
     if (id === table.current.id) return ThreadError.Deadlock;
     if (!thread) return ThreadError.NoSuchThread;
@@ -84,11 +92,10 @@ export function lifecycleImports(cpu: ThreadCpu, table: ThreadTable, attrs: Thre
     });
   };
   return {
-    _pthread_create: create,
+    _pthread_create: (a: GuestArguments) => create(a),
     _pthread_self: () => table.current.id,
     _pthread_main_np: () => Number(table.current.id === MAIN_THREAD),
     _pthread_equal: (a: GuestArguments) => Number(a(0) === a(1)),
-    _pthread_mach_thread_np: (a: GuestArguments) => (table.exists(a(0)) ? a(0) : 0),
     _pthread_threadid_np: (a: GuestArguments) => {
       const id = a(0) || table.current.id;
       if (!a(1)) return ThreadError.Invalid;

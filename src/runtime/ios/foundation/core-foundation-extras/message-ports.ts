@@ -1,7 +1,9 @@
 import { doubleFromBits, doubleWords } from "../../abi/scalars";
 import type { HostRepeat, HostResult } from "../../objc/host";
 import type { ExtrasHost } from "./extras-host";
-import { GuestContext } from "../core-foundation/guest-context";
+import { endingBy } from "../../threads/timed-wait";
+import type { ThreadWait } from "../../threads/thread-types";
+import { PortContext } from "./port-context";
 
 export const MESSAGE_PORT_CLASS = "CFMessagePort";
 /** CFMessagePortSendRequest results. */
@@ -44,7 +46,7 @@ interface Pending extends Reply {
 export interface MessagePort {
   readonly local: boolean;
   name: string;
-  readonly context: GuestContext;
+  readonly context: PortContext;
   readonly callout: number;
   /** For a remote port, the local port of the same name. */
   readonly peer: number;
@@ -92,7 +94,14 @@ export class MessagePorts {
   ): Promise<{ port: number; existed: boolean }> {
     const known = this.#named(name, true);
     if (known !== undefined) return { port: this.host.cf.retain(known), existed: true };
-    const held = await GuestContext.copy(this.host.cf, context);
+    const held = await PortContext.copy(this.host.cf, context);
+    // Another thread can have made the port while the app retained the info.
+    const made = this.#named(name, true);
+    if (made !== undefined) {
+      this.host.cf.retain(made);
+      await held.release();
+      return { port: made, existed: true };
+    }
     return {
       port: this.#add({ local: true, name, callout, context: held, peer: 0 }),
       existed: false,
@@ -103,7 +112,7 @@ export class MessagePorts {
     if (known !== undefined) return this.host.cf.retain(known);
     const peer = this.#named(name, true);
     if (peer === undefined) return 0;
-    const context = await GuestContext.copy(this.host.cf, 0);
+    const context = await PortContext.copy(this.host.cf, 0);
     return this.#add({ local: false, name, callout: 0, context, peer });
   }
   #add(port: Pick<MessagePort, "local" | "name" | "callout" | "context" | "peer">): number {
@@ -180,14 +189,15 @@ export class MessagePorts {
   async #deliver(self: number): Promise<void> {
     const port = this.#ports.get(self),
       { cf, sources } = this.host;
-    const message = port?.messages.shift();
+    // An invalidation under way drops the messages.
+    const message = port?.valid ? port.messages.shift() : undefined;
     if (!port || !message) return;
     if (port.messages.length && port.source) sources.signal(port.source);
     const { id, data, reply } = message;
     cf.retain(self);
     try {
       const answer = port.callout
-        ? await cf.callGuest(port.callout, [self, id, data, port.context.info])
+        ? await port.context.use((info) => cf.callGuest(port.callout, [self, id, data, info]))
         : 0;
       if (reply && !reply.done) {
         reply.done = true;
@@ -241,10 +251,9 @@ export class MessagePorts {
       const result = await run((index) => words[index] ?? 0);
       if (typeof result !== "object" || !("wait" in result)) continue;
       pending.parked = true;
-      return {
-        again: true,
-        wait: () => (result.wait() === undefined ? undefined : pending.remote),
-      };
+      const inner: ThreadWait = result;
+      const poll = () => (inner.wait() === undefined ? undefined : pending.remote);
+      return { again: true, wait: endingBy(poll, inner.wait.until) };
     }
     return this.#finish(pending, a(Request.Reply));
   }

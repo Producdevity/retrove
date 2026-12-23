@@ -26,6 +26,8 @@ const FloatBytes = { Single: 4, Double: 8 } as const;
 /** Structured code builder. Labels are resolved by name against the open control stack. */
 export class Code {
   readonly body = new Bytes(BODY_CAPACITY);
+  /** Hears of each local a guest instruction sets. */
+  written: ((local: number) => void) | undefined;
   private readonly stack: string[] = [];
   private readonly locals: ValueType[] = [];
 
@@ -73,11 +75,13 @@ export class Code {
   }
 
   set(index: number): this {
+    this.written?.(index);
     this.body.byte(Op.LocalSet).unsigned(index);
     return this;
   }
 
   tee(index: number): this {
+    this.written?.(index);
     this.body.byte(Op.LocalTee).unsigned(index);
     return this;
   }

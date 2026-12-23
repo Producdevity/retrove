@@ -79,7 +79,7 @@ export class WorkerCode {
    */
   receive({ generation, compiled }: Pick<CodeMessage, "generation" | "compiled">): void {
     this.renew(generation);
-    this.#install(compiled);
+    if (compiled) this.#install(compiled);
     this.giveUp();
   }
   #install(compiled: CompiledModule): void {

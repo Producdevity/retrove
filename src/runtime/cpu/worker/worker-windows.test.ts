@@ -12,7 +12,7 @@ const Stack = 0x11_0000;
 let bundle = "";
 beforeAll(async () => {
   bundle = await bundleNodeWorker(
-    new URL("./execution-core.ts", import.meta.url),
+    new URL("./serve-execution.ts", import.meta.url),
     "serveExecution",
   );
 }, 60_000);

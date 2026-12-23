@@ -25,6 +25,8 @@ export const PrivateExpression = {
   Set: "NSSetExpression",
   Subquery: "NSSubqueryExpression",
   Block: "NSBlockExpression",
+  /** FIRST, LAST or SIZE between the brackets of `path[…]`. */
+  Symbolic: "NSSymbolicExpression",
 } as const;
 /** The class whose methods are the built-in functions. */
 export const UTILITIES = "_NSPredicateUtilities";

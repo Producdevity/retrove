@@ -104,7 +104,8 @@ async function readOperator(reader: ObjectReader): Promise<PredicateOperator> {
   if (!operator)
     throw new ArchiveFormatError(`Archived predicate has the unknown operator ${type}`);
   const [, optionsKey] = LAYOUTS[operator];
-  const options = optionsKey ? await reader.requiredInteger(optionsKey) : 0;
+  // An integer that is not there reads as 0, as in decodeIntegerForKey:.
+  const options = optionsKey ? await reader.integer(optionsKey) : 0;
   return { operator, quantifier, options };
 }
 

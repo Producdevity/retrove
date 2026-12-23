@@ -250,3 +250,14 @@ test('a streamed upload waits for the stream its delegate opens', async t => {
   await gates[(x.read(block + 12) - 0x7104) / 4](index => [block, stream][index]);
   assert.deepEqual(streams, [stream]);
 });
+
+test('a connection cancelled while its protocol starts to load calls nothing back', async t => {
+  let connection;
+  const x = await setup(t, async (app, self) => { await answer(app, self); await app.send(connection, 'cancel'); }, [Connection.response, Connection.data, Connection.finish]);
+  await register(x);
+  connection = await x.make('NSURLConnection', 'initWithRequest:delegate:startImmediately:', await x.request('game://level/1'), x.state.observer, 0);
+  await x.send(connection, 'start');
+  await x.turn();
+  assert.equal(x.count(Guests.Start), 1);
+  assert.deepEqual([0, 1, 2].map(index => x.count(x.selectorFor(index))), [0, 0, 0]);
+});

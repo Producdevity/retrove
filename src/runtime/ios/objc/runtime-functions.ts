@@ -100,8 +100,6 @@ function objectFunctions({ root, ownership, messenger }: ObjcCore): GuestFunctio
         object = a(Argument.Third),
         policy = a(Argument.Fourth) & POLICY_MASK;
       if (!owner) return;
-      let map = root.associations.get(owner);
-      if (!map) root.associations.set(owner, (map = new Map<number, Association>()));
       const value = object
         ? policy === AssociationPolicy.Copy
           ? pointerResult(await messenger.send(object, "copy"))
@@ -109,6 +107,8 @@ function objectFunctions({ root, ownership, messenger }: ObjcCore): GuestFunctio
             ? ownership.retain(object)
             : object
         : 0;
+      let map = root.associations.get(owner);
+      if (!map) root.associations.set(owner, (map = new Map<number, Association>()));
       const old = map.get(key);
       if (value) map.set(key, { value, policy });
       else map.delete(key);
@@ -280,6 +280,8 @@ export function runtimeFunctions(parts: FunctionParts): GuestFunctions {
       later: (task) => core.late.scheduler().later(task),
       send: messenger.send,
       error: (code, domain) => frameworks.files.error(code, domain),
+      retain: ownership.retain,
+      release: ownership.release,
       selectorName: memory.cString,
     }),
     ...messagingFunctions(core, parts.applicationMain),

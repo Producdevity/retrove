@@ -147,8 +147,9 @@ export class Sources {
       done: async () => {
         source.delivering = false;
         try {
-          for (const old of this.#retired.get(source) ?? []) await lifetime.releaseHandler(old);
+          const retired = this.#retired.get(source) ?? [];
           this.#retired.delete(source);
+          for (const old of retired) await lifetime.releaseHandler(old);
           this.#deliver(source);
           await this.#finishCancel(source);
         } finally {

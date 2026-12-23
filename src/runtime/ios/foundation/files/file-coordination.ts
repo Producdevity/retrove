@@ -158,9 +158,10 @@ export class FileCoordination {
       answered = true;
       state.blocks.push(block);
       const answer = args(1),
-        waiting = access.asked.has(presenter);
-      if (RELINQUISH.includes(ask)) {
-        const reacquirer = answer && (await host.blocks().copy(answer));
+        relinquished = RELINQUISH.includes(ask);
+      const reacquirer = relinquished && answer ? await host.blocks().copy(answer) : 0;
+      const waiting = access.asked.has(presenter);
+      if (relinquished) {
         if (reacquirer && waiting) access.reacquire.push({ presenter, block: reacquirer });
         else if (reacquirer)
           await this.presenters.post(presenter, () => this.#callAndRelease(reacquirer));

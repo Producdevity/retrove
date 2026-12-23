@@ -15,7 +15,7 @@ export async function runLoops(t,{system,...page}={}) {
   t.onTestFinished(()=>vi.useRealTimers());
   const thread={id:1},calls=[],exits=[],bodies=new Map(),workers=[];
   const spawnDetached=(...worker)=>workers.push(worker);
-  const threads={funcs:{_pthread_self:()=>thread.id,_pthread_main_np:()=>Number(thread.id===1)},stackBottom:0,spawnDetached,onExit:listener=>{exits.push(listener);}};
+  const threads={funcs:{_pthread_self:()=>thread.id,_pthread_main_np:()=>Number(thread.id===1)},stackBottom:0,wakesAt:()=>Infinity,idle:work=>work,spawnDetached,onExit:listener=>{exits.push(listener);}};
   const call=async(pc,args)=>{const body=bodies.get(pc);if(body)return await body(...args)??0;calls.push([pc,thread.id,args[2],args[3]]);await x.onCall?.(pc,args);return 0;};
   /** The address of a guest function that runs `body` with its arguments. */
   const guest=body=>{const pc=BODIES+bodies.size*16;bodies.set(pc,body);return pc;};

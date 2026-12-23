@@ -45,12 +45,7 @@ class UndoManagers {
     });
   }
   private forgetTarget(target: number): void {
-    for (const state of this.states.values())
-      this.release(
-        [state.undoStack, state.redoStack, state.open].flatMap((groups) =>
-          removeTarget(groups, target),
-        ),
-      );
+    for (const state of this.states.values()) this.release(removeTarget(state, target));
   }
   private async post(self: number, name: string, info = 0): Promise<void> {
     const center = this.ctx.h.singleton(CENTER)();
@@ -200,12 +195,8 @@ class UndoManagers {
       state.disabled = 0;
     });
     method(UNDO, false, "removeAllActionsWithTarget:", (self, args) => {
-      this.forgetTargetOf(this.state(self), args(Argument.First));
+      this.release(removeTarget(this.state(self), args(Argument.First)));
     });
-  }
-  private forgetTargetOf(state: UndoState, target: number): void {
-    for (const groups of [state.undoStack, state.redoStack, state.open])
-      this.release(removeTarget(groups, target));
   }
   private installSettings(): void {
     const { method } = this.ctx;
@@ -276,6 +267,8 @@ class UndoManagers {
       this.states.delete(self);
       if (state) {
         this.release(heldObjects([...state.undoStack, ...state.redoStack, ...state.open]));
+        // The end of the turn must not close a group of a manager that is gone.
+        state.open = [];
         if (state.modes) await this.ctx.release(state.modes);
         if (state.proxy) await this.ctx.release(state.proxy);
       }

@@ -10,8 +10,8 @@ export interface Timer {
   loop: number;
   /** The modes the timer is scheduled in, with the common modes listed one by one as well. */
   readonly modes: Set<string>;
-  /** Whether its method runs now; a run of the loop made there passes the timer over. */
-  firing: boolean;
+  /** The calls of its method under way, on any thread; a run of the loop made there passes it over. */
+  firing: number;
   /** How many seconds late the timer may fire; kept for the app, as timers here aim to be on time. */
   tolerance?: number;
 }

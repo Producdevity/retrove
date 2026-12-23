@@ -58,6 +58,13 @@ export const DEMANDED: readonly DemandedFramework[] = [
     symbols: /^EA(?:Accessory|Bluetooth)/u,
     load: () => import("../accessories/framework-accessories"),
   }),
+  part("CoreData", {
+    classes:
+      "NSManagedObjectModel NSEntityDescription NSPropertyDescription NSAttributeDescription NSRelationshipDescription NSFetchedPropertyDescription NSExpressionDescription NSPersistentStoreRequest NSFetchRequest NSSaveChangesRequest NSFetchRequestExpression NSPersistentStoreCoordinator NSPersistentStore NSManagedObject NSManagedObjectID NSManagedObjectContext NSMergePolicy NSMergeConflict NSFetchedResultsController NSMappingModel NSEntityMapping NSPropertyMapping NSMigrationManager NSEntityMigrationPolicy",
+    symbols:
+      /^NS(?:CoreDataVersionNumber$|SQLite|Persistent|Migrat|ManagedObjectContext|Store(?:Type|UUID|ModelVersion)|(?:Added|Removed|UUIDChanged)PersistentStores|(?:Inserted|Updated|Deleted|Refreshed|Invalidated|InvalidatedAll)ObjectsKey$|DetailedErrorsKey$|Validation\w+ErrorKey$|Affected(?:Stores|Objects)ErrorKey$|(?:Binary|InMemory)StoreType$|ReadOnlyPersistentStore|IgnorePersistentStore|InferMappingModel|\w*MergePolicy$)/u,
+    load: () => import("../coredata/framework-coredata"),
+  }),
   part("File versions", {
     classes: "NSFileVersion",
     load: () => import("../foundation/files/framework-file-versions"),

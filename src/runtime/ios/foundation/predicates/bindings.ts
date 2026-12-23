@@ -113,7 +113,9 @@ function installFiltering(objects: PredicateObjects): void {
   objects.method("NSMutableArray", false, "filterUsingPredicate:", async (self, args) => {
     for (const object of [...items(self)])
       if (!(await accepts(args(Argument.First), object))) {
-        items(self).splice(items(self).indexOf(object), 1);
+        const at = items(self).indexOf(object);
+        if (at < 0) continue;
+        items(self).splice(at, 1);
         await ctx.release(object);
       }
   });

@@ -21,7 +21,9 @@ interface Laid {
 }
 /** NSLayoutManager's link to its text and containers, and the layout it keeps until they change. */
 export class Managers {
-  readonly #laid = new Map<number, Promise<Laid>>();
+  readonly #laid = new Map<number, Laid>();
+  /** What stands for the text and containers that threads are laying out, until those change. */
+  readonly #laying = new Map<number, symbol>();
   readonly #delegates = new Map<number, number>();
   readonly #settings = new Map<number, Map<string, number>>();
   constructor(
@@ -36,18 +38,24 @@ export class Managers {
 
   /** The current layout, made when it is first asked for. */
   async layout(self: number): Promise<TextLayout> {
-    let laid = this.#laid.get(self);
-    if (!laid) {
-      laid = this.#lay(self);
+    const known = this.#laid.get(self);
+    if (known) return known.layout;
+    // A thread that asks while another one's container waits cannot wait for that one's layout.
+    const laying = this.#laying.get(self) ?? Symbol(Class.Manager);
+    this.#laying.set(self, laying);
+    const laid = await this.#lay(self);
+    if (this.#laying.get(self) === laying) {
+      this.#laying.delete(self);
       this.#laid.set(self, laid);
-      const { layout } = await laid.catch((error: unknown) => {
-        this.#laid.delete(self);
-        throw error;
-      });
-      await this.#announce(self, layout);
-      return layout;
+      await this.#announce(self, laid.layout);
+      return laid.layout;
     }
-    return (await laid).layout;
+    await this.#drop(laid);
+    return (this.#laid.get(self) ?? laid).layout;
+  }
+  async #drop({ model }: Laid): Promise<void> {
+    model.clear();
+    await this.host.text.strings.release(model);
   }
   async #announce(self: number, layout: TextLayout): Promise<void> {
     const delegate = this.#delegates.get(self),
@@ -82,7 +90,14 @@ export class Managers {
       .map((pointer): LaidContainer => ({ pointer, state: this.containers.get(pointer) }));
     const make = (ask: AskRoom) => new TextLayout(model.text, runs, containers, text.measure, ask);
     const asking = containers.some(({ pointer }) => host.overridden(pointer, PROPOSED));
-    return { model, layout: asking ? await this.#asked(make) : make(plainRoom) };
+    if (!asking) return { model, layout: make(plainRoom) };
+    // Another thread may take a container away while it is asked.
+    for (const { pointer } of containers) service.retain(pointer);
+    try {
+      return { model, layout: await this.#asked(make) };
+    } finally {
+      for (const { pointer } of containers) await service.release(pointer);
+    }
   }
   /**
    * Containers of the app say where lines go one question at a time, so the layout runs again
@@ -120,16 +135,11 @@ export class Managers {
     }
   }
   async invalidate(self: number): Promise<void> {
-    const laid = this.#laid.get(self);
-    if (!laid) return;
+    const laid = this.#laid.get(self),
+      laying = this.#laying.delete(self);
+    if (!laid && !laying) return;
     this.#laid.delete(self);
-    // A container that is being asked for room may change the layout, which then is not waited for.
-    laid
-      .then(({ model }) => {
-        model.clear();
-        return this.host.text.strings.release(model);
-      })
-      .catch(() => undefined);
+    if (laid) await this.#drop(laid);
     const delegate = this.#delegates.get(self);
     if (delegate) await this.host.service.send(delegate, INVALIDATED, [self], true);
   }

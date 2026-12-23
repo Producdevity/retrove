@@ -52,9 +52,8 @@ export function systemLayer(context: ImportContext) {
     { hostGate } = gates,
     { nested } = runner;
   const jumps = nonlocalJumps(cpu, heap, threads);
-  // Every jump buffer records an empty signal mask, so the variants that skip it are the same.
-  for (const name of ["_setjmp", "__setjmp", "_sigsetjmp"])
-    threads.nativeFunctions.set(name, jumps.save);
+  for (const [name, address] of Object.entries(jumps.saves))
+    threads.nativeFunctions.set(name, address);
   const sys = systemImports(
     cpu,
     heap,
@@ -67,6 +66,7 @@ export function systemLayer(context: ImportContext) {
     nested,
     image,
     (id) => threads.exists(id),
+    { cpu, control: threads.control },
   );
   const cxx = cxxImports(cpu, heap, threads.funcs._pthread_self, {
     threads,
@@ -77,7 +77,7 @@ export function systemLayer(context: ImportContext) {
   resources.closeFiles = sys.closeFiles;
   const queues = audioQueues(cpu, heap, nested, audioContext);
   resources.queues = queues;
-  const audio = audioImports(cpu, heap, nested, audioContext);
+  const audio = audioImports(cpu, heap, nested, audioContext, threads.funcs._pthread_self);
   parts.audio = audio;
   const al = openAL({
     read: (p, n) => cpu.read(p, n),
@@ -104,7 +104,10 @@ export function systemLayer(context: ImportContext) {
       [...gates.stubs]
         .filter(([, host]) => LOCAL_IMPORT_NAMES.has(host.binding.name))
         .map(([gate, host]) => [gate, host.binding.name] as const);
-  return { jumps, sys, cxx, queues, audio, al };
+  const leave = jumps.longjmps((mask) =>
+    sys.signals?.table.setMask(threads.control.current.id, mask),
+  );
+  return { jumps: leave, sys, cxx, queues, audio, al };
 }
 export type SystemLayer = ReturnType<typeof systemLayer>;
 

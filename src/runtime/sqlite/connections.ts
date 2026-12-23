@@ -44,6 +44,8 @@ export interface Connection {
   /** The save of the file this connection has loaded or written. */
   revision: number;
   message: number;
+  /** The sqlite3_exec calls under way, whose callbacks can wait. */
+  running: number;
 }
 export interface Statement {
   readonly handle: number;
@@ -125,6 +127,7 @@ export class SqliteObjects {
       saving: undefined,
       revision,
       message: 0,
+      running: 0,
     });
     return { code, handle };
   }
@@ -176,7 +179,9 @@ export class SqliteObjects {
   }
   /** `deferred` is sqlite3_close_v2: unfinalized statements stay usable until finalized. */
   async close(connection: Connection, deferred: boolean) {
-    const pending = [...this.statements.values()].some((s) => s.connection === connection);
+    const pending =
+      connection.running > 0 ||
+      [...this.statements.values()].some((s) => s.connection === connection);
     if (!deferred && pending) return SqliteCode.Busy;
     if (connection.db) await this.persist(connection);
     const code = connection.db

@@ -22,6 +22,8 @@ export interface UnwindThreads {
   readonly funcs: { readonly _pthread_self: () => number };
   /** The current thread's top SjLj function context. */
   unwindTop: number;
+  /** Told that an exception leaves every frame of the current thread up to `stackPointer`. */
+  readonly unwound?: (stackPointer: number) => void;
 }
 export interface SjljUnwind {
   readonly threads: UnwindThreads;
@@ -105,10 +107,12 @@ export class SjljRuntime {
     this.#write(frame + Frame.Exception, exception.header);
     this.#write(frame + Frame.Selector, selector || 0);
     exception.adjusted = value;
+    const stackPointer = this.#read(frame + Frame.StackPointer);
+    this.#unwind.threads.unwound?.(stackPointer);
     return new GuestLandingPad(
       this.#read(frame + Frame.Resume),
       this.#read(frame + Frame.FramePointer),
-      this.#read(frame + Frame.StackPointer),
+      stackPointer,
       this.#thread(),
     );
   }

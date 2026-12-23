@@ -2,6 +2,7 @@ import type { GuestLandingPad } from "../../cxx/landing-pad";
 import type { ObjcCore } from "./core";
 import type { HostResult } from "./host";
 import { isLandingPad } from "./key-value-raising";
+import { keptAlive } from "./kept-alive";
 import { ChangeKind } from "./key-value-mutations";
 import type { Change, Registration } from "./key-value-registrations";
 
@@ -61,12 +62,13 @@ export function keyValueDelivery(core: ObjcCore): Delivery {
       const changes = ownership.autorelease(
         dictionary(registry.names.get("NSDictionary") ?? 0, pairs),
       );
-      return send(registration.observer, OBSERVE, [
-        string(registration.keyPath),
-        registration.target,
-        changes,
-        registration.context,
-      ]);
+      const { observer, keyPath, target, context } = registration;
+      if (registration.removed) return undefined;
+      return keptAlive(
+        { owned: ownership.owned, retain: ownership.retain, release: ownership.releaseFromHost },
+        observer,
+        () => send(observer, OBSERVE, [string(keyPath), target, changes, context]),
+      );
     },
   };
 }

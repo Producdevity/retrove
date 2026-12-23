@@ -17,7 +17,10 @@ export interface MachPort {
   member: MachPort | undefined;
   /** The port that hears when the last send right goes, by its send-once right. */
   noSenders: number;
+  /** Messages that can wait before senders block. */
+  queueLimit: number;
 }
+const DEFAULT_QUEUE_LIMIT = 5;
 type NoSenders = (port: MachPort, notify: number) => void;
 
 /** The Mach port names the task made for itself, with the rights it holds under each. */
@@ -37,7 +40,14 @@ export class PortSpace {
   allocate(isSet: boolean): number {
     const name = this.#next;
     this.#next += PORT_NAME_STEP;
-    const counts = { send: 0, sendOnce: 0, sequence: 0, noSenders: 0, member: undefined };
+    const counts = {
+      send: 0,
+      sendOnce: 0,
+      sequence: 0,
+      noSenders: 0,
+      queueLimit: DEFAULT_QUEUE_LIMIT,
+      member: undefined,
+    };
     this.#ports.set(name, { name, isSet, queue: [], alive: true, ...counts });
     return name;
   }

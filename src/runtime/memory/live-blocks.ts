@@ -74,6 +74,11 @@ export class LiveBlocks {
     addresses[gap] = 0;
     return true;
   }
+  /** Each block's address and size, in no order. */
+  *[Symbol.iterator](): Generator<readonly [number, number]> {
+    for (const [slot, address] of this.#addresses.entries())
+      if (address) yield [address, this.#sizes[slot] ?? 0];
+  }
   #grow(): void {
     const addresses = this.#addresses,
       sizes = this.#sizes;

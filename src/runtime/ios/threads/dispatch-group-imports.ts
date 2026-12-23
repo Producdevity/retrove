@@ -5,6 +5,7 @@ import { groupAt, isSemaphore, queueAt, type DispatchContext } from "./dispatch-
 import { DispatchGroup } from "./dispatch-group";
 import { copiedBlock, functionJob, jobWork, type Job } from "./dispatch-jobs";
 import { DispatchSemaphore, groupWait, type WaitPoll } from "./dispatch-semaphore";
+import { endingBy } from "./timed-wait";
 
 type Args = (index: number) => number;
 type JobSource = (a: Args) => Promise<Job> | Job;
@@ -12,8 +13,13 @@ const Group = { Queue: 1, Block: 2, Context: 2, Function: 3 } as const;
 /** The 64-bit timeout follows one pointer, so it fills the third and fourth words. */
 const TIMEOUT_AT = 2;
 
-const blocking = (result: number | WaitPoll): number | HostWait =>
-  typeof result === "number" ? result : { wait: result };
+const NS_PER_MS = 1e6;
+
+/** A wait that ends at the uptime `due`, or never when that is undefined. */
+const blocking = (result: number | WaitPoll, due: bigint | undefined): number | HostWait => {
+  if (typeof result === "number") return result;
+  return { wait: due === undefined ? result : endingBy(result, Number(due) / NS_PER_MS) };
+};
 
 /** Dispatch groups and semaphores. */
 export function groupImports(context: DispatchContext): Record<string, GuestImport> {
@@ -65,7 +71,10 @@ export function groupImports(context: DispatchContext): Record<string, GuestImpo
     _dispatch_group_wait: (a) => {
       const group = groupAt(context, a(0));
       const due = dispatchDeadline(wideArgument(a, TIMEOUT_AT));
-      return blocking(groupWait(() => group.empty, due, uptime));
+      return blocking(
+        groupWait(() => group.empty, due, uptime),
+        due,
+      );
     },
     _dispatch_semaphore_create: (a) => {
       const value = a(0) | 0;
@@ -75,7 +84,8 @@ export function groupImports(context: DispatchContext): Record<string, GuestImpo
     },
     _dispatch_semaphore_wait: (a) => {
       const semaphore = semaphoreAt(a(0));
-      return blocking(semaphore.wait(dispatchDeadline(wideArgument(a, TIMEOUT_AT)), uptime));
+      const due = dispatchDeadline(wideArgument(a, TIMEOUT_AT));
+      return blocking(semaphore.wait(due, uptime), due);
     },
     _dispatch_semaphore_signal: (a) => Number(semaphoreAt(a(0)).signal()),
   };

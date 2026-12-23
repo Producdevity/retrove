@@ -107,6 +107,34 @@ test("a tap keeps storage, sees its formats, and changes the source audio", asyn
   ]);
 });
 
+test("a tap that is unprepared during its process callback keeps the memory until then", async (t) => {
+  const x = await guestMedia(t);
+  let taps: ProcessingTaps | undefined,
+    memory = 0,
+    ends = 0;
+  const unprepare = x.callback(async (tap = 0) => {
+      ends++;
+      await taps?.unprepare(tap);
+      return 0;
+    }),
+    process = x.callback(async (tap = 0, frames, _flags, list = 0, out = 0) => {
+      memory = list;
+      await taps?.unprepare(tap);
+      expect(x.heap.live.has(list)).toBe(true);
+      x.write(out, frames ?? 0);
+      return 0;
+    });
+  const tap = await x.create(
+    "_MTAudioProcessingTapCreate",
+    ...[0, x.words(0, 0, 0, 0, 0, unprepare, process), 1],
+  );
+  taps = hostTaps();
+  await taps.prepare(tap, FLOAT_PLANAR, 4);
+  expect((await taps.process(tap, 2, () => 0))?.frames).toBe(2);
+  expect(x.heap.live.has(memory)).toBe(false);
+  expect(ends).toBe(1);
+});
+
 test("a tap needs a process callback, one place in the chain, and version 0", async (t) => {
   const x = await guestMedia(t),
     process = x.callback(() => 0);

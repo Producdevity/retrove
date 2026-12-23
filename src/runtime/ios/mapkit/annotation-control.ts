@@ -90,6 +90,8 @@ export class AnnotationControl {
     const entry = state.entry(annotation);
     if (!entry) return;
     if (state.selected === annotation) await this.deselect(state);
+    // The delegate, or another thread while it waits, may have removed it.
+    if (!state.annotations.includes(entry)) return;
     state.annotations = state.annotations.filter((each) => each !== entry);
     await this.#recycle(state, entry);
     await this.#observe(state, annotation, false);
@@ -126,19 +128,22 @@ export class AnnotationControl {
       if (!inSight || entry.view || !state.annotations.includes(entry)) continue;
       if (await this.#makeView(state, entry)) added.push(entry);
     }
-    if (!added.length) return;
+    // The delegate can remove an annotation while it makes the view of the next.
+    const shown = added.filter(({ view }) => view);
+    if (!shown.length) return;
     await this.maps.tell(state, "mapView:didAddAnnotationViews:", [
-      this.host.array(added.map(({ view }) => view)),
+      this.host.array(shown.map(({ view }) => view)),
     ]);
-    await this.#drop(added);
-    const selected = added.find(({ annotation }) => annotation === state.selected);
+    await this.#drop(shown);
+    const selected = shown.find(({ annotation }) => annotation === state.selected);
     if (selected) await this.#showSelection(state, selected);
   }
   async #makeView(state: MapState, entry: PlacedAnnotation): Promise<boolean> {
     const { host } = this,
       { annotation } = entry;
     let view = await this.maps.tell(state, "mapView:viewForAnnotation:", [annotation]);
-    if (!view) view = await this.#standardPin(state, annotation);
+    if (!view && state.annotations.includes(entry))
+      view = await this.#standardPin(state, annotation);
     if (!state.annotations.includes(entry) || entry.view) return false;
     const content = await this.maps.content(state);
     const below = state.annotations.filter(
@@ -244,6 +249,7 @@ export class AnnotationControl {
     const entry = state.entry(annotation);
     if (!entry || state.selected === annotation) return;
     await this.deselect(state);
+    if (!state.annotations.includes(entry)) return;
     state.selected = annotation;
     if (entry.view) await this.#showSelection(state, entry);
   }

@@ -39,9 +39,9 @@ function exportTrie(symbols) {
 }
 
 /** An MH_EXECUTE image for `program()`: __TEXT, __DATA (import slots, an initializer, variables) and __LINKEDIT.
- * `built` may bring its own `imports` and room for their slots, `constBytes`, and `exports`. */
+ * `built` may bring its own `imports`, room for their slots, `constBytes`, `exports`, and more `libraries` to link. */
 export function macho(built) {
-  const {code, textPages, dataPages, variables, init, imports = IMPORTS, constBytes = CONST_BYTES, exports = []} = built;
+  const {code, textPages, dataPages, variables, init, imports = IMPORTS, constBytes = CONST_BYTES, exports = [], libraries = []} = built;
   const varsOffset = constBytes + 8;
   const data = TEXT + textPages * PAGE, link = data + dataPages * PAGE;
   const rebase = Uint8Array.of(0x11, 0x22, ...uleb(constBytes), 0x51, 0);
@@ -58,7 +58,7 @@ export function macho(built) {
       section('__data', '__DATA', data + varsOffset, dataPages * PAGE - varsOffset, dataOffset + varsOffset, 0)),
     segment('__LINKEDIT', link, PAGE * Math.ceil(linkedit.length / PAGE), linkOffset, linkedit.length, 1),
     padded(0xe, words(12), '/usr/lib/dyld'),
-    dylib('/usr/lib/libSystem.B.dylib'),
+    ...['/usr/lib/libSystem.B.dylib', ...libraries].map(dylib),
     words(0x25, 16, 0x70100, 0x70100),
     concat(words(0x80000028, 24), words(CODE_OFFSET, 0, 0, 0)),
     words(0x80000022, 48, linkOffset, rebase.length, linkOffset + rebase.length, bind.length, 0, 0, 0, 0, trie.length && linkOffset + rebase.length + bind.length, trie.length),

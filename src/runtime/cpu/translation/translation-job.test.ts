@@ -30,6 +30,7 @@ describe("translation jobs", () => {
       cacheKey: undefined,
       shared: false,
       simd: true,
+      faults: false,
     });
     expect([...job.labels]).toEqual([
       [0x2000, 0],

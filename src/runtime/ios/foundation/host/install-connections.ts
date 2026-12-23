@@ -1,3 +1,4 @@
+import { endingBy, wallTime } from "../../threads/timed-wait";
 import { doubleFromBigInt } from "../../abi/scalars";
 import { Argument } from "../../objc/host";
 import { RunLoopMode } from "../ports";
@@ -164,14 +165,13 @@ function installSynchronous(
     const deadline =
       Date.now() +
       (typeof seconds === "bigint" ? doubleFromBigInt(seconds) : 0) * MILLISECONDS_PER_SECOND;
-    return {
-      wait: () => {
-        if (result) return answer(result);
-        if (Date.now() < deadline) return undefined;
-        ctx.state.mainRequests.push(() => collection.stop());
-        const url = ctx.state.requests.get(request);
-        return answer({ error: ctx.h.offlineError(UrlError.TimedOut, url) });
-      },
+    const wait = () => {
+      if (result) return answer(result);
+      if (Date.now() < deadline) return undefined;
+      ctx.state.mainRequests.push(() => collection.stop());
+      const url = ctx.state.requests.get(request);
+      return answer({ error: ctx.h.offlineError(UrlError.TimedOut, url) });
     };
+    return { wait: endingBy(wait, wallTime(deadline)) };
   });
 }

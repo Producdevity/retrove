@@ -35,6 +35,7 @@ export class ProcessingTap {
   readonly #done = new WeakSet<QueueItem>();
   #slice: Slice | undefined;
   #frames = 0;
+  #closed = false;
 
   constructor(
     private readonly runtime: AudioRuntime,
@@ -57,7 +58,9 @@ export class ProcessingTap {
   }
   close(): void {
     this.queue.process = undefined;
-    this.runtime.heap.free(this.#memory);
+    this.#closed = true;
+    // A callback that still runs, maybe on another thread, uses the memory until it ends.
+    if (!this.#slice) this.runtime.heap.free(this.#memory);
   }
 
   async process(item: QueueItem): Promise<void> {
@@ -71,7 +74,7 @@ export class ProcessingTap {
         flags = (this.#frames ? 0 : TapFlag.Start) | (ends ? TapFlag.End : 0);
       await this.#run({ samples, start, frames, flags, taken: 0 });
       this.#frames += frames;
-      if (queue.process === undefined) return;
+      if (this.#closed) return;
     }
   }
 
@@ -135,8 +138,10 @@ export class ProcessingTap {
       await callGuest(proc, [client, this.handle, slice.frames, stamp, flags, produced, list]);
     } finally {
       this.#slice = undefined;
+      if (this.#closed) this.runtime.heap.free(this.#memory);
     }
-    if (!siphon) this.#store(slice, list, Math.min(slice.frames, read32(cpu, produced)));
+    if (!siphon && !this.#closed)
+      this.#store(slice, list, Math.min(slice.frames, read32(cpu, produced)));
   }
   #store({ samples, start, frames }: Slice, list: number, produced: number): void {
     const { cpu } = this.runtime,

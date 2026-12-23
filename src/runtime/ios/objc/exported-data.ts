@@ -101,7 +101,7 @@ function slots(core: ObjcCore) {
 }
 const internedStrings = new WeakMap<ObjcCore, (constant: string) => number>();
 /** The guest word holding each NSString constant, created once per text. */
-function internedSlots(core: ObjcCore): (constant: string) => number {
+export function internedSlots(core: ObjcCore): (constant: string) => number {
   const existing = internedStrings.get(core);
   if (existing) return existing;
   const { memory, registry, ownership, strings } = core,

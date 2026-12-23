@@ -11,6 +11,8 @@ const PAIR = 2;
 const SHARED_SLOT = "+shared";
 /** Modules for engines without WebAssembly SIMD, which an update or another setting can add. */
 const SCALAR_SLOT = "+scalar";
+/** Modules with fault checks, which a setting can turn on or off for an app. */
+const FAULT_SLOT = "+faults";
 
 /** A module with digests of its job and of the guest bytes it read, both checked before reuse. */
 interface CachedModule {
@@ -27,6 +29,7 @@ function describe(job: TranslationJob): string {
     format: ModuleFormat,
     shared: job.shared,
     simd: job.simd,
+    faults: job.faults,
     functions: job.functions,
     entries: job.entries,
     layout: job.layout,
@@ -133,7 +136,10 @@ export class ModuleCache {
     const db = job.cacheKey === undefined ? undefined : await this.#ready;
     if (!db) return runJob(job, word);
     const began = performance.now(),
-      kind = (job.shared ? SHARED_SLOT : "") + (job.simd ? "" : SCALAR_SLOT),
+      kind =
+        (job.shared ? SHARED_SLOT : "") +
+        (job.simd ? "" : SCALAR_SLOT) +
+        (job.faults ? FAULT_SLOT : ""),
       key = this.#prefix + job.cacheKey + kind,
       inputs = await sha256(new TextEncoder().encode(describe(job)));
     const stored = await this.#database

@@ -36,12 +36,6 @@ export function queueAt(context: DispatchContext, handle: number): DispatchQueue
   if (!queue) throw new Error("Invalid guest dispatch queue");
   return queue;
 }
-/** Lets host objects keep a queue alive. */
-export const queueOwnership = (context: DispatchContext) => ({
-  retainQueue: (handle: number): void => context.lifetime.retain(queueAt(context, handle)),
-  releaseQueue: (handle: number): Promise<void> =>
-    context.lifetime.release(queueAt(context, handle)),
-});
 export function groupAt(context: DispatchContext, handle: number): DispatchGroup {
   const group = context.objects.find(handle, isGroup);
   if (!group) throw new Error("Invalid guest dispatch group");

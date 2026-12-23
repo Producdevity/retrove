@@ -23,6 +23,9 @@ const present = (value: number, mutation: Mutation | undefined): number | undefi
   mutation && !value ? undefined : value;
 const tail = (registration: Registration, position: number): string =>
   registration.path.slice(position).join(".");
+async function drop({ ownership }: ObjcCore, { old, added }: Captured): Promise<void> {
+  for (const held of [old, added]) if (held) await ownership.releaseFromHost(held);
+}
 /** Before and after a key changes: capture old values, deliver prior and final notifications. */
 export function keyValueNotifications(
   core: ObjcCore,
@@ -51,7 +54,12 @@ export function keyValueNotifications(
         const shaped = position + 1 === registration.path.length ? mutation : undefined;
         const captured = await capture(registration, object, position, shaped);
         if (isLandingPad(captured)) return captured;
-        registration.pending.push({ link: position, ...captured, mutation: shaped });
+        if (registration.removed) {
+          await drop(core, captured);
+          break;
+        }
+        const thread = ownership.threadId();
+        registration.pending.push({ link: position, thread, ...captured, mutation: shaped });
         if (!(registration.options & ObservingOption.Prior)) continue;
         const prior = await delivery.deliver(registration, {
           prior: true,
@@ -67,8 +75,11 @@ export function keyValueNotifications(
   const did: Notifications["did"] = async (object, key) => {
     for (const registration of index.forObject(object))
       for (const position of positionsOf(registration, object, key)) {
-        const at = registration.pending.findLastIndex((entry) => entry.link === position);
-        const [pending] = registration.pending.splice(at, 1);
+        const thread = ownership.threadId();
+        const at = registration.pending.findLastIndex(
+          (entry) => entry.link === position && entry.thread === thread,
+        );
+        const [pending] = at < 0 ? [] : registration.pending.splice(at, 1);
         if (!pending) continue;
         if (position + 1 < registration.path.length) {
           const relinked = await relink(registration, position + 1);
@@ -89,8 +100,7 @@ export function keyValueNotifications(
           kind: mutation?.kind,
           indexes: mutation?.indexes,
         });
-        for (const held of [pending.old, pending.added])
-          if (held) await ownership.releaseFromHost(held);
+        await drop(core, pending);
         if (isLandingPad(result)) return result;
       }
     return undefined;

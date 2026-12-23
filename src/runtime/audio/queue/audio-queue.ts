@@ -189,9 +189,10 @@ export function audioQueues(
   audio: AudioContextSource,
 ) {
   const queues = new Map<number, AudioQueue>(),
-    context: QueueContext = { cpu, heap, callGuest, queues };
-  let serial = 0,
-    servicing = false;
+    context: QueueContext = { cpu, heap, callGuest, queues },
+    /** Each queue has a thread of its own on a device, so one that waits does not hold up the others. */
+    serviced = new Set<AudioQueue>();
+  let serial = 0;
   function dispose(queue: AudioQueue): void {
     queues.delete(queue.id);
     discard(queue);
@@ -209,7 +210,10 @@ export function audioQueues(
     ...transportImports(context, audio, dispose),
   };
   async function service(queue: AudioQueue): Promise<void> {
-    for (const item of queue.ended.splice(0)) await recycled(callGuest, queue, item);
+    // Another thread may stop the queue during a callback and enqueue the other buffers again.
+    for (let item = queue.ended.shift(); item; item = queue.ended.shift())
+      await recycled(callGuest, queue, item);
+    if (!queues.has(queue.id)) return;
     if (queue.disposing && done(queue, audio)) return dispose(queue);
     if (queue.stopping && drained(queue) && queue.started) {
       queue.started = false;
@@ -233,13 +237,19 @@ export function audioQueues(
       startNode(queue, item, current);
     }
   }
-  const pump = () => (servicing || !queues.size ? undefined : serviceAll());
+  function pump(): Promise<void> | undefined {
+    for (const queue of queues.values()) if (!serviced.has(queue)) return serviceAll();
+    return undefined;
+  }
   async function serviceAll(): Promise<void> {
-    servicing = true;
-    try {
-      for (const queue of queues.values()) await service(queue);
-    } finally {
-      servicing = false;
+    for (const queue of queues.values()) {
+      if (serviced.has(queue)) continue;
+      serviced.add(queue);
+      try {
+        await service(queue);
+      } finally {
+        serviced.delete(queue);
+      }
     }
   }
   return {

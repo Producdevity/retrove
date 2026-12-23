@@ -1,4 +1,5 @@
 import { WordBytes, type InstructionSize } from "./bits";
+import { FaultChecks } from "./emit-faults";
 import type { Instruction } from "./instruction";
 import type { StateLayout } from "./layout";
 import type { FunctionRange, TranslationInput } from "./translation-types";
@@ -13,6 +14,8 @@ export interface Decoded {
   readonly size: InstructionSize;
   readonly instruction: Instruction;
   readonly itStart?: number;
+  /** The IT state it runs in, inside a block. */
+  readonly it?: number;
 }
 
 /** Cached N, Z, C, V bits, one i32 local each. */
@@ -72,7 +75,11 @@ export class Emitter {
   unsupported = 0;
   size: InstructionSize = WordBytes;
   itStart: number | undefined;
+  /** The IT state of the instruction being emitted. */
+  it = 0;
   debugPC = 0;
+  /** Present when accesses to unmapped addresses must fault instead of wrapping. */
+  readonly faults: FaultChecks | undefined;
 
   constructor(
     readonly range: FunctionRange,
@@ -103,6 +110,13 @@ export class Emitter {
     this.thumb = (range.start & Mode.ThumbBit) === Mode.ThumbBit;
     this.base = range.start & ~Mode.ThumbBit;
     this.labels = new Int32Array((range.end - this.base) / LabelSlotBytes).fill(NoLabel);
+    if (input.faults) {
+      const faults = new FaultChecks();
+      this.faults = faults;
+      this.c.written = (local) => {
+        faults.written(local);
+      };
+    }
     for (const entry of decoded) this.at.set(entry.address, entry);
   }
 

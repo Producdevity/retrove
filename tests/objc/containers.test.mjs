@@ -211,3 +211,22 @@ test('unsupported pointer memory options raise instead of misbehaving', async t 
   const x = await setup(t);
   await assert.rejects(x.send(x.cls('NSHashTable'), 'hashTableWithOptions:', 3));
 });
+
+test('NSCache evicts an object once when its delegate empties the cache meanwhile', async t => {
+  const evicted = [];
+  let cache;
+  const x = await setup(t, async (pc, args) => {
+    evicted.push(args[3]);
+    if (evicted.length === 1) await x.send(cache, 'removeAllObjects');
+    return 0;
+  });
+  cache = await x.make('NSCache');
+  const delegate = x.instance('CacheDelegate', [['cache:willEvictObject:', 0x8000]]);
+  x.install({'__objc_classlist': [delegate]});
+  await x.send(cache, 'setDelegate:', await x.send(delegate, 'new'));
+  const values = [await x.object(), await x.object(), await x.object()];
+  for (const [index, value] of values.entries()) await x.send(cache, 'setObject:forKey:', value, await x.str(String(index)));
+  await x.send(cache, 'removeAllObjects');
+  assert.deepEqual([...evicted].sort(), [...values].sort());
+  for (const value of values) assert.equal(await x.retainCount(value), 1);
+});

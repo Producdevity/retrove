@@ -83,7 +83,7 @@ function installFlags(host: AvHost, registry: AvRegistry): void {
 }
 
 /** Calls a copied completion block on the next turn, then releases it. */
-function finishLater(host: AvHost, block: number, finished: boolean): void {
+export function finishLater(host: AvHost, block: number, finished: boolean): void {
   host.later(async () => {
     try {
       await host.callBlock(block, [Number(finished)]);
@@ -94,8 +94,8 @@ function finishLater(host: AvHost, block: number, finished: boolean): void {
 }
 
 /** Finishes `handler` with whether the item became ready, or with no once it cannot. */
-function preroll(host: AvHost, control: PlayerControl, handler: number): void {
-  const copying = handler ? host.copyBlock(handler) : Promise.resolve(0);
+async function preroll(host: AvHost, control: PlayerControl, handler: number): Promise<void> {
+  const block = handler ? await host.copyBlock(handler) : 0;
   const { media } = control;
   let done = false;
   let unsubscribe: () => void = () => undefined;
@@ -104,7 +104,7 @@ function preroll(host: AvHost, control: PlayerControl, handler: number): void {
     done = true;
     unsubscribe();
     control.prerolls.delete(finish);
-    void copying.then((block) => block && finishLater(host, block, finished));
+    if (block) finishLater(host, block, finished);
   };
   if (!media || media.status !== ItemStatus.Unknown) {
     finish(media?.status === ItemStatus.ReadyToPlay);
@@ -135,8 +135,9 @@ export function installPlayerExtras(host: AvHost, registry: AvRegistry): void {
   });
   method("setRate:time:atHostTime:", async (self, args) => {
     const control = registry.player(self);
+    const rate = floatFromBits(args(Argument.First));
     const seconds = timeSeconds(readTime(args, Argument.Second));
     if (control.media && !Number.isNaN(seconds)) await control.media.seek(seconds);
-    await control.setRate(floatFromBits(args(Argument.First)));
+    await control.setRate(rate);
   });
 }

@@ -142,6 +142,32 @@ test('a container of the app decides where lines go', async t => {
   near(await floats(manager, 'lineFragmentRectForGlyphAtIndex:effectiveRange:', 4, 5, 0), [10, 12, 20, 12]);
 });
 
+test('a layout is not waited for by those who ask, or change it, while its container is asked', async t => {
+  const guest = await setup(t), {send, make, instance, install, cls, write, hooks, floats, str, font} = guest;
+  const klass = instance('Narrow', [['lineFragmentRectForProposedRect:atIndex:writingDirection:remainingRect:', Guest.First]], [], cls('NSTextContainer'));
+  install({'__objc_classlist': [klass]});
+  let width = 20, during = async () => {};
+  hooks.set(Guest.First, async args => {
+    const answer = [0, floatFromBits(args[4]), width, 12], meanwhile = during;
+    during = async () => {};
+    await meanwhile();
+    answer.forEach((value, i) => write(args[0] + i * 4, floatBits(value)));
+  });
+  const container = await make('Narrow', 'initWithSize:', ...bits([100, 100])), manager = await make('NSLayoutManager');
+  await send(container, 'setLineFragmentPadding:', 0);
+  const storage = await make('NSTextStorage', 'initWithString:', await str('aaa bbb'));
+  await send(storage, 'addAttribute:value:range:', await str('NSFont'), font, 0, 7);
+  await send(storage, 'addLayoutManager:', manager);
+  await send(manager, 'addTextContainer:', container);
+  const line = () => floats(manager, 'lineFragmentRectForGlyphAtIndex:effectiveRange:', 4, 5, 0);
+  during = async () => near(await line(), [0, 12, 20, 12]);
+  near(await line(), [0, 12, 20, 12]);
+  await send(manager, 'textContainerChangedGeometry:', container);
+  during = async () => { width = 50; await send(manager, 'textContainerChangedGeometry:', container); };
+  await line();
+  near(await line(), [0, 0, 50, 12]);
+});
+
 test('line fragments and enclosing boxes are enumerated for blocks', async t => {
   const {send, system, seen, block} = await setup(t);
   const {manager, container} = await system('aa bb cc', 27);

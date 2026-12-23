@@ -42,10 +42,10 @@ export function installTasks(ctx: FoundationContext, sessions: Sessions): void {
   method(TASK, false, "resume", (self) => sessions.resume(sessions.task(self)));
   method(TASK, false, "suspend", (self) => sessions.suspend(sessions.task(self)));
   method(TASK, false, "cancel", (self) => sessions.flow.cancel(sessions.task(self)));
-  method(SessionClass.Download, false, "cancelByProducingResumeData:", (self, args) => {
+  method(SessionClass.Download, false, "cancelByProducingResumeData:", async (self, args) => {
     const task = sessions.task(self);
     sessions.flow.cancel(task);
-    if (args(Argument.First)) sessions.later(args(Argument.First), [0]);
+    if (args(Argument.First)) await sessions.later(args(Argument.First), () => [0]);
   });
   method(TASK, false, "dealloc", async (self) => {
     const task = sessions.tasks.get(self);

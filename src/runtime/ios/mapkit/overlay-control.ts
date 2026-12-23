@@ -93,7 +93,9 @@ export class OverlayControl {
       [false, "mapView:didAddOverlayRenderers:"],
       [true, "mapView:didAddOverlayViews:"],
     ] as const) {
-      const renderers = made.filter((entry) => entry.isView === isView);
+      const renderers = made.filter(
+        (entry) => entry.isView === isView && state.overlays.includes(entry),
+      );
       if (renderers.length)
         await maps.tell(state, selector, [host.array(renderers.map(({ renderer }) => renderer))]);
     }
@@ -104,16 +106,25 @@ export class OverlayControl {
   async draw(state: MapState, canvas: RasterContext): Promise<void> {
     drawGrid(canvas, state.viewport, state.mapType !== MapType.Standard);
     for (const entry of [...state.overlays]) {
-      if (!entry.renderer) continue;
-      const alpha = floatFromBits(
-        entry.isView
-          ? await this.host.object(entry.renderer, "alpha")
-          : this.renderings.get(entry.renderer).alpha,
-      );
-      if (alpha <= 0) continue;
-      if (alpha >= 1) await this.#drawOverlay(state, entry, canvas);
-      else await this.#drawFaded(state, entry, canvas, alpha);
+      if (!entry.renderer || !state.overlays.includes(entry)) continue;
+      // The app may remove the overlay while its renderer draws.
+      this.host.retain(entry.renderer);
+      try {
+        await this.#drawEntry(state, entry, canvas);
+      } finally {
+        await this.host.release(entry.renderer);
+      }
     }
+  }
+  async #drawEntry(state: MapState, entry: PlacedOverlay, canvas: RasterContext): Promise<void> {
+    const alpha = floatFromBits(
+      entry.isView
+        ? await this.host.object(entry.renderer, "alpha")
+        : this.renderings.get(entry.renderer).alpha,
+    );
+    if (alpha <= 0) return;
+    if (alpha >= 1) await this.#drawOverlay(state, entry, canvas);
+    else await this.#drawFaded(state, entry, canvas, alpha);
   }
   /** An overlay that lets the map through fades as a whole, not line by line. */
   async #drawFaded(

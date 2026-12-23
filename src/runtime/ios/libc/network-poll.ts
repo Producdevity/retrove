@@ -1,4 +1,6 @@
 import type { GuestMemory } from "../../memory/guest-memory";
+import { asWait } from "../threads/thread-types";
+import { endingBy } from "../threads/timed-wait";
 import { Errno } from "./bsd-errno";
 import type { HostWait } from "./guest-imports";
 import type { LoopbackNetwork } from "./loopback-network";
@@ -43,5 +45,5 @@ export function pollDescriptors(
     if (count) cpu.write(base, bytes);
     return total;
   }
-  return poll() ?? { wait: poll };
+  return asWait(endingBy(poll, deadline), () => -1);
 }

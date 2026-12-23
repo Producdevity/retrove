@@ -128,9 +128,11 @@ export class Containers {
     host.method(Class.Container, "setExclusionPaths:", async (self, args) => {
       const state = this.get(self),
         value = args(Argument.First),
+        shapes = value ? await this.shapes(value) : [],
+        copy = value ? Number(await service.send(value, "copy")) : 0,
         previous = state.exclusions;
-      state.exclusions = value ? Number(await service.send(value, "copy")) : 0;
-      state.shapes = value ? await this.shapes(value) : [];
+      state.exclusions = copy;
+      state.shapes = shapes;
       if (previous) await service.release(previous);
       await this.#changed(self);
     });

@@ -173,10 +173,11 @@ export class Streams implements LoopSource {
   async setDispatchQueue(self: number, queue: number): Promise<void> {
     const state = this.get(self),
       dispatch = this.files.host.blocks();
+    const previous = state.dispatchQueue;
     if (queue) dispatch.retainQueue(queue);
-    if (state.dispatchQueue) await dispatch.releaseQueue(state.dispatchQueue);
     state.dispatchQueue = queue;
     state.schedules.clear();
+    if (previous) await dispatch.releaseQueue(previous);
     await this.drop(state, self);
     this.queue(self);
   }

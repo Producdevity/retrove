@@ -202,7 +202,7 @@ export function collectFunctions(
   remoteGraphics: RemoteGraphics | undefined,
 ): { funcs: Map<string, HostFunction | undefined>; words: GraphicsWords } {
   const { cpu, heap, options, threads, runner, resources } = context,
-    { sys, cxx, audio, al, queues } = system,
+    { sys, cxx, audio, al, queues, jumps } = system,
     { objc, dispatch, cg, sounds, fileAudio, extendedAudio, converters, audioStreams } = frameworks;
   const words: GraphicsWords = { errorFlag: 0, bindingShadow: 0 };
   const state = (): readonly [number, number] => [objc.graphicsAPI(), objc.graphicsContext()];
@@ -213,6 +213,7 @@ export function collectFunctions(
   };
   const funcs = hostFunctions([
     sys.funcs,
+    jumps,
     cxx.funcs,
     objc.funcs,
     threads.funcs,

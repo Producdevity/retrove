@@ -145,12 +145,12 @@ export class Sessions {
     if (cancel) for (const task of [...session.tasks.values()]) this.flow.cancel(task);
     await this.checkInvalidation(session);
   }
-  /** Runs a completion block for the session on the next main loop turn. */
-  later(block: number, args: number[]): void {
+  /** Runs a completion block for the session on the next main loop turn, which makes its arguments. */
+  async later(block: number, args: () => number[]): Promise<void> {
     const { ctx } = this;
+    const copy = await requireDispatch(ctx).copy(block);
     ctx.state.mainRequests.push(async () => {
-      const copy = await requireDispatch(ctx).copy(block);
-      await ctx.callBlock(ctx.read(copy + BLOCK_INVOKE_OFFSET), [copy, ...args]);
+      await ctx.callBlock(ctx.read(copy + BLOCK_INVOKE_OFFSET), [copy, ...args()]);
       await requireDispatch(ctx).release(copy);
     });
   }

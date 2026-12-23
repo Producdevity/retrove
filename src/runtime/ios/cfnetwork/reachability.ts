@@ -113,8 +113,9 @@ function setCallback({ host, all, invalid }: Monitors): GuestImport {
       retainFn = context ? host.read(context + Context.Retain) : 0,
       releaseFn = context ? host.read(context + Context.Release) : 0;
     const newInfo = info && retainFn ? await host.callGuest(retainFn, [info]) : info;
-    if (record.info && record.release) await host.callGuest(record.release, [record.info]);
+    const { info: oldInfo, release: oldRelease } = record;
     Object.assign(record, { callback, info: newInfo, release: releaseFn });
+    if (oldInfo && oldRelease) await host.callGuest(oldRelease, [oldInfo]);
     return 1;
   };
 }

@@ -54,11 +54,10 @@ export class TranslatedTier {
   #discovered = false;
   #working = false;
   #closed = false;
+  readonly #word = (address: number): number | undefined => this.pages.word(address);
   /** Bumped when executable code is written or flushed, so in-flight jobs built from older bytes are dropped. */
   #epoch = 0;
-  readonly #translator = new Translator((job) =>
-    runJob(job, (address) => this.pages.word(address)),
-  );
+  readonly #translator = new Translator((job) => runJob(job, this.#word));
   constructor(module: TierModule, options: TierOptions = {}) {
     this.#options = options;
     this.#profile = new ProfileRecorder(options.profile);
@@ -85,6 +84,7 @@ export class TranslatedTier {
       () => this.layout,
       () => this.#executable,
       this.pages.shared,
+      options.faults === true,
     );
     this.#modules = new ModuleInstaller({
       memory,
@@ -104,10 +104,9 @@ export class TranslatedTier {
     const executable = discoverExecutable(this.pages.regions, this.pages.reader);
     if (!executable || executable.codeEnd - executable.codeStart > MaxCodeBytes) return;
     this.#executable = executable;
-    const index = { ...this.layout.index, start: executable.codeStart, end: executable.codeEnd };
-    this.layout = { ...this.layout, index };
-    for (const snapshot of this.pages.snapshots(executable.codeStart, executable.codeEnd))
-      this.#translator.setCode(snapshot);
+    const { codeStart: start, codeEnd: end } = executable;
+    this.layout = { ...this.layout, index: { ...this.layout.index, start, end } };
+    for (const code of this.pages.snapshots(start, end)) this.#translator.setCode(code);
     const cache = this.#options.cache;
     if (cache && this.#options.ahead !== false && translationAheadEnabled())
       this.#startAot(executable, cache);
@@ -305,6 +304,8 @@ export class TranslatedTier {
     const again = planned.window && !this.windows.runs(pc) ? this.planCode(pc) : undefined;
     return !again || now(again);
   }
+  /** Code for one run of the rest of the IT block at `pc`, which a fault stopped in with state `it`. */
+  readonly restOfBlock = (pc: number, it: number) => this.#modules.once(this.#jobs.rest(pc, it));
   #place(planned: PlannedCode, installed: InstalledModule, milliseconds = 0): boolean {
     const { pc, range, window, job } = planned,
       slot = installed.slots[0];

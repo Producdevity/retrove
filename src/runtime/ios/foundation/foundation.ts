@@ -159,6 +159,7 @@ export function foundation(params: FoundationParams) {
   };
   const dates = ctx.late.dates.get();
   return {
+    context: ctx,
     threadIdentity,
     /** The methods that need every Foundation class to exist. */
     installConveniences: () => installConveniences(ctx),

@@ -144,6 +144,16 @@ test('CFRunLoopPerformBlock runs the block once in the next turn of its mode', a
   assert.deepEqual(x.calls, [[PERFORMED, performed]]);
 });
 
+test('CFRunLoopPerformBlock keeps a block whose copy waits while the loop turns', async t => {
+  const x = await setup(t), performed = x.block(PERFORMED), first = x.block(TIMER_BLOCK);
+  await x.source();
+  await x.f('_CFRunLoopPerformBlock', x.loop, x.mode, first);
+  x.objc.setDispatch({copy: async block => { await x.run(0); return block; }, release: async () => {}});
+  await x.f('_CFRunLoopPerformBlock', x.loop, x.mode, performed);
+  await x.run(0);
+  assert.deepEqual(x.calls, [[TIMER_BLOCK, first], [PERFORMED, performed]]);
+});
+
 test('CFRunLoopTimer tracks its modes, order, tolerance and repeat flag', async t => {
   const x = await setup(t), context = x.heap.zero(20);
   x.write(context + 4, 0x55);

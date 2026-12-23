@@ -63,7 +63,7 @@ export function installLabelExtras(
     sources.delete(self);
     if (old) await host.release(old);
   };
-  labels.textChanged = (self) => void clear(self);
+  labels.textChanged = clear;
   host.method(CLASS, false, "baselineAdjustment", (self) => get(self).baseline);
   host.method(CLASS, false, "setBaselineAdjustment:", (self, args) => {
     get(self).baseline = args(Argument.First);

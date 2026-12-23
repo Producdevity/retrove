@@ -8,6 +8,8 @@ export interface Link {
 }
 export interface Pending {
   readonly link: number;
+  /** The thread that changes the value. */
+  readonly thread: number;
   readonly old: number;
   readonly added: number;
   readonly mutation?: Mutation | undefined;
@@ -21,6 +23,8 @@ export interface Registration {
   readonly path: readonly string[];
   readonly chain: Link[];
   readonly pending: Pending[];
+  /** Set once the observer hears no more, which can happen while another thread notifies it. */
+  removed: boolean;
 }
 export interface Change {
   readonly prior?: boolean | undefined;
@@ -57,6 +61,10 @@ export function registrationIndex(): RegistrationIndex {
   const unindex = (registration: Registration): void => {
     for (const { object } of registration.chain) byObject.get(object)?.delete(registration);
   };
+  const end = (registration: Registration): void => {
+    registration.removed = true;
+    unindex(registration);
+  };
   return {
     create: (target, observer, keyPath, options, context) => ({
       target,
@@ -67,6 +75,7 @@ export function registrationIndex(): RegistrationIndex {
       path: keyPath.split("."),
       chain: [],
       pending: [],
+      removed: false,
     }),
     add: (registration) =>
       void byTarget.set(registration.target, [
@@ -82,14 +91,14 @@ export function registrationIndex(): RegistrationIndex {
           (context === undefined || entry.context === context),
       );
       const [registration] = at < 0 ? [] : list.splice(at, 1);
-      if (registration) unindex(registration);
+      if (registration) end(registration);
       return registration;
     },
     forObject: (object) => [...(byObject.get(object) ?? [])],
     drop: (target) => {
       const dropped = byTarget.get(target) ?? [];
       byTarget.delete(target);
-      for (const registration of dropped) unindex(registration);
+      for (const registration of dropped) end(registration);
       byObject.delete(target);
       return dropped;
     },

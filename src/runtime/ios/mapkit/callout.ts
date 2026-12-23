@@ -101,8 +101,15 @@ export class Callouts {
     if (subtitle)
       texts.push({ value: subtitle, size: SUBTITLE_SIZE, height: SUBTITLE_HEIGHT, gray: GRAY });
     const controls = await this.#fill(state, callout, view, texts);
+    await this.close(state);
     this.#shown.set(callout, { state, view, controls });
     state.callout = callout;
+    // The app may have deselected or removed the annotation while it gave the texts.
+    if (state.entryOfView(view)?.annotation !== state.selected) {
+      await this.close(state);
+      await host.release(callout);
+      return;
+    }
     await host.send(await this.maps.content(state), "addSubview:", [callout]);
     await host.release(callout);
     await this.place(state);
