@@ -120,7 +120,11 @@ export function objectOwnership(
   };
   return ownership;
 }
-/** Releases for the host; a promise only when a dealloc runs guest code or waits, or deep in other releases. */
+/**
+ * Releases for the host; a promise only when a dealloc runs guest code or waits. Deep in other
+ * releases, a dealloc in the host waits for the outermost of them, which runs it before it returns:
+ * a promise would fail a synchronous call from the guest that empties a pool there.
+ */
 function hostRelease(
   { callGuest }: ObjcGuest,
   memory: GuestAccess,
@@ -130,27 +134,48 @@ function hostRelease(
   release: ObjectOwnership["release"],
 ): (self: number) => Promise<unknown> | undefined {
   let levels = 0;
+  const later: number[] = [];
+  /** The guest's dealloc, when this release is the last and the guest has one. */
+  const guestDealloc = (self: number, object: OwnedObject | undefined): number | undefined => {
+    if (object?.count !== 1) return undefined;
+    const implementation = registry.lookup(memory.read(self), DEALLOC);
+    return typeof implementation === "number" ? implementation : undefined;
+  };
   const start = (self: number): Promise<unknown> | undefined => {
-    const object = owned.get(self);
-    if (object?.count === 1) {
-      const implementation = registry.lookup(memory.read(self), DEALLOC);
-      if (typeof implementation === "number") {
+    const object = owned.get(self),
+      implementation = guestDealloc(self, object);
+    levels++;
+    try {
+      if (object && implementation !== undefined) {
         object.count = 0;
         weak.clear(self);
         return callGuest(implementation, [self, registry.selector(DEALLOC)]);
       }
-    }
-    const released: unknown = release(self);
-    return released instanceof Promise ? released : undefined;
-  };
-  const releaseNow = (self: number): Promise<unknown> | undefined => {
-    if (levels >= STACK_LEVELS) return Promise.resolve().then(() => releaseNow(self));
-    levels++;
-    try {
-      return start(self);
+      const released: unknown = release(self);
+      return released instanceof Promise ? released : undefined;
     } finally {
       levels--;
     }
+  };
+  const finishLater = (first: Promise<unknown> | undefined): Promise<unknown> | undefined => {
+    const waiting = first ? [first] : [];
+    for (let self = later.shift(); self !== undefined; self = later.shift()) {
+      const pending = start(self);
+      if (pending) waiting.push(pending);
+    }
+    return waiting.length > 1 ? Promise.all(waiting) : waiting[0];
+  };
+  const releaseNow = (self: number): Promise<unknown> | undefined => {
+    if (levels < STACK_LEVELS) {
+      const pending = start(self);
+      return levels || !later.length ? pending : finishLater(pending);
+    }
+    const object = owned.get(self);
+    if (guestDealloc(self, object) !== undefined)
+      return Promise.resolve().then(() => releaseNow(self));
+    if (object && object.count > 1) return start(self);
+    later.push(self);
+    return undefined;
   };
   return releaseNow;
 }
