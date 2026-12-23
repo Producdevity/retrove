@@ -78,6 +78,10 @@ export class InstalledFonts {
         known.names.postScript.some((name) => font.names.postScript.includes(name)),
     );
   }
+  /** The font canvas text draws with this family, registered or not. */
+  drawnAs(family: string): InstalledFont | undefined {
+    return [...this.opened].find((font) => font.family === family);
+  }
   at(path: string): InstalledFont | undefined {
     return this.fonts.find((font) => font.path === path);
   }

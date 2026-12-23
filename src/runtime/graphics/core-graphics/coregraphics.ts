@@ -11,14 +11,19 @@ import { hostedServices } from "./hosted-services";
 import { layerImports } from "./layers";
 import { cgPathImports, type Segment } from "./paths";
 import { createQuartzImage, quartzPixels, type DecodedImage } from "./quartz-images";
-import { QuartzObjects, type CoreGraphicsObjc, type QuartzHeap } from "./quartz-objects";
+import {
+  QuartzObjects,
+  type CoreGraphicsObjc,
+  type HandleTable,
+  type QuartzHeap,
+} from "./quartz-objects";
 import type { QuartzTable, TableMemory } from "./quartz-table";
 import type { Face } from "../core-text/faces";
 import { InstalledFonts } from "../fonts/installed";
 import { canvasMeasurer, type TextMeasurer } from "../fonts/measure";
 import { fontImports } from "./font-imports";
 import { storeFloats } from "./struct-store";
-import { textImports } from "./text";
+import { textImports, type CGFont } from "./text";
 import { trackedPath } from "./tracked-path";
 import { quartzTypeId, type QuartzType } from "../../ios/abi/type-ids";
 import { extraImports } from "./quartz-extras";
@@ -33,7 +38,20 @@ export interface CoreGraphicsOptions {
   /** Calls a guest function with word arguments and resolves with its return value. */
   readonly callGuest?: (target: number, args: number[]) => Promise<number>;
 }
+/** What the parts of Core Graphics outside the main bundle are built on. */
+export interface QuartzParts {
+  readonly objects: QuartzObjects;
+  /** The contents of a data provider of any kind. */
+  providerBytes(pointer: number): Uint8Array | undefined;
+  font(pointer: number): CGFont | undefined;
+  addFont(font: CGFont): number;
+  readonly readFile: NonNullable<CoreGraphicsOptions["readFile"]>;
+  readonly urlPath: NonNullable<CoreGraphicsOptions["urlPath"]>;
+  /** Makes the objects of a table Core Foundation objects of this type. */
+  addTable(table: HandleTable, type: QuartzType): void;
+}
 export interface CoreGraphics {
+  readonly parts: QuartzParts;
   readonly funcs: Imports;
   readonly data: Map<string, number>;
   readonly colors: Colors;
@@ -213,7 +231,7 @@ export function coreGraphics(
   const gradients = gradientImports({
     ...memory,
     floats,
-    spaceComponents: (pointer) => objects.space(pointer)?.components,
+    space: (pointer) => objects.space(pointer),
     colors: (array) => objects.colorArray(array),
     paint,
   });
@@ -237,21 +255,32 @@ export function coreGraphics(
     ...extras.imports,
     ...objectCallImports(objects),
   };
+  const types: (readonly [HandleTable, QuartzType])[] = [
+    [layers.layers, "CGLayer"],
+    [paths.paths, "CGPath"],
+    [gradients.gradients, "CGGradient"],
+    [text.fonts, "CGFont"],
+    ...hosted.types,
+    ...extras.types,
+  ];
   return {
     funcs,
+    parts: {
+      ...{ objects, readFile, urlPath },
+      providerBytes: (pointer) => files.bytes(pointer),
+      font: (pointer) => text.fonts.get(pointer),
+      addFont: (font) => text.fonts.add(font),
+      addTable: (table, type) => {
+        objects.tables.push(table);
+        types.push([table, type]);
+      },
+    },
     data: new Map(),
     colors: objects.colors,
     owns: objects.owns.bind(objects),
     retainCount: objects.retainCount.bind(objects),
     ...objectIdentity(objects),
-    typeId: quartzTypeOf(objects, [
-      [layers.layers, "CGLayer"],
-      [paths.paths, "CGPath"],
-      [gradients.gradients, "CGGradient"],
-      [text.fonts, "CGFont"],
-      ...hosted.types,
-      ...extras.types,
-    ]),
+    typeId: quartzTypeOf(objects, types),
     ...objectSurface(objects, paths.paths),
     paint,
     imageContexts: imageContexts(objects),

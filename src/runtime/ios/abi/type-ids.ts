@@ -80,7 +80,10 @@ export const QUARTZ_TYPES = [
   "CTTypesetter",
   "CTParagraphStyle",
 ] as const;
-export type QuartzType = (typeof QUARTZ_TYPES)[number];
+/** Types of the PDF part, which brings the functions that report them. */
+const PDF_TYPES = ["CGPDFDocument", "CGPDFPage"] as const;
+const ALL_QUARTZ_TYPES = [...QUARTZ_TYPES, ...PDF_TYPES];
+export type QuartzType = (typeof ALL_QUARTZ_TYPES)[number];
 
 /** The first CoreFoundation id is 1; 0 is what CFGetTypeID reports for objects that are not CF types. */
 export const NOT_A_TYPE = 0;
@@ -90,11 +93,13 @@ export const FIRST_QUARTZ_ID = 0x4347;
 export const coreFoundationTypeId = (type: CoreFoundationType): number =>
   FIRST_CORE_FOUNDATION_ID + CORE_FOUNDATION_TYPES.indexOf(type);
 export const quartzTypeId = (type: QuartzType): number =>
-  FIRST_QUARTZ_ID + QUARTZ_TYPES.indexOf(type);
+  FIRST_QUARTZ_ID + ALL_QUARTZ_TYPES.indexOf(type);
 
 /** The name CFCopyTypeIDDescription reports, or undefined for an id nothing registered. */
 export function typeIdName(id: number): string | undefined {
-  return CORE_FOUNDATION_TYPES[id - FIRST_CORE_FOUNDATION_ID] ?? QUARTZ_TYPES[id - FIRST_QUARTZ_ID];
+  return (
+    CORE_FOUNDATION_TYPES[id - FIRST_CORE_FOUNDATION_ID] ?? ALL_QUARTZ_TYPES[id - FIRST_QUARTZ_ID]
+  );
 }
 
 /** SCNetworkReachabilityGetTypeID; outside the CoreFoundation and Quartz ranges. */

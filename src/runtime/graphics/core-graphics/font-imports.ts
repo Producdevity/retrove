@@ -40,7 +40,7 @@ function faceMetrics(face: Face): FaceMetrics | undefined {
   };
 }
 /** The file of a CGFont; the system's own faces have none here, which only a crash can tell. */
-function fontFile(face: Face, wanted: string): Uint8Array {
+export function fontFile(face: Face, wanted: string): Uint8Array {
   if (!face.bytes)
     throw new Error(`${wanted} needs the font file of ${face.postScript}, which is not available.`);
   return face.bytes;

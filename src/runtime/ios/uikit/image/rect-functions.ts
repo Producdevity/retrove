@@ -1,3 +1,5 @@
+import { rectangle } from "../../../graphics/core-graphics/path-shapes";
+import { rememberPath } from "../../../graphics/core-graphics/remembered-paths";
 import { floatFromBits } from "../../abi/scalars";
 import { BLENDS } from "../../../graphics/core-graphics/context-drawing";
 import type { CoreGraphics } from "../../../graphics/core-graphics/coregraphics";
@@ -64,7 +66,7 @@ export function rectDrawingFunctions(
       host.coreGraphics()?.drawCurrent((canvas) => {
         const path = new Path2D();
         path.rect(x, y, width, height);
-        canvas.clip(path);
+        canvas.clip(rememberPath(path, rectangle([x, y, width, height])));
       });
     },
   };

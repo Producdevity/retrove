@@ -1,6 +1,6 @@
 import { floatFromBits } from "../../ios/abi/scalars";
 import type { GuestArguments } from "../../ios/objc/host";
-import { cmykToRgba } from "./cmyk";
+import type { ColorConversion } from "./quartz-types";
 import type { PathCanvas } from "./tracked-path";
 
 const DrawMode = { Fill: 0, EOFill: 1, Stroke: 2 } as const;
@@ -68,8 +68,8 @@ export interface ContextDrawingHost {
   draw(pointer: number, mode: number): void;
   floats(address: number, count: number): number[];
   spaceComponents(space: number): number | undefined;
-  /** Whether the color space is DeviceCMYK. */
-  isCmyk?(space: number): boolean;
+  /** How the values of a space other than gray and RGB become RGB. */
+  spaceConversion?(space: number): ColorConversion | undefined;
   /** Called when the guest sets the fill or stroke color space of a context. */
   spaceChanged?(context: number, stroke: boolean, space: number): void;
 }
@@ -201,7 +201,7 @@ function styleImports(host: ContextDrawingHost): Imports {
 
 interface SpaceChoice {
   components: number;
-  cmyk: boolean;
+  convert?: ColorConversion | undefined;
 }
 function colorImports(host: ContextDrawingHost): Imports {
   const spaces = new Map<number, { fill: SpaceChoice; stroke: SpaceChoice }>();
@@ -209,8 +209,8 @@ function colorImports(host: ContextDrawingHost): Imports {
     let entry = spaces.get(pointer);
     if (!entry) {
       entry = {
-        fill: { components: RGB_COMPONENTS, cmyk: false },
-        stroke: { components: RGB_COMPONENTS, cmyk: false },
+        fill: { components: RGB_COMPONENTS },
+        stroke: { components: RGB_COMPONENTS },
       };
       spaces.set(pointer, entry);
     }
@@ -222,14 +222,14 @@ function colorImports(host: ContextDrawingHost): Imports {
     const entry = space(args(0));
     const choice = stroke ? entry.stroke : entry.fill;
     const values = host.floats(args(1), choice.components + 1);
-    const value = componentColor(choice.cmyk ? cmykToRgba(values) : values);
+    const value = componentColor(choice.convert?.(values) ?? values);
     if (stroke) canvas.strokeStyle = value;
     else canvas.fillStyle = value;
   };
   const setSpace = (args: GuestArguments, stroke: boolean) => {
     const choice = {
       components: host.spaceComponents(args(1)) ?? RGB_COMPONENTS,
-      cmyk: host.isCmyk?.(args(1)) ?? false,
+      convert: host.spaceConversion?.(args(1)),
     };
     if (stroke) space(args(0)).stroke = choice;
     else space(args(0)).fill = choice;

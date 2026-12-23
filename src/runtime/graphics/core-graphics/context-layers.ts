@@ -12,7 +12,7 @@ const MAX_TILES = 20000;
 const Rect = { Context: 0, First: 1, Image: 5 } as const;
 
 /** The drawing state a fresh surface needs to continue where `from` left off. */
-function copyState(from: RasterContext, to: RasterContext): void {
+export function copyState(from: RasterContext, to: RasterContext): void {
   to.setTransform(from.getTransform());
   to.fillStyle = from.fillStyle;
   to.strokeStyle = from.strokeStyle;
@@ -30,7 +30,7 @@ function copyState(from: RasterContext, to: RasterContext): void {
 function beginLayer(object: ContextObject): void {
   const parent = object.canvas,
     { width, height } = parent.canvas;
-  const layer = createRaster(width, height);
+  const layer = object.newLayer?.() ?? createRaster(width, height);
   copyState(parent, layer);
   object.layers.push({ parent, saves: object.saves });
   object.canvas = layer;

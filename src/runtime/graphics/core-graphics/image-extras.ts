@@ -1,9 +1,9 @@
-import { CMYK_COMPONENTS } from "./cmyk";
+import { CMYK_COMPONENTS, cmykToRgba } from "./cmyk";
 import type { Imports } from "./context-calls";
 import { colorKeyedPixels, maskSamples, maskedPixels } from "./image-masks";
 import { ImageComponents, rgbaImageMetadata } from "./image-metadata";
 import { createQuartzImage, quartzPixels } from "./quartz-images";
-import type { ImageObject, QuartzObjects, SpaceModel } from "./quartz-objects";
+import type { ImageObject, QuartzObjects } from "./quartz-objects";
 
 const MaskArgument = {
   Width: 0,
@@ -15,6 +15,7 @@ const MaskArgument = {
   Decode: 6,
   Interpolate: 7,
 } as const;
+const ProfileArgument = { Data: 2 } as const;
 const DataArgument = { Info: 0, Data: 1, Size: 2, Release: 3 } as const;
 const BYTE_BITS = 8;
 const BIT_DEPTHS: readonly number[] = [1, BYTE_BITS];
@@ -48,7 +49,7 @@ function reinterpreted(objects: QuartzObjects, image: ImageObject, space: number
     space,
     interpolate: image.interpolate,
     ...(image.source ? { source: image.source } : {}),
-    ...(image.rgba ? { rgba: image.rgba } : {}),
+    ...(image.rgba && !image.source ? { rgba: image.rgba } : {}),
   });
   if (!pointer) return 0;
   if (image.source) objects.retain(image.source.provider);
@@ -112,8 +113,9 @@ function imageImports(objects: QuartzObjects, host: ExtraHost): Imports {
     },
     _CGImageCreateWithMaskingColors: (a) => {
       const image = quartzPixels(objects, a(0)),
-        components = objects.space(image?.space ?? 0)?.components;
-      if (!image || !components || !a(1) || image.isMask) return 0;
+        { components, toRgba } = objects.space(image?.space ?? 0) ?? {};
+      // The colors of the other spaces are gone once the image is decoded.
+      if (!image || !components || toRgba || !a(1) || image.isMask) return 0;
       return createQuartzImage(
         objects,
         image.width,
@@ -155,22 +157,34 @@ function providerImports(objects: QuartzObjects, host: ExtraHost): Imports {
   };
 }
 
-function colorSpaceExtraImports(objects: QuartzObjects): Imports {
-  const create = (components: number, model?: SpaceModel) =>
-    objects.add({ kind: "space", components, ...(model ? { model } : {}) });
-  const byCount = (count: number) =>
-    count === ImageComponents.Gray || count === ImageComponents.RGB ? create(count) : 0;
+function colorSpaceExtraImports(objects: QuartzObjects, host: ExtraHost): Imports {
+  const create = (components: number, profile?: Uint8Array) =>
+    objects.add({ kind: "space", components, ...(profile ? { profile } : {}) });
+  const createCmyk = (profile?: Uint8Array) =>
+    objects.add({
+      kind: "space",
+      components: CMYK_COMPONENTS,
+      model: "cmyk",
+      toRgba: cmykToRgba,
+      ...(profile ? { profile } : {}),
+    });
   return {
     _CGColorSpaceCreateWithName: (a) => {
       const name = a(0) ? objects.objc.stringText(a(0)) : "";
-      if (NAME_CMYK.test(name)) return create(CMYK_COMPONENTS, "cmyk");
+      if (NAME_CMYK.test(name)) return createCmyk();
       if (NAME_NO_RGB.test(name)) return 0;
       if (NAME_GRAY.test(name)) return create(ImageComponents.Gray);
       return NAME_RGB.test(name) ? create(ImageComponents.RGB) : 0;
     },
     _CGColorSpaceCreateCalibratedGray: () => create(ImageComponents.Gray),
     _CGColorSpaceCreateCalibratedRGB: () => create(ImageComponents.RGB),
-    _CGColorSpaceCreateICCBased: (a) => byCount(a(0)),
+    _CGColorSpaceCreateICCBased: (a) => {
+      const profile = host.bytes(a(ProfileArgument.Data));
+      if (a(0) === CMYK_COMPONENTS) return createCmyk(profile);
+      return a(0) === ImageComponents.Gray || a(0) === ImageComponents.RGB
+        ? create(a(0), profile)
+        : 0;
+    },
     _CGColorSpaceCreatePattern: (a) => {
       const base = a(0);
       const baseSpace = base ? objects.space(base) : undefined;
@@ -184,9 +198,12 @@ function colorSpaceExtraImports(objects: QuartzObjects): Imports {
       if (pointer && base) objects.retain(base);
       return pointer;
     },
-    _CGColorSpaceCreateDeviceCMYK: () => create(CMYK_COMPONENTS, "cmyk"),
+    _CGColorSpaceCreateDeviceCMYK: () => createCmyk(),
     _CGColorSpaceGetBaseColorSpace: (a) => objects.space(a(0))?.base ?? 0,
-    _CGColorSpaceGetColorTableCount: () => 0,
+    _CGColorSpaceGetColorTableCount: (a) => {
+      const { table, base = 0 } = objects.space(a(0)) ?? {};
+      return table ? table.length / (objects.space(base)?.components ?? 1) : 0;
+    },
   };
 }
 
@@ -195,6 +212,6 @@ export function imageExtraImports(objects: QuartzObjects, host: ExtraHost): Impo
   return {
     ...imageImports(objects, host),
     ...providerImports(objects, host),
-    ...colorSpaceExtraImports(objects),
+    ...colorSpaceExtraImports(objects, host),
   };
 }

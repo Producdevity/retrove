@@ -1,3 +1,5 @@
+import { convertedPixels } from "./converted-pixels";
+import { ANY_ALPHA, FIRST_ALPHA, PREMULTIPLIED } from "./image-alpha";
 import { WORD_BYTES } from "../../ios/abi/scalars";
 import type { GuestArguments } from "../../ios/objc/host";
 import {
@@ -17,27 +19,15 @@ const COLOR_MAXIMUM = 255;
 const RGB_CHANNELS = 3;
 const MAX_PIXELS = 0x4000000;
 const COMPONENT_BITS = 8;
+/** Gray and indexed images may keep several pixels in a byte. */
+const isPacked = (bits: number) =>
+  bits > 0 && bits < COMPONENT_BITS && Number.isInteger(COMPONENT_BITS / bits);
 const BITS_PER_BYTE = 8;
 const DECODE_ENTRIES = 2;
 const Info = { AlphaMask: 31, FloatComponents: 256, OrderShift: 12, OrderMask: 7 } as const;
 const ByteOrder = { Little16: 1, Little32: 2, Big16: 3, Big32: 4 } as const;
 const ShortPixel = 2;
 const WidePixel = 4;
-const FIRST_ALPHA: readonly number[] = [
-  ImageAlpha.PremultipliedFirst,
-  ImageAlpha.First,
-  ImageAlpha.NoneSkipFirst,
-];
-const ANY_ALPHA: readonly number[] = [
-  ImageAlpha.PremultipliedLast,
-  ImageAlpha.PremultipliedFirst,
-  ImageAlpha.Last,
-  ImageAlpha.First,
-];
-const PREMULTIPLIED: readonly number[] = [
-  ImageAlpha.PremultipliedLast,
-  ImageAlpha.PremultipliedFirst,
-];
 const Argument = {
   Width: 0,
   Height: 1,
@@ -92,7 +82,11 @@ export function quartzPixels(objects: QuartzObjects, pointer: number): DecodedIm
   if (!image.rgba && image.source) {
     const bytes = objects.providerBytes(image.source.provider);
     if (!bytes) throw new Error("Quartz image provider was released");
-    image.rgba = decodeRgba(image, image.source, bytes);
+    const space = objects.space(image.space);
+    image.rgba =
+      space && (space.toRgba || image.bitsPerComponent < COMPONENT_BITS)
+        ? convertedPixels(image, image.source, space, bytes)
+        : decodeRgba(image, image.source, bytes);
   }
   return hasPixels(image) ? image : null;
 }
@@ -147,8 +141,13 @@ function supportedLayout(
   order: number,
 ): boolean {
   const { width, height, bytes, stride, alpha, bitsPerComponent } = metadata;
-  if (!width || !height || !components || bitsPerComponent !== COMPONENT_BITS) return false;
+  if (!width || !height || !components) return false;
   if (info & Info.FloatComponents || alpha > ImageAlpha.NoneSkipFirst) return false;
+  if (isPacked(bitsPerComponent) && components === 1) {
+    if (alpha || order || bytes * BITS_PER_BYTE !== bitsPerComponent) return false;
+    return stride >= Math.ceil(width * bytes) && height * width <= MAX_PIXELS;
+  }
+  if (bitsPerComponent !== COMPONENT_BITS) return false;
   if (bytes !== components + Number(alpha !== 0) || stride < width * bytes) return false;
   if (height * width > MAX_PIXELS || order > ByteOrder.Big32) return false;
   const short = order === ByteOrder.Little16 || order === ByteOrder.Big16;
@@ -183,7 +182,8 @@ export function imageFromProvider(objects: QuartzObjects, a: GuestArguments): nu
     interpolate: Boolean(a(Argument.Interpolate)),
   };
   if (!source || !components || !supportedLayout(metadata, components, info, order)) return 0;
-  const needed = metadata.stride * (metadata.height - 1) + metadata.width * metadata.bytes;
+  const needed =
+    metadata.stride * (metadata.height - 1) + Math.ceil(metadata.width * metadata.bytes);
   if (needed > objects.providerSize(provider)) return 0;
   const decodePointer = a(Argument.Decode);
   const decode = decodePointer ? readDecode(objects, decodePointer, components) : undefined;

@@ -53,6 +53,7 @@ export class QuartzObjects {
       write: (pointer, bytes) => cpu.write(pointer, bytes),
       spaceComponents: (pointer) => this.space(pointer)?.components,
       spaceModel: (pointer) => this.space(pointer)?.model,
+      spaceConversion: (pointer) => this.space(pointer)?.toRgba,
       retainObject: (pointer) => this.retain(pointer),
       releaseObject: (pointer) => this.release(pointer),
       createSpace: (components) => this.add({ kind: "space", components }),
@@ -136,6 +137,7 @@ export class QuartzObjects {
     this.heap.free(pointer);
     if (object.kind === "context") {
       this.forgetContext(pointer);
+      await object.close?.();
       if (object.bitmap) {
         const { data } = object.bitmap;
         object.bitmap.close();
