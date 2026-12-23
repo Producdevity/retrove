@@ -133,12 +133,27 @@ test("a file is the same under every name it has, and gets a version with new co
   expect(await files.readFile(PATH)).toEqual(new Uint8Array());
   await call("_rename", heap.string(PATH), heap.string("/Documents/moved.db"));
   for (const path of ["Documents/moved.db", "/Documents/../Documents/./moved.db"])
-    expect(await files.identifyFile(path, false)).toEqual(made);
+    expect(await files.identifyFile(path, false)).toEqual({ ...made, path: "/Documents/moved.db" });
   await files.replaceFile("/Documents/moved.db", Uint8Array.of(1));
   const { file, version } = await identity(files, "/Documents/moved.db");
   expect(file).toBe(made.file);
   expect(version).not.toBe(made.version);
   expect((await identity(files, PATH, true)).file).not.toBe(made.file);
+});
+test("a file is replaced wherever the app's directory is by then", async () => {
+  const { files, call, heap } = saves();
+  for (const path of [PATH, `${PATH}-wal`]) await files.replaceFile(path, Uint8Array.of(1));
+  await call("_chdir", heap.string("/Documents"));
+  const { file, path } = await identity(files, "game.db");
+  expect(path).toBe(PATH);
+  if (typeof file !== "number") throw new Error("The file is not a saved one");
+  await call("_chdir", heap.string("/Payload/Test.app"));
+  const replaced = await files.replaceFiles([
+    { file, path, bytes: Uint8Array.of(2), without: ["-wal"] },
+  ]);
+  expect(Array.isArray(replaced)).toBe(true);
+  expect(await files.readFile(PATH)).toEqual(Uint8Array.of(2));
+  expect(await files.readFile(`${PATH}-wal`)).toBe(Errno.NoEntry);
 });
 test("what cannot be opened says why, and what cannot be written says so", async () => {
   const { files, call, heap } = saves();

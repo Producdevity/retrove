@@ -83,7 +83,7 @@ function diskOf(files: Map<string, Uint8Array>, disk: Disk) {
         if (!create || disk.readOnly) return undefined;
         files.set(path, new Uint8Array());
       }
-      return { file: number(path), version: version(path), writable: !disk.readOnly };
+      return { file: number(path), path, version: version(path), writable: !disk.readOnly };
     },
     read: async (name) => files.get(at(name)),
     async replace(changes) {

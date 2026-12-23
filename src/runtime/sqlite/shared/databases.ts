@@ -125,11 +125,11 @@ export class SharedDatabases {
     this.#finding = offer.catch(() => undefined);
     return offer;
   }
-  async #stored({ path, creates }: WantedFile): Promise<Offer> {
+  async #stored({ path: name, creates }: WantedFile): Promise<Offer> {
     try {
-      const identity = await this.host.identify(path, creates);
+      const identity = await this.host.identify(name, creates);
       if (!identity) return {};
-      const { file, version, writable } = identity,
+      const { file, path, version, writable } = identity,
         known = this.#open.get(file);
       if (known) {
         // Counted from here on, so that it stays while the contents load.
@@ -158,7 +158,7 @@ export class SharedDatabases {
       return { database };
     } catch (error) {
       if (!(error instanceof UnreadableFile)) throw error;
-      this.host.warn("SQLite database is unreadable", { path, message: error.message });
+      this.host.warn("SQLite database is unreadable", { path: name, message: error.message });
       return { failure: error };
     }
   }

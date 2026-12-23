@@ -10,6 +10,8 @@ import { entryInode, storedInode } from "./stored";
 /** Which file a path leads to, by whatever name, and which contents it has. */
 export interface FileIdentity {
   readonly file: number | string;
+  /** The path from the root, which stays the same when the app changes its directory. */
+  readonly path: string;
   /** Changes when the contents do. */
   readonly version: string;
   readonly writable: boolean;
@@ -111,7 +113,7 @@ export async function identifyFile(
   if (bundle !== undefined) {
     if (fs.bundleIsDir(bundle)) raise(Errno.IsDirectory);
     if (!fs.ipa.has(bundle)) fs.missingBundlePath(bundle);
-    return { file: bundle, version: "", writable: false };
+    return { file: bundle, path: `/${bundle}`, version: "", writable: false };
   }
   if (!home) raise(Errno.IsDirectory);
   const find = async (stores: SaveStores): Promise<FileIdentity | undefined> => {
@@ -122,7 +124,10 @@ export async function identifyFile(
       node = await storedInode(stores.inodes, file),
       { permissions = Mode.FileDefault } = node;
     if (!(permissions & Mode.OwnerRead)) raise(Errno.Access);
-    return { file, version: versionOf(node), writable: Boolean(permissions & Mode.OwnerWrite) };
+    return {
+      ...{ file, path: `/${home}`, version: versionOf(node) },
+      writable: Boolean(permissions & Mode.OwnerWrite),
+    };
   };
   const found = await fs.run("readonly", find);
   if (found) return found;
@@ -149,8 +154,9 @@ export async function replaceFiles(
     for (const { file, path, bytes, without } of files) {
       const node = await stores.inodes.get(file);
       versions.push(node && versionOf(await replaceContents(stores, file, node, bytes)));
+      if (!without.length) continue;
       const home = savedPath(fs, path);
-      if (!without.length || (await stores.paths.get(home))?.inode !== file) continue;
+      if ((await stores.paths.get(home))?.inode !== file) continue;
       for (const suffix of without) {
         const beside = await stores.paths.get(home + suffix);
         if (beside && !beside.dir) await dropLink(stores, home + suffix, beside);
