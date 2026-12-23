@@ -5,7 +5,7 @@ import { standardHost } from "./core";
 import type { HostResult } from "./host";
 import { installInvocations } from "./invocation/bindings";
 import type { MethodEncoding } from "./invocation/encoding";
-import { followed, type ForwardInvocation, type Messenger } from "./messaging";
+import { goesOn, type ForwardInvocation, type Messenger } from "./messaging";
 import { invocationForwarding } from "./invocation/forwarding";
 import { protocolImports } from "./protocols";
 import { pointerResult, returnsStructure } from "./runtime-types";
@@ -67,7 +67,8 @@ function invocationCall(core: ObjcCore) {
           throw new Error(`Invocation return ABI mismatch for ${name}`);
         value = returnsStructure(implementation)
           ? await implementation(target, argument, output)
-          : await followed(guest, implementation(target, argument), words, wide);
+          : await implementation(target, argument);
+        if (goesOn(value)) value = await guest.callGuest(value.jump, words, wide);
       } else value = await forwarded(target, selector, argument, structure ? output : undefined);
       if (structure) return memory.bytes(output, type.size);
       return resultBytes(value, type.size);

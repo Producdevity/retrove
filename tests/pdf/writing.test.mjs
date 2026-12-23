@@ -31,7 +31,7 @@ async function writing(t, {box = [0, 0, 20, 20], info = 0} = {}) {
 }
 
 test('drawing in a PDF context comes back from the written file', async t => {
-  const {call, F, context, finish, show, slot, write, cg} = await writing(t);
+  const {call, F, context, finish, show, heap, write, cg} = await writing(t);
   await call('CGContextFillRect', context, F(0, 0, 20, 20));
   await call('CGPDFContextBeginPage', context, 0);
   await call('CGContextSetRGBFillColor', context, F(1, 0, 0, 1));
@@ -47,7 +47,7 @@ test('drawing in a PDF context comes back from the written file', async t => {
   await call('CGContextStrokePath', context);
   const image = cg.createImage(2, 1, Uint8ClampedArray.of(0, 255, 0, 255, 0, 0, 0, 0));
   await call('CGContextDrawImage', context, F(0, 14, 8, 6), image);
-  const colors = slot(); F(1, 0, 0, 1, 0, 0, 1, 1).forEach((value, i) => write(colors + i * 4, value));
+  const colors = heap.zero(32); F(1, 0, 0, 1, 0, 0, 1, 1).forEach((value, i) => write(colors + i * 4, value));
   const gradient = await call('CGGradientCreateWithColorComponents', await call('CGColorSpaceCreateDeviceRGB'), colors, 0, 2);
   await call('CGContextSaveGState', context);
   await call('CGContextClipToRect', context, F(10, 14, 10, 6));

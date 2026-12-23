@@ -3,7 +3,7 @@ import type { ClassRegistry } from "./class-registry";
 import { ClassField } from "./class-registry";
 import type { GuestAccess } from "./guest-access";
 import { MISSING_DESTINATION, withoutArguments } from "./guest-access";
-import type { GuestArguments, HostResult } from "./host";
+import type { GuestArguments, GuestJump, HostResult } from "./host";
 import type { ClassRecord, HostGate, MethodValue, ObjcGuest } from "./runtime-types";
 import { returnsStructure } from "./runtime-types";
 import { FORWARD_INVOCATION, methodResolution, type MethodResolution } from "./method-resolution";
@@ -72,17 +72,9 @@ function dispatchHistory(threadId: () => number) {
     },
   };
 }
-/** What a host method answered to host code; one that goes on in guest code runs it first. */
-export async function followed(
-  { callGuest }: Pick<ObjcGuest, "callGuest">,
-  answer: HostResult | Promise<HostResult>,
-  words: readonly number[],
-  wide = false,
-): Promise<HostResult> {
-  const result = await answer;
-  if (typeof result !== "object" || !("jump" in result)) return result;
-  return callGuest(result.jump, [...words], wide);
-}
+/** Whether a host method goes on in guest code, which host code that called it runs first. */
+export const goesOn = (result: HostResult): result is GuestJump =>
+  typeof result === "object" && "jump" in result;
 /** objc_msgSend from the host: guest IMPs run as nested guest calls. */
 function sender(
   guest: ObjcGuest,
@@ -110,7 +102,9 @@ function sender(
     if (implementation) {
       if (returnsStructure(implementation))
         return implementation(self, argument, MISSING_DESTINATION);
-      return followed(guest, implementation(self, argument), [self, selector(name), ...args]);
+      const result = await implementation(self, argument);
+      if (!goesOn(result)) return result;
+      return guest.callGuest(result.jump, [self, selector(name), ...args]);
     }
     if (optional) return 0;
     const target = await resolution.forwardingTarget(cls, self, selector(name), send);
