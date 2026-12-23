@@ -72,17 +72,20 @@ const FIXED_FUNCTION: readonly (readonly [string, Requirement])[] = [
 const PROGRAMMABLE: readonly (readonly [string, Requirement])[] = [
   ["GL_APPLE_rgb_422", always],
   ["GL_APPLE_sync", hasBlit],
+  ["GL_EXT_draw_instanced", hasBlit],
   ["GL_EXT_instanced_arrays", coreOr("ANGLE_instanced_arrays")],
   ["GL_EXT_occlusion_query_boolean", hasBlit],
   ["GL_EXT_sRGB", coreOr("EXT_sRGB")],
   ["GL_EXT_pvrtc_sRGB", coreOr("EXT_sRGB")],
+  ["GL_EXT_shader_texture_lod", coreOr("EXT_shader_texture_lod")],
+  ["GL_EXT_shadow_samplers", hasBlit],
   ["GL_EXT_texture_rg", hasBlit],
   ["GL_OES_depth_texture", coreOr("WEBGL_depth_texture")],
   ["GL_OES_texture_float", coreOr("OES_texture_float")],
   ["GL_OES_texture_half_float", coreOr("OES_texture_half_float")],
   ["GL_OES_texture_half_float_linear", coreOr("OES_texture_half_float_linear")],
   ["GL_EXT_color_buffer_half_float", floatTargetsSupported],
-  ["GL_OES_standard_derivatives", extension("OES_standard_derivatives")],
+  ["GL_OES_standard_derivatives", coreOr("OES_standard_derivatives")],
 ];
 
 /** The extensions a guest finds in GL_EXTENSIONS: those of the device that work here. */

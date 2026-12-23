@@ -1,12 +1,12 @@
 import { WORD_BYTES } from "../../ios/abi/scalars";
 import { readString, write32 } from "../../memory/guest-memory";
-import type { GraphicsContext } from "../gl-parameters";
 import { words3, words4, words7 } from "./arguments";
 import { Gles } from "./constants";
 import type { GlesContext } from "./context";
 import { writeString } from "./data";
 import { HandleKind } from "./handles";
 import { installShaderSource } from "./shader-source";
+import { translatedName } from "./shader-translation";
 
 const MAX_WARNINGS = 12;
 const LOG_LIMIT = 2048;
@@ -16,8 +16,11 @@ function present<T>(object: T | null, handle: number): T {
   if (object === null) throw new Error(`Invalid GLES object ${handle}`);
   return object;
 }
+/** GL_SHADER_SOURCE_LENGTH: with the terminator, but zero for a shader without source. */
+const sourceLength = (source: string): number => (source ? source.length + 1 : 0);
 /** The longest active uniform or attribute name, plus its terminator. */
-function longestName(gl: GraphicsContext, program: WebGLProgram, uniforms: boolean): number {
+function longestName(host: GlesContext, program: WebGLProgram, uniforms: boolean): number {
+  const gl = host.gl();
   const total = Number(
     gl.getProgramParameter(program, uniforms ? Gles.ActiveUniforms : Gles.ActiveAttributes),
   );
@@ -26,19 +29,27 @@ function longestName(gl: GraphicsContext, program: WebGLProgram, uniforms: boole
     const info = uniforms
       ? gl.getActiveUniform(program, index)
       : gl.getActiveAttrib(program, index);
-    if (info) longest = Math.max(longest, info.name.length + 1);
+    if (info) longest = Math.max(longest, host.shaders.guestName(program, info.name).length + 1);
   }
   return longest;
 }
 
 function installCompilation(host: GlesContext): void {
-  host.bind("CreateShader", (a) => host.handles.shader(host.gl().createShader(a(0))));
+  host.bind("CreateShader", (a) => {
+    const created = host.gl().createShader(a(0));
+    if (created) host.shaders.created(created, a(0));
+    return host.handles.shader(created);
+  });
   host.bind("CreateProgram", () => host.handles.program(host.gl().createProgram()));
   const shader = (handle: number) => present(host.handles.getShader(handle), handle);
   const program = (handle: number) => present(host.handles.getProgram(handle), handle);
   host.bind("CompileShader", (a) => host.gl().compileShader(shader(a(0))));
-  host.bind("DeleteShader", (a) => host.gl().deleteShader(host.handles.getShader(a(0))));
-  host.bind("LinkProgram", (a) => host.gl().linkProgram(program(a(0))));
+  host.bind("DeleteShader", (a) => {
+    const target = host.handles.getShader(a(0));
+    host.gl().deleteShader(target);
+    if (target) host.shaders.deleted(host.gl(), target);
+  });
+  host.bind("LinkProgram", (a) => host.shaders.link(host.gl(), program(a(0))));
   host.bind("UseProgram", (a) => host.gl().useProgram(host.handles.getProgram(a(0))));
   host.bind("DeleteProgram", (a) => host.gl().deleteProgram(host.handles.getProgram(a(0))));
   host.bind("ValidateProgram", (a) => host.gl().validateProgram(program(a(0))));
@@ -53,11 +64,21 @@ function installCompilation(host: GlesContext): void {
         host.gl().isProgram(host.handles.getProgram(a(0))),
     ),
   );
-  host.bind("AttachShader", (a) => host.gl().attachShader(program(a(0)), shader(a(1))));
-  host.bind("DetachShader", (a) => host.gl().detachShader(program(a(0)), shader(a(1))));
+  host.bind("AttachShader", (a) => {
+    host.gl().attachShader(program(a(0)), shader(a(1)));
+    host.shaders.attached(program(a(0)), shader(a(1)));
+  });
+  host.bind("DetachShader", (a) => {
+    host.gl().detachShader(program(a(0)), shader(a(1)));
+    host.shaders.detached(program(a(0)), shader(a(1)));
+  });
   host.bind("BindAttribLocation", (a) => {
     const [handle, index, name] = words3(a);
-    host.gl().bindAttribLocation(program(handle), index, readString(host.cpu, name));
+    const text = readString(host.cpu, name),
+      translated = translatedName(text);
+    host.gl().bindAttribLocation(program(handle), index, text);
+    // Whether the program is translated shows only when it is linked.
+    if (translated !== text) host.gl().bindAttribLocation(program(handle), index, translated);
   });
   host.bind("GetAttachedShaders", (a) => {
     const [handle, capacity, count, pointer] = words4(a);
@@ -67,9 +88,12 @@ function installCompilation(host: GlesContext): void {
       write32(host.cpu, pointer + WORD_BYTES * index, host.handles.shader(attachedShader)),
     );
   });
-  host.bind("GetAttribLocation", (a) =>
-    host.gl().getAttribLocation(program(a(0)), readString(host.cpu, a(1))),
-  );
+  host.bind("GetAttribLocation", (a) => {
+    const target = program(a(0));
+    return host
+      .gl()
+      .getAttribLocation(target, host.shaders.driverName(target, readString(host.cpu, a(1))));
+  });
   installShaderSource(host, shader);
 }
 
@@ -97,7 +121,7 @@ function installProgramQueries(host: GlesContext): void {
     let value: unknown;
     if (name === Gles.InfoLogLength) value = (gl.getShaderInfoLog(target) || "").length + 1;
     else if (name === Gles.ShaderSourceLength)
-      value = (gl.getShaderSource(target) || "").length + 1;
+      value = sourceLength(host.shaders.guestSource(target));
     else value = gl.getShaderParameter(target, name);
     if (name === Gles.CompileStatus && failed(value))
       warnOnFailure(
@@ -116,7 +140,7 @@ function installProgramQueries(host: GlesContext): void {
     let value: unknown;
     if (name === Gles.InfoLogLength) value = (gl.getProgramInfoLog(target) || "").length + 1;
     else if (name === Gles.ActiveUniformMaxLength || name === Gles.ActiveAttributeMaxLength)
-      value = longestName(gl, target, name === Gles.ActiveUniformMaxLength);
+      value = longestName(host, target, name === Gles.ActiveUniformMaxLength);
     else value = gl.getProgramParameter(target, name);
     if (name === Gles.LinkStatus && failed(value))
       warnOnFailure(
@@ -151,7 +175,13 @@ function installProgramQueries(host: GlesContext): void {
       if (!info) return;
       if (size) write32(host.cpu, size, info.size);
       if (type) write32(host.cpu, type, info.type);
-      writeString(host.cpu, info.name, capacity, length, destination);
+      writeString(
+        host.cpu,
+        host.shaders.guestName(target, info.name),
+        capacity,
+        length,
+        destination,
+      );
     });
 }
 

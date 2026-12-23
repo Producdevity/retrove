@@ -74,7 +74,9 @@ export function installUniforms(host: GlesContext): void {
     const [program, name] = words2(a);
     const object = host.handles.getProgram(program);
     if (!object) throw new Error(`Invalid GLES object ${program}`);
-    const location = host.gl().getUniformLocation(object, readString(host.cpu, name));
+    const location = host
+      .gl()
+      .getUniformLocation(object, host.shaders.driverName(object, readString(host.cpu, name)));
     if (location === null) return -1;
     const number = next++;
     locations.set(number, location);

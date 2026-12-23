@@ -5,7 +5,10 @@ import type { GlesContext } from "./context";
 import { sourceBytes } from "./data";
 
 const decoder = new TextDecoder();
-const DERIVATIVES = "GL_OES_standard_derivatives";
+const BROWSER_EXTENSIONS = [
+  ["GL_OES_standard_derivatives", "OES_standard_derivatives"],
+  ["GL_EXT_shader_texture_lod", "EXT_shader_texture_lod"],
+] as const;
 const DERIVATIVE_BLOCK =
   /^#define USE_DERIVATIVES 0\r?\n#ifdef GL_OES_standard_derivatives\r?\n\t#extension GL_OES_standard_derivatives : enable\r?\n\t#undef USE_DERIVATIVES\r?\n\t#define USE_DERIVATIVES 1\r?\n#endif\r?\n/m;
 const VERSION_HEADER = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*#version[^\n]*\n/;
@@ -43,11 +46,14 @@ export function installShaderSource(
           : decoder.decode(sourceBytes(host.cpu, pointer, length)),
       );
     }
-    let joined = parts.join("");
-    if (joined.includes(DERIVATIVES)) {
-      host.gl().getExtension("OES_standard_derivatives");
-      joined = hoistDerivatives(joined);
-    }
-    host.gl().shaderSource(shader(handle), joined);
+    const gl = host.gl(),
+      target = shader(handle),
+      source = parts.join(""),
+      text = host.shaders.source(gl, target, source);
+    // Untranslated extensions are those of WebGL 1, which must be enabled first.
+    if (text === source)
+      for (const [name, extension] of BROWSER_EXTENSIONS)
+        if (source.includes(name)) gl.getExtension(extension);
+    gl.shaderSource(target, text === source ? hoistDerivatives(source) : text);
   });
 }

@@ -23,6 +23,7 @@ def graphics(tab):
         print(context, "pixel", result["pixel"], "MSAA samples", result["samples"], flush=True)
         print(tab.evaluate("async kind => (await import('/tests/lighting-browser.mjs')).renderLighting(kind)", context), flush=True)
         print(tab.evaluate("async kind => (await import('/tests/fixed-function-browser.mjs')).renderFixedFunction(kind)", context), flush=True)
+        print(tab.evaluate("async kind => (await import('/tests/gles2-browser.mjs')).renderExtensions(kind)", context), flush=True)
 
 
 def quartz(tab):

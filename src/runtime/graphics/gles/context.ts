@@ -10,6 +10,7 @@ import { DEFAULT_ALIGNMENT, Gles } from "./constants";
 import { anyObjectParameter } from "../gl-parameters";
 import { GlesHandles } from "./handles";
 import { ImageTextures } from "./image-textures";
+import { ShaderVariants } from "./shader-variants";
 import { TextureStates } from "./texture-state";
 import { newVertexState } from "./vertex-state";
 
@@ -64,6 +65,7 @@ export class GlesContext {
   readonly vertex = newVertexState();
   readonly images = new ImageTextures(this);
   readonly textures = new TextureStates(this);
+  readonly shaders = new ShaderVariants();
   readonly shadow: BindingShadow | undefined;
   readonly currentAPI: () => number;
   readonly currentContext: () => number;

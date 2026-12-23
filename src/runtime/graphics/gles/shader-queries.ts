@@ -19,7 +19,7 @@ export function installShaderQueries(host: GlesContext): void {
     if ((capacity | 0) < 0) return host.setError(Gles.InvalidValue);
     const shader = host.handles.getShader(handle);
     if (shader)
-      writeString(host.cpu, host.gl().getShaderSource(shader), capacity, length, destination);
+      writeString(host.cpu, host.shaders.guestSource(shader), capacity, length, destination);
     return undefined;
   });
   host.bind("GetShaderPrecisionFormat", (a) => {
