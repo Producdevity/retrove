@@ -1,7 +1,6 @@
 import { floatBits } from "../abi/scalars";
 import { Argument } from "../objc/host";
 import { FONT_FAMILIES, familyOfName } from "./font-catalog";
-import { installFontDescriptors } from "./font-descriptors";
 import { fontAscender, fontCapHeight, fontDescender, fontXHeight } from "./font-metrics";
 import { fontLineHeight, type Fonts } from "./fonts";
 import { objectResult, type UIKitHost } from "./host";
@@ -22,7 +21,7 @@ export function installFontExtras(host: UIKitHost, fonts: Fonts): void {
   );
   host.method(FONT, false, "familyName", (self) => {
     const { name } = fonts.get(self);
-    return host.string(fonts.installed.find(name)?.face.family ?? familyOfName(name));
+    return host.string(fonts.familyOf(name) ?? familyOfName(name));
   });
   const strings = async (values: readonly string[]): Promise<number> => {
     const array = objectResult(await host.send(host.hostClass(ARRAY, "NSObject"), "array"));
@@ -46,5 +45,4 @@ export function installFontExtras(host: UIKitHost, fonts: Fonts): void {
       ...own.map((face) => face.postScript),
     ]);
   });
-  installFontDescriptors(host, fonts);
 }

@@ -77,6 +77,7 @@ function platform(attributed: HostAttributed, box: readonly [number, number, num
     color: () => undefined,
     paragraph: () => undefined,
     tabs: () => undefined,
+    descriptor: () => undefined,
     defaultTabs: async () => 0,
   };
   const state = {

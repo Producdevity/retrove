@@ -2,8 +2,9 @@ import { floatBits, floatFromBits } from "../../ios/abi/scalars";
 import type { GuestArguments } from "../../ios/objc/host";
 import type { Imports } from "../core-graphics/context-calls";
 import type { QuartzTable } from "../core-graphics/quartz-table";
+import { matchFaces } from "../../ios/uikit/font-matching";
 import { storeFloats } from "../core-graphics/struct-store";
-import { systemFamily, type Face } from "./faces";
+import { defaultFace, systemFaces, systemFamily, type Face } from "./faces";
 import { createFont, FontTrait, scaledFont, type CtFont } from "./fonts";
 import { requireIdentity } from "./guest-values";
 import type { CoreTextPlatform } from "./host";
@@ -14,8 +15,32 @@ const Traits = { Font: 0, Size: 1, Matrix: 2, Value: 3, Mask: 4 } as const;
 const IDENTITY = [1, 0, 0, 1, 0, 0] as const;
 const STYLE_TRAITS = FontTrait.Bold | FontTrait.Italic;
 
-function refuseAttributes(pointer: number): void {
-  if (pointer) throw new Error("A CTFont made with a font descriptor is not supported.");
+const CHOOSES_NOTHING = new Set<string>();
+
+/** The font a CTFontDescriptor asks for; what it leaves open is as in `base`. */
+export function describedFont(
+  platform: CoreTextPlatform,
+  descriptor: number,
+  asked: number,
+  base?: Pick<CtFont, "face" | "size">,
+): CtFont | undefined {
+  const wanted = descriptor ? platform.host.descriptor(descriptor) : undefined,
+    size = asked || wanted?.size || (base?.size ?? 0);
+  if (wanted?.matrix.some((value, index) => value !== IDENTITY[index]))
+    throw new Error("A CTFont with a transformation matrix is not supported.");
+  if (wanted?.opened) return scaledFont(wanted.opened, size);
+  const { name, family, face, visible, traits } = wanted ?? {};
+  const faces = [...platform.installed.all().map((font) => font.face), ...systemFaces];
+  const named = name || family || visible;
+  const [found] = matchFaces(
+    faces,
+    { name, face, visible, traits, family: family ?? (named ? undefined : base?.face.family) },
+    CHOOSES_NOTHING,
+  );
+  const chosen = named || face || traits ? found : undefined,
+    fallback = base?.face ?? defaultFace,
+    best = chosen ?? fallback;
+  return best && scaledFont(best, size);
 }
 /** The faces of the family `name` stands for, the app's own fonts first. */
 function familyFaces(platform: CoreTextPlatform, name: string): Face[] {
@@ -35,12 +60,14 @@ function derivedFonts(platform: CoreTextPlatform, fonts: QuartzTable<CtFont>): I
     _CTFontCreateWithGraphicsFont: (a: GuestArguments) => {
       const face = graphicsFonts.get(a(Copy.Font))?.face;
       requireIdentity(memory, a(Copy.Matrix));
-      refuseAttributes(a(Copy.Attributes));
-      return face ? fonts.add(scaledFont(face, floatFromBits(a(Copy.Size)))) : 0;
+      const size = floatFromBits(a(Copy.Size));
+      // The graphics font has the last word on the face.
+      const wanted = describedFont(platform, a(Copy.Attributes), size);
+      return face ? fonts.add(scaledFont(face, wanted?.size ?? size)) : 0;
     },
     _CTFontCopyGraphicsFont: (a: GuestArguments) => {
       const face = fonts.get(a(Copy.Font))?.face;
-      refuseAttributes(a(1));
+      if (a(1)) throw new Error("CTFontCopyGraphicsFont cannot give the attributes back.");
       if (!face) return 0;
       const installed = platform.installed.all().find((font) => font.face === face);
       return graphicsFonts.add({ face, installed });
@@ -48,8 +75,9 @@ function derivedFonts(platform: CoreTextPlatform, fonts: QuartzTable<CtFont>): I
     _CTFontCreateCopyWithAttributes: (a: GuestArguments) => {
       const font = fonts.get(a(Copy.Font));
       requireIdentity(memory, a(Copy.Matrix));
-      refuseAttributes(a(Copy.Attributes));
-      return font ? fonts.add(scaledFont(font.face, sized(font, a(Copy.Size)))) : 0;
+      const made =
+        font && describedFont(platform, a(Copy.Attributes), floatFromBits(a(Copy.Size)), font);
+      return made ? fonts.add(made) : 0;
     },
     _CTFontCreateCopyWithSymbolicTraits: (a: GuestArguments) => {
       const font = fonts.get(a(Traits.Font));

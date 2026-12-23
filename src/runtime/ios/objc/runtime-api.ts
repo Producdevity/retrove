@@ -1,3 +1,4 @@
+import { faceFont } from "../uikit/fonts";
 import type { CoreGraphics } from "../../graphics/core-graphics/coregraphics";
 import { HARDWARE_OUTPUT, RouteKey } from "../../audio/units/session-model";
 import type { SessionObjects } from "../../audio/units/session-model";
@@ -48,6 +49,10 @@ export function runtimeApi(runtime: Runtime, exports: RuntimeExports) {
     isKindOf: (object: number, name: string) => isKind(core, object, name),
     attachCoreGraphics: (cg: CoreGraphics) => {
       ownership.coreGraphics = cg;
+      input.fonts.coreText = (pointer) => {
+        const font = cg.coreText?.tables.fonts.get(pointer);
+        return font && faceFont(font.face, font.size);
+      };
     },
     currentThreadId: () => core.guest.threads?.funcs._pthread_self() ?? NO_THREAD,
     ...attachments(late.bindings),

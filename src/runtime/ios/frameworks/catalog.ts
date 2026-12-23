@@ -30,6 +30,11 @@ export const DEMANDED: readonly DemandedFramework[] = [
     /^NS(?:LayoutManager|TextStorage|TextContainer|TextAttachment|TextTab|TabColumnTerminators)/u,
     () => import("../text-kit/framework-text-kit"),
   ),
+  part(
+    "CoreTextExtras",
+    /^CT(?:RunDelegate|TextTab|GlyphInfo|Font(?:Descriptor|Collection)|GetCoreTextVersion|FrameGet(?:Path|FrameAttributes)$|LineGetBoundsWithOptions|TypesetterCreateWithAttributedStringAndOptions|Typesetter.+WithOffset|FontManager(?:Create|\w+URLs)|FontCopy(?:Attribute|AvailableTables|CharacterSet|Feature|FontDescriptor|LocalizedName|Name|Table|Traits|Variation)|FontCreate(?:For|Path|UI|WithFont|WithNameAnd)|FontGet(?:GlyphCount|GlyphWithName|Lig|Slant|String|Underline|Vertical))/u,
+    () => import("../core-text/framework-core-text-extras"),
+  ),
   part("PassKit", /^PK(?:Pass|Object|AddPasses)/u, () => import("../passkit/framework-passkit")),
 ];
 

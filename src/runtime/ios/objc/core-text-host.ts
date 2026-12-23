@@ -94,6 +94,10 @@ export function coreTextHost({ core }: Pick<Runtime, "core">): CoreTextHost {
       return values && coreTextParagraph(values);
     },
     tabs: (array) => late.input().text.styles.parts.tabs?.(array),
+    descriptor(pointer) {
+      const { descriptors } = late.input().fonts;
+      return descriptors.has(pointer) ? descriptors.get(pointer) : undefined;
+    },
     defaultTabs: async () =>
       send((await late.bindings.classNamed?.("NSTextTab")) ?? 0, DEFAULT_STOPS),
   };

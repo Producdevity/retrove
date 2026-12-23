@@ -100,10 +100,11 @@ export function layoutSingleLine(
   measure: Measure,
   start = 0,
   end = input.text.length,
+  indent = 0,
 ): TextLine {
   const line = new LineBuilder(start);
   for (const token of tokens(input, start, end))
-    if (token.tab) line.addTab(token, 0);
+    if (token.tab) line.addTab(token, indent);
     else line.add(piece(input, token, measure), token.space);
   return line.finish(end, runAt(input.runs, start)?.font);
 }
@@ -231,23 +232,33 @@ function wrapParagraph(
   return lines;
 }
 
-/** How many characters from `start` make a line of `width`, the paragraph break included. */
+/**
+ * How many characters from `start` make a line of `width`, the paragraph break included; the line
+ * stands `offset` points into its paragraph, which tabs measure from.
+ */
 export function suggestBreak(
   input: AttributedInput,
   start: number,
   width: number,
   byCharacter: boolean,
   measure: Measure,
+  offset = 0,
 ): number {
   if (start >= input.text.length) return 0;
-  const style = byCharacter
-    ? new Map([[Specifier.LineBreakMode, BreakMode.CharWrapping]])
-    : undefined;
+  const style = new Map([
+    [
+      Specifier.LineBreakMode,
+      byCharacter ? BreakMode.CharWrapping : styleValue(undefined, Specifier.LineBreakMode),
+    ],
+    [Specifier.FirstLineHeadIndent, offset],
+  ]);
   const plain = { text: input.text, runs: input.runs.map((run) => ({ ...run, style })) };
   BREAKS.lastIndex = start;
   const match = BREAKS.exec(input.text);
   BREAKS.lastIndex = 0;
   const end = match?.index ?? input.text.length,
     next = match ? end + match[0].length : end;
-  return wrapParagraph(plain, { start, end, next, spacing: 0 }, width, measure)[0]?.length ?? 0;
+  return (
+    wrapParagraph(plain, { start, end, next, spacing: 0 }, width + offset, measure)[0]?.length ?? 0
+  );
 }

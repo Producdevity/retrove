@@ -4,6 +4,8 @@ import type { CGFont, TextCanvas, TextState } from "../core-graphics/text";
 import type { InstalledFonts } from "../fonts/installed";
 import type { TextMeasurer } from "../fonts/measure";
 import type { TabStop } from "../../ios/uikit/text/layout";
+import type { WantedFace } from "../../ios/uikit/font-matching";
+import type { Face } from "./faces";
 import type { Rgba } from "./layout";
 import type { ParagraphStyle } from "./paragraph";
 
@@ -35,6 +37,12 @@ export interface HostFont {
   readonly bold: boolean;
   readonly italic: boolean;
 }
+export interface WantedFont extends WantedFace {
+  readonly size: number;
+  readonly matrix: readonly number[];
+  /** A file the app opened without registering it. */
+  readonly opened?: Face | undefined;
+}
 export interface HostAttributed {
   readonly text: string;
   readonly runs: readonly HostRun[];
@@ -61,6 +69,8 @@ export interface CoreTextHost {
   paragraph(pointer: number): HostParagraph | undefined;
   /** The stops in a CFArray of CTTextTab objects. */
   tabs(array: number): readonly TabStop[] | undefined;
+  /** What a CTFontDescriptor asks for; undefined for any other object. */
+  descriptor(pointer: number): WantedFont | undefined;
   /** The stops of a paragraph that sets none, as a CFArray that the caller does not own. */
   defaultTabs(): Promise<number>;
 }

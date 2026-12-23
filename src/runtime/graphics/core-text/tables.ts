@@ -92,7 +92,7 @@ export function coreTextTables(platform: CoreTextPlatform): CoreTextTables {
     }),
     ...{ typesetters, setterTypesetters },
     frames: new QuartzTable<FrameObject>(memory, (frame) => {
-      releaseArray(frame.array);
+      for (const held of [frame.array, frame.path, frame.attributes]) releaseArray(held);
       frame.hold?.release();
     }),
     measure: ({ font, delegate, kern = 0 }, text) => {

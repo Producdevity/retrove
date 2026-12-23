@@ -1,14 +1,17 @@
 import {
   CORE_FOUNDATION_TYPES,
   NOT_A_TYPE,
+  QUARTZ_TYPES,
   coreFoundationTypeId,
+  quartzTypeId,
   typeIdName,
   type CoreFoundationType,
 } from "../../abi/type-ids";
+import type { QuartzType } from "../../abi/type-ids";
 import type { CoreFoundationFunction, CoreFoundationHost } from "./types";
 
 /** Classes that decide a CFTypeID, most specific first; a subclass must precede its parent. */
-const CLASS_TYPES: readonly (readonly [string, CoreFoundationType])[] = [
+const CLASS_TYPES: readonly (readonly [string, CoreFoundationType | QuartzType])[] = [
   ["CFAllocator", "CFAllocator"],
   ["CFBitVector", "CFBitVector"],
   ["CFBag", "CFBag"],
@@ -49,6 +52,9 @@ const CLASS_TYPES: readonly (readonly [string, CoreFoundationType])[] = [
   ["NSNotificationCenter", "CFNotificationCenter"],
   ["CFFileDescriptor", "CFFileDescriptor"],
   ["__CFDarwinNotificationCenter", "CFNotificationCenter"],
+  ["UIFont", "CTFont"],
+  ["UIFontDescriptor", "CTFontDescriptor"],
+  ["NSTextTab", "CTTextTab"],
 ];
 const NUMBER_CLASS = "NSNumber";
 
@@ -62,7 +68,11 @@ export function typeIdOf(host: CoreFoundationHost, pointer: number): number {
       typeof host.foundation.unbox(pointer) === "boolean" ? "CFBoolean" : "CFNumber",
     );
   const match = CLASS_TYPES.find(([name]) => host.isKind(pointer, name));
-  return match ? coreFoundationTypeId(match[1]) : NOT_A_TYPE;
+  if (!match) return NOT_A_TYPE;
+  const type = match[1],
+    drawn = QUARTZ_TYPES.find((each) => each === type),
+    plain = CORE_FOUNDATION_TYPES.find((each) => each === type);
+  return drawn ? quartzTypeId(drawn) : plain ? coreFoundationTypeId(plain) : NOT_A_TYPE;
 }
 
 export function typeFunctions(host: CoreFoundationHost): Record<string, CoreFoundationFunction> {
