@@ -15,6 +15,10 @@ export interface AvPlatform extends ServiceHost, SourceHost {
   locate(url: number): Promise<AssetLocation>;
   /** Runs a block on a dispatch queue, or on the main queue for zero. */
   enqueue(queue: number, block: number, args: readonly number[]): Promise<void>;
+  /** Runs a block as iOS runs completion blocks: on a queue that is not the main one. */
+  background(block: number, args: readonly number[], done?: () => Promise<void>): Promise<void>;
+  /** A CGImage that the caller owns, from RGBA pixels. */
+  createImage(width: number, height: number, rgba: ArrayLike<number>): number;
   /** Sends a message whose result is a structure of `words` words. */
   sendStructure(
     self: number,

@@ -1,5 +1,6 @@
 import type { InstallMethods } from "../../objc/deferred";
 import type { AvHost } from "../host";
+import { installImageGenerator } from "../images/generator";
 import { installAudioMixes } from "../mixing/audio-mix";
 import type { AvRegistry } from "../state";
 import { readingContext } from "./context";
@@ -13,4 +14,5 @@ export const installReading =
       registering = { ...context, host: { ...host, ...sink } };
     installReaders(registering);
     installAudioMixes(registering);
+    installImageGenerator(registering);
   };

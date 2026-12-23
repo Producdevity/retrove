@@ -9,6 +9,7 @@ import { InlineCalls, type HostGate } from "./dispatch-inline";
 import { DispatchLifetime } from "./dispatch-lifetime";
 import { objectImports } from "./dispatch-object-imports";
 import { ObjectTable, type DispatchHeap } from "./dispatch-objects";
+import type { DispatchQueue } from "./dispatch-queues";
 import { DispatchScheduler, type SchedulerThreads } from "./dispatch-scheduler";
 import { stateImports } from "./dispatch-state-imports";
 import { sourceImports } from "./dispatch-source-imports";
@@ -25,6 +26,42 @@ const Dispose = { Value: 0, Flags: 1 } as const;
 
 export interface DispatchThreads extends SchedulerThreads {
   readonly stackBottom: number;
+}
+
+/** Puts a block with its arguments on a queue; `done` runs after it. */
+async function enqueueBlock(
+  context: Parameters<typeof jobWork>[0],
+  queue: DispatchQueue,
+  call: {
+    readonly block: number;
+    readonly args: readonly number[];
+    readonly done: (() => Promise<void>) | undefined;
+  },
+): Promise<void> {
+  const job = await copiedBlock(context, call.block);
+  const dispose = async () => {
+    await job.dispose?.();
+    await call.done?.();
+  };
+  context.scheduler.post(queue, jobWork(context, { ...job, dispose }, { extra: call.args }));
+}
+
+/** The work that host objects put on queues. */
+function hostWork(context: Parameters<typeof jobWork>[0]) {
+  type Done = () => Promise<void>;
+  const { scheduler } = context;
+  return {
+    /** Runs `block(...args)` on the queue, or the main queue for handle 0. */
+    enqueue: (handle: number, block: number, args: readonly number[], done?: Done) => {
+      const queue = handle ? queueAt(context, handle) : scheduler.main;
+      return enqueueBlock(context, queue, { block, args, done });
+    },
+    /** Runs `block(...args)` on the global queue of default priority. */
+    enqueueGlobal: (block: number, args: readonly number[], done?: Done) =>
+      enqueueBlock(context, scheduler.defaultQueue, { block, args, done }),
+    enqueueFunction: (handle: number, fn: number, args: readonly number[]): void =>
+      scheduler.post(queueAt(context, handle), { fn: functionAt(fn), args }),
+  };
 }
 
 function createDispatch(
@@ -86,23 +123,7 @@ function createDispatch(
       return scheduler.pollMain();
     },
     hasPendingMain: (): boolean => scheduler.hasPendingMain() || hasDelayed(),
-    /** Runs `block(...args)` on the queue, or the main queue for handle 0. */
-    enqueue: async (
-      handle: number,
-      block: number,
-      args: readonly number[],
-      done?: () => Promise<void>,
-    ): Promise<void> => {
-      const queue = handle ? queueAt(context, handle) : scheduler.main;
-      const job = await copiedBlock(context, block);
-      const dispose = async () => {
-        await job.dispose?.();
-        await done?.();
-      };
-      scheduler.post(queue, jobWork(context, { ...job, dispose }, { extra: args }));
-    },
-    enqueueFunction: (handle: number, fn: number, args: readonly number[]): void =>
-      scheduler.post(queueAt(context, handle), { fn: functionAt(fn), args }),
+    ...hostWork(context),
     retainQueue: (handle: number): void => lifetime.retain(queueAt(context, handle)),
     releaseQueue: (handle: number): Promise<void> => lifetime.release(queueAt(context, handle)),
     copy: (block: number): Promise<number> => blocks.copy(block),

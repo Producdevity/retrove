@@ -188,6 +188,8 @@ export function setup(media: FakeMedia = { width: 640, height: 360, seconds: 10 
     media: () => {
       throw new Error("The tests of playback have no CoreMedia objects");
     },
+    background: async (block, args) => void called.push({ block, args: [...args] }),
+    createImage: () => 0,
     note: () => undefined,
   });
   const settle = async () => {

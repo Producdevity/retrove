@@ -17,7 +17,7 @@ export function installAvFoundationServices(
   service: ServiceHost,
   resume: ResumeRequests,
 ): void {
-  const { registry, late, ipa, options, strings, guest } = core;
+  const { registry, late, ipa, options, strings, guest, ownership } = core;
   const files = guestFiles(guest.cpu, guest.heap, systemServices(options));
   const send = (self: number, selector: string) => service.send(self, selector);
   const locate = async (url: number): Promise<AssetLocation> => {
@@ -40,6 +40,9 @@ export function installAvFoundationServices(
     constant: (text) => constantString(core, text),
     locate,
     enqueue: (queue, block, args) => late.dispatch().enqueue(queue, block, args),
+    background: (block, args, done) => late.dispatch().enqueueGlobal(block, args, done),
+    createImage: (width, height, rgba) =>
+      initialized(ownership.coreGraphics, "coreGraphics").createImage(width, height, rgba),
     sendStructure: structureSender(core),
     media: () => initialized(late.bindings.coreFoundation, "coreFoundation").media,
     note: (message, details) => options.diagnostic("info", "avfoundation", message, details),

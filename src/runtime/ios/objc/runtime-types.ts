@@ -68,6 +68,12 @@ export interface DispatchService {
     args: readonly number[],
     done?: () => Promise<void>,
   ) => Promise<void>;
+  /** Runs a block as iOS runs most completion blocks: on a queue that is not the main one. */
+  readonly enqueueGlobal: (
+    block: number,
+    args: readonly number[],
+    done?: () => Promise<void>,
+  ) => Promise<void>;
   /** Runs the guest function `fn(...args)` on a dispatch queue. */
   readonly enqueueFunction: (queue: number, fn: number, args: readonly number[]) => void;
   /** Keeps a queue alive while a host object delivers to it. */

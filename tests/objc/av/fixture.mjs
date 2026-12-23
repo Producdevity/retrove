@@ -1,3 +1,4 @@
+import {coreGraphics} from '../../../src/runtime/graphics/core-graphics/coregraphics.ts';
 import {fileImports} from '../../../src/runtime/ios/libc/files/index.ts';
 import {memoryStorage} from '../../memory-storage.mjs';
 import {mediaFixture} from '../media-fixture.mjs';
@@ -26,6 +27,12 @@ export async function avFixture(t, files = {}, {video = () => new DeafVideo(), m
     const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {}, has: path => bundle.has(path), read: async path => bundle.get(path), ...ipaParts};
     return {mediaHost, sys: {funcs: {...fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage()), ___error: () => errno}}};
   }, {bundle, ipaParts});
+  const quartz = coreGraphics(x.cpu, x.heap, x.objc);
+  x.objc.attachCoreGraphics(quartz);
+  const deliver = async (queue, block, args, done) => { await blocks.get(block)(...args, queue); await done?.(); }, blocks = new Map();
+  x.objc.setDispatch({copy: async value => value, release: async () => {}, retainQueue: () => {}, releaseQueue: async () => {}, pollMain: async () => false, enqueue: deliver, enqueueGlobal: (...call) => deliver('global', ...call)});
+  /** A block that runs `run` with its arguments and the queue it was put on. */
+  const block = run => { const pointer = x.heap.zero(20); blocks.set(pointer, run); return pointer; };
   const structure = async (self, selector, words, ...args) => {
     const at = x.heap.zero(words * 4);
     await x.f('_objc_msgSend_stret', at, self, x.sel(selector), ...args);
@@ -66,7 +73,7 @@ export async function avFixture(t, files = {}, {video = () => new DeafVideo(), m
     return made;
   };
   const trackOutput = async (track, settings = 0) => x.send(x.cls('AVAssetReaderTrackOutput'), 'assetReaderTrackOutputWithTrack:outputSettings:', track, settings);
-  return {...x, structure, seconds, url, asset, tracks, dictionary, sample, drain, reader, trackOutput};
+  return {...x, structure, seconds, url, asset, tracks, dictionary, sample, drain, reader, trackOutput, block, quartz};
 }
 
 export const shorts = samples => new Int16Array(samples.reduce((all, {bytes}) => { const joined = new Uint8Array(all.length + bytes.length); joined.set(all); joined.set(bytes, all.length); return joined; }, new Uint8Array()).buffer);

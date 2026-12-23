@@ -29,6 +29,17 @@ export const ReadingClasses: DeferredClasses = {
       "initWithAudioTracks:audioSettings: audioTracks audioSettings audioMix setAudioMix: " +
       "audioTimePitchAlgorithm setAudioTimePitchAlgorithm:",
   },
+  AVAssetImageGenerator: {
+    parent: "NSObject",
+    class: "assetImageGeneratorWithAsset:",
+    instance:
+      "initWithAsset: asset customVideoCompositor appliesPreferredTrackTransform " +
+      "setAppliesPreferredTrackTransform: apertureMode setApertureMode: videoComposition " +
+      "setVideoComposition: setMaximumSize: setRequestedTimeToleranceBefore: " +
+      "setRequestedTimeToleranceAfter: copyCGImageAtTime:actualTime:error: " +
+      "generateCGImagesAsynchronouslyForTimes:completionHandler: cancelAllCGImageGeneration dealloc",
+    structures: "maximumSize requestedTimeToleranceBefore requestedTimeToleranceAfter",
+  },
   AVAudioMixInputParameters: {
     parent: "NSObject",
     instance:

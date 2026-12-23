@@ -12,7 +12,7 @@ export function fakeDecoder(created = []) {
       if (this.held.length > 2) { const shown = this.held.shift(); queueMicrotask(() => this.output(shown)); }
     }
     async flush() { for (const shown of this.held.splice(0)) this.output(shown); }
-    close() { this.state = 'closed'; }
+    close() { this.state = 'closed'; for (const frame of this.held.splice(0)) frame.close(); }
   };
 }
 export const openFrames = {count: 0};
