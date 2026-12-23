@@ -1,11 +1,9 @@
 import { OpenFlag, SqliteCode, type SqliteEngine } from "../engine";
-import { withLog } from "./log-format";
+import { Format, usesLog, withLog } from "./log-format";
 import { LockLevel, FileLocks, type LockHolder } from "./locks";
 import { LogIndex } from "./log-index";
 import { MemoryFile, type MemoryFiles } from "./memory-file";
 
-/** Bytes 18 and 19 of a database hold its journal mode: 1 for a rollback journal, 2 for a log. */
-const Format = { Write: 18, Read: 19, Rollback: 1, Log: 2 } as const;
 const ENCODER = new TextEncoder();
 
 /** A journal or log of a database: SQLite's own file in memory, there while a connection has it. */
@@ -69,8 +67,7 @@ export class SharedDatabase {
     return this.writable && !this.gone;
   }
   fill(bytes: Uint8Array, version: string): void {
-    const logged = bytes[Format.Read] === Format.Log;
-    if (logged && !this.writable) {
+    if (usesLog(bytes) && !this.writable) {
       // On a device a database that cannot be written does not open while it asks for a log.
       const plain = bytes.slice();
       plain[Format.Write] = plain[Format.Read] = Format.Rollback;

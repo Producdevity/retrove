@@ -2,6 +2,8 @@
 const WAL = { Header: 32, FrameHeader: 24, Magic: 0x377f0682 } as const;
 const HeaderField = { Magic: 0, PageSize: 8, Salt: 16, Checksum: 24 } as const;
 const FrameField = { Page: 0, Pages: 4, Salt: 8, Checksum: 16 } as const;
+/** Bytes 18 and 19 of a database hold its journal mode: 1 for a rollback journal, 2 for a log. */
+export const Format = { Write: 18, Read: 19, Rollback: 1, Log: 2 } as const;
 const WORD = 4;
 const PAIR = 8;
 const PAGES_FIELD = 28;
@@ -58,6 +60,7 @@ function committedPages(log: Uint8Array): Committed | undefined {
   }
   return pages ? { pageSize, pages, content } : undefined;
 }
+export const usesLog = (database: Uint8Array): boolean => database[Format.Read] === Format.Log;
 /** The database with the committed part of its write-ahead log applied. */
 export function withLog(database: Uint8Array, log: Uint8Array): Uint8Array {
   const committed = committedPages(log);

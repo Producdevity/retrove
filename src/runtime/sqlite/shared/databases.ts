@@ -2,7 +2,7 @@ import type { WaitPoll } from "../../ios/threads/thread-types";
 import { SqliteCode, type SqliteEngine } from "../engine";
 import { UnreadableFile, type DatabaseStorage } from "../guest-files";
 import { DatabaseFileSystem } from "./file-system";
-import { withLog } from "./log-format";
+import { usesLog, withLog } from "./log-format";
 import { Saves } from "./saves";
 import { SharedDatabase } from "./shared-database";
 
@@ -165,9 +165,9 @@ export class SharedDatabases {
   async #contents(path: string) {
     const bytes = (await this.host.read(path)) ?? new Uint8Array(),
       log = await this.host.read(path + LOG);
-    // Without a database SQLite takes a log for a leftover and deletes it.
+    // Saves of earlier versions ask for a rollback journal and may lie beside a log that is older.
     return {
-      bytes: log && bytes.length ? withLog(bytes, log) : bytes,
+      bytes: log && usesLog(bytes) ? withLog(bytes, log) : bytes,
       leftovers: log ? LEFTOVERS : [],
     };
   }

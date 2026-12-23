@@ -1,3 +1,7 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { Code, count, number, openAs, opened, OpenFlag, PATH, stored } from "./sharing-fixture";
 import { guest } from "./test-host";
@@ -206,5 +210,33 @@ describe("the file of a database", () => {
     for (const db of [first, second]) await app.call("_sqlite3_close", db);
     files.set(PATH, new Uint8Array());
     expect(await app.exec(await app.open(PATH), "SELECT * FROM s")).toBe(Code.Error);
+  });
+  it("takes in its log, but not one that an earlier version left beside newer contents", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "retrove-")),
+      path = join(folder, "shipped.db"),
+      device = new DatabaseSync(path),
+      read = (name: string) => new Uint8Array(readFileSync(name));
+    device.exec("PRAGMA journal_mode=WAL; CREATE TABLE s (n); PRAGMA wal_checkpoint(TRUNCATE)");
+    device.exec("INSERT INTO s VALUES (1), (2)");
+    const [shipped, log] = [read(path), read(`${path}-wal`)];
+    device.close();
+    const before = (contents: Uint8Array) =>
+      new Map([
+        [PATH, contents],
+        [`${PATH}-wal`, log],
+      ]);
+    expect(await stored(before(shipped))).toBe(2);
+    // The version before did not read the log, and its saves ask for a rollback journal.
+    writeFileSync(path, shipped);
+    const played = new DatabaseSync(path);
+    played.exec("PRAGMA journal_mode=DELETE; INSERT INTO s VALUES (3), (4), (5)");
+    played.close();
+    const files = before(read(path));
+    rmSync(folder, { recursive: true });
+    expect(await stored(files)).toBe(3);
+    const { app, first } = await opened(files, 1);
+    await app.exec(first, "INSERT INTO s VALUES (6)");
+    expect([...files.keys()]).toEqual([PATH]);
+    expect(await stored(files)).toBe(4);
   });
 });
