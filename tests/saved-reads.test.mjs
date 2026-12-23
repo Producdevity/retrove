@@ -240,3 +240,16 @@ test("line reads answer at once and stop at the line's end", async () => {
   expect(lines).toHaveLength(3);
   expect(guest.call("_feof", stream)).toBe(1);
 });
+
+test("a file whose last block is short, as after restoring a backup, can grow", async () => {
+  const guest = host();
+  await guest.storage.run("readwrite", async ({ paths, inodes, chunks }) => {
+    const inode = await inodes.add({ size: 3, linked: true, refs: 0 });
+    await paths.put("Documents/a", { inode });
+    await chunks.put([inode, 0], Uint8Array.of(1, 2, 3));
+  });
+  const fd = await guest.open(FILE, Flag.Both | Flag.Append);
+  expect(await guest.write(fd, [4])).toBe(1);
+  expect(await guest.pwrite(fd, [6], 5)).toBe(1);
+  expect(await guest.pread(fd, 10, 0)).toEqual(Uint8Array.of(1, 2, 3, 4, 0, 6));
+});

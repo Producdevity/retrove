@@ -100,6 +100,13 @@ export function readDescriptor(
   });
 }
 
+/** The last block of a restored file is as short as the file; a write needs all of it. */
+function wholeBlock(stored: Uint8Array | undefined): Uint8Array {
+  if (stored?.length === CHUNK_BYTES) return stored;
+  const block = new Uint8Array(CHUNK_BYTES);
+  if (stored) block.set(stored);
+  return block;
+}
 /** Writes a saved file at an offset, or at its end when none is given, and returns the end position. */
 export async function writeAt(
   fs: FileSystem,
@@ -122,7 +129,7 @@ export async function writeAt(
       const bytes = fs.cpu.read(pointer + done, count);
       if (count === CHUNK_BYTES) await chunks.put(key, bytes);
       else {
-        const block = (await chunks.get(key)) ?? new Uint8Array(CHUNK_BYTES);
+        const block = wholeBlock(await chunks.get(key));
         block.set(bytes, local);
         await chunks.put(key, block);
       }
