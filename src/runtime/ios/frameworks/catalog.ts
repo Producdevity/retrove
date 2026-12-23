@@ -25,6 +25,11 @@ export const DEMANDED: readonly DemandedFramework[] = [
     () => import("../accessories/framework-accessories"),
   ),
   part("MultipeerConnectivity", /^k?MC[A-Z]/u, () => import("../multipeer/framework-multipeer")),
+  part(
+    "PDF",
+    /^k?CGPDF|^CGContext(?:DrawPDFPage|BeginPage|EndPage)$|^UIGraphics\w*PDF/u,
+    () => import("../pdf/framework-pdf"),
+  ),
   part("PassKit", /^PK(?:Pass|Object|AddPasses)/u, () => import("../passkit/framework-passkit")),
 ];
 

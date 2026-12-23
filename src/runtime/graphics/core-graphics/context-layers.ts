@@ -12,7 +12,7 @@ const MAX_TILES = 20000;
 const Rect = { Context: 0, First: 1, Image: 5 } as const;
 
 /** The drawing state a fresh surface needs to continue where `from` left off. */
-function copyState(from: RasterContext, to: RasterContext): void {
+export function copyState(from: RasterContext, to: RasterContext): void {
   to.setTransform(from.getTransform());
   to.fillStyle = from.fillStyle;
   to.strokeStyle = from.strokeStyle;

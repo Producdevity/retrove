@@ -16,6 +16,7 @@ const BYTE_ENCODING_GLYPHS = 6;
 const BYTE_ENCODING_SIZE = 256;
 const MISSING_SEGMENT = 0xffff;
 const GLYPH_MASK = 0xffff;
+const LAST_CHARACTER = 0x10_ffff;
 const U16 = 2;
 const Platform = { Unicode: 0, Macintosh: 1, Windows: 3 } as const;
 const Encoding = {
@@ -76,6 +77,8 @@ function segmentMapping(data: DataView, at: number, pair: Pair): void {
     starts = ends + segments * U16 + Format4.PadBytes,
     deltas = starts + segments * U16,
     ranges = deltas + segments * U16;
+  // Segments are sorted, so the ones of a damaged font that overlap are cut short.
+  let next = 0;
   for (let segment = 0; segment < segments; segment++) {
     const end = data.getUint16(ends + segment * U16),
       start = data.getUint16(starts + segment * U16),
@@ -83,7 +86,9 @@ function segmentMapping(data: DataView, at: number, pair: Pair): void {
       rangeAt = ranges + segment * U16,
       range = data.getUint16(rangeAt);
     if (start === MISSING_SEGMENT) continue;
-    for (let code = start; code <= end; code++) {
+    const first = Math.max(start, next);
+    next = Math.max(next, end + 1);
+    for (let code = first; code <= end; code++) {
       if (!range) {
         pair((code + delta) & GLYPH_MASK, code);
         continue;
@@ -113,36 +118,49 @@ function subtable(data: DataView, at: number, pair: Pair): void {
     }
     case Format.SegmentedCoverage: {
       const groups = data.getUint32(at + Format12.Groups);
+      let next = 0;
       for (let index = 0; index < groups; index++) {
         const group = at + Format12.First + index * Format12.GroupBytes;
         const start = data.getUint32(group),
-          end = data.getUint32(group + Format12.End),
+          end = Math.min(data.getUint32(group + Format12.End), LAST_CHARACTER),
           glyph = data.getUint32(group + Format12.Glyph);
-        for (let code = start; code <= end; code++) pair(glyph + code - start, code);
+        for (let code = Math.max(start, next); code <= end; code++)
+          pair(glyph + code - start, code);
+        next = Math.max(next, end + 1);
       }
       break;
     }
   }
 }
 
-/** Passes on every glyph and character the cmap pairs, the preferred encoding first. */
-function eachPair(bytes: Uint8Array, pair: Pair): void {
+export interface CharacterMap {
+  readonly platform: number;
+  readonly encoding: number;
+  /** Passes on every glyph and character the table pairs. */
+  readonly each: (pair: Pair) => void;
+}
+/** The tables of the cmap in the file's order, or throws on a bad font. */
+export function characterMaps(bytes: Uint8Array): CharacterMap[] {
   const data = view(bytes),
     cmap = table(data, CMAP_TAG);
   if (cmap === undefined) throw new Error("Font has no cmap table.");
   const count = data.getUint16(cmap + Cmap.Count);
-  const records = Array.from({ length: count }, (_, index) => {
-    const at = cmap + Cmap.Records + index * Cmap.RecordBytes;
+  return Array.from({ length: count }, (_, index) => {
+    const at = cmap + Cmap.Records + index * Cmap.RecordBytes,
+      offset = cmap + data.getUint32(at + Cmap.Offset);
     return {
       platform: data.getUint16(at),
       encoding: data.getUint16(at + Cmap.Encoding),
-      offset: cmap + data.getUint32(at + Cmap.Offset),
+      each: (pair) => subtable(data, offset, pair),
     };
   });
+}
+/** Passes on every glyph and character the cmap pairs, the preferred encoding first. */
+function eachPair(bytes: Uint8Array, pair: Pair): void {
+  const maps = characterMaps(bytes);
   for (const [platform, encoding] of PREFERRED)
-    for (const record of records)
-      if (record.platform === platform && record.encoding === encoding)
-        subtable(data, record.offset, pair);
+    for (const map of maps)
+      if (map.platform === platform && map.encoding === encoding) map.each(pair);
 }
 
 /** Maps each glyph ID to the lowest character code that selects it, or throws on a bad font. */
