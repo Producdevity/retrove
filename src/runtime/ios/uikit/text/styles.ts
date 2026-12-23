@@ -1,5 +1,5 @@
 import { WORD_BYTES, floatBits, floatFromBits } from "../../abi/scalars";
-import { Argument } from "../../objc/host";
+import { Argument, type HostMethod } from "../../objc/host";
 import { setterName } from "../../objc/instance-values";
 import { structureMethod, type UIKitHost } from "../host";
 import type { Attachment, ParagraphLayout, TabStop } from "./layout";
@@ -53,7 +53,7 @@ export interface TextStyles {
   setActualScale(pointer: number, value: number): void;
   readonly parts: TextParts;
 }
-/** What the TextKit part adds once an app uses it. */
+/** What the parts for TextKit and documents add once an app uses them. */
 export interface TextParts {
   /** The stops in an NSArray of NSTextTab objects. */
   tabs?: (array: number) => readonly TabStop[];
@@ -61,6 +61,8 @@ export interface TextParts {
   attachment?: (pointer: number, index: number) => Promise<Attachment>;
   /** Told when edits to an NSTextStorage have been processed. */
   edited?: (storage: number) => Promise<void>;
+  /** Reads and writes documents, by selector. */
+  documents?: ReadonlyMap<string, HostMethod>;
 }
 
 export interface TextStylesHost extends UIKitHost {

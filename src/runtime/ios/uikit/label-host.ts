@@ -10,6 +10,7 @@ import { installTextViews, type LabelHost } from "./text-view";
 import type { TextInputSystem } from "./text-input";
 import { installLabelExtras } from "./label-extras";
 import { installAttributedDrawing } from "./text/methods";
+import { installDocuments } from "./text/documents";
 import { installAttributedStrings, type AttributedStrings } from "./text/attributed-string";
 import { installTextStyles, type TextStyles } from "./text/styles";
 import type { Measure, StyledRun } from "./text/layout";
@@ -149,6 +150,7 @@ export function installLabels(
   installStringDrawing(host, fonts, (...input) => drawing.measure(...input), current);
   const styles = installTextStyles(host);
   const strings = installAttributedStrings(host);
+  installDocuments(host, strings.tools, styles.parts);
   installAttributedDrawing({ host, fonts, styles, strings, current, document: host.document });
   const attributedTextFor = installLabelExtras(
     host,
