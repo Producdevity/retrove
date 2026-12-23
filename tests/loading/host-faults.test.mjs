@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto';
 import {beforeAll, describe, expect, test} from 'vite-plus/test';
 import {bundleNodeWorker} from '../../src/runtime/cpu/worker/testing/node-port.ts';
 import {appProgram, LIBRARIES} from './app-program.mjs';
@@ -8,7 +9,7 @@ import {ipa, macho} from './package.mjs';
 /** Guest programs that give a host function a pointer to an unmapped page, `hole`. Each leaves a trail of digits, its exit status. */
 const PAGE = 4096, SIGSEGV = 11, SA_SIGINFO = 0x40, MAP_FIXED_ANONYMOUS = 0x1012, MAP_ANONYMOUS = 0x1002, READ_WRITE = 3;
 const Info = {Address: 24}, Context = {Machine: 28}, Machine = {Registers: 12, Lr: 68, Pc: 72};
-const WORDS = ['hole', 'address', 'pc', 'lr', 'done', 'object', 'once'];
+const WORDS = ['hole', 'address', 'pc', 'lr', 'done', 'object', 'once', 'file'];
 
 const mapHole = ({a, call, load}, flags) => {
   a.subImm(13, 13, 8).movImm(0, 0).str(0, 13, 4).li(0, 0xffffffff).str(0, 13, 0);
@@ -36,7 +37,7 @@ const caught = (out, body) => {
   address(0, 'jump'); a.movImm(1, 1); call('_sigsetjmp'); a.cmpImm(0, 0).b(`caught${at}`, Cond.NE);
   body(); a.movImm(0, 9); a.label(`caught${at}`); out.digit();
 };
-const program = (handler, main, functions = {}) => appProgram({selectors: {string: 'stringWithUTF8String:', length: 'length'}, classes: ['NSString'], words: WORDS, areas: {buffer: PAGE, action: 12, jump: 120}}, out => {
+const program = (handler, main, functions = {}) => appProgram({selectors: {string: 'stringWithUTF8String:', length: 'length'}, classes: ['NSString'], words: WORDS, texts: FILE, areas: {buffer: PAGE, action: 12, jump: 120}}, out => {
   const {a, call, load, store, address} = out;
   mapHole(out, MAP_ANONYMOUS); store(0, 'hole');
   a.li(1, 2 * PAGE); call('_munmap');
@@ -68,6 +69,47 @@ test('a function goes on once the handler has mapped the page', async () => {
     load(0, 'hole'); a.movImm(1, 5).li(2, PAGE + 9); call('_memset');
     load(0, 'hole'); a.ldr(0, 0, 8).movImm(1, 7).and(0, 0, 1); out.digit();
   })).toBe(5);
+});
+/** Files in guest programs: `path` of `text`, opened as `file`. */
+const FILE = {path: '/tmp/faults', text: 'abcdefgh', mode: 'w+'};
+const opened = out => {
+  const {a, call, load, store, address} = out;
+  address(0, 'path'); address(1, 'mode'); call('_fopen'); store(0, 'file');
+  address(0, 'text'); load(1, 'file'); call('_fputs'); load(0, 'file'); call('_rewind');
+  /** The next character of the file, counted from `a` as 1. */
+  out.next = () => { load(0, 'file'); call('_fgetc'); a.subImm(0, 0, 0x60); out.digit(); };
+};
+describe('a stream call that finds a bad pointer', () => {
+  const read = ({a, call, load}, name, size) => { load(0, 'hole'); a.movImm(1, size).movImm(2, 1); load(3, 'file'); call(name); };
+  test('leaves the stream as it was when the handler leaves it, and unlocked', async () => {
+    expect(await start('jump', out => {
+      const {a, call, load} = out;
+      opened(out); out.next();
+      load(1, 'file'); a.movImm(0, 0x61); call('_ungetc');
+      caught(out, () => read(out, '_fread', 4)); out.next(); out.next();
+      caught(out, () => { load(0, 'hole'); a.movImm(1, 9); load(2, 'file'); call('_fgets'); }); out.next();
+      caught(out, () => read(out, '_fwrite', 4)); out.next();
+      load(0, 'file'); call('_ferror'); out.digit();
+      load(0, 'file'); call('_ftrylockfile'); out.digit();
+    })).toBe(1312333400);
+  });
+  test('reads all it was to read once the handler has mapped the page', async () => {
+    expect(await start('map', out => {
+      const {a, load} = out;
+      opened(out); read(out, '_fread', 4); out.digit(); load(0, 'hole'); a.ldr(0, 0, 0).movImm(1, 7).and(0, 0, 1); out.digit(); out.next();
+    })).toBe(115);
+  });
+});
+test('a system call answers a bad pointer with EFAULT and calls no handler', async () => {
+  expect(await start('jump', out => {
+    const {a, call, load, store, address} = out;
+    opened(out); load(0, 'file'); call('_fileno'); store(0, 'object');
+    for (const name of ['_read', '_write']) caught(out, () => {
+      load(0, 'object'); load(1, 'hole'); a.movImm(2, 4); call(name); a.addImm(0, 0, 1); out.digit();
+      call('___error'); a.ldr(0, 0, 0).subImm(0, 0, 10); out.digit();
+    });
+    out.next();
+  })).toBe(490491);
 });
 describe.each([['the main thread', undefined], ['another thread', undefined], ['a thread on a worker', () => workers]])('on %s', (where, bundle) => {
   const on = (main, functions) => where === 'the main thread' ? start('jump', main, functions) : start('jump', out => {

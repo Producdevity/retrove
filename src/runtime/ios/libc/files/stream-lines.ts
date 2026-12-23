@@ -2,10 +2,10 @@ import { read32, write32 } from "../../../memory/guest-memory";
 import { Argument } from "../../objc/host";
 import type { GuestImport } from "../guest-imports";
 import { BYTE_MASK, LINE_READ_BYTES, NEWLINE, Stream, WORD_BYTES, Whence } from "./constants";
-import { Errno, FileError, raise } from "./errno";
+import { Errno, raise } from "./errno";
 import { after, type Eventually } from "./eventually";
 import type { FileSystem } from "./file-system";
-import { setStreamStatus, streamRead } from "./streams";
+import { setStreamStatus, streamRead, watched } from "./streams";
 import { seekDescriptor } from "./transfer";
 import type { GuestStream } from "./types";
 
@@ -56,9 +56,6 @@ export async function readDelimited(
         await seekDescriptor(fs, stream.fd, BigInt(end + 1 - count), Whence.Current);
       break;
     }
-  } catch (error) {
-    if (error instanceof FileError) stream.error = true;
-    throw error;
   } finally {
     fs.heap.free(buffer);
     setStreamStatus(fs, pointer, stream);
@@ -127,12 +124,23 @@ function getWord(fs: FileSystem, pointer: number): Eventually<number> {
 
 export function lineImports(fs: FileSystem): Record<string, GuestImport> {
   const checked = fs.checked.bind(fs);
+  const delimited = (line: number, capacity: number, delimiter: number, stream: number) =>
+    watched(fs, stream, fs.streamFor(stream), () =>
+      getDelimited(fs, line, capacity, delimiter, stream),
+    );
   return {
-    _getline: checked((a) => getDelimited(fs, a(0), a(1), NEWLINE, a(Argument.Third))),
+    _getline: checked((a) => delimited(a(0), a(1), NEWLINE, a(Argument.Third))),
     _getdelim: checked((a) =>
-      getDelimited(fs, a(0), a(1), a(Argument.Third) & BYTE_MASK, a(Argument.Fourth)),
+      delimited(a(0), a(1), a(Argument.Third) & BYTE_MASK, a(Argument.Fourth)),
     ),
-    _fgetln: checked((a) => getLine(fs, a(0), a(1)), 0),
-    _getw: checked((a) => getWord(fs, a(0))),
+    _fgetln: checked((a) => {
+      const pointer = a(0),
+        length = a(1);
+      return watched(fs, pointer, fs.streamFor(pointer), () => getLine(fs, pointer, length));
+    }, 0),
+    _getw: checked((a) => {
+      const pointer = a(0);
+      return watched(fs, pointer, fs.streamFor(pointer), () => getWord(fs, pointer));
+    }),
   };
 }

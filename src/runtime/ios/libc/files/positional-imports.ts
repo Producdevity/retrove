@@ -64,19 +64,19 @@ async function truncatePath(fs: FileSystem, path: number, length: bigint): Promi
 export function positionalImports(fs: FileSystem): Record<string, GuestImport> {
   const checked = fs.checked.bind(fs);
   return {
-    _pread: checked((a) => {
+    _pread: fs.systemCall((a) => {
       const { file, at } = seekable(fs, a(0), i64(a, Argument.Fourth));
       return readAt(fs, file, at, a(1), a(Argument.Third));
     }),
-    _pwrite: checked(async (a) => {
+    _pwrite: fs.systemCall(async (a) => {
       const { file, at } = seekable(fs, a(0), i64(a, Argument.Fourth));
       const count = a(Argument.Third);
       if (!count) return 0;
       await writeAt(fs, file, at, a(1), count);
       return count;
     }),
-    _readv: checked((a) => vectorTransfer(fs, a, false)),
-    _writev: checked((a) => vectorTransfer(fs, a, true)),
+    _readv: fs.systemCall((a) => vectorTransfer(fs, a, false)),
+    _writev: fs.systemCall((a) => vectorTransfer(fs, a, true)),
     _ftruncate: checked((a) => {
       const file = fs.fdFor(a(0)),
         length = i64(a, 1);
