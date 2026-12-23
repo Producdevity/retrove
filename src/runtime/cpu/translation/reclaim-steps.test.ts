@@ -248,6 +248,24 @@ describe("reclaim steps", () => {
     expect(drops()).toHaveLength(events + 1);
   });
 
+  it("credits nothing put back long after a drop past the budget to it, though no check came since", () => {
+    const { reclaim, install, statistics, clock, slots } = reclaimer("once,idleMs=60000", 100, 0);
+    // The first check past the budget also scans for idle modules, as an event of its own.
+    for (let check = 0; check < 2; check++) {
+      install(1);
+      reclaim.check();
+    }
+    const restored = () =>
+      statistics.codeEvents.filter(({ kind }) => kind === "drop").map((event) => event.restored);
+    const [first = 0, second = 0] = slots.slice(-2);
+    reclaim.touch(first);
+    clock.ms += 400;
+    expect(restored()).toEqual([1, 1]);
+    clock.ms += 10_000;
+    reclaim.touch(second);
+    expect(statistics.rearmedModules).toBe(2);
+    expect(restored()).toEqual([1, 1]);
+  });
   it("logs a round of arming spread over frames as one event of several steps", () => {
     const { reclaim, statistics, armed, nextFrame } = reclaimer("frameMs=2", quarter);
     for (let frame = 0; armed().length < quarter && frame < quarter; frame++) {

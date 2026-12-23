@@ -133,7 +133,7 @@ export class CodeReclaimer {
     this.#installed = 0;
     if (this.#round) this.#events.finish(this.#round.episode);
     this.#round = undefined;
-    this.#endPast();
+    this.#past = undefined;
     this.#finishDropping(0);
   }
   /**
@@ -144,7 +144,7 @@ export class CodeReclaimer {
   #drop(deadline: number): void {
     const spell = this.#scanIdle(deadline);
     if (this.parts.budget.exceeded) return this.#dropPast(spell, deadline);
-    this.#endPast();
+    this.#past = undefined;
   }
   /** Scans for idle modules; returns the spell it worked in, even one it just ended. */
   #scanIdle(deadline: number): CodeEpisode | undefined {
@@ -203,17 +203,17 @@ export class CodeReclaimer {
         if (done()) break;
         if (may(tracked)) drop(tracked);
       }
-    if (spell) this.#endPast();
+    if (spell) this.#past = undefined;
     const episode = spell ?? (this.#past ??= this.#startPast(started));
     this.#events.step(episode, started, this.#now(), slots);
   }
   #startPast(at: number): CodeEpisode {
     this.parts.statistics.reclaims++;
-    return this.#events.start("drop", at);
-  }
-  #endPast(): void {
-    if (this.#past) this.#events.finish(this.#past);
-    this.#past = undefined;
+    const episode = this.#events.start("drop", at);
+    // The next check can be long after, and only that tells whether another step follows; what is
+    // put back meanwhile follows from this step no longer than from a finished one.
+    this.#events.finish(episode);
+    return episode;
   }
   #startDropping(): void {
     this.#dropping = this.#events.start("drop", this.#now());
