@@ -6,22 +6,15 @@ import { TextureState } from "../textures/store";
 const HAVE_METADATA = 1;
 const PIXEL_BYTES = 4;
 const HAVE_CURRENT_DATA = 2;
-/** How long a new node waits to learn how large its video is. */
-const METADATA_TIMEOUT_MS = 5000;
 
-/** Resolves once the element knows its size, has failed, or has taken too long. */
-export async function sizeKnown(element: HTMLVideoElement): Promise<void> {
-  if (element.readyState >= HAVE_METADATA || element.error) return;
-  const finished = new AbortController(),
-    { signal } = finished;
-  await new Promise<void>((resolve) => {
-    const done = () => resolve();
-    const timer = setTimeout(done, METADATA_TIMEOUT_MS);
-    element.addEventListener("loadedmetadata", done, { signal });
-    element.addEventListener("error", done, { signal });
-    signal.addEventListener("abort", () => clearTimeout(timer));
-  });
-  finished.abort();
+/** Calls `known` once the element knows its size, unless `signal` ends that. */
+export function whenSizeKnown(
+  element: HTMLVideoElement,
+  known: () => void,
+  signal: AbortSignal,
+): void {
+  if (element.readyState >= HAVE_METADATA) known();
+  else element.addEventListener("loadedmetadata", known, { once: true, signal });
 }
 
 /** Makes a sprite show the current frame of whatever element `video` finds. */

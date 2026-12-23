@@ -2,7 +2,7 @@ import type { FrameworkExports, FrameworkHost } from "../../frameworks/framework
 import { SkClass } from "../constants";
 import { Properties, type SkHost } from "../host";
 import { contentOf, type SpriteContent } from "../nodes/node-state";
-import { sizeKnown, VideoPicture } from "./video-picture";
+import { VideoPicture, whenSizeKnown } from "./video-picture";
 
 const CLASS = SkClass.Video;
 const PLAYER = "AVPlayer";
@@ -16,6 +16,8 @@ interface Video {
   readonly picture: VideoPicture;
   /** The app has given the node a size, which the video's own no longer replaces. */
   sized: boolean;
+  /** Aborted with the node. */
+  readonly closing: AbortController;
 }
 
 const isVideo = (element: HTMLElement): element is HTMLVideoElement => "videoWidth" in element;
@@ -56,24 +58,31 @@ export function install({ core }: FrameworkHost): FrameworkExports {
     const element = layerVideos(layer);
     return element && isVideo(element) ? element : undefined;
   };
+  const takeSize = async (self: number, video: Video): Promise<void> => {
+    if (videos.get(self) !== video) return;
+    host.retain(self);
+    try {
+      const item = await host.object(video.player, "currentItem"),
+        [width = 0, height = 0] = await host.floats(item, "presentationSize", [], PAIR);
+      if (!width || !height) return;
+      video.picture.showSize([width, height]);
+      if (!video.sized) Object.assign(content(self), { width, height });
+    } finally {
+      await host.release(self);
+    }
+  };
   host.hostClass(CLASS, SkClass.Node);
   host.method(CLASS, false, "initWithAVPlayer:", async (self, args) => {
     const player = args(0) ? host.retain(args(0)) : 0,
       layer = await host.object(host.alloc(host.classNamed(LAYER)), "init"),
       picture = new VideoPicture(() => elementOf(layer), content(self)),
-      video: Video = { player, layer, picture, sized: false };
+      video: Video = { player, layer, picture, sized: false, closing: new AbortController() };
     videos.set(self, video);
     await host.send(layer, "setPlayer:", [player]);
     const element = elementOf(layer);
-    if (!element) return self;
-    const item = await host.object(player, "currentItem");
-    // The asset knows its tracks once it has loaded, and has none when it cannot.
-    const tracks = await host.object(await host.object(item, "asset"), "tracks");
-    if (!host.items(tracks).length) return self;
-    await sizeKnown(element);
-    const [width = 0, height = 0] = await host.floats(item, "presentationSize", [], PAIR);
-    if (width && height) picture.showSize([width, height]);
-    if (!video.sized) Object.assign(content(self), { width, height });
+    // Loading takes time, in which the app goes on with a node that has no size yet.
+    if (element)
+      whenSizeKnown(element, () => host.later(() => takeSize(self, video)), video.closing.signal);
     return self;
   });
   installSources(host);
@@ -106,6 +115,7 @@ export function install({ core }: FrameworkHost): FrameworkExports {
   host.method(CLASS, false, "dealloc", async (self) => {
     const video = videos.get(self);
     videos.delete(self);
+    video?.closing.abort();
     video?.picture.close();
     if (video) await host.release(video.layer);
     if (video?.player) await host.release(video.player);
