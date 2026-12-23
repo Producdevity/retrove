@@ -13,6 +13,7 @@ import { DispatchScheduler, type SchedulerThreads } from "./dispatch-scheduler";
 import { stateImports } from "./dispatch-state-imports";
 import { sourceImports } from "./dispatch-source-imports";
 import { Submissions } from "./dispatch-submit-imports";
+import { queueTurn, type QueueTurn } from "./dispatch-turns";
 import { pthreadOnceImports } from "./pthread-once";
 
 export type { DispatchCpu } from "./dispatch-context";
@@ -28,12 +29,15 @@ export interface DispatchThreads extends SchedulerThreads {
 }
 
 /** What host objects need of queues besides running blocks on them. */
-function queueServices(context: DispatchContext, heap: DispatchHeap) {
+function queueServices(context: DispatchContext, heap: DispatchHeap, inline: InlineCalls) {
   const { scheduler, lifetime } = context;
+  const queueOrMain = (handle: number) => (handle ? queueAt(context, handle) : scheduler.main);
   return {
     enqueueFunction: (handle: number, fn: number, args: readonly number[]): void =>
-      scheduler.post(queueAt(context, handle), { fn: functionAt(fn), args }),
+      scheduler.post(queueOrMain(handle), { fn: functionAt(fn), args }),
     createQueue: (label: string): number => scheduler.createQueue(heap.string(label), true).handle,
+    turn: (handle: number): QueueTurn | undefined =>
+      queueTurn(context, inline, queueOrMain(handle)),
     currentQueue: (): number => scheduler.currentQueue().handle,
     retainQueue: (handle: number): void => lifetime.retain(queueAt(context, handle)),
     releaseQueue: (handle: number): Promise<void> => lifetime.release(queueAt(context, handle)),
@@ -114,7 +118,7 @@ function createDispatch(
       };
       scheduler.post(queue, jobWork(context, { ...job, dispose }, { extra: args }));
     },
-    ...queueServices(context, heap),
+    ...queueServices(context, heap, inline),
     copy: (block: number): Promise<number> => blocks.copy(block),
     release: (block: number, byref?: boolean): Promise<void> => blocks.release(block, byref),
   };

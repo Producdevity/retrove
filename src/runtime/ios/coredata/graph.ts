@@ -4,7 +4,9 @@ import { installContexts, type ContextParts } from "./context/context-bindings";
 import { Contexts } from "./context/contexts";
 import { ParentSave } from "./context/parent";
 import { Processing } from "./context/processing";
-import { installQueues } from "./context/queues";
+import { ContextQueues } from "./context/queues";
+import { installSave } from "./context/save-binding";
+import { Steps } from "./context/steps";
 import { Refreshing } from "./context/refreshing";
 import { Saving } from "./context/saving";
 import { UndoRecords } from "./context/undo";
@@ -44,10 +46,12 @@ export function installObjectGraph(
   new Processing(contexts, new UndoRecords(contexts)).install();
   const conflicts = new Conflicts(contexts);
   conflicts.install();
-  const saving = new Saving(contexts, validator, conflicts, new ParentSave(contexts)),
+  const saving = new Saving(contexts, validator, conflicts),
+    queues = new ContextQueues(contexts, new Steps(host)),
     parts = { contexts, saving, refreshing: new Refreshing(contexts), conflicts };
   installContexts(parts);
-  installQueues(contexts);
+  queues.install();
+  installSave({ contexts, saving, queues, parents: new ParentSave(contexts) });
   installInsertion(contexts);
   const requests = new Requests(contexts, parts.refreshing);
   installFetching(requests);

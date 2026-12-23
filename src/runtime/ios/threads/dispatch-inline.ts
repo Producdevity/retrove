@@ -20,6 +20,9 @@ export type HostGate = (
 export class InlineCalls {
   #onceReturn = 0;
   #syncReturn = 0;
+  #runReturn = 0;
+  #runs = 0;
+  readonly #finishes = new Map<number, () => void>();
   constructor(
     private readonly context: DispatchContext,
     private readonly stackBottom: () => number,
@@ -55,6 +58,21 @@ export class InlineCalls {
       cpu.setReg(Register.Link, link);
       return { jump: link };
     });
+  }
+
+  /** Runs a function on the calling thread, and `finish` once it returned. */
+  run(fn: number, arg: number, finish: () => void): GuestJump | Promise<void> {
+    if (!this.hostGate)
+      return this.context
+        .nested(fn, [arg])
+        .finally(finish)
+        .then(() => undefined);
+    this.#runReturn ||= this.#continuation("queue turn return", (run) => {
+      this.#finishes.get(run)?.();
+      this.#finishes.delete(run);
+    });
+    this.#finishes.set(++this.#runs, finish);
+    return this.#invokeOnCaller(fn, arg, this.#runs, this.#runReturn);
   }
 
   once(at: number, fn: number, arg: number): HostWait | GuestJump | Promise<undefined> | undefined {

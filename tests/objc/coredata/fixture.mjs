@@ -3,6 +3,8 @@ import {vi} from 'vite-plus/test';
 import {fixture} from '../fixture.mjs';
 import {guestValues} from '../guest-values.mjs';
 import {doubleFromBits, doubleWords} from '../../../src/runtime/ios/abi/scalars.ts';
+import {BlockFlag} from '../../../src/runtime/ios/threads/block-runtime.ts';
+import {dispatchImports} from '../../../src/runtime/ios/threads/dispatch.ts';
 import {fileImports} from '../../../src/runtime/ios/libc/files/index.ts';
 import {guestFiles} from '../../../src/runtime/sqlite/guest-files.ts';
 import {memoryStorage} from '../../memory-storage.mjs';
@@ -23,7 +25,7 @@ export const split = value => {
 
 /** An app that links Core Data. `classes` maps a class name to [base, {selector: run | [run, types]}, properties]. */
 export async function coreData(t, {files = new Map(), classes = {}, storage = memoryStorage()} = {}) {
-  const blocks = new Map(), handlers = new Map(), queued = [], disk = {refuses: () => false, delays: () => false};
+  const blocks = new Map(), handlers = new Map(), workers = [], thread = {id: 1, last: 1}, disk = {refuses: () => false, delays: () => false};
   disk.started = new Promise(done => { disk.begin = done; });
   let sys;
   const options = (cpu, heap) => {
@@ -39,17 +41,22 @@ export async function coreData(t, {files = new Map(), classes = {}, storage = me
       if (disk.delays(path)) disk.begin?.(), await new Promise(done => setTimeout(done, 5));
       return write(i => words[i]);
     };
-    return {sys};
+    return {sys, threads};
   };
-  const x = await fixture(t, async (pc, args) => {
+  // Threads run when a test drains them; the queues that start them are the runtime's own.
+  const spawnDetached = (fn, args, exited) => { workers.push({id: ++thread.last, fn, args, exited}); return thread.last; };
+  const threads = {funcs: {_pthread_self: () => thread.id, _pthread_main_np: () => Number(thread.id === 1)}, stackBottom: 0, spawnDetached, onExit: () => {}};
+  const call = async (pc, args) => {
     const block = pc === BLOCK_CODE ? blocks.get(args[0]) : undefined;
     if (block) return (await block(...args.slice(1))) ?? 0;
     const handler = handlers.get(pc);
     if (!handler) throw Error(`Unexpected guest call at ${pc.toString(16)}`);
     return (await handler(...args)) ?? 0;
-  }, files, options);
+  };
+  const x = await fixture(t, call, files, options);
   await x.objc.loadLinkedFrameworks(LIBRARIES);
-  x.objc.setDispatch({copy: async value => value, release: async () => {}, createQueue: () => 77, currentQueue: () => 0, retainQueue: () => {}, releaseQueue: async () => {}, enqueue: async (queue, block, args, done) => { queued.push({queue, block, args, done}); }, enqueueFunction: (queue, fn, args) => { queued.push({queue, fn, args}); }});
+  const dispatch = dispatchImports(x.cpu, x.heap, threads, call, x.objc);
+  x.objc.setDispatch(dispatch);
   let next = 0xa000;
   const code = run => { const pc = next += 0x10; handlers.set(pc, run); return pc; };
   const {cpu, heap, read, write} = x;
@@ -69,7 +76,7 @@ export async function coreData(t, {files = new Map(), classes = {}, storage = me
   const make = async (name, initializer = 'init', ...args) => send(await send(base(name), 'alloc'), initializer, ...args);
   const io = guestFiles(cpu, heap, sys);
   const kit = {
-    ...x, ...values, storage, disk, queued, make, code, defined, handlers,
+    ...x, ...values, storage, disk, workers, thread, dispatch, make, code, defined, handlers,
     D, readFile: io.readFile, writeFile: io.writeFile,
     double: async (self, selector, ...args) => doubleFromBits(...split(await send(self, selector, ...args))),
     numberOf: value => send(cls('NSNumber'), 'numberWithInt:', value),
@@ -87,7 +94,7 @@ export async function coreData(t, {files = new Map(), classes = {}, storage = me
     getNumber: async (object, key) => { const value = await kit.get(object, key); return value ? kit.double(value, 'doubleValue') : null; },
     url: async path => send(cls('NSURL'), 'fileURLWithPath:', await values.str(path)),
     /** A guest block that runs `run(...words)`. */
-    block: run => { const pointer = heap.zero(20); write(pointer + 12, BLOCK_CODE); blocks.set(pointer, run); return pointer; },
+    block: run => { const pointer = heap.zero(20); write(pointer + 4, BlockFlag.Global); write(pointer + 12, BLOCK_CODE); blocks.set(pointer, run); return pointer; },
     predicate: async (format, ...args) => send(cls('NSPredicate'), 'predicateWithFormat:argumentArray:', await values.str(format), await values.array(args)),
     sort: async (key, ascending = 1) => send(cls('NSSortDescriptor'), 'sortDescriptorWithKey:ascending:', await values.str(key), ascending),
     raises: async (task, pattern) => assert.rejects(task, pattern),
@@ -102,7 +109,13 @@ export async function coreData(t, {files = new Map(), classes = {}, storage = me
       return seen;
     },
     /** Runs what was sent to dispatch queues. */
-    drain: async () => { while (queued.length) { const job = queued.shift(); if (job.fn) await handlers.get(job.fn)?.(...job.args); else await blocks.get(job.block)(...job.args); await job.done?.(); } },
+    drain: async () => {
+      for (let ran = true; ran;) {
+        ran = await dispatch.pollMain();
+        for (const {id, fn, args, exited} of workers.splice(0)) { ran = true; await kit.on(id, async () => { await call(fn, args); await exited(); }); }
+      }
+    },
+    on: async (id, work) => { const before = thread.id; thread.id = id; try { return await work(); } finally { thread.id = before; } },
   };
   return kit;
 }

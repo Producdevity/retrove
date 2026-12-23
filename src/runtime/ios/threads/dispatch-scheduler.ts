@@ -153,7 +153,8 @@ export class DispatchScheduler {
 
   #launch(queue: DispatchQueue, work: Work, finished: () => void): void {
     const origin = work.origin ?? queue;
-    if (queue.kind === QueueKind.Main) this.#mainRuns.push({ work, origin, finished });
+    if (work.take) work.take(finished);
+    else if (queue.kind === QueueKind.Main) this.#mainRuns.push({ work, origin, finished });
     else if (queue.target)
       queue.target.submit({
         ...work,

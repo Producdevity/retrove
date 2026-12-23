@@ -173,11 +173,16 @@ test('runs blocks on the queue of a context', async t => {
   const x = await library(t), {send} = x, context = await x.context(x.owner, 1), confined = await x.context();
   const changes = await x.observe(CHANGED, context), order = [];
   await send(context, 'performBlock:', x.block(async () => { order.push('block'); await x.add(context, 'Author'); }));
-  assert.deepEqual([order.length, x.queued[0].queue], [0, 77]);
+  assert.deepEqual([order.length, x.workers.length], [0, 1]);
   await x.drain();
   assert.deepEqual([order, changes.length], [['block'], 1]);
   const main = await x.context(x.owner, 2);
   await send(main, 'performBlockAndWait:', x.block(() => { order.push('at once'); }));
   assert.equal(order.at(-1), 'at once');
+  await send(context, 'performBlockAndWait:', x.block(async () => {
+    const queue = x.dispatch.currentQueue();
+    await send(main, 'performBlockAndWait:', x.block(() => send(context, 'performBlockAndWait:', x.block(() => { order.push([x.thread.id, x.dispatch.currentQueue() === queue]); }))));
+  }));
+  assert.deepEqual([order.at(-1), x.workers.length], [[1, true], 0]);
   await x.raises(() => send(confined, 'performBlock:', x.block(() => {})), /Can only use -performBlock: on an NSManagedObjectContext that was created with a queue/);
 });

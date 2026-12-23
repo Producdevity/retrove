@@ -41,11 +41,11 @@ export function guestError(host: CdHost, failure: unknown): number | Promise<num
   throw failure;
 }
 /** Runs `work`; when it fails, stores the error at `address` and returns 0. */
-export async function reporting(
+export async function reporting<Result>(
   host: CdHost,
   address: number,
-  work: () => number | Promise<number>,
-): Promise<number> {
+  work: () => Result | Promise<Result>,
+): Promise<Result | number> {
   try {
     return await work();
   } catch (failure) {

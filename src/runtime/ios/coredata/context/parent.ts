@@ -3,12 +3,13 @@ import { isToMany } from "../model/state";
 import { propertiesOf } from "../model/structure";
 import { newObject, type ContextState, type ObjectState } from "../object/state";
 import type { Contexts } from "./contexts";
+import type { Written } from "./saving";
 
-/** Saves a context by making its changes in the parent context. */
+/** Saves a context by making its changes in the parent context, on the parent's queue. */
 export class ParentSave {
   constructor(private readonly contexts: Contexts) {}
 
-  async push(context: ContextState, parent: ContextState) {
+  async push(context: ContextState, parent: ContextState): Promise<Written> {
     const written = {
       inserted: [...context.inserted],
       updated: [...context.updated],

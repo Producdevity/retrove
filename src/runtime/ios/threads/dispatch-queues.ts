@@ -13,6 +13,8 @@ export interface Work {
   /** The queue whose work this is when a target queue runs it on its behalf. */
   readonly origin?: DispatchQueue;
   readonly done?: () => Promise<void> | void;
+  /** Takes the queue's turn for a thread that waits for it; nothing is started. */
+  readonly take?: (finished: () => void) => void;
 }
 /** Starts one work item; `finished` must be called once it completed. */
 export type Launch = (queue: DispatchQueue, work: Work, finished: () => void) => void;

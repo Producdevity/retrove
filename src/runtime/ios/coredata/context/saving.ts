@@ -12,7 +12,6 @@ import { storeFor, type CoordinatorState } from "../store/coordinator";
 import type { StoreState } from "../store/state";
 import type { Conflicts } from "./conflicts";
 import type { Contexts } from "./contexts";
-import type { ParentSave } from "./parent";
 import { requireCoordinator } from "./source";
 
 /** Changes made in willSave lead to more rounds; Core Data gives up at some point as well. */
@@ -22,38 +21,34 @@ interface StoreChanges {
   readonly updated: RowChange[];
   readonly deleted: ObjectId[];
 }
-interface Written {
+export interface Written {
   readonly inserted: readonly ObjectState[];
   readonly updated: readonly ObjectState[];
   readonly deleted: readonly ObjectState[];
 }
 
-/** Saves a context to its stores or into its parent. */
+/** The steps that save a context. */
 export class Saving {
   readonly #objects: Objects;
   constructor(
     private readonly contexts: Contexts,
     private readonly validator: Validator,
     private readonly conflicts: Conflicts,
-    private readonly parents: ParentSave,
   ) {
     this.#objects = contexts.objects;
   }
-  async save(context: ContextState): Promise<void> {
+  /** Makes the context's changes fit to be saved; false when there are none. */
+  async prepare(context: ContextState): Promise<boolean> {
     const { host } = this.#objects;
     await this.contexts.process(context);
-    if (!hasChanges(context)) return;
+    if (!hasChanges(context)) return false;
     await host.post(Notice.WillSave, context.pointer);
-    await this.#prepare(context);
+    await this.#announce(context);
     await this.#validate(context);
-    if (!hasChanges(context)) return;
-    const written = context.parent
-      ? await this.parents.push(context, context.parent)
-      : await this.#store(context);
-    await this.#finish(context, written);
+    return hasChanges(context);
   }
   /** Lets every changed object prepare itself, and those that change as they do. */
-  async #prepare(context: ContextState): Promise<void> {
+  async #announce(context: ContextState): Promise<void> {
     const told = new Set<ObjectState>();
     for (let round = 0; round < MAX_ROUNDS; round++) {
       const waiting = [...context.inserted, ...context.updated, ...context.deleted].filter(
@@ -108,7 +103,8 @@ export class Saving {
       );
     return store;
   }
-  async #store(context: ContextState): Promise<Written> {
+  /** Writes the changes to the stores. */
+  async store(context: ContextState): Promise<Written> {
     const coordinator = requireCoordinator(context);
     for (const state of context.deleted) this.#readOnly(coordinator, state);
     for (const state of context.updated) this.#readOnly(coordinator, state);
@@ -177,7 +173,7 @@ export class Saving {
     return { added, removed, order: ordered ? now : undefined };
   }
   /** Makes the saved state the objects' own and says so. */
-  async #finish(context: ContextState, written: Written): Promise<void> {
+  async finish(context: ContextState, written: Written): Promise<void> {
     const { host } = this.#objects;
     const all = [...written.inserted, ...written.updated, ...written.deleted];
     for (const state of all) host.retain(state.pointer);

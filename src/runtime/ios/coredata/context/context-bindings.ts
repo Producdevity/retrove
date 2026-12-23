@@ -1,7 +1,7 @@
 import { Accessors } from "../accessors";
 import { CdClass, ErrorCode, ROOT_CLASS } from "../constants";
 import { CoreDataError, reporting } from "../errors";
-import { flag, inconsistent, invalid } from "../host";
+import { flag, invalid } from "../host";
 import { Argument } from "../../objc/host";
 import { doubleBits, doubleFromBits } from "../../abi/scalars";
 import { replaceHeld } from "../model/copies";
@@ -14,7 +14,6 @@ import {
 } from "../object/state";
 import type { ObjectId } from "../store/cells";
 import { installLocking } from "../store/coordinator-bindings";
-import { withKeepAlive } from "../keep-alive";
 import { MergeType, type Conflicts } from "./conflicts";
 import type { Contexts } from "./contexts";
 import type { Refreshing } from "./refreshing";
@@ -233,17 +232,6 @@ function installChanges({ contexts, saving, refreshing }: ContextParts): void {
     Number(hasChanges(contexts.table.of(self)) || contexts.table.of(self).doomed.size > 0),
   );
   host.method(Context, false, PROCESS, (self) => contexts.process(contexts.table.of(self)));
-  host.method(Context, false, "save:", (self, args) => {
-    const context = contexts.table.of(self);
-    if (context.parent === undefined && !context.coordinator && hasChanges(context))
-      throw inconsistent("This NSManagedObjectContext has no coordinator and cannot save");
-    return withKeepAlive(host, [self], () =>
-      reporting(host, args(Argument.First), async () => {
-        await saving.save(context);
-        return 1;
-      }),
-    );
-  });
   host.method(Context, false, "reset", (self) => contexts.reset(contexts.table.of(self)));
   host.method(Context, false, "rollback", (self) => refreshing.rollback(contexts.table.of(self)));
   host.method(Context, false, "mergeChangesFromContextDidSaveNotification:", (self, args) =>
