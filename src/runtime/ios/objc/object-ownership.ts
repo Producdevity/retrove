@@ -6,6 +6,7 @@ import type { HostResult } from "./host";
 import type { CoreGraphics } from "../../graphics/core-graphics/coregraphics";
 import type { ObjcGuest, ObjcMethod } from "./runtime-types";
 import { returnsStructure } from "./runtime-types";
+import { STACK_LEVELS } from "../runtime/stack-levels";
 import { weakReferences, type WeakReferences } from "./weak-references";
 
 const POOL_TOKEN_BYTES = 4;
@@ -57,25 +58,14 @@ export function objectOwnership(
   memory: GuestAccess,
   registry: ClassRegistry,
 ): ObjectOwnership {
-  const { cpu, heap, callGuest, threads } = guest;
+  const { cpu, heap, threads } = guest;
   const owned = new Map<number, OwnedObject>();
   const destroyListeners: ((self: number) => void)[] = [];
   const weak = weakReferences(memory, (self) => owned.get(self)?.count === 0);
   const threadId = () => threads?.funcs._pthread_self() ?? MAIN_THREAD;
-  /** Releases for the host; a promise only when a dealloc runs guest code or waits. */
-  const releaseNow = (self: number): Promise<unknown> | undefined => {
-    const object = owned.get(self);
-    if (object?.count === 1) {
-      const implementation = registry.lookup(memory.read(self), DEALLOC);
-      if (typeof implementation === "number") {
-        object.count = 0;
-        weak.clear(self);
-        return callGuest(implementation, [self, registry.selector(DEALLOC)]);
-      }
-    }
-    const released: unknown = ownership.release(self);
-    return released instanceof Promise ? released : undefined;
-  };
+  const releaseNow = hostRelease(guest, memory, registry, owned, weak, (self) =>
+    ownership.release(self),
+  );
   const pools = autoreleasePools(memory, heap, threadId, owned, releaseNow);
   const ownership: ObjectOwnership = {
     owned,
@@ -129,6 +119,40 @@ export function objectOwnership(
     ...pools,
   };
   return ownership;
+}
+/** Releases for the host; a promise only when a dealloc runs guest code or waits, or deep in other releases. */
+function hostRelease(
+  { callGuest }: ObjcGuest,
+  memory: GuestAccess,
+  registry: ClassRegistry,
+  owned: ReadonlyMap<number, OwnedObject>,
+  weak: WeakReferences,
+  release: ObjectOwnership["release"],
+): (self: number) => Promise<unknown> | undefined {
+  let levels = 0;
+  const start = (self: number): Promise<unknown> | undefined => {
+    const object = owned.get(self);
+    if (object?.count === 1) {
+      const implementation = registry.lookup(memory.read(self), DEALLOC);
+      if (typeof implementation === "number") {
+        object.count = 0;
+        weak.clear(self);
+        return callGuest(implementation, [self, registry.selector(DEALLOC)]);
+      }
+    }
+    const released: unknown = release(self);
+    return released instanceof Promise ? released : undefined;
+  };
+  const releaseNow = (self: number): Promise<unknown> | undefined => {
+    if (levels >= STACK_LEVELS) return Promise.resolve().then(() => releaseNow(self));
+    levels++;
+    try {
+      return start(self);
+    } finally {
+      levels--;
+    }
+  };
+  return releaseNow;
 }
 type AutoreleasePools = Pick<ObjectOwnership, "autorelease" | "poolPush" | "poolPop" | "poolDrain">;
 /** Per-thread autorelease pool stacks; a pool's token is the guest word objc returns for it. */
