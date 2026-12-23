@@ -1,3 +1,4 @@
+import type { MovieMedia } from "../media/movie-state";
 import type { Controllers } from "../gamecontroller/controllers";
 import type { ScreenAwake } from "../uikit/application/screen-awake";
 import type { TouchUIKit } from "../uikit/touch/touch";
@@ -31,6 +32,7 @@ export interface LateBindings {
   movies?: MoviePlayers;
   /** The video element an AVPlayerLayer shows, for the compositor to place. */
   layerVideos?: (layer: number) => HTMLElement | undefined;
+  movieMedia?: MovieMedia;
   /** The canvas a view draws into by itself, set once an app uses such a view. */
   viewSurfaces?: (view: number) => HTMLElement | undefined;
   /** Draws a view that paints itself through a canvas, for the frameworks outside the main bundle. */
@@ -38,8 +40,10 @@ export interface LateBindings {
   graphics?: GlInvoke;
   /** What GLKit's effects outside the main bundle build on. */
   effects?: BaseEffects;
-  /** What the parts of SpriteKit outside the main bundle build on. */
+  /** SpriteKit once an app uses it. */
   spriteKit?: SpriteKitParts;
+  /** Core Image once an app uses it, which gives SpriteKit its filters. */
+  spriteFilters?: (parts: SpriteKitParts) => void;
   /** Core Image, for the filters of SpriteKit's effect nodes. */
   filterNodes?: FilterNodes;
   /** A class by its name, loading the framework that has it, or 0. */

@@ -1,6 +1,8 @@
 import { MovieNotification, MovieUserInfo } from "./movie-playback";
 import { installMovieAccessors } from "./movie-accessors";
 import { MOVIE_CLASS, newPlayer, playbackState, resetPlayer } from "./movie-state";
+import { postMovie } from "./movie-notices";
+import { installMovieThumbnails } from "./movie-thumbnails";
 import type {
   MovieContext,
   MovieHost,
@@ -12,46 +14,24 @@ import { installPlayerMethods } from "./movie-methods";
 import { installMovieExtras } from "./movie-extras";
 
 // MPMoviePlayerController delivers notifications from the guest main thread.
-const FINISHED = MovieNotification.PlaybackFinished;
-const REASON_KEY = MovieUserInfo.FinishReason;
-
-async function post(
-  host: MovieHost,
-  notification: string,
-  self: number,
-  info: unknown = 0,
-): Promise<void> {
-  const center = await host.send(host.names.get("NSNotificationCenter"), "defaultCenter");
-  await host.send(center, "postNotificationName:object:userInfo:", [
-    host.string(notification),
-    self,
-    info,
-  ]);
-}
-
-async function reportFinish(host: MovieHost, self: number, reason: number): Promise<void> {
-  const number = await host.send(host.names.get("NSNumber"), "numberWithInt:", [reason]);
-  const info = await host.send(host.names.get("NSDictionary"), "dictionaryWithObject:forKey:", [
-    number,
-    host.string(REASON_KEY),
-  ]);
-  await post(host, FINISHED, self, info);
-}
 
 async function deliver(context: MovieContext, self: number, player: PlayerState): Promise<void> {
   const { host, players } = context;
   for (const notification of player.loading.take()) {
     if (players.get(self) !== player) break;
-    await post(host, notification, self);
+    await postMovie(host, notification, self);
   }
   const playing = playbackState(player);
   if (players.get(self) === player && playing !== player.lastState) {
     player.lastState = playing;
-    await post(host, MovieNotification.PlaybackStateChanged, self);
+    await postMovie(host, MovieNotification.PlaybackStateChanged, self);
   }
   if (players.get(self) !== player || player.reason === undefined || player.reported) return;
   player.reported = true;
-  await reportFinish(host, self, player.reason);
+  const reason = await host.send(host.names.get("NSNumber"), "numberWithInt:", [player.reason]);
+  await postMovie(host, MovieNotification.PlaybackFinished, self, {
+    [MovieUserInfo.FinishReason]: reason,
+  });
 }
 
 export function moviePlayers(host: MovieHost) {
@@ -81,6 +61,7 @@ export function moviePlayers(host: MovieHost) {
   installPlayerMethods(context, method);
   installMovieAccessors(context, method);
   installMovieExtras(context, method, structure);
+  installMovieThumbnails(context, method);
   method("dealloc", async (self) => {
     const player = players.get(self);
     if (player) {
@@ -102,7 +83,7 @@ export function moviePlayers(host: MovieHost) {
   };
   return {
     videoForView: (view: unknown) =>
-      [...players.values()].find((player) => player.view === view)?.video,
+      [...players.values()].find((player) => player.view === view && !player.sought)?.video,
     pump: () => (delivering || !players.size ? undefined : deliverAll()),
     close(): void {
       for (const player of players.values()) resetPlayer(player);

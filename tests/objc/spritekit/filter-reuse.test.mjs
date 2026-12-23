@@ -11,9 +11,8 @@ const FILES = new Map([
   ['Payload/Test.app/intro.mp4', Uint8Array.of(0, 0, 0, 8)],
 ]);
 /** An effect node in a scene; `runs` tells how often filters got content in some frames. */
-async function stage(t, {filter = 'CIGaussianBlur', cls = 'SKEffectNode', framework} = {}) {
-  let k = await withFramework(await spriteKit(t, {draw: true, files: FILES}), 'CoreImage');
-  if (framework) k = await withFramework(k, framework);
+async function stage(t, {filter = 'CIGaussianBlur', cls = 'SKEffectNode'} = {}) {
+  const k = await withFramework(await spriteKit(t, {draw: true, files: FILES}), 'CoreImage');
   const scene = await k.scene(), view = await k.present(scene), effect = await k.make(cls);
   const make = async name => k.send(k.cls('CIFilter'), 'filterWithName:', await k.str(name));
   const set = async (target, key, value) => k.send(target, 'setValue:forKey:', value, await k.str(key));
@@ -84,7 +83,7 @@ test('the filter runs for as long as an action does', async t => {
 });
 
 test('a new video frame makes the filter run again', async t => {
-  const s = await stage(t, {filter: '', framework: 'SpriteKit video'}), {k, effect} = s;
+  const s = await stage(t, {filter: ''}), {k, effect} = s;
   const node = await k.send(k.cls('SKVideoNode'), 'videoNodeWithVideoFileNamed:', await k.str('intro.mp4'));
   await k.send(effect, 'addChild:', node);
   await turn(k);

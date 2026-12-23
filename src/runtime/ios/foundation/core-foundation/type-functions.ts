@@ -7,11 +7,11 @@ import {
   quartzTypeId,
   typeIdName,
   type CoreFoundationType,
+  type QuartzType,
 } from "../../abi/type-ids";
-import type { QuartzType } from "../../abi/type-ids";
 import type { CoreFoundationFunction, CoreFoundationHost } from "./types";
 
-/** Classes that decide a CFTypeID, most specific first; a subclass must precede its parent. */
+/** Classes that decide a CFTypeID: a subclass before its parent, else common classes first. */
 const CLASS_TYPES: readonly (readonly [string, CoreFoundationType | QuartzType])[] = [
   ["CFAllocator", "CFAllocator"],
   ["CFBitVector", "CFBitVector"],
@@ -67,6 +67,12 @@ const CLASS_TYPES: readonly (readonly [string, CoreFoundationType | QuartzType])
   ["UIFont", "CTFont"],
   ["UIFontDescriptor", "CTFontDescriptor"],
   ["NSTextTab", "CTTextTab"],
+  ["CMBufferQueue", "CMBufferQueue"],
+  ["CMSimpleQueue", "CMSimpleQueue"],
+  ["CMClock", "CMClock"],
+  ["CMTimebase", "CMTimebase"],
+  ["CMMemoryPool", "CMMemoryPool"],
+  ["MTAudioProcessingTap", "MTAudioProcessingTap"],
 ];
 const NUMBER_CLASS = "NSNumber";
 

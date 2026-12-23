@@ -177,6 +177,7 @@ async function offlineRender(context: QueueContext, args: GuestArguments): Promi
     wanted = frames * format.channels;
   let written = 0;
   for (let item = queue.items[0]; written < wanted && item; item = queue.items[0]) {
+    await queue.process?.(item);
     const samples = item.samples(),
       end = Math.min(samples.length, item.pos + wanted - written);
     while (item.pos < end)

@@ -8,6 +8,7 @@ const Encoding = { Pointer: "^v", Object: "@" } as const;
 const Point = "{CGPoint=ff}";
 const Size = "{CGSize=ff}";
 const Time = "{CMTime=qiIq}";
+const TimeRange = `{CMTimeRange=${Time}${Time}}`;
 /** Boxed structures: name and type encoding. */
 const STRUCTURES = [
   ["CGPoint", Point],
@@ -19,7 +20,8 @@ const STRUCTURES = [
   ["UIOffset", "{UIOffset=ff}"],
   ["CGVector", "{CGVector=ff}"],
   ["CMTime", Time],
-  ["CMTimeRange", `{CMTimeRange=${Time}${Time}}`],
+  ["CMTimeRange", TimeRange],
+  ["CMTimeMapping", `{CMTimeMapping=${TimeRange}${TimeRange}}`],
 ] as const;
 const RANGE = ["valueWithRange:", "rangeValue", "{_NSRange=II}"] as const;
 

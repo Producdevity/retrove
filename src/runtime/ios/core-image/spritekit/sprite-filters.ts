@@ -53,11 +53,9 @@ function installEffects(
 }
 
 /** What SpriteKit does with Core Image: filtered nodes, textures and transitions. */
-export function installSpriteFilters(ci: CoreImage, filters: Filters): void {
+export function installSpriteFilters(ci: CoreImage, filters: Filters, parts: SpriteKitParts): void {
   const { host } = ci,
-    parts = host.core.late.bindings.spriteKit,
     runner = new FilterRunner(ci);
-  if (!parts) return;
   installEffects(ci, parts, runner, filters);
   host.method(SkClass.Texture, false, "textureByApplyingCIFilter:", async (self, args) => {
     const image = await parts.textures.load(parts.textures.of(self)),

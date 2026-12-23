@@ -45,24 +45,11 @@ const ITEM_FILTERS = new Set<string>([
   ItemKey.ComposerPersistentID,
   ItemKey.PodcastPersistentID,
 ]);
-/** Getters of an item the player's library holds; an app's own instance has none of them. */
-const ITEM_VALUES = [
-  "albumArtist",
-  "albumTitle",
-  "albumTrackNumber",
-  "artist",
-  "artwork",
-  "composer",
-  "discNumber",
-  "genre",
-  "lastPlayedDate",
-  "mediaType",
-  "playCount",
-  "podcastTitle",
-  "rating",
-  "releaseDate",
-  "skipCount",
-  "title",
+/** Properties of an item; no item has any here. */
+const ITEM_OBJECTS = [
+  ...["title", "artist", "albumTitle", "albumArtist", "composer", "genre", "podcastTitle"],
+  ...["artwork", "lastPlayedDate", "releaseDate", "mediaType", "playCount", "skipCount"],
+  ...["rating", "albumTrackNumber", "discNumber"],
 ] as const;
 const PLAYLIST_FILTERS = new Set<string>(Object.values(PlaylistKey));
 
@@ -87,7 +74,7 @@ export function installMediaLibrary(host: ServiceHost): void {
   host.method(ITEM, true, "canFilterByProperty:", (_self, args) =>
     Number(ITEM_FILTERS.has(host.text(args(Argument.First)))),
   );
-  for (const name of ITEM_VALUES) host.method(ITEM, false, name, () => 0);
+  for (const name of ITEM_OBJECTS) host.method(ITEM, false, name, () => 0);
   for (const name of ["playbackDuration", "bookmarkTime"])
     host.method(ITEM, false, name, () => doubleBits(0));
   installCollections(host);

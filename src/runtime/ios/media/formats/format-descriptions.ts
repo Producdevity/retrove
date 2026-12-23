@@ -1,5 +1,6 @@
 import type { MediaHost } from "../objects/media-host";
 import { textEntries } from "../objects/media-host";
+import type { Time } from "../time/rational";
 import { MediaObjects } from "../objects/media-objects";
 import { tag } from "../../../audio/files/audio-file-format";
 
@@ -7,9 +8,16 @@ export const FormatStatus = {
   Ok: 0,
   InvalidParameter: -12710,
   AllocationFailed: -12711,
+  ValueNotAvailable: -12718,
 } as const;
 /** CMMediaType. */
-export const MediaType = { Video: tag("vide"), Audio: tag("soun"), Muxed: tag("muxx") } as const;
+export const MediaType = {
+  Video: tag("vide"),
+  Audio: tag("soun"),
+  Muxed: tag("muxx"),
+  TimeCode: tag("tmcd"),
+  Metadata: tag("meta"),
+} as const;
 const VERBATIM_KEYS = ["VerbatimSampleDescription", "VerbatimISOSampleEntry"];
 const ATOMS_KEY = "SampleDescriptionExtensionAtoms";
 const CODE_BYTES = Array.from({ length: 4 }, (_, index) => index);
@@ -28,6 +36,12 @@ export interface AudioParts {
   readonly layout?: Stored | undefined;
   readonly cookie?: Stored | undefined;
 }
+/** What a time code description says about its samples. */
+export interface TimeCode {
+  readonly frameDuration: Time;
+  readonly frameQuanta: number;
+  readonly flags: number;
+}
 export interface FormatDescription {
   readonly mediaType: number;
   readonly subType: number;
@@ -36,15 +50,16 @@ export interface FormatDescription {
   readonly width: number;
   readonly height: number;
   readonly audio?: AudioParts | undefined;
+  readonly timeCode?: TimeCode | undefined;
 }
-type Details = Pick<FormatDescription, "width" | "height" | "audio">;
+type Details = Pick<FormatDescription, "width" | "height" | "audio" | "timeCode">;
 interface Ignored {
   readonly keys: readonly string[];
   readonly atoms: readonly string[];
 }
 const NOTHING_IGNORED: Ignored = { keys: [], atoms: [] };
 
-const codeText = (code: number): string =>
+export const fourCode = (code: number): string =>
   String.fromCharCode(
     ...CODE_BYTES.map(
       (index) => (code >>> ((CODE_BYTES.length - 1 - index) * BITS_PER_BYTE)) & BYTE,
@@ -60,6 +75,12 @@ export const sameBytes = (left: Stored | undefined, right: Stored | undefined): 
   left?.bytes.length === right?.bytes.length &&
   (left?.bytes.every((byte, index) => byte === right?.bytes[index]) ?? true);
 
+const sameTimeCode = (left: TimeCode | undefined, right: TimeCode | undefined): boolean =>
+  left?.frameQuanta === right?.frameQuanta &&
+  left?.flags === right?.flags &&
+  left?.frameDuration.value === right?.frameDuration.value &&
+  left?.frameDuration.timescale === right?.frameDuration.timescale;
+
 /** CMFormatDescription: the immutable description of the samples of one media stream. */
 export class FormatDescriptions {
   private readonly objects: MediaObjects<FormatDescription>;
@@ -70,7 +91,7 @@ export class FormatDescriptions {
         this.free(audio);
       },
       describe: ({ mediaType, subType }) =>
-        `CMFormatDescription mediaType:'${codeText(mediaType)}' mediaSubType:'${codeText(subType)}'`,
+        `CMFormatDescription mediaType:'${fourCode(mediaType)}' mediaSubType:'${fourCode(subType)}'`,
     });
     host.method("CMFormatDescription", false, "isEqual:", async (self, a) =>
       Number(await this.equal(self, a(0))),
@@ -113,6 +134,7 @@ export class FormatDescriptions {
       left.subType === right.subType &&
       left.width === right.width &&
       left.height === right.height &&
+      sameTimeCode(left.timeCode, right.timeCode) &&
       leftParts.every((part, index) => sameBytes(part, rightParts[index])) &&
       (await this.sameExtensions(first, second, ignored))
     );

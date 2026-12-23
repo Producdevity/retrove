@@ -7,6 +7,8 @@ import { installOfflineGameKit } from "../gamekit/offline";
 import { installAudioSession } from "../media/audio-session";
 import { ResumeRequests } from "../media/resume-requests";
 import { installAvFoundationServices } from "./av-foundation";
+import { installPlayerGeometry } from "../media/player-geometry";
+import { structureSender } from "./structure-send";
 import { installMediaPlayerServices } from "../media/player-services";
 import { moviePlayers } from "../media/movie";
 import { installMovieViewControllers } from "../media/movie-view-controller";
@@ -21,7 +23,6 @@ import { installDocumentInteraction } from "../services/document-interaction";
 import { installPrinting } from "../services/printing";
 import { installReferenceLibrary } from "../services/reference-library";
 import { installSocial } from "../services/social";
-import { installSpriteKit } from "../spritekit/install";
 import { installLocationManager } from "../services/core-location";
 import { installMotionManager } from "../services/core-motion";
 import { installCalendarEvents } from "../services/event-kit";
@@ -38,13 +39,8 @@ import type { Application } from "./application";
 import { installApplicationServices } from "./application";
 import type { ObjcCore } from "./core";
 import { standardHost } from "./core";
-import { floatFromBits } from "../abi/scalars";
 import { installLeaderboardRange } from "../gamekit/leaderboard-range";
-import { installMediaGeometry } from "../media/media-geometry";
 import { constantString } from "./exported-data";
-import { structureSender } from "./structure-send";
-
-const SIZE_WORDS = 2;
 import type { FoundationFrameworks } from "./foundation-frameworks";
 import type { HostResult } from "./host";
 import type { MoviePlayers } from "./late-bindings";
@@ -134,10 +130,7 @@ function installNetworkServices(
   });
   installMotionManager(structures);
   installLeaderboardRange(structures);
-  const sendStructure = structureSender(core);
-  installMediaGeometry(structures, async (image) =>
-    (await sendStructure(image, "size", [], SIZE_WORDS)).map(floatFromBits),
-  );
+  installPlayerGeometry({ ...structures, sendStructure: structureSender(core) });
 }
 /** NSException and NSNumberFormatter. */
 function installFoundationServices(
@@ -181,6 +174,9 @@ function installMovies(
     later: (task) => core.late.scheduler().later(task),
     ipa,
     mediaHost: options.mediaHost,
+    get media() {
+      return late.bindings.movieMedia;
+    },
     needsMovieResume: (needed) => resume.set(MOVIE_PLAYERS, needed),
     diagnostic: (level, area, message, details) => {
       if (isDiagnosticLevel(level)) options.diagnostic(level, area, message, details);
@@ -262,7 +258,6 @@ export function installAppServices(
   const audioSession = installMovies(core, service, resume);
   installAvFoundationServices(core, service, resume);
   installGLKit(core, service);
-  installSpriteKit(core, service);
   installGameController(core, service);
   frameworks.foundation.installConveniences();
   installValueClasses(core, frameworks, service);

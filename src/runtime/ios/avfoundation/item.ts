@@ -10,7 +10,10 @@ import {
   PlayerNotification,
 } from "./constants";
 import type { AvHost } from "./host";
+import { optional } from "./optional";
 import { installItemExtras, releaseItemExtras, storeLoadedKeys } from "./item-extras";
+import { watchMetadata } from "../media/timed-cues";
+import { TIMED_METADATA } from "./item-extras";
 import { ItemMedia } from "./item-media";
 import { installItemTracks } from "./item-tracks";
 import type { ItemChange } from "./item-media";
@@ -57,12 +60,14 @@ function createItem(host: AvHost, registry: AvRegistry, self: number, asset: num
     forwardEnd: INVALID_TIME,
     reverseEnd: INVALID_TIME,
     props: new Map(),
+    selected: new Map(),
     seekWaitsForComposition: false,
     outputs: [],
     tracks: [],
   };
   registry.items.set(self, state);
   media.subscribe((change) => deliver(host, registry, self, change));
+  watchMetadata(media.surface, () => host.later(() => tellMetadata(host, registry, self)));
   return self;
 }
 
@@ -90,6 +95,24 @@ function deliver(host: AvHost, registry: AvRegistry, self: number, change: ItemC
     else if (change === "seeked") return;
     else if (OBSERVED.includes(change)) await host.changeValue(self, change, () => publish(state));
   });
+}
+
+/** Brings `timedMetadata` up to date with the stream. */
+async function tellMetadata(host: AvHost, registry: AvRegistry, self: number): Promise<void> {
+  const state = registry.items.get(self);
+  if (!state) return;
+  const items = await optional(
+      host,
+      () => import("./metadata/timed-metadata"),
+      ({ timedItems }) => timedItems(host, registry, state.media.surface),
+      () => 0,
+    ),
+    previous = state.props.get(TIMED_METADATA) ?? 0;
+  await host.changeValue(self, TIMED_METADATA, () => {
+    if (items) state.props.set(TIMED_METADATA, host.retain(items));
+    else state.props.delete(TIMED_METADATA);
+  });
+  if (previous) await host.release(previous);
 }
 
 function publish(state: ItemState): void {

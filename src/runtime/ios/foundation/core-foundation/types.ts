@@ -3,6 +3,8 @@ import type { SymbolScope } from "../../libc/dl-imports";
 import type { GlInvoke } from "../../../graphics/host-calls";
 import type { GuestMemory } from "../../../memory/guest-memory";
 import type { LinkedText } from "../../objc/string-objects";
+import type { MediaParts } from "../../media/media-functions";
+import type { SourceTimers } from "../../threads/source-timers";
 import type { FoundationHost, GuestArguments, HostResult } from "../../objc/host";
 
 export type Pair = [key: number, value: number];
@@ -44,6 +46,7 @@ export interface CoreFoundationHost {
   readonly release: (pointer: number) => Promise<void>;
   readonly autorelease: (pointer: number) => number;
   readonly text: (pointer: number) => string;
+  readonly warn: (message: string) => void;
   /** The NUL-terminated UTF-8 text, owned by the string. */
   readonly utf8: (pointer: number) => number;
   readonly write: (address: number, value: number) => void;
@@ -68,6 +71,8 @@ export interface CoreFoundationHost {
   readonly symbol: (name: string, scope: SymbolScope) => Promise<number>;
   /** Keeps a dispatch queue alive for the caller of a Copy function. */
   readonly retainQueue: (queue: number) => void;
+  /** The timer sources of libdispatch. */
+  readonly sourceTimers: () => SourceTimers | undefined;
   readonly heap: CoreFoundationHeap;
   readonly isKind: (pointer: number, className: string) => boolean;
   /** A retained NSArray or NSMutableArray holding retained copies of the items. */
@@ -83,6 +88,8 @@ export interface CoreFoundationHost {
 export interface CoreFoundation {
   /** What the functions are built on, for the parts that are loaded later. */
   readonly host: CoreFoundationHost;
+  /** The CoreMedia and CoreVideo objects behind the functions. */
+  readonly media: MediaParts;
   readonly funcs: Record<string, CoreFoundationFunction>;
   resolveData(name: string): number | null;
   dictionaryEntries(pointer: number): Pair[] | undefined;

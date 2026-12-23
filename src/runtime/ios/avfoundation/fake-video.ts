@@ -12,7 +12,10 @@ export interface FakeMedia {
   readonly held?: boolean;
 }
 
-/** A media element that loads on the next turn and plays only as far as the test advances it. */
+/**
+ * A media element that loads on the next turn and plays only as far as the test advances it. Like
+ * a hidden one of Safari it has no picture before it is told to load.
+ */
 export class FakeVideo extends EventTarget implements VideoSurface {
   #source = "";
   duration = Number.NaN;
@@ -53,8 +56,12 @@ export class FakeVideo extends EventTarget implements VideoSurface {
   }
   set src(value: string) {
     this.#source = value;
-    if (value) this.#pending = true;
-    if (value && !this.mediaSize.held) this.release();
+  }
+  load(): void {
+    this.#time = 0;
+    if (!this.#source) return;
+    this.#pending = true;
+    if (!this.mediaSize.held) this.release();
   }
 
   get currentTime(): number {

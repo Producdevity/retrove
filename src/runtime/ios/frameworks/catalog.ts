@@ -62,10 +62,9 @@ export const DEMANDED: readonly DemandedFramework[] = [
     classes: "NSFileVersion",
     load: () => import("../foundation/files/framework-file-versions"),
   }),
-  part("Records of motion and movies", {
-    classes:
-      "CMMotionActivity MPMovieAccessLog MPMovieAccessLogEvent MPMovieErrorLog MPMovieErrorLogEvent MPTimedMetadata",
-    load: () => import("../services/records/framework-records"),
+  part("Motion activity", {
+    classes: "CMMotionActivity",
+    load: () => import("../services/motion-activity/framework-motion-activity"),
   }),
   part("GLKit cube map effects", {
     classes: "GLKReflectionMapEffect GLKSkyboxEffect",
@@ -92,9 +91,10 @@ export const DEMANDED: readonly DemandedFramework[] = [
       /^kCGFontVariationAxis|^CGFont(?:CopyTableTags|CopyVariation|CreateCopyWith|CopyGlyphName|GetGlyphWithGlyphName|GetStemV)|^CGColorSpace(?:CreateLab|CreateIndexed|GetColorTable|CreateWithICCProfile|CopyICCProfile)$/u,
     load: () => import("../quartz-extras/framework-quartz-extras"),
   }),
-  part("SpriteKit video", {
-    classes: "SKVideoNode",
-    load: () => import("../spritekit/video/framework-video"),
+  part("SpriteKit", {
+    classes:
+      "SKAction SKCropNode SKEffectNode SKEmitterNode SKKeyframeSequence SKLabelNode SKNode SKPhysicsBody SKPhysicsContact SKPhysicsJoint SKPhysicsJointFixed SKPhysicsJointLimit SKPhysicsJointPin SKPhysicsJointSliding SKPhysicsJointSpring SKPhysicsWorld SKScene SKShapeNode SKSpriteNode SKTexture SKTextureAtlas SKTransition SKVideoNode SKView",
+    load: () => import("../spritekit/framework-spritekit"),
   }),
   part("TextKit", {
     classes: "NSTextTab NSTextAttachment NSTextContainer NSLayoutManager NSTextStorage",

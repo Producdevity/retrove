@@ -1,6 +1,7 @@
 import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {fixture} from '../fixture.mjs';
+import {withFramework} from '../framework.mjs';
 import {guestValues} from '../guest-values.mjs';
 import {cgbiPng} from '../glkit-images.mjs';
 import {fakePage} from './fake-page.mjs';
@@ -27,6 +28,7 @@ async function game(t, overrides, {classes = () => ({}), files = new Map(), setu
     return 1;
   }, files, {mediaHost: {ownerDocument: page.document, offsetWidth: 320, offsetHeight: 480, append: element => { app.shown.push(element); }, querySelectorAll: () => [], querySelector: () => null}}, {graphics: () => ({canvas: screen}), signal: stop.signal});
   x.objc.setDispatch({copy: async value => value, release: async () => {}, pollMain: async () => {}});
+  await withFramework(x, 'SpriteKit');
   let next = 0xa000;
   const define = (name, base, methods) => x.instance(name, Object.entries(methods).map(([selector, run]) => {
     handlers.set(next += 0x10, run);

@@ -73,7 +73,7 @@ test("one segment maps the whole track onto itself", async () => {
 
 test("metadata and format lists are empty", async () => {
   const { x, video } = await tracks();
-  for (const name of ["commonMetadata", "availableMetadataFormats", "formatDescriptions"])
+  for (const name of ["commonMetadata", "availableMetadataFormats"])
     expect(x.arrays.get(Number(await x.call(video, name)))).toEqual([]);
 });
 

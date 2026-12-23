@@ -39,7 +39,7 @@ import { stringQueries, stringSearches } from "./core-foundation/string-queries"
 import { stringFunctions } from "./core-foundation/strings";
 import { streamFunctions } from "./core-foundation/stream-functions";
 import { uuidFunctions } from "./core-foundation/uuid";
-import { mediaFunctions } from "../media/media-functions";
+import { mediaFunctions, mediaParts } from "../media/media-functions";
 import type { CoreFoundation, CoreFoundationHost } from "./core-foundation/types";
 
 export type { CoreFoundation, CoreFoundationHost } from "./core-foundation/types";
@@ -53,8 +53,17 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
   const allocators = installAllocators(host);
   const collections = new Collections(host);
   const data = dataFunctions(host, allocators.release);
+  const media = mediaParts({
+    ...host,
+    pairs: (pointer) => collections.entries(pointer) ?? host.foundation.entries(pointer),
+    defaultAllocator: allocators.current,
+    allocate: allocators.reserve,
+    deallocate: allocators.release,
+    createAllocator: allocators.create,
+  });
   return {
     host,
+    media,
     funcs: {
       ...bitVectorFunctions({
         ...host,
@@ -104,13 +113,7 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
       ...propertyListFunctions(host),
       ...characterSetFunctions(host),
       ...attributedStringFunctions(host),
-      ...mediaFunctions({
-        ...host,
-        pairs: (pointer) => collections.entries(pointer) ?? host.foundation.entries(pointer),
-        defaultAllocator: allocators.current,
-        allocate: allocators.reserve,
-        deallocate: allocators.release,
-      }),
+      ...mediaFunctions(media),
     },
     resolveData: (name) => symbols.resolve(name) ?? allocators.data(name),
     dictionaryEntries: (pointer) => collections.entries(pointer),

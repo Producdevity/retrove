@@ -1,17 +1,16 @@
 import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {spriteKit, near, turn, F} from './fixture.mjs';
-import {withFramework} from '../framework.mjs';
 import {FakeVideo} from '../../../src/runtime/ios/avfoundation/fake-video.ts';
 
 const MOVIE = new Map([['Payload/Test.app/intro.mp4', Uint8Array.of(0, 0, 0, 8)]]);
-const setup = async t => withFramework(await spriteKit(t, {draw: true, files: MOVIE}), 'SpriteKit video');
+const setup = async t => spriteKit(t, {draw: true, files: MOVIE});
 /** Keeps the movies that the page makes from loading until the test releases them. */
 function held(k) {
   const {document} = k.page, create = document.createElement, videos = [];
   document.createElement = kind => {
     if (kind !== 'video') return create.call(document, kind);
-    const video = Object.assign(new FakeVideo({width: 640, height: 360, seconds: 10, held: true}), {remove: () => {}, removeAttribute: () => {}, load: () => {}});
+    const video = Object.assign(new FakeVideo({width: 640, height: 360, seconds: 10, held: true}), {remove: () => {}, removeAttribute: () => {}});
     videos.push(video);
     return video;
   };

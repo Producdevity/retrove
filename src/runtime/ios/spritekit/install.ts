@@ -30,6 +30,7 @@ import { Rasterizer } from "./render/rasters";
 import type { ViewSurface } from "./render/surface";
 import { installTextureAtlases } from "./textures/atlas-bindings";
 import { installTextures, TextureMaker } from "./textures/bindings";
+import { installVideoNodes } from "./video/video-nodes";
 import { TextureLibrary } from "./textures/library";
 import { TextureStore } from "./textures/store";
 import { FrameLinks } from "./view/frame-links";
@@ -90,7 +91,7 @@ async function releaseContent(host: SkHost, node: NodeState, emitters: Emitters)
   }
 }
 
-/** What the parts of SpriteKit outside the main bundle build on. */
+/** What Core Image builds the filters of SpriteKit on. */
 export interface SpriteKitParts {
   readonly host: SkHost;
   readonly store: NodeStore;
@@ -109,7 +110,7 @@ export type FilterNodes = (
   extent?: Extent,
 ) => Promise<void>;
 
-/** SpriteKit as iOS 7.1 has it; video nodes and Core Image filters load on demand. */
+/** SpriteKit as iOS 7.1 has it; Core Image adds the filters. */
 export function installSpriteKit(core: ObjcCore, service: ServiceHost): void {
   const host = spriteKitHost(core, service);
   for (const [name, parent] of CLASSES) host.hostClass(name, parent);
@@ -149,6 +150,7 @@ export function installSpriteKit(core: ObjcCore, service: ServiceHost): void {
   installLabels(host, store, () => input().fonts);
   installShapes(host, store);
   installGroups(host, store);
+  installVideoNodes(host, store, (layer) => core.late.bindings.layerVideos?.(layer));
   new NodeCoding(host, store, sprites, physics).install();
   installPhysicsCoding(host, physics);
   installTextureCoding(host, textures);
@@ -157,7 +159,6 @@ export function installSpriteKit(core: ObjcCore, service: ServiceHost): void {
   const views = new Views(host, rasterizer),
     links = new FrameLinks(host),
     transitions = new TransitionStore(host);
-  core.late.bindings.spriteKit = { host, store, geometry, textures, maker, transitions };
   const presenter: Presenter = new Presenter(
     host,
     links,
@@ -181,4 +182,7 @@ export function installSpriteKit(core: ObjcCore, service: ServiceHost): void {
     textures: maker,
   });
   new NodeTouches(host, store, views, presenter, geometry).install();
+  const parts = { host, store, geometry, textures, maker, transitions };
+  core.late.bindings.spriteKit = parts;
+  core.late.bindings.spriteFilters?.(parts);
 }

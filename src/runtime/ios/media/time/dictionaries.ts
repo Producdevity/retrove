@@ -20,7 +20,8 @@ export const TIME_KEYS = {
   _kCMTimeRangeDurationKey: "duration",
 } as const;
 
-const timeFields = ({ value, timescale, epoch, flags }: Time) => ({
+/** The fields of a CMTimeCopyAsDictionary dictionary. */
+export const timeFields = ({ value, timescale, epoch, flags }: Time) => ({
   value,
   timescale,
   epoch,
@@ -39,7 +40,7 @@ export async function dictionaryTime(host: MediaHost, dictionary: number): Promi
     return INVALID;
   return { value, timescale: Number(timescale) | 0, epoch, flags: Number(flags) >>> 0 };
 }
-async function dictionaryRange(host: MediaHost, dictionary: number): Promise<TimeRange> {
+export async function dictionaryRange(host: MediaHost, dictionary: number): Promise<TimeRange> {
   const entries = textEntries(host, dictionary),
     start = entries.get(TIME_KEYS._kCMTimeRangeStartKey),
     duration = entries.get(TIME_KEYS._kCMTimeRangeDurationKey);

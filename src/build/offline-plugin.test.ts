@@ -11,11 +11,26 @@ test("the app shell leaves out the worker and the files kept on first use", () =
     ...kept,
     "sw.js": { type: "chunk" },
     "index.html": { type: "asset", names: [] },
-    "assets/player-1.js": { type: "chunk", name: "player" },
-    "assets/framework-maps-1.js": { type: "chunk", name: "framework-maps" },
+    "assets/player-1.js": {
+      ...{ type: "chunk", name: "player", isEntry: true },
+      imports: ["assets/colors-1.js"],
+      dynamicImports: ["assets/framework-maps-1.js", "assets/speech-1.js"],
+    },
+    "assets/speech-1.js": { type: "chunk", name: "speech" },
+    "assets/colors-1.js": { type: "chunk", name: "colors" },
+    "assets/shapes-1.js": { type: "chunk", name: "shapes" },
+    "assets/framework-maps-1.js": {
+      ...{ type: "chunk", name: "framework-maps" },
+      imports: ["assets/colors-1.js", "assets/shapes-1.js", "assets/player-1.js"],
+    },
   });
-  expect(files.shell).toEqual(["/assets/player-1.js", "/index.html"]);
-  expect(Object.keys(files.kept)).toEqual([...KEPT_FILES, "framework-maps.js"]);
+  expect(files.shell).toEqual([
+    "/assets/colors-1.js",
+    "/assets/player-1.js",
+    "/assets/speech-1.js",
+    "/index.html",
+  ]);
+  expect(Object.keys(files.kept)).toEqual([...KEPT_FILES, "shapes.js", "framework-maps.js"]);
   expect(files.kept["libcxx-armv7.bin"]).toBe("/assets/hashed-libcxx-armv7.bin");
 });
 

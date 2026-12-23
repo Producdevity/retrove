@@ -81,6 +81,7 @@ function newQueue(
     output: undefined,
     offline: null,
     cookie: undefined,
+    process: undefined,
   };
 }
 
@@ -175,6 +176,12 @@ function transportImports(
   };
 }
 
+/** The open queues and the clock they play by. */
+export interface QueueRegistry {
+  readonly open: ReadonlyMap<number, AudioQueue>;
+  readonly audio: AudioContextSource;
+}
+
 export function audioQueues(
   cpu: GuestMemory,
   heap: GuestHeap,
@@ -217,6 +224,11 @@ export function audioQueues(
       item && queue.time < current.currentTime + SCHEDULE_AHEAD;
       item = queue.items[0]
     ) {
+      if (queue.process) {
+        await queue.process(item);
+        if (!queue.started) return;
+        if (queue.items[0] !== item) continue;
+      }
       queue.items.shift();
       startNode(queue, item, current);
     }
@@ -232,6 +244,7 @@ export function audioQueues(
   }
   return {
     funcs,
+    registry: { open: queues, audio } satisfies QueueRegistry,
     pump,
     close(): void {
       for (const queue of queues.values()) dispose(queue);

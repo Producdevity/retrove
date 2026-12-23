@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {fixture} from './fixture.mjs';
 import {guestValues} from './guest-values.mjs';
 import {DEMANDED} from '../../src/runtime/ios/frameworks/catalog.ts';
-import {freshAddress} from '../../src/runtime/ios/frameworks/download.ts';
 import {DownloadError} from '../../src/pwa/kept-files.ts';
 
 afterEach(() => vi.restoreAllMocks());
@@ -47,10 +46,11 @@ test('a rich text document reads as nil while its part cannot be downloaded', as
   assert.equal(await x.send(string, 'initWithData:options:documentAttributes:error:', 0, 0, 0, 0), 0);
 });
 
-test('a second try asks for the module of a build at another address', () => {
-  const load = {toString: () => '()=>t(()=>import(`./framework-pdf-D8Z0BOMj.js`),__vite__mapDeps([48,31]))'};
-  const [first, second] = [1, 2].map(() => new URL(freshAddress(load, 'https://play.test/assets/catalog-x.js')));
-  assert.equal(first.pathname, '/assets/framework-pdf-D8Z0BOMj.js');
-  assert.notEqual(first.href, second.href);
-  assert.equal(freshAddress(() => undefined, 'https://play.test/'), undefined);
+test('SpriteKit is there for a game that finds it by name, with the filters of a Core Image that came first', async t => {
+  const x = await app(t), named = async name => x.f('_NSClassFromString', await x.str(name));
+  assert.notEqual(await named('CIFilter'), 0);
+  const effect = await x.send(await x.send(await named('SKEffectNode'), 'alloc'), 'init');
+  const filter = await x.send(x.cls('CIFilter'), 'filterWithName:', await x.str('CIColorInvert'));
+  await x.send(effect, 'setFilter:', filter);
+  assert.equal(await x.send(effect, 'filter'), filter);
 });

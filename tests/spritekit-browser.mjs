@@ -1,7 +1,7 @@
 import {fixture} from './objc/fixture.mjs';
 import {coreGraphics} from '../src/runtime/graphics/core-graphics/coregraphics.ts';
 import {doubleWords as D, floatBits as F} from '../src/runtime/ios/abi/scalars.ts';
-import {DEMANDED} from '../src/runtime/ios/frameworks/catalog.ts';
+import {withFramework} from './objc/framework.mjs';
 
 const RED = [1, 0, 0, 1], GREEN = [0, 1, 0, 1], BLUE = [0, 0, 1, 1], WHITE = [1, 1, 1, 1];
 const pixel = (...rgb) => `rgb(${rgb.join()})`;
@@ -30,6 +30,7 @@ export async function spriteKitPage(host = document.body, size = 100) {
   const x = await fixture({onTestFinished: task => closers.push(task)}, () => 0, files, {mediaHost: host});
   const cg = coreGraphics(x.cpu, x.heap, x.objc);
   x.objc.attachCoreGraphics(cg);
+  await withFramework(x, 'SpriteKit');
   const make = async (name, selector, ...args) => x.send(await x.send(x.cls(name), 'alloc'), selector, ...args);
   const str = value => x.send(x.cls('NSString'), 'stringWithUTF8String:', x.heap.string(value));
   const color = rgba => x.send(x.cls('UIColor'), 'colorWithRed:green:blue:alpha:', ...rgba.map(F));
@@ -173,7 +174,7 @@ export async function renderFilters() {
     return effect;
   };
   try {
-    await x.objc.demanded.install(DEMANDED.filter(({name}) => name === 'CoreImage'));
+    await withFramework(x, 'CoreImage');
     const scene = await kit.scene([0, 0, 0.5, 1]), texture = await x.send(x.cls('SKTexture'), 'textureWithImageNamed:', await kit.str('quad'));
     await x.send(texture, 'setFilteringMode:', 0);
     const quad = async parent => place(parent, await x.send(x.cls('SKSpriteNode'), 'spriteNodeWithTexture:size:', texture, F(20), F(20)), 0, 0);

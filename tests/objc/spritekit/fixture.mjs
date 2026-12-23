@@ -1,6 +1,7 @@
 import {vi} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {fixture} from '../fixture.mjs';
+import {withFramework} from '../framework.mjs';
 import {guestValues} from '../guest-values.mjs';
 import {doubleFromBits, doubleWords, floatBits, floatFromBits} from '../../../src/runtime/ios/abi/scalars.ts';
 import {fileImports} from '../../../src/runtime/ios/libc/files/index.ts';
@@ -12,7 +13,7 @@ export const F = floatBits, D = doubleWords;
 const BLOCK_CODE = 0x9001;
 
 /** A SpriteKit app without a run loop: `at(ms)` sets the clock and `frame(view, ms)` runs one frame. */
-export async function spriteKit(t, {files = new Map(), draw = false, methods = {}, audio} = {}) {
+export async function spriteKit(t, {files = new Map(), draw = false, methods = {}, audio, late = false} = {}) {
   const page = draw ? fakePage() : undefined;
   const blocks = new Map(), handlers = new Map(), calls = [];
   const options = (cpu, heap) => {
@@ -32,6 +33,7 @@ export async function spriteKit(t, {files = new Map(), draw = false, methods = {
   }, files, options);
   const cg = coreGraphics(x.cpu, x.heap, x.objc);
   x.objc.attachCoreGraphics(cg);
+  if (!late) await withFramework(x, 'SpriteKit');
   x.objc.setDispatch({copy: async value => value, release: async () => {}, retainQueue: () => {}, releaseQueue: async () => {}, enqueue: async (queue, block, args, done) => { queued.push({queue, block}); await done?.(); }});
   const queued = [];
   let next = 0xa000;

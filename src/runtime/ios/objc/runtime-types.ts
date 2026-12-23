@@ -1,3 +1,4 @@
+import type { SourceTimers } from "../threads/source-timers";
 import type { Eventually } from "../libc/files/eventually";
 import type { ApplicationClosing } from "../uikit/application/closing";
 import type { GuestCPU } from "../../cpu/cpu";
@@ -69,11 +70,18 @@ export interface DispatchService {
     args: readonly number[],
     done?: () => Promise<void>,
   ) => Promise<void>;
+  /** Runs a block as iOS runs most completion blocks: on a queue that is not the main one. */
+  readonly enqueueGlobal: (
+    block: number,
+    args: readonly number[],
+    done?: () => Promise<void>,
+  ) => Promise<void>;
   /** Runs the guest function `fn(...args)` on a dispatch queue. */
   readonly enqueueFunction: (queue: number, fn: number, args: readonly number[]) => void;
   /** Keeps a queue alive while a host object delivers to it. */
   readonly retainQueue: (queue: number) => void;
   readonly releaseQueue: (queue: number) => Promise<void>;
+  readonly sourceTimers?: SourceTimers;
 }
 export type LifecycleListener = (phase: string, details?: Record<string, unknown>) => void;
 export interface ObjcOptions {

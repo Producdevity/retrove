@@ -53,6 +53,12 @@ export const CORE_FOUNDATION_TYPES = [
   "CFNetService",
   "CFNetServiceBrowser",
   "CFNetServiceMonitor",
+  "CMBufferQueue",
+  "CMSimpleQueue",
+  "CMClock",
+  "CMTimebase",
+  "CMMemoryPool",
+  "MTAudioProcessingTap",
 ] as const;
 export type CoreFoundationType = (typeof CORE_FOUNDATION_TYPES)[number];
 

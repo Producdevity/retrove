@@ -1,3 +1,4 @@
+import { download, unlessOffline } from "../frameworks/download";
 import { doubleBits, doubleFromBits, floatBits, floatFromBits } from "../abi/scalars";
 import { Argument, type FoundationHost, type HostResult } from "../objc/host";
 import { AudioFileStatus, audioStatus } from "../../audio/files/types";
@@ -17,6 +18,8 @@ interface PlayerHost extends Pick<
   readData(data: number): Uint8Array;
   decode(bytes: Uint8Array): Promise<{ buffer: PlayerSound; output: PlayerOutput }>;
   error(code: number, domain: string): number;
+  /** An autoreleased dictionary. */
+  dictionary(entries: Readonly<Record<string, number | boolean>>): number;
   send(pointer: number, selector: string, args: number[], optional?: boolean): Promise<HostResult>;
 }
 interface Player {
@@ -26,6 +29,8 @@ interface Player {
   delegate: number;
   metering: boolean;
   levels: ChannelLevel[];
+  /** The retained AVAudioSessionChannelDescription objects for the channels; one speaker has no use for them. */
+  assignments: number;
 }
 async function initializePlayer(
   host: PlayerHost,
@@ -63,6 +68,7 @@ async function initializePlayer(
     data,
     delegate: 0,
     metering: false,
+    assignments: 0,
     levels: silentLevels(decoded.buffer.numberOfChannels),
   });
   return self;
@@ -124,6 +130,30 @@ function installMetering(host: PlayerHost, get: (self: number) => Player): void 
       floatBits(get(self).levels[args(0)]?.[field] ?? SILENCE_DB),
     );
 }
+/** What a player says about the format of its sound and where the channels go. */
+function installFormat(host: PlayerHost, get: (self: number) => Player): void {
+  host.method(PLAYER_CLASS, false, "settings", async (self) => {
+    const { url, data, transport } = get(self),
+      bytes = url ? await host.loadURL(url) : host.readData(data);
+    return unlessOffline(
+      async () => {
+        const { playerSettings } = await download(
+          "a part of AVFoundation",
+          () => import("./player-settings"),
+        );
+        return host.dictionary(await playerSettings(bytes ?? new Uint8Array(), transport.buffer));
+      },
+      () => 0,
+    );
+  });
+  host.method(PLAYER_CLASS, false, "channelAssignments", (self) => get(self).assignments);
+  host.method(PLAYER_CLASS, false, "setChannelAssignments:", async (self, args) => {
+    const player = get(self),
+      old = player.assignments;
+    player.assignments = args(Argument.First) ? host.retain(args(Argument.First)) : 0;
+    await host.release(old);
+  });
+}
 async function reportFinished(
   host: PlayerHost,
   players: ReadonlyMap<number, Player>,
@@ -162,11 +192,13 @@ export function installAudioPlayers(host: PlayerHost) {
       players.delete(self);
       await host.release(p.url);
       await host.release(p.data);
+      await host.release(p.assignments);
     }
     host.destroy(self);
   });
   installPlayback(host, get);
   installMetering(host, get);
+  installFormat(host, get);
   host.method(PLAYER_CLASS, false, "url", (self) => get(self).url);
   host.method(PLAYER_CLASS, false, "data", (self) => get(self).data);
   host.method(PLAYER_CLASS, false, "delegate", (self) => get(self).delegate);

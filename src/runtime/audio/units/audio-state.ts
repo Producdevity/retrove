@@ -82,6 +82,11 @@ export interface Session {
   interruptionCallback: number;
   ref: number;
 }
+/** An instance of an audio codec component; it has a decoder once it is initialized. */
+export interface OpenCodec {
+  readonly format: number;
+  decoder: { close(): void } | undefined;
+}
 export interface AudioRuntime {
   cpu: GuestMemory;
   heap: GuestHeap;
@@ -89,6 +94,7 @@ export interface AudioRuntime {
   getAudioContext: AudioContextSource;
   units: Map<number, OutputUnit>;
   mixers: Map<number, MixerUnit>;
+  codecs: Map<number, OpenCodec>;
   /** The next AudioUnit or AUGraph handle. */
   nextHandle: number;
   /** Guest memory to free once no unit is rendering. */
@@ -98,6 +104,8 @@ export interface AudioRuntime {
   context: AudioContext | undefined;
   /** The Core Foundation values the session returns, once the Objective-C runtime exists. */
   objects: SessionObjects | undefined;
+  /** Work of the features that loaded on demand, done before each time the units render. */
+  readonly tasks: Set<() => Promise<void>>;
 }
 
 export function stopSources(unit: OutputUnit): void {

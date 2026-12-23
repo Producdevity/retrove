@@ -2,10 +2,12 @@ import { mutedUntilTap } from "../media/autoplay-gate";
 import type { MoviePicture } from "../media/movie-picture";
 import { ShownPicture } from "../media/shown-picture";
 import { MediaReadyState } from "../media/movie-loading";
+import { openMedia } from "../media/open-media";
 import { MoviePlayback } from "../media/movie-playback";
 import { AvError, ItemStatus } from "./constants";
 import { MediaFailure } from "./element";
 import type { VideoNode } from "./element";
+import { ItemSound } from "./item-sound";
 
 export type ItemChange =
   | "status"
@@ -64,8 +66,17 @@ export class ItemMedia {
   likelyToKeepUp = false;
   bufferEmpty = true;
   bufferFull = false;
+  /** Whether an output takes the pictures, so that layers do not show them. */
+  hidden = false;
+  /** Whether the app has turned the video tracks off. */
+  pictureOff = false;
+  readonly sound: ItemSound;
   readonly #listeners = new Set<Listener>();
   readonly #playback: MoviePlayback;
+  /** Counts the sources, of which only the last one opens. */
+  #version = 0;
+  /** The object URL of a movie made for this item. */
+  #made: string | undefined;
   #picture: ShownPicture;
   #opened = false;
   #closed = false;
@@ -79,10 +90,11 @@ export class ItemMedia {
   constructor(private readonly options: MediaOptions) {
     const { video, diagnostic } = options;
     const { surface } = video;
+    this.sound = new ItemSound(surface);
     this.#picture = new ShownPicture(surface, undefined);
     this.#playback = new MoviePlayback(surface, video.document, {
       needsResume: mutedUntilTap({
-        video: surface,
+        video: this.sound,
         document: video.document,
         alive: () => !this.#closed,
         replay: () => this.#playback.play(),
@@ -100,11 +112,7 @@ export class ItemMedia {
     surface.addEventListener("playing", () => this.#emit("playing"));
     surface.addEventListener("pause", () => this.#emit("paused"));
     surface.addEventListener("waiting", () => this.#emit("stalled"));
-    Promise.all([options.source, options.picture]).then(this.#open, (error: unknown) =>
-      this.fail(
-        error instanceof MediaFailure ? error : new MediaFailure(AvError.Unknown, String(error)),
-      ),
-    );
+    this.#load(options.source);
   }
 
   get surface() {
@@ -112,6 +120,23 @@ export class ItemMedia {
   }
   get node(): HTMLElement | undefined {
     return this.options.video.node;
+  }
+  get closed(): boolean {
+    return this.#closed;
+  }
+  /** Whether it plays a movie that was made for it. */
+  get remade(): boolean {
+    return this.#made !== undefined;
+  }
+  /**
+   * Goes on with other media that has the same timing: a movie made for this item, which it
+   * lets go of afterwards, or the asset's own again.
+   */
+  change(source: string, made: boolean): void {
+    if (this.#opened) this.#start = this.surface.currentTime;
+    this.#forget();
+    if (made) this.#made = source;
+    this.#load(Promise.resolve(source));
   }
   /** Shows the picture as `fit`, an object-fit. */
   show(fit: string): void {
@@ -192,6 +217,7 @@ export class ItemMedia {
     this.#listeners.clear();
     this.options.resume(false);
     this.options.video.dispose();
+    this.#forget();
   }
 
   fail(failure: MediaFailure): void {
@@ -205,6 +231,24 @@ export class ItemMedia {
     if (playing) this.#emit("failedToEnd");
   }
 
+  #forget(): void {
+    if (this.#made) URL.revokeObjectURL(this.#made);
+    this.#made = undefined;
+  }
+  #load(source: Promise<string>): void {
+    const version = ++this.#version;
+    Promise.all([source, this.options.picture]).then(
+      (loaded) => {
+        if (version === this.#version) this.#open(loaded);
+      },
+      (error: unknown) => {
+        if (version !== this.#version) return;
+        this.fail(
+          error instanceof MediaFailure ? error : new MediaFailure(AvError.Unknown, String(error)),
+        );
+      },
+    );
+  }
   #clamp(seconds: number): number {
     const { duration } = this.surface;
     const limit = Number.isFinite(duration) ? duration : Number.MAX_SAFE_INTEGER;
@@ -234,7 +278,7 @@ export class ItemMedia {
     if (this.#closed) return;
     this.#opened = true;
     this.#picture = new ShownPicture(this.surface, picture);
-    this.surface.src = href;
+    openMedia(this.surface, href);
     if (this.#start > 0) this.surface.currentTime = this.#start;
     if (this.#wantsPlay) this.#playback.play();
   };

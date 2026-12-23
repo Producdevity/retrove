@@ -4,9 +4,19 @@ export interface VideoArchive {
   stream(path: string): Promise<ReadableStream<Uint8Array>>;
 }
 
-const QUICKTIME = /\.mov$/i;
-const MIME_QUICKTIME = "video/quicktime";
 const MIME_MP4 = "video/mp4";
+/** The types of media files by extension; anything else is taken for an MPEG-4 movie. */
+const MIME_TYPES: Readonly<Record<string, string>> = {
+  mov: "video/quicktime",
+  qt: "video/quicktime",
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  aac: "audio/aac",
+  wav: "audio/wav",
+  aif: "audio/aiff",
+  aiff: "audio/aiff",
+  caf: "audio/x-caf",
+};
 
 /** The archive entry a file URL path names. */
 export function bundlePath(urlPath: string): string {
@@ -14,7 +24,8 @@ export function bundlePath(urlPath: string): string {
 }
 
 export function videoMime(path: string): string {
-  return QUICKTIME.test(path) ? MIME_QUICKTIME : MIME_MP4;
+  const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
+  return MIME_TYPES[extension] ?? MIME_MP4;
 }
 
 /** A bundled video as a blob the browser can decode. */

@@ -75,7 +75,7 @@ test('media values that need a library are empty', async t => {
   const volume = await x.make('MPVolumeView');
   const bounds = [10, 5, 200, 40].map(floatBits);
   assert.deepEqual(await floats(x, 4, volume, 'volumeSliderRectForBounds:', ...bounds), [10, 5, 200, 40]);
-  assert.deepEqual(await floats(x, 4, volume, 'volumeThumbRectForBounds:volumeSliderRect:value:', ...bounds, ...bounds, floatBits(1)), [179, 9.5, 31, 31]);
+  assert.deepEqual(await floats(x, 4, volume, 'volumeThumbRectForBounds:volumeSliderRect:value:', ...bounds, ...bounds, floatBits(1)), [170, 5, 40, 40]);
   assert.equal(x.f('_MPVolumeSettingsAlertIsVisible'), 0);
 });
 

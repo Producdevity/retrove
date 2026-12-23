@@ -10,6 +10,8 @@ interface Recorder {
   readonly url: number;
   readonly settings: number;
   metering: boolean;
+  /** Retained descriptions of the channels to record. */
+  channels: number;
 }
 
 /**
@@ -33,6 +35,7 @@ export function installRecorder(host: AvHost): void {
       url: host.retain(args(Argument.First)),
       settings: args(Argument.Second) ? host.retain(args(Argument.Second)) : 0,
       metering: false,
+      channels: 0,
     });
     return self;
   });
@@ -53,6 +56,13 @@ export function installRecorder(host: AvHost): void {
     method(selector, () => floatBits(SILENCE_DB));
   method("url", (self) => recorder(self).url);
   method("settings", (self) => recorder(self).settings);
+  method("channelAssignments", (self) => recorder(self).channels);
+  method("setChannelAssignments:", async (self, args) => {
+    const state = recorder(self),
+      old = state.channels;
+    state.channels = args(Argument.First) ? host.retain(args(Argument.First)) : 0;
+    if (old) await host.release(old);
+  });
   method("isMeteringEnabled", (self) => Number(recorder(self).metering));
   method("setMeteringEnabled:", (self, args) => {
     recorder(self).metering = !!args(Argument.First);
@@ -64,6 +74,7 @@ export function installRecorder(host: AvHost): void {
     if (state) {
       await host.release(state.url);
       await host.release(state.settings);
+      await host.release(state.channels);
     }
     host.destroy(self);
   });

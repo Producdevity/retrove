@@ -1,6 +1,7 @@
 import { expect, test } from "vite-plus/test";
 import { FakeVideo } from "../avfoundation/fake-video";
 import type { MoviePicture } from "./movie-picture";
+import { openMedia } from "./open-media";
 import { bars, paddedSides, pictureSize, ShownPicture } from "./shown-picture";
 
 const IDENTITY = { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
@@ -62,7 +63,7 @@ test("the bars follow the size of the element and the scaling mode", async () =>
   element.style.objectFit = "contain";
   shown.resize({ width: 300, height: 100 });
   expect([element.style.objectViewBox, element.style.padding]).toEqual(["", ""]);
-  element.src = "blob:movie";
+  openMedia(element, "blob:movie");
   await expect.poll(() => element.style.objectViewBox).toBe("inset(0px 17px 0px 0px)");
   expect(element.style.padding).toBe("0px 100px");
   shown.resize({ width: 100, height: 200 });
@@ -77,7 +78,7 @@ test("a browser without view boxes gets no bars for a picture that it does not c
   Reflect.deleteProperty(element.style, "objectViewBox");
   const shown = new ShownPicture(element, picture(48, 48));
   element.style.objectFit = "contain";
-  element.src = "blob:movie";
+  openMedia(element, "blob:movie");
   await expect.poll(() => element.videoWidth).toBe(64);
   shown.resize({ width: 300, height: 100 });
   expect(element.style.padding).toBe("");

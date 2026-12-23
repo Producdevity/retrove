@@ -1,7 +1,6 @@
 import { Argument } from "../objc/host";
 import { doubleBits, doubleFromBits, floatBits } from "../abi/scalars";
 import { playElement } from "./movie-presentation";
-import { installThumbnailRequests } from "./thumbnail-requests";
 import { NO_END_TIME } from "./movie-state";
 import type { MovieContext, MovieMethod, MovieStructure, PlayerState } from "./movie-state";
 
@@ -84,8 +83,15 @@ function installReadings(
     context.state(self).allowsAirPlay = args(Argument.First) !== 0;
   });
   method("isAirPlayVideoActive", () => 0);
-  for (const log of ["accessLog", "errorLog", "timedMetadata"]) method(log, () => 0);
-  installThumbnailRequests(context, method);
+  for (const kind of ["access", "error"] as const)
+    method(`${kind}Log`, (self) => {
+      const { video, blobURL } = context.state(self);
+      return video?.currentSrc && !blobURL ? (host.media?.log(kind, video) ?? 0) : 0;
+    });
+  method("timedMetadata", (self) => {
+    const { video, blobURL } = context.state(self);
+    return video?.currentSrc && !blobURL ? (host.media?.metadata(video) ?? 0) : 0;
+  });
 }
 
 function stopSeeking(player: PlayerState): void {

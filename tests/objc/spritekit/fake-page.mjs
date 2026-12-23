@@ -81,7 +81,7 @@ function fakeGl(frames) {
 export function fakePage() {
   const frames = [], text = [], canvases = [];
   const createElement = kind => {
-    if (kind === 'video') return Object.assign(new FakeVideo(), {remove: () => {}, removeAttribute: () => {}, load: () => {}, canPlayType: () => 'maybe'});
+    if (kind === 'video') return Object.assign(new FakeVideo(), {remove: () => {}, removeAttribute: () => {}, canPlayType: () => 'maybe'});
     const canvas = Object.assign(new EventTarget(), {
       width: 300, height: 150, style: {}, isConnected: true, remove: () => {},
       getContext: kind => (canvas.context ??= kind === 'webgl2' ? fakeGl(frames) : fakeText(canvas, text)),

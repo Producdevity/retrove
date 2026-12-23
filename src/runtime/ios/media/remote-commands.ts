@@ -25,6 +25,8 @@ const COMMANDS: readonly (readonly [string, string])[] = [
   ["skipForwardCommand", SKIP],
   ["skipBackwardCommand", SKIP],
   ["changePlaybackRateCommand", RATE],
+  ["changeRepeatModeCommand", COMMAND],
+  ["changeShuffleModeCommand", COMMAND],
   ["ratingCommand", RATING],
   ["likeCommand", FEEDBACK],
   ["dislikeCommand", FEEDBACK],

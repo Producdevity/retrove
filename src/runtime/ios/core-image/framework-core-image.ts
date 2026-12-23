@@ -22,7 +22,10 @@ export function install(framework: FrameworkHost): FrameworkExports {
   installContexts(ci);
   installDetectors(ci);
   installBridges(ci);
-  installSpriteFilters(ci, filters);
+  const { bindings } = framework.core.late;
+  bindings.spriteFilters = (parts) => installSpriteFilters(ci, filters, parts);
+  // Either of the two frameworks can be here first.
+  if (bindings.spriteKit) bindings.spriteFilters(bindings.spriteKit);
   const formats = new Map(
     Object.entries(FormatNumber).map(([name, format]) => {
       const slot = memory.zero(WORD_BYTES);

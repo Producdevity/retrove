@@ -54,6 +54,7 @@ function installMedia(
         ? frameworks.files.contents(await send(url, "path"))
         : undefined,
     readData: (pointer) => dataBytes(core, pointer),
+    dictionary: (entries) => frameworks.foundation.property(entries),
     decode: async (bytes) => {
       const context = options.audioOutput();
       if (!context || context.state === "closed") throw new Error("Audio output is unavailable");

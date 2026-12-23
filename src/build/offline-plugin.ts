@@ -40,20 +40,46 @@ interface BuiltFile {
   readonly names?: readonly string[];
   /** The source name of a chunk. */
   readonly name?: string | undefined;
+  readonly isEntry?: boolean;
+  readonly imports?: readonly string[];
+  readonly dynamicImports?: readonly string[];
+}
+type Bundle = Readonly<Record<string, BuiltFile>>;
+
+/** The frameworks few apps use and the chunks that only those need. */
+function frameworkChunks(bundle: Bundle): ReadonlySet<string> {
+  const isFramework = (path: string) => KEPT_MODULE.test(bundle[path]?.name ?? "");
+  const reached = (roots: readonly string[], open: (path: string) => boolean) => {
+    const found = new Set(roots);
+    for (const path of found) {
+      const { imports = [], dynamicImports = [] } = bundle[path] ?? {};
+      for (const next of [...imports, ...dynamicImports]) if (open(next)) found.add(next);
+    }
+    return found;
+  };
+  const paths = Object.keys(bundle),
+    shell = reached(
+      paths.filter((path) => bundle[path]?.isEntry),
+      (path) => !isFramework(path),
+    );
+  return new Set(
+    [...reached(paths.filter(isFramework), () => true)].filter((path) => !shell.has(path)),
+  );
 }
 /** Splits a build into the shell every visitor installs and the files kept on first use. */
-export function offlineFiles(bundle: Readonly<Record<string, BuiltFile>>): {
+export function offlineFiles(bundle: Bundle): {
   shell: string[];
   kept: Record<string, string>;
 } {
   const shell: string[] = [],
-    kept: Record<string, string> = {};
-  for (const [path, { names = [], type, name: chunk = "" }] of Object.entries(bundle)) {
-    const name =
-      type === "chunk" && KEPT_MODULE.test(chunk)
-        ? `${chunk}.js`
-        : KEPT_FILES.find((file) => names.includes(file));
-    if (name) kept[name] = `/${path}`;
+    kept: Record<string, string> = {},
+    frameworks = frameworkChunks(bundle);
+  for (const [path, { names = [], name: chunk = "" }] of Object.entries(bundle)) {
+    const name = frameworks.has(path)
+      ? `${chunk}.js`
+      : KEPT_FILES.find((file) => names.includes(file));
+    // An update finds the new version of a kept file by its name, so each has one of its own.
+    if (name && !kept[name]) kept[name] = `/${path}`;
     else if (path !== SERVICE_WORKER) shell.push(`/${path}`);
   }
   const absent = KEPT_FILES.filter((file) => !kept[file]);

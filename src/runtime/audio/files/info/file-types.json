@@ -1,0 +1,72 @@
+[
+  {
+    "id": "AIFF",
+    "name": "AIFF",
+    "writable": true,
+    "extensions": ["aif", "aiff"],
+    "codes": ["AIFF"],
+    "utis": ["public.aiff-audio"],
+    "mimes": ["audio/aiff", "audio/x-aiff"],
+    "formats": ["lpcm"]
+  },
+  {
+    "id": "AIFC",
+    "name": "AIFC",
+    "writable": true,
+    "extensions": ["aifc", "aiff", "aif"],
+    "codes": ["AIFC"],
+    "utis": ["public.aifc-audio"],
+    "mimes": ["audio/aiff", "audio/x-aiff"],
+    "formats": ["lpcm", "ima4"]
+  },
+  {
+    "id": "WAVE",
+    "name": "WAVE",
+    "writable": true,
+    "extensions": ["wav"],
+    "codes": ["WAVE"],
+    "utis": ["com.microsoft.waveform-audio"],
+    "mimes": ["audio/wav", "audio/wave", "audio/x-wav", "audio/vnd.wave"],
+    "formats": ["lpcm"]
+  },
+  {
+    "id": "caff",
+    "name": "CAF",
+    "writable": true,
+    "extensions": ["caf"],
+    "codes": ["caff"],
+    "utis": ["com.apple.coreaudio-format"],
+    "mimes": ["audio/x-caf"],
+    "formats": ["lpcm", "ima4", "aac ", "aach", ".mp3"]
+  },
+  {
+    "id": "MPG3",
+    "name": "MPEG Layer 3",
+    "writable": false,
+    "extensions": ["mp3", "mpga"],
+    "codes": ["MPG3", "mpg3", "Mp3 ", "MP3 "],
+    "utis": ["public.mp3"],
+    "mimes": ["audio/mpeg", "audio/mpeg3", "audio/mp3", "audio/x-mp3", "audio/x-mpeg"],
+    "formats": [".mp3"]
+  },
+  {
+    "id": "adts",
+    "name": "AAC ADTS",
+    "writable": false,
+    "extensions": ["aac", "adts"],
+    "codes": ["adts"],
+    "utis": ["public.aac-audio"],
+    "mimes": ["audio/aac", "audio/x-aac"],
+    "formats": ["aac ", "aach"]
+  },
+  {
+    "id": "m4af",
+    "name": "Apple MPEG-4 Audio",
+    "writable": false,
+    "extensions": ["m4a", "m4r"],
+    "codes": ["M4A "],
+    "utis": ["com.apple.m4a-audio"],
+    "mimes": ["audio/x-m4a", "audio/mp4"],
+    "formats": ["aac ", "aach"]
+  }
+]
