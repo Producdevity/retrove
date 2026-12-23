@@ -6,6 +6,7 @@ import {
   listedMethods,
   methodKey,
   type DeferredClasses,
+  savedArguments,
 } from "./deferred";
 import type { MethodImplementation } from "./registrars";
 
@@ -63,4 +64,21 @@ test("a class answers through its code once loaded, and replaces the waiting met
   await methods.get("-[Thing frame]")?.(SELF, () => 0, RESULT);
   expect(written).toEqual([RESULT]);
   expect(installedMethods(install).sort()).toEqual(listedMethods(table).sort());
+});
+
+test("arguments are copied before other threads use the registers", () => {
+  const registers = [1, 2, 3, 4],
+    saved = savedArguments((index) => registers[index] ?? 0);
+  registers.fill(9);
+  expect([0, 1, 2, 3].map(saved)).toEqual([1, 2, 3, 4]);
+});
+
+test("a stack that ends early gives the words it has", () => {
+  const live = (index: number) => {
+    if (index > 5) throw new Error("Invalid memory read");
+    return index;
+  };
+  const saved = savedArguments(live);
+  expect(saved(5)).toBe(5);
+  expect(() => saved(6)).toThrow("Invalid memory read");
 });

@@ -6,8 +6,13 @@ const CALL_WORDS = 26;
 
 /** The arguments of a call that has to wait, during which other threads use the registers. */
 export function savedArguments(args: GuestArguments, count = CALL_WORDS): GuestArguments {
-  const words = Array.from({ length: count }, (_, index) => args(index));
-  return (index) => words[index] ?? 0;
+  const words: number[] = [];
+  try {
+    while (words.length < count) words.push(args(words.length));
+  } catch {
+    // The stack of a thread can end before the words that the call does not have.
+  }
+  return (index) => words[index] ?? args(index);
 }
 
 /** Loads something once. A failed download is tried again by the next use. */

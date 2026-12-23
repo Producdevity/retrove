@@ -130,6 +130,7 @@ if __name__ == "__main__":
     parser.add_argument("--threads", action="store_true", help="build the pthread fixture")
     parser.add_argument("--dispatch-contention", action="store_true", help="build the contended dispatch_once fixture")
     parser.add_argument("--main-queue", action="store_true", help="build the UIKit main queue ordering fixture")
+    parser.add_argument("--media-thread", action="store_true", help="build the fixture that uses media from a thread")
     args = parser.parse_args()
     imports = None
     source = "threads.S" if args.threads else "smoke.S"
@@ -137,6 +138,11 @@ if __name__ == "__main__":
         source = "dispatch-contention.S"
         imports = ["_pthread_create", "_pthread_join", "_pthread_mutex_init", "_pthread_mutex_lock",
                    "_pthread_mutex_unlock", "_dispatch_once", "_usleep"]
+    if args.media_thread:
+        source = "media-thread.S"
+        imports = ["_pthread_create", "_pthread_join", "_usleep", "_CMClockGetHostTimeClock",
+                   "_CMTimebaseCreateWithMasterClock", "_CMTimebaseSetRate", "_CMTimebaseGetRate",
+                   "_objc_getClass", "_sel_registerName", "_objc_msgSend"]
     if args.main_queue:
         source = "main-queue.S"
         imports = ["_dispatch_async", "__dispatch_main_q", "_dispatch_once", "_usleep", "_NSStringFromClass",
