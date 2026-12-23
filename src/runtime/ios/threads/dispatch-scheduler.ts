@@ -1,3 +1,4 @@
+import type { Eventually } from "../libc/files/eventually";
 import type { DispatchLifetime } from "./dispatch-lifetime";
 import type { ObjectTable } from "./dispatch-objects";
 import {
@@ -122,8 +123,10 @@ export class DispatchScheduler {
   }
 
   /** Runs the blocks queued so far; true when there was one. */
-  async pollMain(): Promise<boolean> {
-    if (this.#polling || !this.onMainThread()) return false;
+  pollMain(): Eventually<boolean> {
+    return this.main.pending > 0 && !this.#polling && this.onMainThread() && this.#runMain();
+  }
+  async #runMain(): Promise<boolean> {
     let ran = false;
     this.#polling = true;
     try {

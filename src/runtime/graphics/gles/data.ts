@@ -5,8 +5,10 @@ import { MAX_GUEST_BYTES } from "./constants";
 
 const encoder = new TextEncoder();
 const terminator = Uint8Array.of(0);
+const FIXED_ONE = 0x10000;
+const WORD_RANGE = 0x100000000;
 const scratch = new DataView(new ArrayBuffer(WORD_BYTES));
-export type NumberKind = "int" | "float" | "boolean";
+export type NumberKind = "int" | "float" | "boolean" | "fixed";
 
 export interface ViewType<T> {
   readonly BYTES_PER_ELEMENT: number;
@@ -92,7 +94,16 @@ export function writeNumber(
     write32(cpu, pointer, scratch.getUint32(0, true));
     return;
   }
-  write32(cpu, pointer, Number(value));
+  write32(cpu, pointer, kind === "fixed" ? Math.round(Number(value) * FIXED_ONE) : Number(value));
+}
+
+/** Writes `values` as 64-bit integers. */
+export function write64(cpu: GuestMemory, pointer: number, values: readonly number[]): void {
+  values.forEach((value, index) => {
+    const at = pointer + index * BigInt64Array.BYTES_PER_ELEMENT;
+    write32(cpu, at, value);
+    write32(cpu, at + WORD_BYTES, Math.floor(value / WORD_RANGE));
+  });
 }
 
 /** Writes at most `capacity - 1` bytes of `text` and a NUL, and the length written. */
@@ -110,6 +121,21 @@ export function writeString(
     cpu.write(destination + length, terminator);
   }
   if (lengthPointer) write32(cpu, lengthPointer, length);
+}
+
+/** The elements of an array-like answer from getParameter, or undefined for anything else. */
+export function numericList(value: unknown): number[] | undefined {
+  if (
+    value instanceof Float32Array ||
+    value instanceof Int32Array ||
+    value instanceof Uint32Array ||
+    value instanceof Uint16Array ||
+    value instanceof Int16Array ||
+    value instanceof Uint8Array ||
+    value instanceof Int8Array
+  )
+    return Array.from(value);
+  return undefined;
 }
 
 /** A driver answer as the number a guest word holds; non-numeric answers read as zero. */

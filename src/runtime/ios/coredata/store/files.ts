@@ -1,19 +1,28 @@
-import { guestFiles, type GuestFiles } from "../../../sqlite/guest-files";
-import type { GuestMemory } from "../../../memory/guest-memory";
+import { guestFiles, UnreadableFile, type GuestFiles } from "../../../sqlite/guest-files";
+import { ErrorCode } from "../constants";
+import { CoreDataError } from "../errors";
 import type { ObjcHeap } from "../../objc/runtime-types";
 import type { FileSystemServices } from "../../foundation/files/types";
 
 const UNLINK = "_unlink";
 
-export interface StoreFiles extends GuestFiles {
+export interface StoreFiles extends Pick<GuestFiles, "readFile" | "writeFile"> {
   /** Deletes a file if it is there. */
   readonly remove: (path: string) => Promise<void>;
 }
-/** Whole store files, read and written through the app's own libc. */
-export function storeFiles(cpu: GuestMemory, heap: ObjcHeap, sys: FileSystemServices): StoreFiles {
+/** Whole store files; a write replaces all of a file or none of it. */
+export function storeFiles(heap: ObjcHeap, sys: FileSystemServices): StoreFiles {
+  const { readFile, writeFile } = guestFiles(sys);
   return {
-    readFile: (path) => guestFiles(cpu, heap, sys).readFile(path),
-    writeFile: (path, bytes) => guestFiles(cpu, heap, sys).writeFile(path, bytes),
+    readFile: async (path) => {
+      try {
+        return await readFile(path);
+      } catch (failure) {
+        if (!(failure instanceof UnreadableFile)) throw failure;
+        throw new CoreDataError(ErrorCode.FileRead, failure.message);
+      }
+    },
+    writeFile,
     remove: async (path) => {
       const pointer = heap.string(path);
       try {

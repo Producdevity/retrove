@@ -158,6 +158,7 @@ export const ErrorCode = {
   MigrationManagerDestination: 134160,
   EntityMigrationPolicy: 134170,
   InferredMapping: 134190,
+  FileRead: 256,
   FileCorrupt: 259,
   NoSuchFile: 260,
   FileWrite: 512,

@@ -16,6 +16,8 @@ export class FunctionIndex {
   constructor(
     private readonly view: () => DataView,
     private readonly region: () => StateLayout["index"],
+    /** Hears of each entry that `set` replaced somewhere, so its module may have no way in left. */
+    private readonly replaced: (entry: number) => void = () => {},
   ) {}
   static bytes(span: number): number {
     return HALFWORD_BYTES * span;
@@ -30,6 +32,13 @@ export class FunctionIndex {
       address = pc & ~THUMB_BIT;
     if (address < region.start || address >= region.end) return undefined;
     return this.view().getUint32(this.#address(address), true);
+  }
+  /** Whether a halfword of `range` still holds `entry`. */
+  leads(range: FunctionRange, entry: number): boolean {
+    const view = this.view();
+    for (let at = range.start & ~THUMB_BIT; at < range.end; at += HALFWORD_BYTES)
+      if (view.getUint32(this.#address(at), true) === entry) return true;
+    return false;
   }
   /** Sends every indexed function back to the interpreter, touching only their entries. */
   clear(): void {
@@ -62,8 +71,15 @@ export class FunctionIndex {
       replaced = this.get(range.start),
       known = this.#indexed.get(range.start)?.keys() ?? [],
       longer = [...known].filter((other) => other.end > range.end);
-    for (let at = range.start & ~THUMB_BIT; at < range.end; at += HALFWORD_BYTES)
-      view.setUint32(this.#address(at), entry, true);
+    let last = entry;
+    for (let at = range.start & ~THUMB_BIT; at < range.end; at += HALFWORD_BYTES) {
+      const address = this.#address(at),
+        old = view.getUint32(address, true);
+      if (old === entry) continue;
+      view.setUint32(address, entry, true);
+      if (old && old !== last) this.replaced(old);
+      last = old;
+    }
     for (const known of longer)
       for (let at = range.end; at < known.end; at += HALFWORD_BYTES)
         if (this.get(at) === replaced) view.setUint32(this.#address(at), 0, true);

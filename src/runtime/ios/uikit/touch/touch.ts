@@ -1,3 +1,4 @@
+import { inOrder, type Pump } from "../../runtime/in-order";
 import { launchMainStoryboard } from "../storyboard/launch";
 import { callImplementation } from "../../objc/registrars";
 import { TALL_SCREEN } from "../screen";
@@ -101,9 +102,9 @@ export interface TouchUIKit {
     changes: () => Promise<T>,
   ) => Promise<T>;
   readonly close: () => void;
-  readonly pumpAlerts: () => Promise<void>;
+  readonly pumpAlerts: () => Promise<void> | undefined;
   readonly hasAlerts: () => boolean;
-  readonly pump: () => Promise<void>;
+  readonly pump: () => Promise<void> | undefined;
   readonly cancelTouches: () => Promise<void>;
   readonly hasWindow: () => boolean;
   readonly launchStoryboard: (application: number) => Promise<void>;
@@ -159,6 +160,10 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
   installCollections(ctx, collections);
   const { connect, disconnect } = createPointerEvents(ctx);
   const { pump, cancelTouches } = createDispatcher(ctx, installHitTesting(ctx), layout);
+  const alerts: readonly Pump[] = [
+    () => services.alerts.get().pump(),
+    () => services.actionSheets.get().pump(),
+  ];
   const scene = (className: (pointer: number) => string) => describeScene(ctx, className);
   return {
     images: services.imageViews.get(),
@@ -182,15 +187,12 @@ export function touchUIKit(params: TouchParams): TouchUIKit {
       disconnect();
       closeServices(ctx);
     },
-    pumpAlerts: async () => {
-      await services.alerts.get().pump();
-      await services.actionSheets.get().pump();
-    },
+    pumpAlerts: () => inOrder(alerts),
     hasAlerts: () => services.alerts.get().pending() || services.actionSheets.get().pending(),
     // A window can become key after launch, such as from an orientation notification.
-    pump: async () => {
+    pump: () => {
       connect();
-      await pump();
+      return pump();
     },
     cancelTouches,
     hasWindow: () => !!state.window,

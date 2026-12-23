@@ -116,3 +116,38 @@ test("a slice ends once its in-place calls have taken long enough, not before", 
   expect(endSlice).toHaveBeenCalledTimes(2);
   expect(calls.sliceStarted).toBe(100);
 });
+
+test.each(["_glFinish", "_decode"])(
+  "%s calls that take 10 ms each end their slice after the first, not after a stride",
+  async (name) => {
+    const cpu = await createCPU(),
+      gates = new HostGates(new ImportMetrics()),
+      report = new GuestReport(
+        new RunState(),
+        () => {},
+        () => {},
+      ),
+      threads = threadImports(cpu, new Heap(cpu), RETURN),
+      calls = new HostCalls(cpu, threads, gates.stubs, report),
+      endSlice = vi.fn<() => void>(),
+      clock = vi.spyOn(performance, "now");
+    cpu.endSlice = endSlice;
+    let time = 1000,
+      takes = 10;
+    clock.mockImplementation(() => time);
+    const gate = gates.hostGate({ name }, () => void (time += takes));
+    calls.sliceStarted = time;
+    for (let call = 1; call <= THREAD_TIMING_STRIDE; call++) {
+      calls.hostInPlace(gate);
+      expect(endSlice).toHaveBeenCalledTimes(call);
+      calls.sliceStarted = time;
+    }
+    // Quick calls again: a plain import goes back to one reading in a stride.
+    takes = 0;
+    for (let call = 0; call < THREAD_TIMING_STRIDE; call++) calls.hostInPlace(gate);
+    clock.mockClear();
+    for (let call = 0; call < THREAD_TIMING_STRIDE; call++) calls.hostInPlace(gate);
+    if (name === "_decode") expect(clock).toHaveBeenCalledTimes(2);
+    expect(endSlice).toHaveBeenCalledTimes(THREAD_TIMING_STRIDE);
+  },
+);

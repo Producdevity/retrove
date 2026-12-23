@@ -16,7 +16,7 @@ export const Type = {Integer16: 100, Integer32: 200, Integer64: 300, Decimal: 40
 export const Rule = {NoAction: 0, Nullify: 1, Cascade: 2, Deny: 3};
 export const FOLDER = '/Documents';
 export const D = doubleWords;
-const BLOCK_CODE = 0x9001;
+const BLOCK_CODE = 0x9001, NO_SPACE = 28;
 const LIBRARIES = ['/System/Library/Frameworks/CoreData.framework/CoreData'];
 export const split = value => {
   assert.equal(typeof value, 'bigint');
@@ -30,16 +30,15 @@ export async function coreData(t, {files = new Map(), classes = {}, storage = me
   let sys;
   const options = (cpu, heap) => {
     const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {}, has: path => files.has(path), read: async path => files.get(path), entries: new Map([...files].map(([path, bytes]) => [path, {size: bytes.length}]))};
-    sys = {funcs: {...fileImports(cpu, ipa, heap, errno, () => {}, storage), ___error: () => errno}};
-    // Tests refuse or slow down the writes to the files `disk.refuses` or `disk.delays` picks.
-    const {_open: open, _write: write} = sys.funcs, paths = new Map();
-    const cString = at => { const bytes = []; for (let byte; (byte = cpu.read(at + bytes.length, 1)[0]);) bytes.push(byte); return new TextDecoder().decode(Uint8Array.from(bytes)); };
-    sys.funcs._open = async args => { const path = cString(args(0)), fd = await open(args); paths.set(fd, path); return fd; };
-    sys.funcs._write = async args => {
-      const path = paths.get(args(0)) ?? '', words = [args(0), args(1), args(2)];
-      if (disk.refuses(path)) return -1;
-      if (disk.delays(path)) disk.begin?.(), await new Promise(done => setTimeout(done, 5));
-      return write(i => words[i]);
+    const libc = fileImports(cpu, ipa, heap, errno, () => {}, storage);
+    sys = {
+      funcs: {...libc, ___error: () => errno}, readFile: libc.readFile, checkWritable: libc.checkWritable,
+      // Tests refuse or slow down the writes to the files `disk.refuses` or `disk.delays` picks.
+      replaceFile: async (path, bytes) => {
+        if (disk.refuses(path)) return NO_SPACE;
+        if (disk.delays(path)) disk.begin?.(), await new Promise(done => setTimeout(done, 5));
+        return libc.replaceFile(path, bytes);
+      },
     };
     return {sys, threads};
   };
@@ -74,7 +73,7 @@ export async function coreData(t, {files = new Map(), classes = {}, storage = me
   const values = guestValues(x);
   const {send, cls} = x;
   const make = async (name, initializer = 'init', ...args) => send(await send(base(name), 'alloc'), initializer, ...args);
-  const io = guestFiles(cpu, heap, sys);
+  const io = guestFiles(sys);
   const kit = {
     ...x, ...values, storage, disk, workers, thread, dispatch, make, code, defined, handlers,
     D, readFile: io.readFile, writeFile: io.writeFile,

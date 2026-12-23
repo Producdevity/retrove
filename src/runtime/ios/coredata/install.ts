@@ -40,9 +40,9 @@ export function installCoreData(
   installEntities(models);
   installProperties(models);
   installRequests(models);
-  const { cpu, heap } = core.guest;
+  const { heap } = core.guest;
   const objects = new StoreObjects(host, models),
-    files = storeFiles(cpu, heap, systemServices(core.options)),
+    files = storeFiles(heap, systemServices(core.options)),
     stores = new Stores(host, new OpenFiles(files));
   installIds(objects);
   const migrator = new Migrator(objects, stores, files.readFile);

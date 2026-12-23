@@ -3,6 +3,7 @@ import { floatFromBits } from "../abi/scalars";
 import { FakeVideo } from "../avfoundation/fake-video";
 import { movieFile } from "../avfoundation/mp4-fixture";
 import { moviePlayers } from "./movie";
+import { preparedVideos } from "./prepared-videos";
 import type { MovieMethod, MovieStructure } from "./movie-state";
 
 const PLAYER = 1;
@@ -26,15 +27,21 @@ afterEach(() => {
 });
 
 /** A movie player on a page whose browser shows `shown` columns of a movie of `file` columns. */
-async function player(file: number, shown: number) {
+async function player(file: number, shown: number, { tapped } = { tapped: false }) {
   const video = Object.assign(new FakeVideo({ width: shown, height: 720, seconds: 5 }), {
     dataset: {},
     remove: () => undefined,
+    load: () => undefined,
   });
   const page = new EventTarget();
+  let created = 0;
+  const createElement = () => {
+    created++;
+    return video;
+  };
   const mediaHost = {
     append: () => undefined,
-    ownerDocument: Object.assign(page, { hidden: false, createElement: () => video }),
+    ownerDocument: Object.assign(page, { hidden: false, createElement }),
   };
   if (!asHost(mediaHost)) throw new Error("No media host");
   const methods = new Map<string, MovieMethod | MovieStructure>();
@@ -65,9 +72,12 @@ async function player(file: number, shown: number) {
     await call("naturalSize");
     return [0, 4].map((at) => floatFromBits(memory.get(DESTINATION + at) ?? 0));
   };
+  preparedVideos(mediaHost.ownerDocument);
+  if (tapped) page.dispatchEvent(new Event("pointerup"));
+  const before = created;
   await call("initWithContentURL:", URL_POINTER);
   await expect.poll(() => video.videoWidth).toBe(shown);
-  return { video, call, size, players };
+  return { video, call, size, players, createdForMovie: created - before };
 }
 
 test("a movie player cuts the padding its file does not count, in every scaling mode", async () => {
@@ -86,6 +96,11 @@ test("a movie player cuts the padding its file does not count, in every scaling 
   }
   players.close();
   expect(await size()).toEqual([0, 0]);
+});
+
+test("a movie that starts after a tap uses an element prepared during it", async () => {
+  expect((await player(1280, 1280, { tapped: false })).createdForMovie).toBe(1);
+  expect((await player(1280, 1280, { tapped: true })).createdForMovie).toBe(0);
 });
 
 test("a movie of the browser's size is shown whole", async () => {

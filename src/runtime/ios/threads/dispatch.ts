@@ -1,3 +1,4 @@
+import type { Eventually } from "../libc/files/eventually";
 import { write32 } from "../../memory/guest-memory";
 import type { GuestImport } from "../libc/guest-imports";
 import { BlockRuntime, type BlockObjects, type NestedCall } from "./block-runtime";
@@ -89,9 +90,11 @@ function createDispatch(
     ...dataObjects.data,
   ]);
   /** Queues the delayed blocks and source handlers that are due, on whatever queue they are for. */
-  const pollDelayed = async (): Promise<void> => {
-    await submissions.fireDelayed();
+  const pollDelayed = (): Promise<void> | undefined => {
+    const fired = submissions.fireDelayed();
+    if (fired) return fired.then(() => source.sources.poll());
     source.sources.poll();
+    return undefined;
   };
   const hasDelayed = (): boolean => submissions.delayed.isDue() || source.sources.isDue();
   return {
@@ -99,10 +102,8 @@ function createDispatch(
     data,
     pollDelayed,
     hasDelayed,
-    pollMain: async (): Promise<boolean> => {
-      await pollDelayed();
-      return scheduler.pollMain();
-    },
+    pollMain: (): Eventually<boolean> =>
+      pollDelayed()?.then(() => scheduler.pollMain()) ?? scheduler.pollMain(),
     hasPendingMain: (): boolean => scheduler.hasPendingMain() || hasDelayed(),
     /** Runs `block(...args)` on the queue, or the main queue for handle 0. */
     enqueue: async (

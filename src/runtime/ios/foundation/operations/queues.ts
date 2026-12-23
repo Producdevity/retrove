@@ -1,3 +1,4 @@
+import type { Eventually } from "../../libc/files/eventually";
 import { OperationClass, type OperationHost } from "./host";
 const DEFAULT_CONCURRENCY = -1;
 const WORKER_LIMIT = 4;
@@ -82,8 +83,11 @@ export class OperationQueues {
    * Starts what is ready on worker threads, and with `main` runs the operations of the main queue,
    * which may themselves run the main loop; true when there was one.
    */
-  async pump(main: boolean): Promise<boolean> {
+  pump(main: boolean): Eventually<boolean> {
     this.mainChanged = !main;
+    return this.pending() > 0 && this.startReady(main);
+  }
+  private async startReady(main: boolean): Promise<boolean> {
     if (!this.pumping) {
       this.pumping = true;
       try {

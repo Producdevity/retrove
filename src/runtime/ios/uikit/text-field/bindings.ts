@@ -69,9 +69,11 @@ export function installTextFields(host: Host) {
     await fields.destroy(self);
   });
   return {
-    pump: async () => {
-      await editors.pump();
+    pump: () => {
+      const editing = editors.pump();
+      if (editing) return editing.then(() => editors.render());
       editors.render();
+      return undefined;
     },
     close: () => editors.close(),
   };

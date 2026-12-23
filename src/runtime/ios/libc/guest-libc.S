@@ -13,6 +13,10 @@
 .equ BYTE_MASK, 0xff
 .equ BYTE_BITS, 8
 .equ HALF_BITS, 16
+.equ SIGN_SHIFT, 31
+.equ MINIMUM_SORT_COUNT, 2
+.equ FRAME_POINTER_OFFSET, 12
+.equ SORT_COMPARE, 4
 .global retrove_toupper
 retrove_toupper:
  sub r1, r0, #ASCII_LOWER_FIRST
@@ -198,3 +202,93 @@ retrove_atomic_add:
  bne 1b
  mov r0, r2
  bx lr
+
+@ Heap sort over byte offsets: r4 base, r5 end, r6 width, r8 start, r10 root, r11 child.
+.global retrove_qsort
+retrove_qsort:
+ cmp r1, #MINIMUM_SORT_COUNT
+ bxlo lr
+ cmp r2, #0
+ bxeq lr
+ push {r4-r7, lr}
+ add r7, sp, #FRAME_POINTER_OFFSET
+ push {r8, r10, r11}
+ umull r5, r8, r1, r2
+ orrs r8, r8, r5, asr #SIGN_SHIFT
+ bne 8f
+ adds r8, r0, r5
+ bcs 8f
+ push {r2, r3}
+ mov r4, r0
+ mov r6, r2
+ lsr r8, r1, #1
+ mul r8, r8, r6
+1:
+ subs r8, r8, r6
+ movhs r10, r8
+ bhs 2f
+ mov r8, #0
+ subs r5, r5, r6
+ beq 7f
+ mov r10, #0
+ mov r0, r4
+ add r1, r4, r5
+ b 4f
+2:
+ add r11, r6, r10, lsl #1
+ cmp r11, r5
+ bhs 1b
+ add r2, r11, r6
+ cmp r2, r5
+ bhs 3f
+ add r0, r4, r11
+ add r1, r0, r6
+ ldr ip, [sp, #SORT_COMPARE]
+ blx ip
+ cmp r0, #0
+ addlt r11, r11, r6
+3:
+ add r0, r4, r10
+ add r1, r4, r11
+ ldr ip, [sp, #SORT_COMPARE]
+ blx ip
+ cmp r0, #0
+ bge 1b
+ add r0, r4, r10
+ add r1, r4, r11
+ mov r10, r11
+4:
+ mov ip, r6
+ orr r2, r0, r1
+ tst r2, #WORD_ALIGNMENT_MASK
+ bne 6f
+5:
+ cmp ip, #WORD_BYTES
+ blo 6f
+ ldr r2, [r0]
+ ldr r3, [r1]
+ str r3, [r0], #WORD_BYTES
+ str r2, [r1], #WORD_BYTES
+ sub ip, ip, #WORD_BYTES
+ b 5b
+6:
+ cmp ip, #0
+ beq 2b
+ ldrb r2, [r0]
+ ldrb r3, [r1]
+ strb r3, [r0], #1
+ strb r2, [r1], #1
+ sub ip, ip, #1
+ b 6b
+7:
+ pop {r2, r3}
+ pop {r8, r10, r11}
+ pop {r4-r7, pc}
+8:
+ pop {r8, r10, r11}
+ pop {r4-r7, lr}
+ ldr pc, .Lqsort_fallback
+.global retrove_qsort_fallback
+retrove_qsort_fallback:
+.Lqsort_fallback:
+ .word 0

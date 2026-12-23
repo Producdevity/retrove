@@ -1,4 +1,5 @@
 import { WORD_BYTES } from "../abi/scalars";
+import type { Eventually } from "../libc/files/eventually";
 import { RunLoopMode } from "./ports";
 import { registrationKey as key } from "./run-loop-modes";
 import type { RunLoopSourceHost, Source } from "./run-loop-source-model";
@@ -184,13 +185,22 @@ export class RunLoopSources {
   }
   /** Whether a valid source is registered. */
   has(loop: number, mode: string): boolean {
-    return this.registered(loop, mode).length > 0;
+    if (!this.sources.size) return false;
+    const entry = key(loop, mode);
+    for (const source of this.sources.values())
+      if (source.valid && source.registrations.has(entry)) return true;
+    return false;
   }
   signaled(loop: number, mode: string): boolean {
-    return this.registered(loop, mode).some(([, source]) => source.signaled);
+    for (const source of this.sources.values())
+      if (source.signaled && source.valid && source.registrations.has(key(loop, mode))) return true;
+    return false;
   }
   /** Performs the signaled sources of the mode, or the first of them; true when there was one. */
-  async perform(loop: number, mode: string, first = false): Promise<boolean> {
+  perform(loop: number, mode: string, first = false): Eventually<boolean> {
+    return this.signaled(loop, mode) && this.performAll(loop, mode, first);
+  }
+  private async performAll(loop: number, mode: string, first: boolean): Promise<boolean> {
     let handled = false;
     for (const [pointer, source] of this.registered(loop, mode)) {
       // The callbacks before may have taken it off the loop.

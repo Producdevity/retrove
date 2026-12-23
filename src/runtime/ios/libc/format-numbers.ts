@@ -1,3 +1,4 @@
+import { doubleBits } from "../abi/scalars";
 import { fixedDigits, significantDigits } from "./decimal-digits";
 
 const ZERO = 0n;
@@ -5,13 +6,18 @@ const ONE = 1n;
 const HEX_RADIX = 16;
 const OCTAL_RADIX = 8;
 const DECIMAL_RADIX = 10;
-const Width = { Byte: 8, Half: 16, Word: 32, Long: 64 } as const;
+const BINARY_RADIX = 2;
+const LONG_BITS = 64;
+/** Bits of a word that a shorter argument leaves unused. */
+const UnusedBits = { Byte: 24, Half: 16 } as const;
+/** From here on, toFixed gives an exponent. */
+const FIXED_LIMIT = 1e21;
+const FIXED_PLACES = 100;
 const DEFAULT_PRECISION = 6;
 const EXPONENT_DIGITS = 2;
 const SHORTEST_EXPONENT = -4;
 const MANTISSA_BITS = 52n;
 const MANTISSA_MASK = 0xf_ffff_ffff_ffffn;
-const MAGNITUDE_MASK = 0x7fff_ffff_ffff_ffffn;
 const EXPONENT_BIAS = 1023;
 const SUBNORMAL_EXPONENT = -1022;
 const HEX_MANTISSA_DIGITS = 13;
@@ -23,34 +29,38 @@ export interface Piece {
   pad: string;
 }
 
-function integerWidth(length: string | undefined, long: boolean): number {
-  if (long) return Width.Long;
-  if (length === "hh") return Width.Byte;
-  return length === "h" ? Width.Half : Width.Word;
+/** The argument as the type that `length` names; 64-bit ones are bigints. */
+function narrowed(
+  value: number | bigint,
+  signed: boolean,
+  length: string | undefined,
+): number | bigint {
+  if (typeof value === "bigint")
+    return signed ? BigInt.asIntN(LONG_BITS, value) : BigInt.asUintN(LONG_BITS, value);
+  const unused = length === "hh" ? UnusedBits.Byte : length === "h" ? UnusedBits.Half : 0;
+  return signed ? (value << unused) >> unused : (value << unused) >>> unused;
 }
 
 export function formatInteger(
-  value: bigint,
+  value: number | bigint,
   kind: string,
   flags: string,
   precision: number | undefined,
   length: string | undefined,
-  long: boolean,
 ): Piece {
   const signed = kind === "d" || kind === "i";
   const radix = "xXp".includes(kind) ? HEX_RADIX : kind === "o" ? OCTAL_RADIX : DECIMAL_RADIX;
-  const size = integerWidth(length, long);
-  let n = signed ? BigInt.asIntN(size, value) : BigInt.asUintN(size, value);
+  let n = narrowed(value, signed, length);
   let prefix = "";
-  if (n < ZERO) {
+  if (n < 0) {
     n = -n;
     prefix = "-";
   } else if (signed) prefix = flags.includes("+") ? "+" : flags.includes(" ") ? " " : "";
-  let s = n === ZERO && precision === 0 ? "" : n.toString(radix);
+  let s = !n && precision === 0 ? "" : n.toString(radix);
   let pad = " ";
   if (precision !== undefined) s = s.padStart(precision, "0");
   else if (flags.includes("0")) pad = "0";
-  if (kind === "p" || (flags.includes("#") && n !== ZERO && radix === HEX_RADIX)) prefix = "0x";
+  if (kind === "p" || (flags.includes("#") && n && radix === HEX_RADIX)) prefix = "0x";
   if (flags.includes("#") && radix === OCTAL_RADIX && !s.startsWith("0")) prefix = "0";
   if (kind === "X") {
     s = s.toUpperCase();
@@ -59,8 +69,8 @@ export function formatInteger(
   return { s, prefix, pad };
 }
 
-function hexFloat(raw: bigint, precision: number | undefined, alternate: boolean) {
-  const magnitude = raw & MAGNITUDE_MASK;
+function hexFloat(n: number, precision: number | undefined, alternate: boolean) {
+  const magnitude = doubleBits(n);
   const biased = Number(magnitude >> MANTISSA_BITS),
     exponent = biased ? biased - EXPONENT_BIAS : magnitude ? SUBNORMAL_EXPONENT : 0;
   const digits = precision ?? DEFAULT_PRECISION;
@@ -87,8 +97,15 @@ function hexFloat(raw: bigint, precision: number | undefined, alternate: boolean
   );
 }
 
+/** Whether n lies halfway between two values of `places` decimals: its last bit is one place on. */
+function isTie(n: number, places: number): boolean {
+  const scaled = n * BINARY_RADIX ** places;
+  return !Number.isInteger(scaled) && Number.isInteger(scaled * BINARY_RADIX);
+}
 /** Digits as Darwin prints them: exact however large the value, with ties rounded to even. */
 function fixedText(n: number, places: number): string {
+  // toFixed is exact too, except that it rounds ties up.
+  if (n < FIXED_LIMIT && places <= FIXED_PLACES && !isTie(n, places)) return n.toFixed(places);
   const { digits, point } = n ? fixedDigits(n, places) : { digits: "", point: -places };
   const whole = Math.max(1, point);
   const text = digits.padStart(digits.length + whole - point, "0").padEnd(whole + places, "0");
@@ -123,16 +140,13 @@ function decimalFloat(n: number, code: string, flags: string, precision: number 
   return mantissa + (power === undefined ? "" : "e" + power);
 }
 
-const scratch = new DataView(new ArrayBuffer(Float64Array.BYTES_PER_ELEMENT));
-
 export function formatFloat(
-  raw: bigint,
+  value: number,
   kind: string,
   flags: string,
   precision: number | undefined,
 ): Piece {
-  scratch.setBigUint64(0, raw, true);
-  let n = scratch.getFloat64(0, true);
+  let n = value;
   let prefix =
     n < 0 || Object.is(n, -0) ? "-" : flags.includes("+") ? "+" : flags.includes(" ") ? " " : "";
   n = Math.abs(n);
@@ -144,7 +158,7 @@ export function formatFloat(
   else {
     if (flags.includes("0")) pad = "0";
     if (code === "a") {
-      s = hexFloat(raw, precision, flags.includes("#"));
+      s = hexFloat(n, precision, flags.includes("#"));
       prefix += "0x";
     } else s = decimalFloat(n, code, flags, precision);
   }

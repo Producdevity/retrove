@@ -4,6 +4,8 @@ const Leb = {
   Sign: 0x40,
   Radix: 128,
   Bits: 7,
+  /** Of an unsigned 32-bit value. */
+  MaximumBytes: 5,
 } as const;
 const Limit = {
   Byte: 0xff,
@@ -22,13 +24,18 @@ const Wide = {
   MinusOne: -1n,
 } as const;
 
-const INITIAL_CAPACITY = 256;
+const INITIAL_CAPACITY = 64;
 const GROWTH = 2;
+const EMPTY = new Uint8Array(0);
+const utf8 = new TextEncoder();
 
 /** Byte sink with the LEB128 and vector encodings of the Wasm binary format. */
 export class Bytes {
-  #buffer = new Uint8Array(INITIAL_CAPACITY);
+  #buffer = EMPTY;
   #length = 0;
+
+  /** `capacity` is what the first write reserves; more grows from there. */
+  constructor(private readonly capacity = INITIAL_CAPACITY) {}
 
   get length(): number {
     return this.#length;
@@ -42,7 +49,7 @@ export class Bytes {
   #reserve(extra: number): void {
     const needed = this.#length + extra;
     if (needed <= this.#buffer.length) return;
-    const grown = new Uint8Array(Math.max(needed, this.#buffer.length * GROWTH));
+    const grown = new Uint8Array(Math.max(needed, this.capacity, this.#buffer.length * GROWTH));
     grown.set(this.values);
     this.#buffer = grown;
   }
@@ -115,19 +122,20 @@ export class Bytes {
   }
 
   name(text: string): this {
-    const bytes = new TextEncoder().encode(text);
+    const bytes = utf8.encode(text);
     this.unsigned(bytes.length);
     return this.append(bytes);
   }
 
   vector(items: readonly Bytes[]): this {
     this.unsigned(items.length);
+    this.#reserve(items.reduce((sum, item) => sum + item.length, 0));
     for (const item of items) this.append(item.values);
     return this;
   }
 
   sized(content: Bytes): this {
-    this.unsigned(content.length);
-    return this.append(content.values);
+    this.#reserve(Leb.MaximumBytes + content.length);
+    return this.unsigned(content.length).append(content.values);
   }
 }

@@ -1,8 +1,9 @@
-import type { LoopSources } from "../foundation/loop-sources";
+import { pumpAll, type LoopPump, type LoopSources } from "../foundation/loop-sources";
 import { RunLoopMode, type PortRunLoops } from "../foundation/ports";
 import type { RunLoopModes } from "../foundation/run-loop-modes";
 import type { RunLoopWork } from "../foundation/run-loop-runs";
 import type { RunLoop } from "../foundation/runloop";
+import { after } from "../libc/files/eventually";
 import type { DisplayLinks } from "./display-links";
 import type { MainQueue } from "./main-queue";
 import type { NestedUI } from "./nested-ui";
@@ -30,17 +31,25 @@ export function runLoopTurns(parts: TurnParts): RunLoopWork {
   const onMain = () => threadId() === MAIN_THREAD;
   const hasUI = (loop: number, mode: string) => onMain() && commonModes.covers(loop, COMMON, mode);
   const hasLinks = (mode: string) => onMain() && nestedUI.displays() && links.hasLinks(mode);
+  const queued: readonly LoopPump[] = [
+    (loop, mode) => scheduler.pollThread(threadId(), loop, mode),
+    (loop, mode) => scheduler.pumpLoop(loop, mode),
+    (loop, mode) => hasUI(loop, mode) && mainQueue.drain(),
+  ];
+  const drawn: readonly LoopPump[] = [
+    (_, mode) => hasLinks(mode) && links.fireLinks(performance.now(), mode),
+    (loop, mode) => sources.pump(loop, mode),
+  ];
   return {
-    async poll(loop, mode) {
-      const polled = await scheduler.pollThread(threadId(), loop, mode);
-      const performed = await scheduler.pumpLoop(loop, mode);
-      const main = hasUI(loop, mode),
-        queued = main && (await mainQueue.drain()),
-        refreshed = main && (await nestedUI.pump());
-      const drawn = hasLinks(mode) && (await links.fireLinks(performance.now(), mode));
-      const delivered = await sources.pump(loop, mode);
-      return { delivered: delivered || polled || performed || queued || drawn, refreshed };
-    },
+    poll: (loop, mode) =>
+      after(pumpAll(queued, loop, mode), (first) =>
+        after(hasUI(loop, mode) && nestedUI.pump(), (refreshed) =>
+          after(pumpAll(drawn, loop, mode), (second) => ({
+            delivered: first || second,
+            refreshed,
+          })),
+        ),
+      ),
     pending(loop, mode) {
       const now = performance.now();
       return (

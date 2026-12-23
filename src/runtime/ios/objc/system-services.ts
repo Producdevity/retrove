@@ -13,6 +13,9 @@ export function systemServices(options: ResolvedOptions): FileSystemServices {
     },
     setMetadata: (path, update) => sys().setMetadata(path, update),
     protection: (path) => sys().protection(path),
+    readFile: (path) => sys().readFile(path),
+    replaceFile: (path, bytes) => sys().replaceFile(path, bytes),
+    checkWritable: (path) => sys().checkWritable(path),
     device: (descriptor) => sys().device?.(descriptor),
   };
 }

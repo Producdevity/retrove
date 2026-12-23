@@ -171,7 +171,12 @@ export class RunLoopObservers {
     return this.waiting.has(loop);
   }
   /** Delivers `activity` to the valid observers registered in the mode, lowest order first. */
-  async notify(loop: number, mode: string, activity: number): Promise<void> {
+  notify(loop: number, mode: string, activity: number): Promise<void> | undefined {
+    for (const { valid, activities } of this.observers.values())
+      if (valid && activities & activity) return this.notifyAll(loop, mode, activity);
+    return undefined;
+  }
+  private async notifyAll(loop: number, mode: string, activity: number): Promise<void> {
     const entry = registrationKey(loop, mode);
     const due = [...this.observers]
       .filter(([, o]) => o.valid && o.activities & activity && o.registrations.has(entry))
@@ -201,19 +206,24 @@ export class RunLoopObservers {
         observer.context[Context.Info] ?? 0,
       ]);
   }
-  async entry(loop: number, mode: string): Promise<void> {
-    await this.notify(loop, mode, RunLoopActivity.Entry);
+  entry(loop: number, mode: string): Promise<void> | undefined {
+    return this.notify(loop, mode, RunLoopActivity.Entry);
   }
-  async exit(loop: number, mode: string): Promise<void> {
-    await this.notify(loop, mode, RunLoopActivity.Exit);
+  exit(loop: number, mode: string): Promise<void> | undefined {
+    return this.notify(loop, mode, RunLoopActivity.Exit);
   }
-  async beforeWaiting(loop: number, mode: string): Promise<void> {
-    await this.notify(loop, mode, RunLoopActivity.BeforeWaiting);
+  beforeWaiting(loop: number, mode: string): Promise<void> | undefined {
+    const told = this.notify(loop, mode, RunLoopActivity.BeforeWaiting);
+    if (told)
+      return told.then(() => {
+        this.waiting.add(loop);
+      });
     this.waiting.add(loop);
+    return undefined;
   }
-  async afterWaiting(loop: number, mode: string): Promise<void> {
+  afterWaiting(loop: number, mode: string): Promise<void> | undefined {
     this.waiting.delete(loop);
-    await this.notify(loop, mode, RunLoopActivity.AfterWaiting);
+    return this.notify(loop, mode, RunLoopActivity.AfterWaiting);
   }
   /** Queues a copy of `block` for the next turn of the loop in any of the modes. */
   async queue(loop: number, modes: number, block: number): Promise<void> {
@@ -224,16 +234,20 @@ export class RunLoopObservers {
     });
   }
   hasBlocks(loop: number, mode: string): boolean {
-    return this.pending.some((entry) => entry.loop === loop && entry.modes.includes(mode));
+    for (const entry of this.pending)
+      if (entry.loop === loop && entry.modes.includes(mode)) return true;
+    return false;
   }
-  /** Runs the blocks queued before this call for the mode; true when any ran. */
-  async performBlocks(loop: number, mode: string): Promise<boolean> {
+  /** Runs the blocks queued before this call for the mode. */
+  performBlocks(loop: number, mode: string): Promise<void> | undefined {
+    return this.hasBlocks(loop, mode) ? this.performAll(loop, mode) : undefined;
+  }
+  private async performAll(loop: number, mode: string): Promise<void> {
     const due = this.pending.filter((entry) => entry.loop === loop && entry.modes.includes(mode));
     this.pending = this.pending.filter((entry) => !due.includes(entry));
     for (const { block } of due) {
       await this.host.callGuest(this.host.read(block + BLOCK_INVOKE_OFFSET), [block]);
       await this.host.blocks().release(block);
     }
-    return due.length > 0;
   }
 }

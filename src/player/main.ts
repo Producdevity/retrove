@@ -19,6 +19,7 @@ import { CrashOffers } from "../diagnostics/crash/offers";
 import { CrashPrompt } from "../diagnostics/crash/prompt";
 import { GameFailure, isCrash } from "./failure";
 import { connectOrientation } from "./orientation";
+import { preparedVideos } from "../runtime/ios/media/prepared-videos";
 import { appProfile } from "../runtime/ios/profiles/app-manifest";
 import { isLandscape } from "../runtime/ios/uikit/screen";
 
@@ -26,6 +27,8 @@ import { PlayerSession } from "./session";
 import { DebugOverlay } from "./debug-overlay";
 
 initializeAppearance();
+// Taps count from the moment the page opens, long before the first movie.
+preparedVideos(document);
 // Sets how solid the controls look; the only WebGL context here is the game's own.
 new GlassIntensity();
 const LOADER_AREAS = new Set(["ipa", "guest"]);

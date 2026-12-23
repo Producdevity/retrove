@@ -72,3 +72,9 @@ test('asks every member of an ordered set for a key and sets it',async t=>{
  assert.equal(await text(await x.send(await x.send(set,'valueForKey:',await str('name')),'firstObject')),'c');
  assert.equal(await x.send(await x.send(set,'valueForKey:',await str('name')),'count'),1);
 });
+test('a set answers a key with a set, without missing or repeated values',async t=>{
+ const {x,str,array}=await setup(t),key=await str('name'),item=async name=>{const map=await x.send(x.cls('NSMutableDictionary'),'dictionary');if(name)await x.send(map,'setObject:forKey:',await str(name),key);else await x.send(map,'setObject:forKey:',await str('x'),await str('other'));return map;};
+ const people=await array([await item('Anna'),await item('Anna'),await item('')]),set=await x.send(x.cls('NSSet'),'setWithArray:',people),names=await x.send(set,'valueForKey:',key);
+ assert.equal(await x.send(names,'isKindOfClass:',x.cls('NSSet')),1);assert.equal(await x.send(names,'count'),1);assert.equal(await x.send(names,'containsObject:',await str('Anna')),1);
+ assert.equal(await x.send(await x.send(people,'valueForKey:',key),'count'),3);
+});

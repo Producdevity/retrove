@@ -15,9 +15,10 @@ const ObjectType = {
   Renderbuffer: 0x8d41,
   Framebuffer: 0x8d40,
   Query: 0x9153,
+  Sync: 0x8a53,
   ProgramPipeline: 0x8a4f,
 } as const;
-/** EXT_debug_label object types; queries and program pipelines are not implemented, so none exist. */
+/** EXT_debug_label object types; program pipelines are not implemented, so none exist. */
 const LABEL_KINDS = new Map<number, HandleKind | null>([
   [ObjectType.Buffer, HandleKind.Buffer],
   [ObjectType.Shader, HandleKind.Shader],
@@ -26,42 +27,46 @@ const LABEL_KINDS = new Map<number, HandleKind | null>([
   [ObjectType.Texture, HandleKind.Texture],
   [ObjectType.Renderbuffer, HandleKind.Renderbuffer],
   [ObjectType.Framebuffer, HandleKind.Framebuffer],
-  [ObjectType.Query, null],
+  [ObjectType.Query, HandleKind.Query],
+  [ObjectType.Sync, HandleKind.Sync],
   [ObjectType.ProgramPipeline, null],
 ]);
 
 /** EXT_debug_label and EXT_debug_marker: labels are kept for queries, markers have no effect. */
 export function installDebugExtensions(host: GlesContext): void {
-  const object = (type: number, name: number): boolean => {
+  const objectKind = (type: number, name: number): HandleKind | undefined => {
     const kind = LABEL_KINDS.get(type);
     if (kind === undefined) {
       host.setError(Gles.InvalidEnum);
-      return false;
+      return undefined;
     }
     if (!kind || !host.handles.is(name, kind)) {
       host.setError(Gles.InvalidOperation);
-      return false;
+      return undefined;
     }
-    return true;
+    return kind;
   };
   host.bind("LabelObjectEXT", (a) => {
-    const [type, name, length, label] = words4(a);
-    if (!object(type, name)) return;
+    const [type, name, length, label] = words4(a),
+      kind = objectKind(type, name);
+    if (!kind) return;
     if (!label) {
-      host.handles.labels.delete(name);
+      host.handles.setLabel(name, kind, "");
       return;
     }
     if (signed(length) < 0) return host.setError(Gles.InvalidValue);
-    host.handles.labels.set(
+    host.handles.setLabel(
       name,
+      kind,
       length ? decoder.decode(sourceBytes(host.cpu, label, length)) : readString(host.cpu, label),
     );
   });
   host.bind("GetObjectLabelEXT", (a) => {
-    const [type, name, capacity, lengthPointer, label] = words5(a);
-    if (!object(type, name)) return;
+    const [type, name, capacity, lengthPointer, label] = words5(a),
+      kind = objectKind(type, name);
+    if (!kind) return;
     if (signed(capacity) < 0) return host.setError(Gles.InvalidValue);
-    writeString(host.cpu, host.handles.labels.get(name) ?? "", capacity, lengthPointer, label);
+    writeString(host.cpu, host.handles.label(name, kind), capacity, lengthPointer, label);
   });
   for (const name of ["InsertEventMarkerEXT", "PushGroupMarkerEXT", "PopGroupMarkerEXT"])
     host.bind(name, () => undefined);

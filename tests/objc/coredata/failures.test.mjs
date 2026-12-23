@@ -117,7 +117,7 @@ test('follows a relationship through mutableSetValueForKey: when the object is r
   assert.equal(await send(books, 'count'), 3);
   assert.equal(await send(books, 'containsObject:', extra), 1);
 });
-test('puts back the file a refused write cut short', async t => {
+test('writes the earlier contents again after a refused write', async t => {
   const x = await library(t), context = await x.context(), mary = await x.add(context, 'Author', {name: 'Mary'});
   await x.save(context);
   await x.set(mary, 'name', await x.str('Mary S.'));
@@ -146,6 +146,10 @@ test('leaves a file and its log alone when it cannot open the store', async t =>
   await x.writeFile(`${OTHER}-wal`, log);
   await assert.rejects(x.coordinate(0, OTHER), /Store: 134100/);
   assert.deepEqual([await x.readFile(OTHER), await x.readFile(`${OTHER}-wal`)], [image, log]);
+});
+test('reports a store it cannot read', async t => {
+  const x = await library(t);
+  await assert.rejects(x.coordinate(0, FOLDER), /Store: 256/);
 });
 test('waits for a save that is being written before it opens the file again', async t => {
   const x = await library(t), context = await x.context();

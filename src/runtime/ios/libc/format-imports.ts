@@ -24,7 +24,11 @@ export function bufferImports(cpu: GuestMemory) {
     const value = formatDarwin(cpu, template, words);
     if (checked && value.length + 1 > size)
       throw new Error("Guest __sprintf_chk destination is too small");
-    if (size) cpu.write(pointer, asciiBytes(value.slice(0, size - 1) + "\0"));
+    if (size) {
+      const bytes = asciiBytes(value, Math.min(value.length + 1, size));
+      bytes[bytes.length - 1] = 0;
+      cpu.write(pointer, bytes);
+    }
     return value.length;
   };
   const list = (ap: number): Words => variadicList(cpu, ap);
@@ -70,7 +74,7 @@ function allocatingImports(
       write32(cpu, errno, Errno.NoMemory);
       return -1;
     }
-    cpu.write(pointer, asciiBytes(value + "\0"));
+    cpu.write(pointer, asciiBytes(value, value.length + 1));
     return value.length;
   };
   return {
@@ -119,7 +123,7 @@ export function formatImports(
       return -1;
     }
     try {
-      cpu.write(ptr, asciiBytes(fmt + "\0"));
+      cpu.write(ptr, asciiBytes(fmt, fmt.length + 1));
       const str = new TextDecoder().decode(asciiBytes(format(ptr, words)));
       const bytes = new TextEncoder().encode(str);
       return (await files.writeBytes(STDOUT, bytes)) === bytes.length ? Array.from(str).length : -1;

@@ -16,7 +16,7 @@ export async function commit(changes: ReadonlyMap<StoreState, SaveSet>): Promise
     }
   } catch (failure) {
     for (const [index, image] of before.entries()) files[index]?.restore(image);
-    // The write that failed may have left part of a file. Should this fail too, the next save does it.
+    // Also the one whose write failed. Should this fail as well, the next save writes the file again.
     for (const file of files.slice(0, begun)) await file.flush().catch(() => undefined);
     throw failure;
   }

@@ -29,6 +29,7 @@ test('upload PVRTC with native extension or decode 2/4 bpp and short mips to RGB
     getExtension: () => native ? {} : null,
     texImage2D: (...args) => uploads.push(args.at(-1)),
     compressedTexImage2D: (...args) => uploads.push(args.at(-1)),
+    createTexture: () => ({}), bindTexture() {},
     pixelStorei: (_,value) => aligns.push(value)
   });
   for (let i=0;i<32;i+=8) write32(cpu,516+i,0xfc00fc00); // both PVRTC color endpoints opaque pure red
