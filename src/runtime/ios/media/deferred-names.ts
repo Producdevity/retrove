@@ -47,3 +47,7 @@ export const DATA_NAMES: readonly string[] = [
     "ArrayCreateWithAllPixelFormatTypes CreateWithPixelFormatType RegisterDescriptionWithPixelFormatType",
   ),
 ];
+export const TAP_NAMES: readonly string[] = [
+  ...symbols("MTAudioProcessingTap", "Create GetSourceAudio GetStorage"),
+  ...symbols("MTCopyLocalizedNameForMedia", "SubType Type"),
+];

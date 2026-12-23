@@ -19,6 +19,7 @@ import { bufferFunctions, imageBufferFunctions } from "./pixels/image-functions"
 import { PixelBuffers } from "./pixels/pixel-buffers";
 import { poolFunctions } from "./pixels/pool-functions";
 import type { SampleParts } from "./samples/creation-functions";
+import type { ProcessingTaps } from "./taps/processing-taps";
 import { textureFunctions } from "./textures/texture-functions";
 import { SampleBuffers } from "./samples/sample-buffers";
 import { sampleBufferFunctions } from "./samples/sample-functions";
@@ -30,6 +31,8 @@ export interface MediaParts extends SampleParts {
   readonly attachments: Attachments;
   /** CMClock and CMTimebase; loaded by the first use. */
   readonly clocks: Deferred<Clocks>;
+  /** MTAudioProcessingTap; `peek()` finds nothing while the app has not made a tap. */
+  readonly taps: Deferred<ProcessingTaps>;
 }
 export function mediaParts(host: MediaHost): MediaParts {
   const attachments = new Attachments(host);
@@ -41,6 +44,9 @@ export function mediaParts(host: MediaHost): MediaParts {
     images: { attachments, pixels: new PixelBuffers(host, attachments) },
     samples: new SampleBuffers(host, attachments),
     clocks: new Deferred(async () => new (await import("./clocks/clocks")).Clocks(host)),
+    taps: new Deferred(
+      async () => new (await import("./taps/processing-taps")).ProcessingTaps(host),
+    ),
   };
 }
 
