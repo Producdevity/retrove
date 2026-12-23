@@ -54,7 +54,6 @@ const SELF_NAMED = [
   "NSFileHandleNotificationMonitorModes",
   "NSInvocationOperationCancelledException",
   "NSInvocationOperationVoidResultException",
-  "NSOldStyleException",
   "NSSystemClockDidChangeNotification",
   "UIApplicationDidFinishLaunchingNotification",
   "UIApplicationWillResignActiveNotification",

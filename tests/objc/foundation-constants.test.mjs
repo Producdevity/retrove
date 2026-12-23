@@ -51,8 +51,7 @@ test('constants hold the strings Apple exports, not always their own names', asy
   })) assert.equal(await value(name), text, name);
   // CoreFoundation and Foundation names of one constant are interchangeable as dictionary keys.
   assert.equal(constant('kCFErrorURLKey'), constant('NSURLErrorKey'));
-  assert.equal(constant('kCFURLKeysOfUnsetValuesKey'), constant('NSURLKeysOfUnsetValuesKey'));
-  for (const unconfirmed of ['NSOldStyleException']) assert.ok(!x.objc.resolveData('_' + unconfirmed));
+  for (const unconfirmed of ['NSOldStyleException', 'kCFURLKeysOfUnsetValuesKey']) assert.ok(!x.objc.resolveData('_' + unconfirmed));
 });
 
 test('collection operators aggregate and combine the values of a key path', async t => {

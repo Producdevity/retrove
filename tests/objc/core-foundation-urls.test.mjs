@@ -67,7 +67,7 @@ test('CFURL resource properties are the resource values of NSURL', async t => {
   assert.equal(await x.send(x.read(x.out), 'boolValue'), 1);
   const wrong = await x.send(x.cls('NSDictionary'), 'dictionaryWithObject:forKey:', yes, name);
   assert.equal(await x.f('_CFURLSetResourcePropertiesForKeys', url, wrong, error), 0);
-  const unset = await x.send(await x.send(x.read(error), 'userInfo'), 'objectForKey:', x.symbol('_kCFURLKeysOfUnsetValuesKey'));
+  const unset = await x.send(await x.send(x.read(error), 'userInfo'), 'objectForKey:', x.symbol('_NSURLKeysOfUnsetValuesKey'));
   assert.deepEqual(await x.texts(unset), ['NSURLNameKey']);
   await x.f('_CFURLSetTemporaryResourcePropertyForKey', url, name, await x.str('other'));
   await x.f('_CFURLCopyResourcePropertyForKey', url, name, x.out, 0);

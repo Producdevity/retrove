@@ -62,7 +62,6 @@ export const URL_RESOURCE_SUFFIXES = [
   "IsUserImmutableKey",
   "IsVolumeKey",
   "IsWritableKey",
-  "KeysOfUnsetValuesKey",
   "LabelNumberKey",
   "LinkCountKey",
   "LocalizedLabelKey",
