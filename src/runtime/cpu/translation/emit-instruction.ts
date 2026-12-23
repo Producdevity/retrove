@@ -64,6 +64,7 @@ export function emitInstruction(e: Emitter, pc: number, i: Instruction, current:
     condition(e, i.cond);
     c.open(Op.If, "if");
   }
+  e.faults?.begin(i, conditional);
   emitBody(e, pc, i, current);
   if (conditional) c.end();
 }

@@ -3,6 +3,7 @@ import { GuestLayout } from "../../memory/guest-layout";
 import { read32, write32 } from "../../memory/guest-memory";
 import {
   MAIN_THREAD,
+  onStack,
   type GuestThread,
   type SpawnedThread,
   type ThreadCpu,
@@ -13,13 +14,14 @@ import {
 export const TLS_KEYS = 512;
 const WORD_BYTES = 4;
 /**
- * Words of a thread block: a private word holding the SJLJ context chain, then the visible
- * pthread_self word and the TLS table pointer the ARM getter reads.
+ * Words of a thread block: its signal mask, which setjmp keeps, and the SJLJ context chain, then
+ * the visible pthread_self word and the TLS table pointer the ARM getter reads.
  */
 const Block = { Bytes: 16, Self: 8, Keys: 12 } as const;
 /** Offsets from the pthread_self word. */
-const SelfOffset = { Unwind: -4, Keys: 4 } as const;
+const SelfOffset = { Mask: -8, Unwind: -4, Keys: 4 } as const;
 const DEFAULT_STACK_BYTES = 524_288;
+const STACK_POINTER = 13;
 const STACK_TOP_RESERVE = 16;
 const MAX_START_ARGUMENTS = 4;
 
@@ -28,6 +30,8 @@ export interface SpawnOptions {
   readonly detached?: boolean;
   /** Lowest address of a guest-supplied stack of `size` bytes. */
   readonly stackAddress?: number;
+  /** Keeps a worker from running it until the thread is suspended. */
+  readonly suspended?: boolean;
 }
 export interface StackBounds {
   /** Highest address of the stack, where it starts to grow down. */
@@ -42,6 +46,7 @@ export class ThreadTable {
   readonly keys = new Map<number, number>();
   readonly main: GuestThread;
   current: GuestThread;
+  started: ((thread: number, creator: number) => void) | undefined;
   #nextId = MAIN_THREAD + 1;
   constructor(
     private readonly cpu: ThreadCpu,
@@ -56,7 +61,9 @@ export class ThreadTable {
       id: MAIN_THREAD,
       tls: new Map(),
       stackBottom: GuestLayout.StackBottom,
+      signalStack: undefined,
       pointer: this.#threadPointer(MAIN_THREAD),
+      wait: undefined,
     };
     if (!this.main.pointer) throw Error("Guest heap exhausted initializing the main thread");
     cpu.threadPointer = this.main.pointer;
@@ -90,6 +97,31 @@ export class ThreadTable {
       return { top: GuestLayout.StackTop, bytes: GuestLayout.StackTop - GuestLayout.StackBottom };
     const thread = this.workers.get(id);
     return thread && { top: thread.sp + STACK_TOP_RESERVE, bytes: thread.stackBytes };
+  }
+  /** The lowest address of the stack the current thread, whose registers the CPU holds, runs on. */
+  get stackBottom(): number {
+    const { signalStack, stackBottom } = this.current;
+    return signalStack && onStack(signalStack, this.cpu.getReg(STACK_POINTER))
+      ? signalStack.address
+      : stackBottom;
+  }
+  /**
+   * Whether a jump to a frame with stack pointer `target` leaves the function the current thread
+   * entered at `entered`. Handlers run on another stack than the code they interrupt, wherever
+   * that lies in memory, so only addresses on one stack tell which frame is older.
+   */
+  leaves(entered: number, target: number): boolean {
+    const own = this.#onOwnStack(target);
+    return own === this.#onOwnStack(entered) ? target > entered : own;
+  }
+  #onOwnStack(sp: number): boolean {
+    const { id, signalStack } = this.current,
+      bounds = this.stackBounds(id);
+    if (!bounds || (signalStack && onStack(signalStack, sp))) return false;
+    return onStack({ address: bounds.top - bounds.bytes, size: bounds.bytes }, sp);
+  }
+  setMask(thread: GuestThread, mask: number): void {
+    write32(this.cpu, thread.pointer + SelfOffset.Mask, mask);
   }
   keyTable(thread: GuestThread): number {
     return read32(this.cpu, thread.pointer + SelfOffset.Keys);
@@ -127,6 +159,7 @@ export class ThreadTable {
       args: [...args],
       stack,
       stackBottom: stack,
+      signalStack: undefined,
       sp: stack + size - STACK_TOP_RESERVE,
       stackBytes: size,
       ownsStack,
@@ -140,11 +173,21 @@ export class ThreadTable {
       resume: undefined,
     };
     this.workers.set(id, thread);
+    this.started?.(id, this.current.id);
     const remote = this.cpu.workers;
     if (remote) {
       const { sp } = thread,
         returnAddress = this.returnAddress;
-      thread.remote = remote.place({ id, pc, args: thread.args, sp, pointer, returnAddress });
+      const suspended = Boolean(options.suspended);
+      thread.remote = remote.place({
+        id,
+        pc,
+        args: thread.args,
+        sp,
+        pointer,
+        returnAddress,
+        suspended,
+      });
     }
     return id;
   }

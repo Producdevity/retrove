@@ -1,4 +1,5 @@
 import { readString, write32 } from "../../memory/guest-memory";
+import { THREAD_PORT_BASE } from "../libc/mach/constants";
 import type { GuestArguments } from "../objc/host";
 import type { ThreadTable } from "./thread-table";
 import { ThreadError, type ThreadCpu } from "./thread-types";
@@ -63,7 +64,10 @@ export function identityImports(cpu: ThreadCpu, table: ThreadTable) {
       return 0;
     },
     _pthread_is_threaded_np: () => Number(table.threaded),
-    _pthread_from_mach_thread_np: (a: GuestArguments) => (table.exists(a(0)) ? a(0) : 0),
+    _pthread_mach_thread_np: (a: GuestArguments) =>
+      table.exists(a(0)) ? THREAD_PORT_BASE + a(0) : 0,
+    _pthread_from_mach_thread_np: (a: GuestArguments) =>
+      table.exists(a(0) - THREAD_PORT_BASE) ? a(0) - THREAD_PORT_BASE : 0,
     _pthread_getconcurrency: () => concurrency,
     _pthread_setconcurrency: (a: GuestArguments) => {
       if ((a(0) | 0) < 0) return ThreadError.Invalid;

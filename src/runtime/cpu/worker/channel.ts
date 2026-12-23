@@ -1,5 +1,6 @@
 import { PageBytes, StateBytes } from "../translation/layout";
 import { RetiredSlots, retiredWords } from "./retired-slots";
+import { PARK_WORDS, ThreadPark } from "./thread-park";
 
 const WORD_BYTES = 4;
 const FLOAT_BYTES = 8;
@@ -91,8 +92,10 @@ export class WorkerControl {
 }
 
 export const ChannelState = { Idle: 0, Request: 1, Taken: 2, Response: 3 } as const;
-export const RequestKind = { HostCall: 1, Exit: 2, Code: 3 } as const;
+export const RequestKind = { HostCall: 1, Exit: 2, Code: 3, Fault: 4 } as const;
 export type RequestKind = (typeof RequestKind)[keyof typeof RequestKind];
+const isRequest = (kind: unknown): kind is RequestKind =>
+  Object.values<unknown>(RequestKind).includes(kind);
 export const ResponseKind = { Resume: 1, Finish: 2, Code: 3 } as const;
 export type ResponseKind = (typeof ResponseKind)[keyof typeof ResponseKind];
 const Word = {
@@ -102,16 +105,17 @@ const Word = {
   Tries: 3,
   Missing: 4,
   Result: 5,
-  ResumePc: 6,
-  Stop: 7,
+  Stop: 6,
+  /** Whether the thread runs, may run, and where (`ThreadPark`). */
+  Park: 7,
   /** Counts events the blocked worker must look at: answers and graphics requests. */
-  Signal: 8,
+  Signal: 10,
   /** The thread's EAGL rendering API and current context, for GL calls it makes on its worker. */
-  Api: 9,
-  Context: 10,
+  Api: 11,
+  Context: 12,
 } as const;
 // Even, so the statistics after the words stay 8-byte aligned.
-const CHANNEL_WORDS = 12;
+const CHANNEL_WORDS = 14;
 /** How long a request may wait untaken before the worker preempts the main thread again. */
 const UNTAKEN_WAIT_MS = 2;
 const Statistic = {
@@ -153,12 +157,14 @@ export interface HostCallStatistics {
  */
 export class ThreadChannel {
   readonly words: Int32Array<SharedArrayBuffer>;
+  readonly park: ThreadPark;
   readonly #statistics: Float64Array<SharedArrayBuffer>;
   constructor(
     readonly control: WorkerControl,
     readonly buffer = new SharedArrayBuffer(CHANNEL_WORDS * WORD_BYTES + STATISTICS * FLOAT_BYTES),
   ) {
     this.words = new Int32Array(buffer, 0, CHANNEL_WORDS);
+    this.park = new ThreadPark(this.words.subarray(Word.Park, Word.Park + PARK_WORDS));
     this.#statistics = new Float64Array(buffer, CHANNEL_WORDS * WORD_BYTES, STATISTICS);
   }
   /** Worker side: asks the main thread to answer now rather than at the end of its slice. */
@@ -178,30 +184,33 @@ export class ThreadChannel {
    * Worker side: publishes a request and blocks until the main thread answers, running `wake`
    * whenever the main thread signals meanwhile.
    */
-  call(
-    request: ChannelRequest,
-    wake?: () => void,
-  ): { readonly result: number; readonly pc: number } {
+  call(request: ChannelRequest, wake?: () => void): number {
     const started = performance.now();
     this.post(request);
     for (;;) {
-      const signal = Atomics.load(this.words, Word.Signal);
+      const signals = this.signals;
       if (Atomics.load(this.words, Word.State) === ChannelState.Response) break;
       wake?.();
-      const waited = Atomics.wait(this.words, Word.Signal, signal, UNTAKEN_WAIT_MS);
-      if (waited === "timed-out" && Atomics.load(this.words, Word.State) === ChannelState.Request)
+      if (!this.sleep(signals) && Atomics.load(this.words, Word.State) === ChannelState.Request)
         this.preempt?.();
     }
     const answer = this.answer();
     if (request.kind === RequestKind.HostCall) this.#record(performance.now() - started);
     return answer;
   }
-  /** Worker side: reads the answer and frees the slot. */
-  answer(): { readonly result: number; readonly pc: number } {
-    const result = this.words[Word.Result] ?? 0,
-      pc = this.words[Word.ResumePc] ?? 0;
+  /** Worker side: reads the answer and frees the slot; `park` has where the thread goes on. */
+  answer(): number {
+    const result = this.words[Word.Result] ?? 0;
     Atomics.store(this.words, Word.State, ChannelState.Idle);
-    return { result, pc: pc >>> 0 };
+    return result;
+  }
+  /** Worker side: read before looking for an event, so `sleep` misses none that follows. */
+  get signals(): number {
+    return Atomics.load(this.words, Word.Signal);
+  }
+  /** Worker side: blocks until a signal after `seen`; false when a short wait brought none. */
+  sleep(seen: number): boolean {
+    return Atomics.wait(this.words, Word.Signal, seen, UNTAKEN_WAIT_MS) !== "timed-out";
   }
   // Only the worker writes these; the main thread reads them for diagnostics.
   #record(milliseconds: number): void {
@@ -249,7 +258,7 @@ export class ThreadChannel {
     )
       return undefined;
     const kind = words[Word.Kind];
-    if (kind !== RequestKind.HostCall && kind !== RequestKind.Exit && kind !== RequestKind.Code)
+    if (!isRequest(kind))
       throw new Error(`Execution worker sent an unknown request ${String(kind)}.`);
     return {
       kind,
@@ -259,11 +268,9 @@ export class ThreadChannel {
     };
   }
   /** Main side: answers the taken request and wakes the worker. */
-  respond(result: ResponseKind, pc = 0): void {
-    const words = this.words;
-    words[Word.Result] = result;
-    words[Word.ResumePc] = pc | 0;
-    Atomics.store(words, Word.State, ChannelState.Response);
+  respond(result: ResponseKind): void {
+    this.words[Word.Result] = result;
+    Atomics.store(this.words, Word.State, ChannelState.Response);
     this.signal();
   }
   /** Wakes the worker if it is blocked in `call`. */

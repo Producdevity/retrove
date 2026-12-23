@@ -1,15 +1,12 @@
-import type { SpawnedThread, ThreadCpu, WaitPoll } from "./thread-types";
+import type { ThreadRegisters } from "./thread-registers";
+import type { SpawnedThread } from "./thread-types";
 
+/** How long a turn lasts in guest code that a host call runs. */
+const TURN_MS = 8;
 interface Turn {
   readonly end: () => void;
   readonly fail: (error: unknown) => void;
-}
-interface Pause {
-  readonly wait: WaitPoll;
-  /** The registers to go on with. */
-  readonly state: unknown;
-  readonly resume: (value: unknown) => void;
-  value?: unknown;
+  ends?: number;
 }
 
 /**
@@ -19,22 +16,28 @@ interface Pause {
  */
 export class ThreadTurns {
   readonly #turns = new Map<SpawnedThread, Turn>();
-  readonly #paused = new Map<SpawnedThread, Pause>();
-  constructor(private readonly cpu: ThreadCpu) {}
+  /** What goes on with each paused host call. */
+  readonly #paused = new Map<SpawnedThread, () => void>();
+  constructor(private readonly registers: ThreadRegisters) {}
   /** Whether a host call of the thread waits, which it may still do as the thread exits. */
   paused(thread: SpawnedThread): boolean {
     return this.#paused.has(thread);
   }
-  /** What the thread waits for, if it does. */
-  waiting(thread: SpawnedThread): WaitPoll | undefined {
-    return this.#paused.get(thread)?.wait ?? thread.wait;
+  /** The first end of a wait after `served`, or zero when one of the threads can run now. */
+  wakesAt(threads: readonly SpawnedThread[], served: number): number {
+    let earliest = Infinity;
+    for (const t of threads) {
+      const { wait } = t;
+      if (!wait && (this.paused(t) || !(t.done || t.remote))) return 0;
+      const until = wait?.until ?? Infinity;
+      if (until > served && until < earliest) earliest = until;
+    }
+    return earliest;
   }
-  /** Whether the paused host call can go on. */
-  ready(thread: SpawnedThread): boolean {
-    const pause = this.#paused.get(thread);
-    if (!pause) return false;
-    pause.value = pause.wait();
-    return pause.value !== undefined;
+  /** When the thread's turn is to end, measured from the first time someone asks. */
+  ends(thread: SpawnedThread): number | undefined {
+    const turn = this.#turns.get(thread);
+    return turn && (turn.ends ??= performance.now() + TURN_MS);
   }
   /** Gives the thread a turn, which lasts until `work` is done or has to wait. */
   start(thread: SpawnedThread, work: () => Promise<void>): Promise<void> {
@@ -45,20 +48,19 @@ export class ThreadTurns {
       );
     });
   }
-  /** Goes on with a host call that is ready, with the thread's registers. */
+  /** Goes on with the paused host call, with the thread's registers. */
   resume(thread: SpawnedThread): Promise<void> {
-    const { cpu } = this,
-      pause = this.#paused.get(thread);
-    if (!pause) throw new Error("The thread has no paused host call");
+    const go = this.#paused.get(thread);
+    if (!go) throw new Error("The thread has no paused host call");
     this.#paused.delete(thread);
-    cpu.restoreState(pause.state);
-    cpu.freeState(pause.state);
-    return this.#turn(thread, () => pause.resume(pause.value));
+    this.registers.enter(thread);
+    return this.#turn(thread, go);
   }
-  /** Ends the thread's turn; resolves with the value `wait` gave once it has another one. */
-  pause(thread: SpawnedThread, wait: WaitPoll): Promise<unknown> {
-    return new Promise((resume) => {
-      this.#paused.set(thread, { wait, state: this.cpu.saveState(), resume });
+  /** Ends the thread's turn; resolves once it has another one, which it gets when `thread.wait` is over. */
+  pause(thread: SpawnedThread): Promise<void> {
+    return new Promise((go) => {
+      this.#paused.set(thread, go);
+      this.registers.pause(thread);
       this.#take(thread)?.end();
     });
   }

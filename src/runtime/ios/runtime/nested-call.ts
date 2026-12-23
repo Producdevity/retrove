@@ -42,13 +42,15 @@ export function nestedCall(runner: GuestRunner): RuntimeCall {
     args: readonly number[],
     wide: boolean,
   ): Promise<number | bigint> {
-    const { cpu } = runner,
+    const { cpu, threads } = runner,
       stack = nestedStack(runner, args),
-      state = cpu.saveState();
+      state = cpu.saveState(),
+      returned = threads.control.callback();
     try {
       const lo = await runner.call(entry, args, false, stack);
       return wide ? (BigInt(cpu.getReg(Register.High)) << HIGH_WORD_SHIFT) | BigInt(lo) : lo;
     } finally {
+      returned();
       cpu.restoreState(state);
       cpu.freeState(state);
     }

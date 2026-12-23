@@ -1,13 +1,15 @@
 """Build the armv7 C programs that run against the guest libxml2 and libbz2, and libSystem.
 
-Usage: python3 tests/c-fixture.py INPUTS
+Usage: python3 tests/c-fixture.py [--system] INPUTS
 
 INPUTS is the directory scripts/build-guest-cxx.py takes. Each program of tests/c-libraries is
 compiled twice from the library's upstream headers: as Thumb code that imports the library, into
 tests/fixtures/c-*.ipa, and natively together with the library's own sources, whose output becomes
 tests/c-libraries/expected-*.txt. The native build needs a C compiler and zlib.
 
-tests/c-system checks its own results, and becomes tests/fixtures/c-system.ipa.
+tests/c-system, tests/managed-runtime and tests/unity-player check their own results, and become the
+fixtures of the same names. With --system only those are built, which need nothing but the headers
+of INPUTS.
 """
 import argparse
 import importlib.util
@@ -30,6 +32,14 @@ PROGRAMS = {
     "libxml2": ("/usr/lib/libxml2.2.dylib", ("xml", "xml-sax", "xml-tree", "xml-input"),
                 ("-lz", "-lpthread", "-lm")),
     "libbz2": ("/usr/lib/libbz2.1.0.dylib", ("bzip2",), ()),
+}
+# The system programs, and the files their bundles hold besides. An app with this file is taken to
+# have managed code, which makes null accesses fault.
+SYSTEM = {
+    "c-system": (),
+    "bench/fault-checks": (),
+    "unity-player": (),
+    "managed-runtime": (("Data/Managed/mscorlib.dll", b"Stands in for Mono's class library."),),
 }
 NATIVE = (os.environ.get("CC", "cc"), "-O1", "-w", "-D_GNU_SOURCE")
 
@@ -54,13 +64,14 @@ def native(files, units, libraries, out):
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--system", action="store_true")
     parser.add_argument("inputs", type=Path)
     options = parser.parse_args()
     recipe = {name: (listed, make) for name, listed, make in recipes.LIBRARIES}
     with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
         sources, headers = cxx.build.unpack(options.inputs, work)
-        for name, (library, programs, libraries) in PROGRAMS.items():
+        for name, (library, programs, libraries) in ({} if options.system else PROGRAMS).items():
             listed, make = recipe[name]
             units = make(sources, work)
             exports = cxx.build.published_exports(options.inputs / listed)
@@ -73,13 +84,14 @@ def main():
             expected = native(files, units, libraries, out)
             (HERE / f"c-libraries/expected-{name}.txt").write_bytes(expected)
             print(name, len(program))
-        out = work / "system-program"
-        out.mkdir()
-        files = sorted((HERE / "c-system").glob("*.c"))
-        image = cxx.compiled(files, [*headers, "-x", "c"], out)
-        program = cxx.executable(image, "/usr/lib/libobjc.A.dylib", linked=lambda _: False)
-        cxx.package("c-system", program, HERE / "fixtures/c-system.ipa")
-        print("system", len(program))
+        for name, files in SYSTEM.items():
+            title = Path(name).name
+            out = work / f"{title}-program"
+            out.mkdir()
+            image = cxx.compiled(sorted((HERE / name).glob("*.c")), [*headers, "-x", "c"], out)
+            program = cxx.executable(image, "/usr/lib/libobjc.A.dylib", linked=lambda _: False)
+            cxx.package(title, program, HERE / f"fixtures/{title}.ipa", files)
+            print(title, len(program))
 
 
 if __name__ == "__main__":

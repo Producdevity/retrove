@@ -1,6 +1,7 @@
 import type { Fields } from "./encoding";
 import { at, form, type Access, type Form, type FormOptions } from "./form";
 import { compareWithUnicorn } from "./differential";
+import { faultsLikeUnicorn } from "./fault-cases";
 
 const SP = 13;
 const WORD_BYTES = 4;
@@ -97,3 +98,4 @@ const thumbForms: readonly Form[] = [
 ];
 
 compareWithUnicorn("16-bit Thumb instructions", thumbForms);
+faultsLikeUnicorn("16-bit Thumb memory instructions", thumbForms);

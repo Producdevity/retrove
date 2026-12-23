@@ -85,7 +85,7 @@ function words(values: readonly number[]): Uint8Array {
 let bundle = "";
 beforeAll(async () => {
   bundle = await bundleNodeWorker(
-    new URL("./execution-core.ts", import.meta.url),
+    new URL("./serve-execution.ts", import.meta.url),
     "serveExecution",
   );
 }, 60_000);
@@ -142,9 +142,9 @@ class Host {
     thread.enter(request.pc);
     const lr = cpu.getReg(14);
     cpu.setReg(0, cpu.getReg(0) * HOST_FACTOR);
-    thread.leave();
+    thread.leave(lr);
     cpu.restoreState(saved);
-    thread.resume(lr);
+    thread.resume();
     return true;
   }
   /** Waits as an idle main thread does, answering the worker whenever it rings, until it exits. */

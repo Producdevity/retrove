@@ -8,7 +8,7 @@ import { deviceBudget } from "../../memory/device-budget";
 import { UnicornBudget } from "./budget";
 import { UnicornContexts } from "./contexts";
 import { openEngine, type LoadedUnicorn, type UnicornEngine, type UnicornModule } from "./module";
-import { UnicornRegisters } from "./registers";
+import { UnicornRegisters, UnicornVfp } from "./registers";
 
 /** One Wasm staging allocation for host transfers; Unicorn.js would copy byte by byte. */
 export const COPY_CHUNK = 1_048_576;
@@ -26,6 +26,7 @@ export interface UnicornParts {
   readonly registerTransfer: UnicornRegisters;
   /** Unicorn ids of r0-r15. */
   readonly registers: readonly number[];
+  readonly vfp: UnicornVfp;
   readonly compiler: TciTier | undefined;
   readonly translation: UnicornTranslation | undefined;
   readonly blocks: UnicornBudget | undefined;
@@ -35,6 +36,7 @@ export interface UnicornSetup {
   readonly budget: ExecutionBudget;
   readonly compilationThreshold: number;
   readonly translation: boolean;
+  readonly faults: boolean;
   readonly profile: TranslationProfile | undefined;
   readonly profileKey: string | undefined;
 }
@@ -43,11 +45,12 @@ function translated(
   { uc, core, doubles }: LoadedUnicorn,
   handle: number,
   registers: UnicornRegisters,
-  { profile, profileKey }: UnicornSetup,
+  { faults, profile, profileKey }: UnicornSetup,
 ): UnicornTranslation {
   // Translated functions share guest memory with Unicorn (uc_mem_map_ptr) and fall back to it for
   // everything they cannot run: host traps, unsupported instructions and unrepresentable state.
   const tier = new TranslatedTier(uc, {
+    faults,
     profile,
     cache: profileKey,
     codeBudget: deviceBudget().codeBytes,
@@ -118,6 +121,7 @@ export function openUnicorn(loaded: LoadedUnicorn, setup: UnicornSetup): Unicorn
     transfer,
     registerTransfer,
     registers,
+    vfp: new UnicornVfp(registerTransfer, loaded.doubles, uc.ARM_REG_FPSCR),
     compiler,
     translation,
     blocks,

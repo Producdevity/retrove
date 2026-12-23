@@ -1,25 +1,23 @@
 import type { WorkerThreads } from "../../cpu/worker/worker-host";
 import { ThreadAttributes } from "./attributes";
 import { CooperativeScheduler, type SchedulerTurns } from "./cooperative-scheduler";
+import { semaphoreImports } from "./mach-semaphores";
 import { attributeAccessImports } from "./pthread-attribute-imports";
-import { attributeImports, keyImports, lifecycleImports } from "./pthread-imports";
-import { RemoteService } from "./remote-service";
+import { attributeImports, keyImports, lifecycleImports, threadCreator } from "./pthread-imports";
+import { RemoteService, type Connection } from "./remote-service";
 import { RwlockAttributes, rwlockImports } from "./rwlock";
 import { Scheduling } from "./scheduling";
-import {
-  conditionImports,
-  guestMutexes,
-  mutexImports,
-  semaphoreImports,
-  sleepImports,
-} from "./sync-imports";
+import { schedulingImports } from "./scheduling-imports";
+import { conditionImports, guestMutexes, mutexImports, sleepImports } from "./sync-imports";
 import { SyncAttributes } from "./sync-attributes";
 import { threadFunctions } from "./thread-code";
+import { ThreadControl } from "./thread-control";
 import { ThreadExits, type ExitHandler } from "./thread-exit";
 import { identityImports } from "./thread-identity-imports";
+import { ThreadRegisters } from "./thread-registers";
 import { ThreadTable } from "./thread-table";
 import { ThreadTurns } from "./thread-turns";
-import type { NestedCall, Step, ThreadCpu, ThreadHeap, WaitPoll } from "./thread-types";
+import type { NestedCall, Step, ThreadCpu, ThreadHeap } from "./thread-types";
 
 export type { SchedulerTurns } from "./cooperative-scheduler";
 export type { NestedCall, Step, StepResult, ThreadCpu, WaitPoll } from "./thread-types";
@@ -27,15 +25,17 @@ export type { NestedCall, Step, StepResult, ThreadCpu, WaitPoll } from "./thread
 export interface ThreadOptions {
   readonly scheduling?: Scheduling;
 }
-function threadImportFunctions(cpu: ThreadCpu, table: ThreadTable) {
+function threadImportFunctions(cpu: ThreadCpu, table: ThreadTable, control: ThreadControl) {
   const attrs = new ThreadAttributes(),
     mutexes = guestMutexes(cpu),
     syncAttributes = new SyncAttributes(),
-    rwlockAttributes = new RwlockAttributes();
+    rwlockAttributes = new RwlockAttributes(),
+    create = threadCreator(cpu, table, attrs);
   return {
     ...attributeImports(cpu, table, attrs),
     ...attributeAccessImports(cpu, attrs),
-    ...lifecycleImports(cpu, table, attrs),
+    ...lifecycleImports(cpu, table, create),
+    ...schedulingImports(table, control, create),
     ...identityImports(cpu, table),
     ...keyImports(cpu, table),
     ...mutexImports(table, mutexes, syncAttributes),
@@ -44,7 +44,7 @@ function threadImportFunctions(cpu: ThreadCpu, table: ThreadTable) {
     ...conditionImports(cpu, table, mutexes, syncAttributes),
     ...rwlockImports(cpu, table, rwlockAttributes),
     ...rwlockAttributes.imports(cpu),
-    ...semaphoreImports(cpu),
+    ...semaphoreImports(cpu, table),
     ...sleepImports(cpu),
   };
 }
@@ -59,11 +59,15 @@ export interface GuestThreads {
     nested: NestedCall,
     budgetMs?: number,
   ) => Promise<void> | undefined;
+  /** Whether `advance` has anything to do. */
+  readonly ready: () => boolean;
   readonly schedulerTurns: () => SchedulerTurns;
   /** Execution workers for guest threads; only on shared memory with worker threads on. */
   readonly remote: WorkerThreads | undefined;
   readonly serviceRemote: () => Promise<void>;
-  connect(step: Step, nested: NestedCall): void;
+  /** Suspends threads and reads their registers for the Mach thread calls. */
+  readonly control: ThreadControl;
+  connect(connection: Connection): void;
   /**
    * Waits for an idle promise (a display refresh, a timer) while answering worker threads;
    * `served` hears of each round of answers.
@@ -82,16 +86,21 @@ export interface GuestThreads {
   /** Whether a guest-created thread is still running. */
   running(): boolean;
   /**
-   * Has the current thread wait inside a host call while all others go on, and resolves with what
-   * `wait` gave. The main thread cannot: whoever waits on it has to serve the others.
+   * Has the current thread wait inside a host call while all others go on, until its `wait` is over
+   * and nothing suspends it. The main thread cannot: whoever waits on it has to serve the others.
    */
-  pause(wait: WaitPoll): Promise<unknown> | undefined;
+  pause(): Promise<void> | undefined;
+  /** When the current thread should let the others go on; undefined for the main one. */
+  turnEnds(): number | undefined;
   /** The current thread's top SjLj function context. */
   unwindTop: number;
   /** Tells that an exception left every frame of the current thread up to `stackPointer`. */
   unwound(stackPointer: number): void;
   onUnwind(listener: (stackPointer: number) => void): void;
+  /** The lowest address of the stack the current thread runs on. */
   readonly stackBottom: number;
+  /** Whether a jump to a frame at `target` leaves the function entered with stack pointer `entered`. */
+  leaves(entered: number, target: number): boolean;
   close(): void;
 }
 
@@ -102,39 +111,39 @@ export function threadImports(
   { scheduling = Scheduling.Slices }: ThreadOptions = {},
 ): GuestThreads {
   const table = new ThreadTable(cpu, heap, returnAddress);
-  const funcs = threadImportFunctions(cpu, table);
   const nativeFunctions = threadFunctions(cpu, heap);
   const exits = new ThreadExits(table);
-  const remote = cpu.workers,
-    turns = new ThreadTurns(cpu),
-    unwindListeners: ((stackPointer: number) => void)[] = [];
-  const service = new RemoteService(cpu, table, exits, remote, turns);
-  const scheduler = new CooperativeScheduler(
-    ...([cpu, table, exits, service, turns, returnAddress, scheduling] as const),
-  );
+  const remote = cpu.workers;
+  const unwindListeners: ((stackPointer: number) => void)[] = [];
+  const registers = new ThreadRegisters(cpu, table, returnAddress);
+  const control = new ThreadControl(cpu, table, registers, remote);
+  const funcs = threadImportFunctions(cpu, table, control);
+  exits.add((id) => {
+    control.forget(id);
+  });
+  const turns = new ThreadTurns(registers);
+  const parts = [cpu, table, exits, registers, control, turns] as const;
+  const service = new RemoteService(...parts, remote);
+  const scheduler = new CooperativeScheduler(...parts, service, scheduling);
   return {
     funcs,
     nativeFunctions,
     advance: scheduler.advance,
+    ready: scheduler.ready,
     schedulerTurns: () => ({ ...scheduler.turns }),
     remote,
+    control,
     serviceRemote: service.service,
-    connect(step, nested) {
-      service.connected = { step, nested };
+    connect(connection) {
+      service.connected = connection;
     },
     idle(promise, served) {
       if (!remote) return promise;
       return remote.idle(promise, served ? () => service.service().then(served) : service.service);
     },
     wakesAt(served = -Infinity) {
-      let earliest = Infinity;
-      for (const t of table.workers.values()) {
-        const wait = turns.waiting(t);
-        if (!wait && !t.done && !t.remote) return 0;
-        const until = wait?.until ?? Infinity;
-        if (until > served && until < earliest) earliest = until;
-      }
-      return earliest;
+      const threads = [...table.workers.values()].filter((t) => !control.holds(t));
+      return turns.wakesAt(threads, served);
     },
     exists: (id) => table.exists(id),
     running: () => table.running,
@@ -142,9 +151,13 @@ export function threadImports(
     onExit(handler) {
       exits.add(handler);
     },
-    pause(wait) {
+    pause() {
       const thread = table.workers.get(table.current.id);
-      return thread && turns.pause(thread, wait);
+      return thread && turns.pause(thread);
+    },
+    turnEnds() {
+      const thread = table.workers.get(table.current.id);
+      return thread && turns.ends(thread);
     },
     unwound(stackPointer) {
       for (const listener of unwindListeners) listener(stackPointer);
@@ -159,8 +172,9 @@ export function threadImports(
       table.unwindTop = frame;
     },
     get stackBottom() {
-      return table.current.stackBottom;
+      return table.stackBottom;
     },
+    leaves: (entered, target) => table.leaves(entered, target),
     close() {
       remote?.close();
       table.close();

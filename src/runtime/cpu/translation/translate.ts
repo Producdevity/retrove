@@ -93,7 +93,12 @@ function decodeThumb(range: FunctionRange, input: TranslationInput): readonly De
   const half = halfReader(input.readWord);
   let decoded: readonly Decoded[] = [];
   for (let round = 0; round < RootRounds; round++) {
-    decoded = decodeThumbRange(range.start & ~ThumbBit, range.end, half, { roots, splits, ran });
+    decoded = decodeThumbRange(range.start & ~ThumbBit, range.end, half, {
+      roots,
+      splits,
+      ran,
+      it: input.it,
+    });
     const found = discover(new Emitter(range, decoded, 0, input, NoFunction));
     const before = roots.size + splits.size;
     for (const address of [...found.leaders, ...found.conditional]) roots.add(address);

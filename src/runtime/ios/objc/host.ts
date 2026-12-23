@@ -1,4 +1,5 @@
 import type { GuestLandingPad } from "../../cxx/landing-pad";
+import type { WaitPoll } from "../threads/thread-types";
 export type GuestArguments = (index: number) => number;
 /** Continue at a guest IMP with the registers the host prepared, as a tail call. */
 export interface GuestJump {
@@ -7,6 +8,11 @@ export interface GuestJump {
 /** Blocks the calling guest thread until `wait` returns a value. */
 export interface HostWait {
   wait(): unknown;
+}
+/** Go on at `resume`, after `wait` if there is one, with every register as the host left it. */
+export interface GuestResume {
+  readonly resume: number;
+  readonly wait?: WaitPoll | undefined;
 }
 /** A result that fills the argument registers from r0, such as a complex double. */
 export class GuestWords {

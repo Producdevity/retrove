@@ -1,5 +1,6 @@
 import { CpsrBase } from "../translation/guest-cpsr";
 import { geFromCpsr, geToCpsr } from "../translation/guest-ge";
+import { itFromCpsr, itToCpsr } from "../translation/guest-it";
 import { qFromCpsr, qToCpsr } from "../translation/guest-q";
 import type { StateLayout } from "../translation/layout";
 
@@ -12,6 +13,9 @@ const STATE_SPAN = 512;
 const Cpsr = { User: 0x10, Thumb: 0x20, NonFlags: CpsrBase } as const;
 /** Apple's ARMv7 runtime starts scalar floating point in RunFast mode (default NaN, flush to zero). */
 const FPSCR_RUN_FAST = 0x0300_0000;
+/** The words of D0 to D31; the FPSCR follows them wherever Darwin keeps VFP state. */
+export const VFP_WORDS = 64;
+const FP_FLAGS = 0xf000_0000;
 
 export interface SavedState {
   readonly bytes: Uint8Array;
@@ -37,6 +41,11 @@ export class GuestState {
       flags |= view.getUint32(offset + WORD_BYTES * flag, true) << (FLAG_TOP_BIT - flag);
     return flags >>> 0;
   }
+  #setFlags(offset: number, value: number): void {
+    const view = this.view();
+    for (let flag = 0; flag < FLAG_COUNT; flag++)
+      view.setUint32(offset + WORD_BYTES * flag, (value >>> (FLAG_TOP_BIT - flag)) & 1, true);
+  }
   get(register: number): number {
     if (register === PC) return (this.pc & ~1) >>> 0;
     return this.view().getUint32(this.layout().registers + WORD_BYTES * register, true);
@@ -50,18 +59,44 @@ export class GuestState {
     const view = this.view(),
       layout = this.layout();
     const status =
-      geToCpsr(view.getUint32(layout.ge, true)) | qToCpsr(view.getUint32(layout.q, true));
+      geToCpsr(view.getUint32(layout.ge, true)) |
+      qToCpsr(view.getUint32(layout.q, true)) |
+      itToCpsr(view.getUint32(layout.it, true));
     return ((this.#cpsrBase & ~Cpsr.Thumb) | thumb | status | this.#flags(layout.flags)) >>> 0;
   }
   set cpsr(value: number) {
-    const view = this.view(),
-      flags = this.layout().flags;
+    const view = this.view();
     this.#cpsrBase = value & Cpsr.NonFlags;
     view.setUint32(this.layout().ge, geFromCpsr(value), true);
     view.setUint32(this.layout().q, qFromCpsr(value), true);
-    for (let flag = 0; flag < FLAG_COUNT; flag++)
-      view.setUint32(flags + WORD_BYTES * flag, (value >>> (FLAG_TOP_BIT - flag)) & 1, true);
+    this.it = itFromCpsr(value);
+    this.#setFlags(this.layout().flags, value);
     this.pc = ((this.pc & ~1) | (value & Cpsr.Thumb ? 1 : 0)) >>> 0;
+  }
+  /** The IT state the next instruction runs in; see `guest-it.ts`. */
+  get it(): number {
+    return this.view().getUint32(this.layout().it, true);
+  }
+  set it(value: number) {
+    this.view().setUint32(this.layout().it, value, true);
+  }
+  get vfp(): Uint32Array {
+    const view = this.view(),
+      L = this.layout(),
+      words = new Uint32Array(VFP_WORDS + 1);
+    for (let word = 0; word < VFP_WORDS; word++)
+      words[word] = view.getUint32(L.vfp + WORD_BYTES * word, true);
+    words[VFP_WORDS] = ((view.getUint32(L.fpscr, true) & ~FP_FLAGS) | this.#flags(L.fpFlags)) >>> 0;
+    return words;
+  }
+  set vfp(words: Uint32Array) {
+    const view = this.view(),
+      L = this.layout(),
+      fpscr = words[VFP_WORDS] ?? 0;
+    for (let word = 0; word < VFP_WORDS; word++)
+      view.setUint32(L.vfp + WORD_BYTES * word, words[word] ?? 0, true);
+    view.setUint32(L.fpscr, fpscr, true);
+    this.#setFlags(L.fpFlags, fpscr);
   }
   get threadPointer(): number {
     return this.view().getUint32(this.layout().tls, true);

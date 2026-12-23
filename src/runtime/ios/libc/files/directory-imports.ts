@@ -14,7 +14,7 @@ import {
   setMetadata,
 } from "./namespace";
 import { directoryEntries, pathStat } from "./stat";
-import { writeVolume } from "./volume";
+import { mountImports, writeVolume } from "./volume";
 
 export function closeDirectory(fs: FileSystem, handle: number): number {
   if (!fs.directoryStreams.delete(handle)) raise(Errno.BadDescriptor);
@@ -109,6 +109,7 @@ export function directoryImports(fs: FileSystem): Record<string, GuestImport> {
     _rename: checked((a) => renamePath(fs, a(0), a(1))),
     _utimes: checked((a) => setTimes(fs, a(0), a(1))),
     _statfs: checked((a) => writeVolume(fs, a(0), a(1))),
+    ...mountImports(fs, checked),
     _chmod: checked((a) => setMetadata(fs, a(0), { permissions: a(1) & Mode.Permissions })),
   };
 }

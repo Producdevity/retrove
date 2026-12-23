@@ -14,7 +14,7 @@ const MAX_STACK_BYTES = 0x200_0000;
 const ENOMEM = 12;
 const HEX_DIGITS = 8;
 const HEX = 16;
-const Argument = { First: 0, Second: 1 } as const;
+const Argument = { First: 0, Second: 1, Third: 2 } as const;
 const encoder = new TextEncoder();
 
 export interface BacktraceCpu extends GuestMemory {
@@ -73,16 +73,17 @@ export function backtraceImports(
   errno: number,
   image?: BacktraceImage,
   executable = "guest",
-): Record<"_backtrace" | "_backtrace_symbols", (a: GuestArguments) => number> {
-  const symbolLine = (index: number, address: number): Uint8Array => {
+  writeBytes?: (fd: number, bytes: Uint8Array) => Promise<number>,
+) {
+  const symbolLine = (index: number, address: number): string => {
     const symbol = image?.symbolAt(address);
     const hex = `0x${address.toString(HEX).padStart(HEX_DIGITS, "0")}`;
     const name = symbol ? executable : "???";
     const where = symbol ? `${symbol.name} + ${symbol.offset}` : hex;
-    return encoder.encode(`${index}   ${name}   ${hex} ${where}\0`);
+    return `${index}   ${name}   ${hex} ${where}`;
   };
   return {
-    _backtrace: (a) => {
+    _backtrace: (a: GuestArguments): number => {
       const out = a(Argument.First),
         limit = a(Argument.Second) | 0;
       if (!out || limit <= 0) return 0;
@@ -90,14 +91,22 @@ export function backtraceImports(
       frames.forEach((pointer, i) => write32(cpu, out + WORD_BYTES * i, pointer));
       return frames.length;
     },
-    _backtrace_symbols: (a) => {
+    _backtrace_symbols_fd: async (a: GuestArguments): Promise<void> => {
+      const count = a(Argument.Second) | 0;
+      let text = "";
+      for (let i = 0; i < count; i++)
+        text += `${symbolLine(i, read32(cpu, a(Argument.First) + i * WORD_BYTES))}\n`;
+      if (!writeBytes) throw new Error("Guest wrote a backtrace without a file system");
+      await writeBytes(a(Argument.Third), encoder.encode(text));
+    },
+    _backtrace_symbols: (a: GuestArguments): number => {
       const addr = a(Argument.First),
         count = a(Argument.Second) | 0;
       if (!addr || count <= 0) return 0;
       const lines: Uint8Array[] = [];
       let length = WORD_BYTES * count;
       for (let i = 0; i < count; i++) {
-        const line = symbolLine(i, read32(cpu, addr + i * WORD_BYTES));
+        const line = encoder.encode(`${symbolLine(i, read32(cpu, addr + i * WORD_BYTES))}\0`);
         lines.push(line);
         length += line.length;
       }

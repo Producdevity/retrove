@@ -49,6 +49,8 @@ export interface TierOptions {
   readonly onProfile?: ((profile: TranslationProfile) => void) | undefined;
   /** The app's key for its modules in the worker's cache; without it nothing is cached. */
   readonly cache?: string | undefined;
+  /** Accesses near zero and past the address span stop the CPU instead of reading zeros. */
+  readonly faults?: boolean | undefined;
   /** Live translated code before a flush; set from the device budget. */
   readonly codeBudget?: number | undefined;
   /** Past the code budget, drops the code that ran longest ago instead of all of it, spread so. */

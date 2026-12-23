@@ -78,7 +78,7 @@ async function start(main, parts, bundle) {
 }
 
 let worker;
-beforeAll(async () => { worker = await bundleNodeWorker(new URL('../../src/runtime/cpu/worker/execution-core.ts', import.meta.url), 'serveExecution'); });
+beforeAll(async () => { worker = await bundleNodeWorker(new URL('../../src/runtime/cpu/worker/serve-execution.ts', import.meta.url), 'serveExecution'); });
 afterEach(() => vi.unstubAllGlobals());
 
 const center = (out, step) => { out.cls('NSNotificationCenter'); out.send('center'); step(); };
@@ -220,7 +220,15 @@ describe.each([['on one CPU', () => undefined], ['with workers', () => worker]])
       }},
     })).toBe(1);
   }, 20_000);
-  test.each(['thread', 'operation'])('a sleep in the %s ends between two frames of an idle app', async how => {
+  test.each([
+    ['a sleep', 'thread', out => out.pause(SHORT)], ['a sleep', 'operation', out => out.pause(SHORT)],
+    ['a semaphore\'s timeout', 'thread', ({a, address, load, call}) => {
+      address(1, 'word'); a.movImm(0, 0).movImm(2, 0).movImm(3, 0); call('_semaphore_create');
+      load(0, 'word'); a.movImm(1, 0).li(2, SHORT * 1000); call('_semaphore_timedwait');
+    }],
+    ['thread_switch', 'operation', ({a, call}) => { a.movImm(0, 0).movImm(1, 2).movImm(2, 1); call('_thread_switch'); }],
+    ['a yield', 'thread', out => out.call('_pthread_yield_np')], ['a yield', 'operation', out => out.call('_swtch_pri')],
+  ])('%s in the %s ends between two frames of an idle app', async (_, how, wait) => {
     const SLEEPS = 60;
     let frames = 0, refresh;
     vi.stubGlobal('cancelAnimationFrame', () => {});
@@ -233,7 +241,7 @@ describe.each([['on one CPU', () => undefined], ['with workers', () => worker]])
     }, {
       blocks: {sleeping: out => {
         const {a, call} = out;
-        a.movImm(8, SLEEPS).label('sleep'); out.pause(SHORT); a.subsImm(8, 8, 1).b('sleep', Cond.NE).movImm(0, 5); call('__exit');
+        a.movImm(8, SLEEPS).label('sleep'); wait(out); a.subsImm(8, 8, 1).b('sleep', Cond.NE).movImm(0, 5); call('__exit');
       }},
       functions: {launched: out => { out.make(() => out.cls('UIWindow'), 'a'); out.send('show'); out.spawn('sleeping', how); out.a.movImm(0, 1); }},
     }), libraries: LIBRARIES}));

@@ -1,6 +1,6 @@
 import type { Heap, GuestMemory } from "../../../memory/guest-memory";
 import type { AtomicGuestMemory } from "../../../memory/guest-atomics";
-import type { GuestArguments, GuestWords } from "../../objc/host";
+import type { GuestArguments, GuestResume, GuestWords } from "../../objc/host";
 import type { BacktraceCpu } from "../backtrace";
 import type { MappedMemory } from "../darwin-memory";
 import type { ZlibCpu } from "../guest-zlib";
@@ -17,6 +17,7 @@ export type SystemValue =
   | bigint
   | HostWait
   | GuestJump
+  | GuestResume
   | GuestWords
   | HostExit
   | undefined

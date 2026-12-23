@@ -1,4 +1,4 @@
-import type { TrapHandler } from "../own/own-cpu";
+import type { TrapHandler } from "../own/traps";
 import type { RunLimits, UnicornCpu, UnicornState } from "./unicorn-cpu";
 
 /**
@@ -40,6 +40,8 @@ export function unicornCpuObject(unicorn: UnicornCpu) {
     read32: (address: number) => memory.read32(address),
     getReg: (register: number) => unicorn.getReg(register),
     setReg: (register: number, value: number) => unicorn.setReg(register, value),
+    readVfp: () => unicorn.vfp.read(),
+    writeVfp: (words: Uint32Array) => unicorn.vfp.write(words),
     get cpsr() {
       return unicorn.cpsr;
     },

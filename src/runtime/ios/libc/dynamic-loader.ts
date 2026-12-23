@@ -1,6 +1,7 @@
 import { write32, type GuestMemory, type Heap } from "../../memory/guest-memory";
 import { WORD_BYTES } from "../abi/scalars";
 import type { GuestImport } from "./guest-imports";
+import { imageSectionImports } from "./image-sections";
 import type { CallGuest } from "./system/types";
 
 type LoaderHeap = Pick<Heap, "string" | "zero">;
@@ -65,6 +66,7 @@ export function dynamicLoaderImports(
         segment.fileSize && address >= segment.address && address < segment.address + segment.size,
     );
   return {
+    ...(header !== undefined && imageSectionImports(cpu, header, string)),
     _dladdr: (a) => {
       const address = (a(0) & ~THUMB_BIT) >>> 0;
       if (header === undefined || !contains(address)) return 0;
@@ -82,6 +84,9 @@ export function dynamicLoaderImports(
     __dyld_image_count: () => Number(header !== undefined),
     __dyld_get_image_header: (a) => (isApp(a(0)) ? (header ?? 0) : 0),
     __dyld_get_image_name: (a) => (isApp(a(0)) ? string(executablePath) : 0),
+    __dyld_present: () => 1,
+    // Imports are bound before the app starts, except lazy ones, which any first call binds.
+    __dyld_bind_fully_image_containing_address: (a) => Number(contains(a(0))),
     // The app is never unloaded, so the callback is never due.
     __dyld_register_func_for_remove_image: () => undefined,
     _NXGetLocalArchInfo: () => (localArchitecture ||= architecture(cpu, heap)),

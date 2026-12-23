@@ -9,6 +9,8 @@ export interface ThumbDecoded {
   readonly size: InstructionSize;
   readonly instruction: Instruction;
   readonly itStart?: number;
+  /** The IT state it runs in, inside a block. */
+  readonly it?: number;
 }
 
 const Wide = { Shift: 11, Minimum: 0b11101 } as const;
@@ -31,6 +33,8 @@ export interface ThumbContext {
   readonly splits: ReadonlySet<number>;
   /** Addresses that ran. */
   readonly ran: ReadonlySet<number>;
+  /** The IT state at the start, when the code before it began a block. */
+  readonly it?: number | undefined;
 }
 const Nothing: ThumbContext = { roots: new Set(), splits: new Set(), ran: new Set() };
 type ReadHalf = (address: number) => number | undefined;
@@ -69,12 +73,12 @@ export function decodeThumbRange(
   context: ThumbContext = Nothing,
 ): ThumbDecoded[] {
   const out: ThumbDecoded[] = [];
-  let it = 0,
-    itStart = 0;
+  let it = context.it ?? 0,
+    itStart = start;
   for (let address = start; address < end || it & It.Pending;) {
     const h1 = half(address),
       inIt = (it & It.Pending) !== 0,
-      block = inIt ? { itStart } : {},
+      block = inIt ? { itStart, it } : {},
       wide = isWide(h1);
     if (h1 === undefined || (wide && !inIt && context.splits.has(address + HalfBytes))) {
       const instruction = unsupported(Condition.Always);
