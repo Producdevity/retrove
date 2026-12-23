@@ -11,6 +11,11 @@ const FIXED_CAPABILITIES: ReadonlySet<number> = new Set([
   GL.ColorMaterial,
   GL.PointSprite,
   GL.ColorLogicOp,
+  GL.MatrixPalette,
+  GL.PointSmooth,
+  GL.LineSmooth,
+  GL.Multisample,
+  GL.SampleAlphaToOne,
 ]);
 
 /** Whether glEnable/glDisable of `capability` is tracked here rather than by WebGL. */

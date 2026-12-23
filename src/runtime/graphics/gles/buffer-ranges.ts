@@ -70,6 +70,7 @@ export function installBufferRanges(host: GlesContext): void {
     host.gl().bufferSubData(target, start, bytes);
     backing.bytes ??= new Uint8Array(backing.size);
     backing.bytes.set(bytes, start);
+    backing.revision++;
     return undefined;
   });
 }

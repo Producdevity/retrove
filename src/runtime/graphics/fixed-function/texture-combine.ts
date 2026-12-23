@@ -105,6 +105,9 @@ export function setCombine(combine: Combine, name: number, value: number): boole
   return true;
 }
 
+/** Text that differs between combiners that need different shaders. */
+export const combineKey = (combine: Combine): string => Object.values(combine).join();
+
 /** The stored value of a combiner parameter, or undefined when `name` is not one. */
 export function getCombine(combine: Combine, name: number): number | undefined {
   switch (name) {

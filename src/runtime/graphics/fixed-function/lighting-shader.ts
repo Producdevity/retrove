@@ -30,12 +30,17 @@ export function lightingDraw(
 export const isLight = (capability: number): boolean =>
   capability >= GL.Light0 && capability < GL.Light0 + LIGHT_COUNT;
 
-export function lightingKey(draw: LightingDraw | null): unknown {
-  return draw && [draw.lights.length, draw.normalize, draw.colorMaterial, draw.lighting.twoSided];
+export function lightingKey(draw: LightingDraw | null): string {
+  return draw
+    ? `${draw.lights.length},${draw.normalize},${draw.colorMaterial},${draw.lighting.twoSided}`
+    : "";
 }
 
 /** The per-vertex lighting equation of ES 1.1 section 2.12.1, with an infinite viewer. */
-export function lightingShader(draw: LightingDraw | null): {
+export function lightingShader(
+  draw: LightingDraw | null,
+  normal = "uNormalMatrix * aNormal",
+): {
   vertex: string;
   main: string;
   varying: string;
@@ -79,13 +84,12 @@ vec4 lit(vec3 normal, vec3 eye, vec4 ambient, vec4 diffuse) {
  ${length ? loop : ""}
  return clamp(vec4(sum, diffuse.a), 0.0, 1.0);
 }`,
-    main: `vec3 normal = uNormalMatrix * aNormal;
+    main: `vec3 normal = ${normal};
  ${draw.normalize ? "if (dot(normal, normal) > 0.0) normal = normalize(normal);" : ""}
- vec3 eye = (uModelView * aPosition).xyz;
  vec4 ambient = ${draw.colorMaterial ? "aColor" : "uMaterial[0]"};
  vec4 diffuse = ${draw.colorMaterial ? "aColor" : "uMaterial[1]"};
- vColor = lit(normal, eye, ambient, diffuse);
- ${back ? "vBackColor = lit(-normal, eye, ambient, diffuse);" : ""}`,
+ vColor = lit(normal, eye.xyz, ambient, diffuse);
+ ${back ? "vBackColor = lit(-normal, eye.xyz, ambient, diffuse);" : ""}`,
     varying: back ? "varying vec4 vBackColor;" : "",
     fragment: back ? "if (!gl_FrontFacing) color = clamp(vBackColor, 0.0, 1.0);" : "",
   };
@@ -97,6 +101,9 @@ export class LightingUniforms {
   private readonly material: WebGLUniformLocation | null;
   private readonly ambient: WebGLUniformLocation | null;
   private readonly lights: WebGLUniformLocation | null;
+  /** What the program already holds. */
+  private modelView: Float32Array | undefined;
+  private uploaded = "";
   constructor(gl: Context, program: WebGLProgram) {
     this.normalMatrix = gl.getUniformLocation(program, "uNormalMatrix");
     this.material = gl.getUniformLocation(program, "uMaterial");
@@ -104,8 +111,14 @@ export class LightingUniforms {
     this.lights = gl.getUniformLocation(program, "uLights");
   }
   apply(gl: Context, { lighting, lights }: LightingDraw, modelView: Float32Array): void {
+    if (this.normalMatrix && modelView !== this.modelView) {
+      gl.uniformMatrix3fv(this.normalMatrix, false, normalMatrix(modelView));
+      this.modelView = modelView;
+    }
+    const revision = `${lighting.id}.${lighting.revision}:${lights.map(({ index }) => index).join()}`;
+    if (revision === this.uploaded) return;
+    this.uploaded = revision;
     const { ambient, diffuse, specular, emission, shininess } = lighting.material;
-    gl.uniformMatrix3fv(this.normalMatrix, false, normalMatrix(modelView));
     gl.uniform4fv(this.material, [
       ...[...ambient, ...diffuse, ...specular, ...emission],
       ...[shininess, 0, 0, 0],

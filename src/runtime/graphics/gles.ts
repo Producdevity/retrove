@@ -19,7 +19,7 @@ import { installVertexArrays } from "./gles/vertex-arrays";
 import { installStateCalls } from "./gles/state-calls";
 import { installTextures } from "./gles/textures";
 import { installUniforms } from "./gles/uniforms";
-import { installVertex } from "./gles/vertex";
+import { drawSquare, installVertex } from "./gles/vertex";
 
 export type { GlesFunction, GlesHeap, GlesOptions };
 
@@ -28,7 +28,6 @@ const ALIASES = [
   ["GetBufferPointerv", "GetBufferPointervOES"],
   ["UnmapBuffer", "UnmapBufferOES"],
   ["RenderbufferStorageMultisample", "RenderbufferStorageMultisampleAPPLE"],
-  ["GetTexParameterxv", "GetTexParameteriv"],
 ] as const;
 function installAliases(api: Record<string, GlesFunction>): void {
   for (const [alias, original] of ALIASES) {
@@ -70,6 +69,11 @@ export function glesImports(
     currentAPI: host.currentAPI,
     currentContext: host.currentContext,
     boundArray: () => host.array,
+    vertexArray: () => host.vertexArray,
+    enabledAttributes: () => host.vertex.enabled,
+    texture: (unit) => host.textures.unit(unit),
+    viewport: () => host.currentViewport(),
+    drawSquare: () => drawSquare(host),
     read: (pointer, bytes) => cpu.read(pointer, bytes),
     write: (pointer, bytes) => cpu.write(pointer, bytes),
     string: (value) => heap.string(value),

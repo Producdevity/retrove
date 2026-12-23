@@ -23,7 +23,7 @@ test("glMultiTexCoord4f and 4x set the coordinate of one unit, the latter in 16.
 
 test("a unit that does not exist raises GL_INVALID_ENUM and changes nothing", () => {
   const x = fixedFixture();
-  x.call("MultiTexCoord4f", GL.Texture0 + 2, ...[1, 1, 1, 1].map(floatBits));
+  x.call("MultiTexCoord4f", GL.Texture0 + 8, ...[1, 1, 1, 1].map(floatBits));
   x.call("MultiTexCoord4x", GL.Texture0 - 1, 0, 0, 0, 0);
   x.call("GetFloatv", CURRENT_TEXTURE_COORDS, OUT);
   expect(x.errors).toEqual([GL.InvalidEnum, GL.InvalidEnum]);
@@ -39,7 +39,7 @@ test("a disabled texcoord array feeds the unit's current coordinate as a constan
       [1, 2, 3, 4],
       [5, 6, 7, 8],
     ],
-    new Set([Attribute.TextureStart]),
+    (attribute) => attribute !== Attribute.TextureStart,
   );
   expect(calls).toEqual([[Attribute.TextureStart + 1, 5, 6, 7, 8]]);
 });

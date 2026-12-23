@@ -9,7 +9,7 @@ export const PointParameter = {
   DistanceAttenuation: 0x8129,
 } as const;
 /** The largest aliased point size iOS devices report. */
-const MAX_POINT_SIZE = 511;
+export const MAX_POINT_SIZE = 511;
 const ATTENUATION_TERMS = 3;
 const RANGE_ENDS = 2;
 export type Attenuation = readonly [number, number, number];
@@ -57,22 +57,33 @@ export function aliasedPointRange(value: unknown): [number, number] {
     : [1, 1];
 }
 
-export function pointShader(array: boolean, attenuated: boolean) {
+export function pointShader(array: boolean, attenuated: boolean, smooth: boolean) {
   const size = array ? "aPointSize" : "uPoint.x";
   return {
     declarations: `uniform vec4 uPoint;${array ? "\nattribute float aPointSize;" : ""}${
       attenuated ? "\nuniform vec3 uPointAttenuation;" : ""
     }`,
-    varying: attenuated ? "varying float vPointFade;" : "",
-    vertex: attenuated
-      ? `float pointDistance = length((uModelView * aPosition).xyz);
+    varying:
+      (attenuated ? "varying float vPointFade;" : "") +
+      (smooth ? "varying COORDINATE float vPointSize;" : ""),
+    vertex:
+      (attenuated
+        ? `float pointDistance = length((uModelView * aPosition).xyz);
  float pointScale = uPointAttenuation.x + pointDistance * (uPointAttenuation.y + pointDistance * uPointAttenuation.z);
  float derived = clamp(pointScale > 0.0 ? ${size} * inversesqrt(pointScale) : uPoint.z, uPoint.y, uPoint.z);
  float fade = derived >= uPoint.w ? 1.0 : (derived * derived) / (uPoint.w * uPoint.w);
  vPointFade = fade;
  gl_PointSize = max(derived, uPoint.w);`
-      : `gl_PointSize = clamp(${size}, uPoint.y, uPoint.z);`,
-    fragment: attenuated ? "color.a *= vPointFade;" : "",
+        : `gl_PointSize = clamp(${size}, uPoint.y, uPoint.z);`) +
+      (smooth ? "\n vPointSize = gl_PointSize;" : ""),
+    fragment:
+      (attenuated ? "color.a *= vPointFade;" : "") +
+      (smooth
+        ? `
+ float coverage = vPointSize * (0.5 - length(gl_PointCoord - 0.5)) + 0.5;
+ if (coverage <= 0.0) discard;
+ color.a *= min(coverage, 1.0);`
+        : ""),
   };
 }
 

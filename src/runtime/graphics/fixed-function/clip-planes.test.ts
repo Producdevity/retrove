@@ -6,7 +6,9 @@ import { scaling, translation } from "./matrix";
 import { inverse } from "./matrix-inverse";
 import { shaderSource } from "./shader";
 import { FixedState } from "./state";
-import { fixedFixture } from "./test-fixture";
+import { fixedFixture, texturedHost } from "./test-fixture";
+
+const HOST = texturedHost(0x1908);
 
 const OUT = 128;
 const MAX_CLIP_PLANES = 0x0d32;
@@ -84,14 +86,14 @@ test("a draw carries only enabled planes and its shader discards negative distan
   state.clip.equations[4] = [1, 0, 0, 0];
   state.capabilities.add(GL.ClipPlane0 + 4);
   state.capabilities.add(GL.ClipPlane0 + 1);
-  const draw = state.drawState(new Map(), GL.AlphaTest, { drawing: false, sprite: GL.PointSprite });
+  const draw = state.drawState(HOST, false);
   expect(draw.clipPlanes).toEqual([
     [0, 1, 0, 2],
     [1, 0, 0, 0],
   ]);
   const source = shaderSource(draw);
   expect(source.vertex).toContain("uniform vec4 uClipPlanes[2];");
-  expect(source.vertex).toContain("vClip1 = dot(clipEye, uClipPlanes[1]);");
+  expect(source.vertex).toContain("vClip1 = dot(eye, uClipPlanes[1]);");
   expect(source.fragment).toContain("if (vClip0 < 0.0) discard;");
   expect(source.fragment).toContain("if (vClip1 < 0.0) discard;");
   const none = shaderSource({ ...draw, clipPlanes: [] });

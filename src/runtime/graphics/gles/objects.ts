@@ -14,7 +14,7 @@ interface ObjectSpec<T extends object> {
   register(host: GlesContext, object: T | null): number;
   lookup(host: GlesContext, handle: number): T | null;
   destroy(gl: GraphicsContext, object: T): void;
-  attach(gl: GraphicsContext, target: number, object: T | null): void;
+  attach(host: GlesContext, target: number, object: T | null): void;
   exists(gl: GraphicsContext, object: T | null): boolean;
   /** Runs after the guest deleted the object's name. */
   deleted?(host: GlesContext, handle: number): void;
@@ -44,7 +44,7 @@ function install<T extends object>(host: GlesContext, spec: ObjectSpec<T>): void
   });
   host.bind(`Bind${kind}`, (a) => {
     const [target, handle] = words2(a);
-    spec.attach(host.gl(), target, spec.lookup(host, handle));
+    spec.attach(host, target, spec.lookup(host, handle));
     spec.bound?.(host, target, handle);
   });
   host.bind(`Is${kind}`, (a) =>
@@ -69,7 +69,7 @@ export function installObjects(host: GlesContext): void {
     register: (state, object) => state.handles.buffer(object),
     lookup: (state, handle) => state.handles.getBuffer(handle),
     destroy: (gl, object) => gl.deleteBuffer(object),
-    attach: (gl, target, object) => gl.bindBuffer(target, object),
+    attach: (state, target, object) => state.gl().bindBuffer(target, object),
     exists: (gl, object) => gl.isBuffer(object),
     deleted: deleteBuffer,
     bound: (state, target, handle) => {
@@ -85,10 +85,17 @@ export function installObjects(host: GlesContext): void {
     register: (state, object) => state.handles.texture(object),
     lookup: (state, handle) => state.handles.getTexture(handle),
     destroy: (gl, object) => gl.deleteTexture(object),
-    attach: (gl, target, object) => gl.bindTexture(target, object),
+    attach: (state, target, object) =>
+      state.gl().bindTexture(target, object ?? state.textures.defaultObject(target)),
     exists: (gl, object) => gl.isTexture(object),
-    deleted: (state, handle) => state.images.forget(handle),
-    bound: (state, target, handle) => state.shadowed((shadow) => shadow.texture(target, handle)),
+    deleted: (state, handle) => {
+      state.images.forget(handle);
+      state.textures.forget(handle);
+    },
+    bound: (state, target, handle) => {
+      state.textures.bind(target, handle);
+      state.shadowed((shadow) => shadow.texture(target, handle));
+    },
   });
   install<WebGLFramebuffer>(host, {
     kind: HandleKind.Framebuffer,
@@ -96,7 +103,7 @@ export function installObjects(host: GlesContext): void {
     register: (state, object) => state.handles.framebuffer(object),
     lookup: (state, handle) => state.handles.getFramebuffer(handle),
     destroy: (gl, object) => gl.deleteFramebuffer(object),
-    attach: (gl, target, object) => gl.bindFramebuffer(target, object),
+    attach: (state, target, object) => state.gl().bindFramebuffer(target, object),
     exists: (gl, object) => gl.isFramebuffer(object),
   });
   install<WebGLRenderbuffer>(host, {
@@ -106,7 +113,7 @@ export function installObjects(host: GlesContext): void {
     register: (state, object) => state.handles.renderbuffer(object),
     lookup: (state, handle) => state.handles.getRenderbuffer(handle),
     destroy: (gl, object) => gl.deleteRenderbuffer(object),
-    attach: (gl, target, object) => gl.bindRenderbuffer(target, object),
+    attach: (state, target, object) => state.gl().bindRenderbuffer(target, object),
     exists: (gl, object) => gl.isRenderbuffer(object),
   });
 }

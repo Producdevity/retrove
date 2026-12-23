@@ -3,13 +3,14 @@ import { Gauge } from "../../diagnostics/gauges";
 import { write32, type GuestMemory } from "../../memory/guest-memory";
 import { GLErrorState } from "../driver-errors";
 import { RenderingAPI, type GraphicsCall } from "../fixed-function/host";
-import type { GraphicsContext } from "../gl-parameters";
-import { GpuMemory, TEXEL_BYTES, textureBinding, texturePart } from "../gpu-memory";
+import { integerQuadParameter, type GraphicsContext, type Quad } from "../gl-parameters";
+import { GpuMemory, TEXEL_BYTES, texturePart } from "../gpu-memory";
 import { BINDING_SHADOW_BYTES, BindingShadow } from "../guest-bindings";
 import { DEFAULT_ALIGNMENT, Gles } from "./constants";
 import { anyObjectParameter } from "../gl-parameters";
 import { GlesHandles } from "./handles";
 import { ImageTextures } from "./image-textures";
+import { TextureStates } from "./texture-state";
 import { newVertexState } from "./vertex-state";
 
 export type GlesFunction = GraphicsCall;
@@ -34,6 +35,8 @@ export interface GlesOptions {
 export interface BufferBacking {
   readonly size: number;
   bytes: Uint8Array | null;
+  /** Counts the changes of `bytes`. */
+  revision: number;
   block: { readonly pointer: number; current: boolean } | undefined;
 }
 
@@ -60,10 +63,18 @@ export class GlesContext {
   readonly mapRanges = new Map<number, MappedRange>();
   readonly vertex = newVertexState();
   readonly images = new ImageTextures(this);
+  readonly textures = new TextureStates(this);
   readonly shadow: BindingShadow | undefined;
   readonly currentAPI: () => number;
   readonly currentContext: () => number;
   array = 0;
+  /** The bound vertex array object. */
+  vertexArray = 0;
+  /** What the guest gave glViewport, or undefined before its first call. */
+  viewport: Quad | undefined;
+  culling = false;
+  /** The buffer of `drawSquare`. */
+  square: WebGLBuffer | null | undefined;
   elements = 0;
   packAlign: number = DEFAULT_ALIGNMENT;
   unpackAlign: number = DEFAULT_ALIGNMENT;
@@ -124,7 +135,7 @@ export class GlesContext {
       : 0;
   }
   textureLevel(target: number, level: number, bytes: number): void {
-    this.memory.Texture.set(this.bound(textureBinding(target)), texturePart(target, level), bytes);
+    this.memory.Texture.set(this.textures.name(target), texturePart(target, level), bytes);
   }
   renderbufferStorage(width: number, height: number, samples = 1): void {
     this.memory.Renderbuffer.set(
@@ -136,6 +147,9 @@ export class GlesContext {
   releaseMapping(backing: BufferBacking | undefined): undefined {
     if (backing?.block) this.heap.free(backing.block.pointer);
     return undefined;
+  }
+  currentViewport(): Quad {
+    return (this.viewport ??= integerQuadParameter(this.gl(), Gles.Viewport));
   }
   boundBuffer(target: number): number {
     if (target === Gles.ArrayBuffer) return this.array;

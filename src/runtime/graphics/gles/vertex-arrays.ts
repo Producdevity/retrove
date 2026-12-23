@@ -30,7 +30,7 @@ export function vertexArrayApi(gl: GraphicsContext): VertexArrayApi | undefined 
   };
 }
 
-interface Saved extends Pick<VertexState, "clientArrays" | "enabled"> {
+interface Saved extends Pick<VertexState, "clientArrays" | "enabled" | "divisors"> {
   elements: number;
 }
 const freshState = (): Saved => ({ elements: 0, ...newVertexState() });
@@ -41,17 +41,17 @@ const freshState = (): Saved => ({ elements: 0, ...newVertexState() });
  */
 export function installVertexArrays(host: GlesContext): void {
   const saved = new Map<number, Saved>([[0, freshState()]]);
-  let current = 0;
   const api = (): VertexArrayApi | undefined => {
     const found = vertexArrayApi(host.gl());
     if (!found) host.setError(Gles.InvalidOperation);
     return found;
   };
   const select = (name: number, driver: VertexArrayApi): void => {
-    if (name === current) return;
-    saved.set(current, {
+    if (name === host.vertexArray) return;
+    saved.set(host.vertexArray, {
       elements: host.elements,
       clientArrays: host.vertex.clientArrays,
+      divisors: host.vertex.divisors,
       enabled: host.vertex.enabled,
     });
     const next = saved.get(name) ?? freshState();
@@ -59,7 +59,8 @@ export function installVertexArrays(host: GlesContext): void {
     host.elements = next.elements;
     host.vertex.clientArrays = next.clientArrays;
     host.vertex.enabled = next.enabled;
-    current = name;
+    host.vertex.divisors = next.divisors;
+    host.vertexArray = name;
     host.shadow?.forget();
   };
   const bindings: Record<string, (a: (n: number) => number) => unknown> = {
@@ -90,7 +91,7 @@ export function installVertexArrays(host: GlesContext): void {
       for (let index = 0; index < signed(count); index++) {
         const name = read32(host.cpu, pointer + index * WORD_BYTES);
         if (!host.handles.is(name, HandleKind.VertexArray)) continue;
-        if (name === current) select(0, driver);
+        if (name === host.vertexArray) select(0, driver);
         const object = host.handles.getVertexArray(name);
         if (object) driver.destroy(object);
         for (const array of saved.get(name)?.clientArrays.values() ?? [])

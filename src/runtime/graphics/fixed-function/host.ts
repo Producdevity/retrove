@@ -1,5 +1,7 @@
 import type { DiagnosticSink } from "../../ios/libc/files/types";
 import type { GuestArguments } from "../../ios/objc/host";
+import type { TextureRecord } from "../gles/texture-state";
+import type { Quad } from "../gl-parameters";
 export type GraphicsCall = (args: GuestArguments) => unknown;
 export type Context = WebGLRenderingContext | WebGL2RenderingContext;
 export interface FixedHost {
@@ -8,6 +10,14 @@ export interface FixedHost {
   currentAPI(): number;
   currentContext(): number;
   boundArray(): number;
+  /** The bound vertex array object and the attributes whose arrays it has enabled. */
+  vertexArray(): number;
+  enabledAttributes(): ReadonlySet<number>;
+  /** The two-dimensional texture bound to a unit. */
+  texture(unit: number): TextureRecord;
+  viewport(): Quad;
+  /** Draws two triangles whose position attribute runs from (0, 0) to (1, 1). */
+  drawSquare(): void;
   read(pointer: number, bytes: number): Uint8Array;
   write(pointer: number, bytes: Uint8Array): void;
   string(value: string): number;
@@ -30,6 +40,15 @@ export const GL = {
   ColorArray: 0x8076,
   TextureArray: 0x8078,
   PointSizeArray: 0x8b9c,
+  MatrixIndexArray: 0x8844,
+  WeightArray: 0x86ad,
+  MatrixPalette: 0x8840,
+  FilterControl: 0x8500,
+  LodBias: 0x8501,
+  PointSmooth: 0x0b10,
+  LineSmooth: 0x0b20,
+  Multisample: 0x809d,
+  SampleAlphaToOne: 0x809f,
   PointSprite: 0x8861,
   CoordReplace: 0x8862,
   Points: 0x0000,
