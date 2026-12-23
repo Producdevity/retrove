@@ -1,3 +1,4 @@
+import type { ErrnoAddress } from "../bsd-errno";
 import type { Heap, GuestMemory } from "../../../memory/guest-memory";
 import type { AtomicGuestMemory } from "../../../memory/guest-atomics";
 import type { GuestArguments, GuestResume, GuestWords } from "../../objc/host";
@@ -32,5 +33,5 @@ export interface Finalizer {
 export interface MemoryServices {
   readonly cpu: GuestMemory;
   readonly heap: Heap;
-  readonly errno: number;
+  readonly errno: ErrnoAddress;
 }

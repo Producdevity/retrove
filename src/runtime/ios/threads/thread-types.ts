@@ -40,6 +40,8 @@ export interface ThreadWait {
 export interface StepExit {
   readonly done: true;
   readonly value: number;
+  /** Whether the thread ends, and not only the function that ran. */
+  readonly exits?: boolean;
 }
 export interface StepContinue {
   readonly done?: false;
@@ -100,7 +102,7 @@ export interface GuestThread {
   readonly stackBottom: number;
   /** The stack sigaltstack gave its signal handlers. */
   signalStack: StackMemory | undefined;
-  /** pthread_self's word; zero once the thread's memory is freed. */
+  /** The thread's pthread_t; zero once its memory is freed. */
   pointer: number;
   /** What the thread waits for in a host call. */
   wait: WaitPoll | undefined;

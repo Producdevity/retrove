@@ -1,5 +1,5 @@
 import { readString, write32, type GuestMemory } from "../../memory/guest-memory";
-import { Errno } from "./bsd-errno";
+import { Errno, type ErrnoAddress } from "./bsd-errno";
 import { asWait } from "../threads/thread-types";
 import type { GuestHeap, GuestImport } from "./guest-imports";
 
@@ -63,11 +63,11 @@ function take(semaphore: Semaphore): number | undefined {
 export function semaphoreImports(
   cpu: GuestMemory,
   heap: GuestHeap,
-  errno: number,
+  errno: ErrnoAddress,
 ): Record<string, GuestImport> {
   const table = new SemaphoreTable(heap);
   const fail = (code: number): number => {
-    write32(cpu, errno, code);
+    write32(cpu, errno(), code);
     return -1;
   };
   const refuse = (code: number): number => {

@@ -95,7 +95,7 @@ test('aligned Darwin allocations remain freeable and their alignment padding is 
 test('strtoul handles base prefixes, sign, saturation and byte end pointers', () => {
   const {base, cpu, heap} = pageFixture();
   const errno = heap.zero(4), end = heap.zero(4);
-  const funcs = stringImports(cpu, errno);
+  const funcs = stringImports(cpu, () => errno);
   function parse(input, radix, wide = false) {
     const p = heap.string(input);
     const result = funcs[wide ? '_strtoull' : '_strtoul'](i => [p, end, radix][i]);
@@ -118,7 +118,7 @@ test('strtoul handles base prefixes, sign, saturation and byte end pointers', ()
 
 test('strtod preserves binary64 precision, signed zero, exponents and C-locale end pointers', () => {
   const {cpu, heap} = pageFixture(), errno = heap.zero(4), end = heap.zero(4);
-  const funcs = stringImports(cpu, errno), value = new DataView(new ArrayBuffer(8));
+  const funcs = stringImports(cpu, () => errno), value = new DataView(new ArrayBuffer(8));
   const parse = s => {
     const p = heap.string(s);
     const bits = funcs._strtod(i => [p, end][i]);
@@ -139,7 +139,7 @@ test('strtod preserves binary64 precision, signed zero, exponents and C-locale e
 
 test('strtol and strtoll clamp to the signed limits, and strnstr stops at its length', () => {
   const {cpu, heap} = pageFixture(), errno = heap.zero(4), end = heap.zero(4);
-  const funcs = stringImports(cpu, errno);
+  const funcs = stringImports(cpu, () => errno);
   const parse = (name, text) => {
     write32(cpu, errno, 0);
     const p = heap.string(text), value = funcs[name](i => [p, end, 10][i]);

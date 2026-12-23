@@ -1,3 +1,4 @@
+import type { ErrnoAddress } from "./bsd-errno";
 import type { GuestMemory, Heap } from "../../memory/guest-memory";
 import { ctypeImports } from "./ctype-imports";
 import { dlImports, type SymbolResolver } from "./dl-imports";
@@ -18,7 +19,7 @@ import type { Finalizer } from "./system/types";
 export function commonLibcImports(
   cpu: GuestMemory,
   heap: Heap,
-  errno: number,
+  errno: ErrnoAddress,
   finalizers: Finalizer[],
   symbols: SymbolResolver,
 ): Record<string, GuestImport> {

@@ -1,3 +1,4 @@
+import type { ErrnoAddress } from "../bsd-errno";
 import { Gauge, gauges } from "../../../diagnostics/gauges";
 import { readString, write32, type GuestMemory } from "../../../memory/guest-memory";
 import { BundleBlocks } from "../../../storage/bundle-blocks";
@@ -68,7 +69,7 @@ export class FileSystem {
     readonly cpu: GuestMemory,
     readonly ipa: BundleArchive,
     readonly heap: GuestHeap,
-    readonly errno: number,
+    readonly errno: ErrnoAddress,
     readonly log: (message: string) => void,
     readonly storage: SaveStorage,
     readonly diagnostic: DiagnosticSink | undefined,
@@ -79,7 +80,7 @@ export class FileSystem {
   }
 
   setErrno(code: number): void {
-    write32(this.cpu, this.errno, code);
+    write32(this.cpu, this.errno(), code);
   }
 
   fail(code: number, result: number | bigint = -1): number | bigint {

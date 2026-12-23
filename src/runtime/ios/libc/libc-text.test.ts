@@ -56,7 +56,7 @@ function caller(table: Table) {
 describe("string conversions", () => {
   test("strtoimax, strtoq, strtoumax and atoll share the 64-bit parsers", () => {
     const { cpu, heap } = setup();
-    const call = caller(stringImports(cpu, ERRNO) as Table);
+    const call = caller(stringImports(cpu, () => ERRNO) as Table);
     const text = heap.string("  -9223372036854775808x");
     expect(BigInt.asIntN(64, wide(call("_strtoimax", text, OUT, 10)))).toBe(-(2n ** 63n));
     expect(readString(cpu, read32(cpu, OUT))).toBe("x");
@@ -69,7 +69,7 @@ describe("string conversions", () => {
 
   test("strtof rounds to binary32 and reports range errors", () => {
     const { cpu, heap } = setup();
-    const call = caller(stringImports(cpu, ERRNO) as Table);
+    const call = caller(stringImports(cpu, () => ERRNO) as Table);
     expect(call("_strtof", heap.string("1.5e0abc"), OUT)).toBe(floatWord(1.5));
     expect(readString(cpu, read32(cpu, OUT))).toBe("abc");
     write32(cpu, ERRNO, 0);
@@ -137,7 +137,7 @@ describe("string text helpers", () => {
 describe("multibyte conversion in the C locale", () => {
   test("bytes map to wide characters one to one", () => {
     const { cpu, heap } = setup();
-    const call = caller(multibyteImports(cpu, ERRNO) as Table);
+    const call = caller(multibyteImports(cpu, () => ERRNO) as Table);
     const text = heap.string("aé");
     expect(call("_mblen", 0, 1)).toBe(0);
     expect(call("_mblen", text, 1)).toBe(1);
@@ -158,7 +158,7 @@ describe("multibyte conversion in the C locale", () => {
 
   test("string conversions track the source cursor and the destination capacity", () => {
     const { cpu, heap } = setup();
-    const call = caller(multibyteImports(cpu, ERRNO) as Table);
+    const call = caller(multibyteImports(cpu, () => ERRNO) as Table);
     const text = heap.string("abcd");
     const cursor = heap.zero(4);
     write32(cpu, cursor, text);
@@ -177,7 +177,7 @@ describe("multibyte conversion in the C locale", () => {
 
   test("wide to byte conversion rejects values past 255 with EILSEQ", () => {
     const { cpu, heap } = setup();
-    const call = caller(multibyteImports(cpu, ERRNO) as Table);
+    const call = caller(multibyteImports(cpu, () => ERRNO) as Table);
     expect(call("_wctomb", 0, 5)).toBe(0);
     expect(call("_wctomb", OUT, 0xe9)).toBe(1);
     expect(call("_wcrtomb", OUT, 0x100, 0)).toBe(-1);

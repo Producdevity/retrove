@@ -31,7 +31,7 @@ export async function coreData(t, {files = new Map(), classes = {}, storage = me
   let sys;
   const options = (cpu, heap) => {
     const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {}, has: path => files.has(path), read: async path => files.get(path), entries: new Map([...files].map(([path, bytes]) => [path, {size: bytes.length}]))};
-    const libc = fileImports(cpu, ipa, heap, errno, () => {}, storage);
+    const libc = fileImports(cpu, ipa, heap, () => errno, () => {}, storage);
     sys = {
       funcs: {...libc, ___error: () => errno}, readFile: libc.readFile, checkWritable: libc.checkWritable,
       // Tests refuse or slow down the writes to the files `disk.refuses` or `disk.delays` picks.

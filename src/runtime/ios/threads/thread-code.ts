@@ -20,13 +20,17 @@ const Unregister = {
 } as const;
 const Self = {
   ReadTls: 0xee1d0f70, // mrc p15, 0, r0, c13, c0, 3
-  LoadSelf: 0xe5900000, // ldr r0, [r0]
+  Return: 0xe12fff1e, // bx lr
+} as const;
+const ErrorNumber = {
+  ReadTls: 0xee1d0f70, // mrc p15, 0, r0, c13, c0, 3
+  AddErrno: 0xe280000c, // add r0, r0, #12
   Return: 0xe12fff1e, // bx lr
 } as const;
 const GetSpecific = {
   ReadTls: 0xee1d1f70, // mrc p15, 0, r1, c13, c0, 3
   CompareKey: 0xe3500c02, // cmp r0, #512
-  LoadTable: 0xe5911004, // ldr r1, [r1, #4]
+  LoadTable: 0xe5911008, // ldr r1, [r1, #8]
   LoadValue: 0x37910100, // ldrlo r0, [r1, r0, lsl #2]
   ZeroValue: 0x23a00000, // movhs r0, #0
   Return: 0xe12fff1e, // bx lr
@@ -35,6 +39,7 @@ const LEAVES = [
   ["__Unwind_SjLj_Register", Object.values(Register)],
   ["__Unwind_SjLj_Unregister", Object.values(Unregister)],
   ["_pthread_self", Object.values(Self)],
+  ["___error", Object.values(ErrorNumber)],
   ["_pthread_getspecific", Object.values(GetSpecific)],
 ] as const;
 

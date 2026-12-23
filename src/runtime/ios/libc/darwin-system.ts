@@ -1,6 +1,6 @@
 import { write32 } from "../../memory/guest-memory";
 import { IOSPlatform } from "../platform";
-import { Errno } from "./bsd-errno";
+import { Errno, type ErrnoAddress } from "./bsd-errno";
 import { PAGE_BYTES, type Failure, type MappedMemory } from "./darwin-memory";
 import type { GuestHeap, GuestImport } from "./guest-imports";
 import { Environment, environmentImports } from "./system/environment";
@@ -28,13 +28,13 @@ const encoder = new TextEncoder();
 export function darwinSystem(
   cpu: MappedMemory,
   heap: GuestHeap,
-  errno: number,
+  errno: ErrnoAddress,
   executablePath = "",
 ): Record<string, GuestImport> {
   const limits = new ResourceLimits(),
     environment = new Environment(heap);
   const failure: Failure = (code) => {
-    write32(cpu, errno, code);
+    write32(cpu, errno(), code);
     return -1;
   };
   return {

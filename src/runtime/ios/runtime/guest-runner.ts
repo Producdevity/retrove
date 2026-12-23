@@ -7,6 +7,7 @@ import type { SignalDelivery } from "../libc/signals/delivery";
 import type { Startup } from "../macho/load";
 import type { MachOImage } from "../macho/macho";
 import { initialized } from "../objc/runtime-types";
+import { ThreadExit } from "../threads/thread-exit";
 import { programCounter } from "../threads/thread-registers";
 import { type FaultStep, type Step, type StepResult } from "../threads/thread-types";
 import type { GuestThreads } from "../threads/threads";
@@ -116,7 +117,14 @@ export class GuestRunner {
         let result = this.step(pc);
         if (result instanceof Promise) result = await result;
         if (!result.done && result.unwind) throw result.unwind;
-        if (result.done) return result.value;
+        if (result.done) {
+          if (!result.exits) return result.value;
+          // Here, as their records are in frames that the host calls below this one leave.
+          for (const [routine, argument] of threads.cleanups())
+            await this.nested(routine, [argument]);
+          if (raw) return result.value;
+          throw new ThreadExit(result.value);
+        }
         pc = result.pc;
         // Another thread can read and change this one's registers while it is served.
         const { wait } = result;
@@ -194,7 +202,11 @@ export class GuestRunner {
           result.catch(() => undefined);
           throw Error("Guest callback needed to wait inside a synchronous host call");
         }
-        if (result.done) return result.value;
+        if (result.done) {
+          if (!result.exits) return result.value;
+          for (const [routine, argument] of threads.cleanups()) this.#callSync(routine, [argument]);
+          throw new ThreadExit(result.value);
+        }
         if (result.unwind) {
           if (threads.leaves(sp, result.unwind.sp)) throw result.unwind;
           pc = result.unwind.restore(cpu);

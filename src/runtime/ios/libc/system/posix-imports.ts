@@ -1,3 +1,4 @@
+import type { ErrnoAddress } from "../bsd-errno";
 import type { Heap } from "../../../memory/guest-memory";
 import { besselImports } from "../bessel-imports";
 import { complexImports } from "../complex-imports";
@@ -20,7 +21,7 @@ import type { CallGuest, SystemCpu, SystemImport } from "./types";
 export interface PosixServices {
   readonly cpu: SystemCpu & ProtectableMemory;
   readonly heap: Heap;
-  readonly errno: number;
+  readonly errno: ErrnoAddress;
   readonly callGuest: CallGuest;
   readonly threadID: () => number;
   readonly threadExists: (id: number) => boolean;

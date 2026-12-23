@@ -17,7 +17,7 @@ const files = new Map(Object.entries({
 }).map(([name, value]) => [`${ROOT}/${name}`, value]));
 const withFiles = (cpu, heap) => {
   const errno = heap.zero(4), ipa = {bundlePath: ROOT, info: {CFBundleIdentifier: 'com.test.fixture'}, has: p => files.has(p), entries: files};
-  return {sys: {funcs: {...fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage()), ___error: () => errno}}};
+  return {sys: {funcs: {...fileImports(cpu, ipa, heap, () => errno, () => {}, memoryStorage()), ___error: () => errno}}};
 };
 async function setup(t) {
   const x = await fixture(t, undefined, files, withFiles), values = guestValues(x);

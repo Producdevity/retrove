@@ -17,7 +17,7 @@ export async function spriteKit(t, {files = new Map(), draw = false, methods = {
   const blocks = new Map(), handlers = new Map(), calls = [];
   const options = (cpu, heap) => {
     const errno = heap.zero(4), ipa = {bundlePath: 'Payload/Test.app', info: {}, has: path => files.has(path), read: async path => files.get(path), entries: new Map([...files].map(([path, bytes]) => [path, {size: bytes.length}]))};
-    return {audioOutput: audio && (() => audio), mediaHost: page && {ownerDocument: page.document}, sys: {funcs: {...fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage()), ___error: () => errno}}};
+    return {audioOutput: audio && (() => audio), mediaHost: page && {ownerDocument: page.document}, sys: {funcs: {...fileImports(cpu, ipa, heap, () => errno, () => {}, memoryStorage()), ___error: () => errno}}};
   };
   let time = 1000;
   vi.spyOn(performance, 'now').mockImplementation(() => time);

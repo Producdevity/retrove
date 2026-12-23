@@ -1,3 +1,4 @@
+import type { ErrnoAddress } from "./bsd-errno";
 import { defaultRuneLocale, stringImports } from "./strings";
 import { formatImports } from "./format-imports";
 import { read32, write32, type GuestMemory, type Heap } from "../../memory/guest-memory";
@@ -135,7 +136,7 @@ function executableName(ipa: BundleArchive): string | undefined {
 function networkServices(
   cpu: SystemCpu,
   heap: Heap,
-  errno: number,
+  errno: ErrnoAddress,
   files: FileImports,
   data: ReadonlyMap<string, number>,
 ): Record<string, GuestImport> {
@@ -225,7 +226,8 @@ export function systemImports(
   machThreads?: MachThreads,
 ): SystemImports {
   const data = new Map<string, number>();
-  const errno = heap.zero(Uint32Array.BYTES_PER_ELEMENT);
+  const ownErrno = machThreads ? 0 : heap.zero(Uint32Array.BYTES_PER_ELEMENT);
+  const errno: ErrnoAddress = () => machThreads?.control.errno() ?? ownErrno;
   installData(cpu, heap, data);
   const locale = localeImports(cpu, heap);
   const files = fileImports(
@@ -251,8 +253,7 @@ export function systemImports(
     programName: executableName(ipa) ?? "",
     machThreads,
   };
-  const signals =
-    machThreads && guestSignals(machThreads.cpu, machThreads.control, errno, hostGate);
+  const signals = machThreads && guestSignals(machThreads.cpu, machThreads.control, hostGate);
   const funcs: Record<string, SystemImport> = {
     ...memory,
     ...darwinSystem(cpu, heap, errno, executablePath(ipa)),

@@ -10,7 +10,7 @@ const PAGE = 0x1000,
 async function setup(cpu: "own" | "unicorn") {
   const memory = await createCPU({ cpu, translation: true });
   memory.map(PAGE, 2 * PAGE, 3);
-  const imports = stringImports(memory, ERRNO);
+  const imports = stringImports(memory, () => ERRNO);
   return {
     memory,
     /** Puts text so that its terminator is the last mapped byte. */

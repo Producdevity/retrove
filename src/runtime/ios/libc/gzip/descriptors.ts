@@ -1,6 +1,6 @@
 import { read32, type GuestMemory } from "../../../memory/guest-memory";
 import type { GuestArguments } from "../../objc/host";
-import { Errno } from "../bsd-errno";
+import { Errno, type ErrnoAddress } from "../bsd-errno";
 import type { FileImports } from "../files";
 import { Open } from "../files/constants";
 import type { GuestHeap } from "../guest-imports";
@@ -39,14 +39,14 @@ const words =
 export function fileDescriptors(
   cpu: GuestMemory,
   heap: Pick<GuestHeap, "alloc" | "free">,
-  errno: number,
+  errno: ErrnoAddress,
   files: FileImports,
 ): Descriptors {
   const call = async (name: string, ...values: number[]): Promise<number | bigint> => {
     const result = await files[name]?.(words(...values));
     return typeof result === "number" || typeof result === "bigint" ? result : FAILED;
   };
-  const failure = (code = read32(cpu, errno)): Failure => ({
+  const failure = (code = read32(cpu, errno())): Failure => ({
     code: ZCode.Errno,
     message: errorText(code),
   });
@@ -78,7 +78,7 @@ export function fileDescriptors(
       async write(bytes) {
         const done = await files.writeBytes(fd, bytes);
         if (done === bytes.length) return undefined;
-        return failure(done < 0 ? read32(cpu, errno) : Errno.NoSpace);
+        return failure(done < 0 ? read32(cpu, errno()) : Errno.NoSpace);
       },
     }),
   };

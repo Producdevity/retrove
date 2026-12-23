@@ -80,6 +80,8 @@ export interface GuestThreads {
   wakesAt(): number;
   spawnDetached(pc: number, args: readonly number[], onExit?: (value: number) => unknown): number;
   onExit(handler: ExitHandler): void;
+  /** Takes the cleanup handlers the current thread has to call as it exits. */
+  cleanups(): Iterable<readonly [routine: number, argument: number]>;
   /** Whether `id` names the main thread or a thread the guest created that is not yet joined. */
   exists(id: number): boolean;
   /** Whether a guest-created thread is still running. */
@@ -150,6 +152,7 @@ export function threadImports(
     onExit(handler) {
       exits.add(handler);
     },
+    cleanups: () => table.cleanups(),
     pause() {
       const thread = table.workers.get(table.current.id);
       return thread && turns.pause(thread);

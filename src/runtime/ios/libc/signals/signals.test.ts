@@ -12,7 +12,6 @@ const HANDLER = 0x7000;
 const CALLER = 0x2468;
 const SIGUSR1 = 30;
 const SIGUSR2 = 31;
-const MAIN_THREAD = 1;
 const STACK = 0x8000;
 const How = { Block: 1, Unblock: 2, SetMask: 3 } as const;
 const Register = { Number: 0, Info: 1, Context: 2, Sp: 13, Lr: 14 } as const;
@@ -28,8 +27,8 @@ async function setup() {
   const heap = new Heap(cpu);
   cpu.map(RETURN, PAGE);
   const { control } = threadImports(cpu, heap, RETURN),
-    errno = heap.zero(4),
-    { funcs, delivery } = guestSignals(cpu, control, errno, () => RETURN);
+    { funcs, delivery } = guestSignals(cpu, control, () => RETURN),
+    self = control.current.pointer;
   const call = (name: string, ...args: number[]): unknown => {
     const fn = funcs[name];
     if (!fn) throw new Error(`missing ${name}`);
@@ -48,7 +47,16 @@ async function setup() {
     for (const number of numbers) call("_sigaddset", pointer, number);
     return pointer;
   };
-  return { cpu, heap, call, catches, set, delivery, error: () => read32(cpu, errno) };
+  return {
+    cpu,
+    heap,
+    call,
+    catches,
+    set,
+    delivery,
+    error: () => read32(cpu, control.errno()),
+    self,
+  };
 }
 
 describe("signals", () => {
@@ -147,7 +155,7 @@ describe("signals", () => {
 });
 
 test("kill and pthread_kill report unknown targets and invalid signals", async () => {
-  const { call, error } = await setup();
+  const { call, error, self } = await setup();
   expect(call("_kill", 1, 0)).toBe(0);
   expect(call("_kill", 4242, 0)).toBe(-1);
   expect(error()).toBe(Errno.NoSuchProcess);
@@ -155,9 +163,9 @@ test("kill and pthread_kill report unknown targets and invalid signals", async (
   expect(error()).toBe(Errno.NotPermitted);
   expect(call("_kill", 1, 99)).toBe(-1);
   expect(error()).toBe(Errno.Invalid);
-  expect(call("_pthread_kill", MAIN_THREAD, 0)).toBe(0);
+  expect(call("_pthread_kill", self, 0)).toBe(0);
   expect(call("_pthread_kill", 77, 0)).toBe(Errno.NoSuchProcess);
-  expect(call("_pthread_kill", MAIN_THREAD, 99)).toBe(Errno.Invalid);
+  expect(call("_pthread_kill", self, 99)).toBe(Errno.Invalid);
 });
 
 test("SIGKILL cannot be caught", async () => {

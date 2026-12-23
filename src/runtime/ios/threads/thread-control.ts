@@ -104,6 +104,15 @@ export class ThreadControl {
   live(): GuestThread[] {
     return [this.table.main, ...[...this.table.workers.values()].filter((thread) => !thread.done)];
   }
+  /** The thread a pthread_t names, unless it has ended. */
+  named(pointer: number): GuestThread | undefined {
+    const thread = this.table.named(pointer);
+    return thread && this.find(thread.id);
+  }
+  /** The address of a thread's errno. */
+  errno(thread?: GuestThread): number {
+    return this.table.errno(thread);
+  }
   get current(): GuestThread {
     return this.table.current;
   }

@@ -1,6 +1,6 @@
 import { read32, write32, type GuestMemory } from "../../memory/guest-memory";
 import { BlockField } from "../threads/block-runtime";
-import { Errno } from "./bsd-errno";
+import { Errno, type ErrnoAddress } from "./bsd-errno";
 import { heapSort, type Comparison } from "./darwin-algorithms";
 import { ADDRESS_SPACE } from "./guest-imports";
 import type { CallGuest, SystemImport } from "./system/types";
@@ -71,12 +71,12 @@ function comparators(cpu: GuestMemory, callGuest: CallGuest) {
 
 function orderingImports(
   cpu: GuestMemory,
-  errno: number,
+  errno: ErrnoAddress,
   callGuest: CallGuest,
 ): Record<string, SystemImport> {
   const { block, thunk, plain } = comparators(cpu, callGuest);
   const fail = (code: number): number => {
-    write32(cpu, errno, code);
+    write32(cpu, errno(), code);
     return -1;
   };
   const quick = async (compare: Comparison, a: Arguments): Promise<void> => {
@@ -111,7 +111,7 @@ function orderingImports(
 /** Sorting and searching variants that take a comparison block or a context pointer. */
 export function sortImports(
   cpu: GuestMemory,
-  errno: number,
+  errno: ErrnoAddress,
   callGuest: CallGuest,
 ): Record<string, SystemImport> {
   const { block, plain } = comparators(cpu, callGuest);

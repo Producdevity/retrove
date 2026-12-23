@@ -35,7 +35,7 @@ test("xlocale functions pass their plain forms every argument but the locale", a
 
 test("newlocale makes C locales and refuses every other name", async () => {
   const { cpu, heap, errno, text } = await fixture();
-  const imports = localeObjectImports(cpu, heap, errno);
+  const imports = localeObjectImports(cpu, heap, () => errno);
   const call = (name: string, ...args: number[]) => imports[name]?.((index) => args[index] ?? 0);
   const locale = call("_newlocale", ALL_CATEGORIES, text("C"), 0);
   expect(locale).not.toBe(0);

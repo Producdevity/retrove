@@ -56,7 +56,7 @@ export const LOCAL_IMPORT_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 export interface LocalThread {
-  /** Guest thread id (pthread_t). */
+  /** What pthread_threadid_np gives the thread. */
   readonly id: number;
   /** The main thread's `performance.timeOrigin`: mach_absolute_time counts from it. */
   readonly timeOrigin: number;
@@ -68,7 +68,7 @@ export function localImports(
   thread: LocalThread,
   heap?: LocalHeap,
 ): Map<string, LocalImport> {
-  const strings = stringImports(memory, NO_ERRNO),
+  const strings = stringImports(memory, () => NO_ERRNO),
     offset = performance.timeOrigin - thread.timeOrigin;
   const copy: LocalImport = (a) => {
     move(memory, a(Copy.Target), a(Copy.Source), a(Copy.Size));
@@ -91,9 +91,9 @@ export function localImports(
       return undefined;
     },
     _mach_absolute_time: () => BigInt(Math.floor((offset + performance.now()) * NS_PER_MS)),
-    // Other threads' ids are the main thread's to check.
+    // The main thread knows which thread a pthread_t names.
     _pthread_threadid_np: (a) => {
-      if (a(0) && a(0) !== thread.id) return Forward;
+      if (a(0)) return Forward;
       if (!a(1)) return EINVAL;
       write32(memory, a(1), thread.id);
       write32(memory, a(1) + HIGH_WORD, 0);

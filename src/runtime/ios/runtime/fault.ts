@@ -2,6 +2,7 @@ import { GuestLandingPad } from "../../cxx/landing-pad";
 import { guestStack } from "../libc/backtrace";
 import type { MachOImage } from "../macho/macho";
 import type { SymbolMatch } from "../macho/image";
+import { ThreadExit } from "../threads/thread-exit";
 import { registerValue } from "../threads/thread-types";
 import type { RunState } from "./run-state";
 import { guestSnapshot, hex, label, type GuestSnapshot } from "./snapshot";
@@ -84,6 +85,9 @@ function imageCode(
   return code;
 }
 
+/** What guest code throws through host calls on purpose. */
+const TRANSFERS = [GuestExit, GuestLandingPad, ThreadExit] as const;
+
 function describe(state: RunState, error: unknown): Fault {
   const fault: Fault = {
     name: label(property(error, "name") || "Error"),
@@ -111,7 +115,7 @@ export function captureFault(
   error: unknown,
   report: (snapshot: unknown) => void,
 ): void {
-  if (state.firstFault || error instanceof GuestExit || error instanceof GuestLandingPad) return;
+  if (state.firstFault || TRANSFERS.some((transfer) => error instanceof transfer)) return;
   const fault = describe(state, error);
   const snapshot = guestSnapshot(state, true);
   const { cpu, image } = state.parts;

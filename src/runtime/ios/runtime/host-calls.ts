@@ -4,6 +4,7 @@ import { GuestWords } from "../objc/host";
 import { DRAW_CALLS } from "../../graphics/draw-calls";
 import { read32 } from "../../memory/guest-memory";
 import { registerValue, type StepResult, type WaitPoll } from "../threads/thread-types";
+import { ThreadExit } from "../threads/thread-exit";
 import type { GuestThreads } from "../threads/threads";
 import { GuestExit } from "./fault";
 import type { GuestReport } from "./guest-report";
@@ -52,6 +53,8 @@ function jumpTarget(value: unknown): number {
 function isPoll(value: unknown): value is WaitPoll {
   return typeof value === "function";
 }
+
+const exit = (value: number): StepResult => ({ done: true, value, exits: true });
 
 /** Where a thread goes on, once `wait` is over. */
 function resumption(pc: unknown, wait: unknown): StepResult {
@@ -203,6 +206,7 @@ export class HostCalls {
   }
   #settle(site: CallSite, value: unknown, failed: boolean): StepResult {
     this.#account(site, value, failed);
+    if (value instanceof ThreadExit) return exit(value.value);
     if (typeof value === "object" && value !== null) {
       if (value instanceof GuestLandingPad) return { pc: value.pc, unwind: value };
       if (value instanceof GuestWords) {
@@ -211,7 +215,7 @@ export class HostCalls {
       }
       if ("exit" in value) throw new GuestExit(registerValue(value.exit));
       if ("resume" in value) return resumption(value.resume, Reflect.get(value, "wait"));
-      if ("threadExit" in value) return { done: true, value: registerValue(value.threadExit) };
+      if ("threadExit" in value) return exit(registerValue(value.threadExit));
       // A resumed import re-enters through its gate with r0 set to the wait's value.
       if ("wait" in value) {
         const again: unknown = Reflect.get(value, "again");
@@ -223,10 +227,10 @@ export class HostCalls {
     this.#store(value);
     return { pc: site.lr };
   }
-  /** Closes the call's bookkeeping; a failure other than a C++ transfer is the run's fault. */
+  /** Closes the call's bookkeeping; a failure other than a transfer of the guest's is the run's fault. */
   #account(site: CallSite, value: unknown, failed: boolean): void {
     const { host, graphicsStarted, graphicsCpuStarted } = site;
-    if (!failed || value instanceof GuestLandingPad) {
+    if (!failed || value instanceof GuestLandingPad || value instanceof ThreadExit) {
       this.#close(host, graphicsStarted, graphicsCpuStarted);
       return;
     }

@@ -19,12 +19,16 @@ const Exception = { Prefetch: 3, Data: 4 } as const;
 /** The fault status of an access to an unmapped page, and the bit a write adds. */
 const FaultStatus = { Translation: 0x5, Write: 0x800 } as const;
 
-/** A handler that has not returned: its frame, and the wait it interrupted. */
-interface Interrupted {
+/** What interrupted code goes on with: the wait it is in, or a host call that failed with EINTR. */
+interface Unfinished {
+  readonly wait?: WaitPoll | undefined;
+  readonly failed?: boolean;
+}
+/** A handler that has not returned: its frame, and what it interrupted. */
+interface Interrupted extends Unfinished {
   readonly frame: number;
   /** Whether the frame is on the alternate stack. */
   readonly alternate: boolean;
-  readonly wait: WaitPoll | undefined;
 }
 
 interface DeliveryParts {
@@ -32,7 +36,6 @@ interface DeliveryParts {
   readonly control: ThreadControl;
   readonly table: SignalTable;
   readonly stacks: SignalStacks;
-  readonly errno: number;
   readonly returnAddress: number;
   readonly timers: IntervalTimers;
 }
@@ -57,24 +60,27 @@ export class SignalDelivery {
   arrive(pc: number): number {
     return this.#arrive(pc).resume;
   }
-  /** `wait` is what the code at `pc` still waits for: the first handler's frame keeps it. */
-  #arrive(pc: number, wait?: WaitPoll): GuestResume {
+  /** `left` is what the code at `pc` goes on with: the first handler's frame keeps it. */
+  #arrive(pc: number, left: Unfinished = {}): GuestResume {
     const { table } = this,
       thread = this.control.current;
-    let at: GuestResume = { resume: pc, wait };
+    let resume = pc;
     for (;;) {
       const number = table.take(thread.id, ~table.mask(thread.id) & ALL_SIGNALS);
-      if (!number) return at;
-      if (this.#caught(number))
-        at = { resume: this.#start(thread, number, at.resume, SENT, at.wait) };
+      if (!number) break;
+      if (!this.#caught(number)) continue;
+      resume = this.#start(thread, number, resume, SENT, left);
+      left = {};
     }
+    if (left.failed) this.#fail(thread);
+    return { resume, wait: left.wait };
   }
   /** Ends a host call of the current thread with `value`, after the signals that wait for it. */
-  settle(value: number): number | GuestResume {
+  settle(value: number, left?: Unfinished): number | GuestResume {
     if (!this.table.waiting) return value;
     this.cpu.setReg(0, value);
     const pc = this.cpu.getReg(Register.Lr),
-      resume = this.arrive(pc);
+      { resume } = this.#arrive(pc, left);
     return resume === pc ? value : { resume };
   }
   /** Sends a signal to one thread; `value` is what the caller gets. */
@@ -162,7 +168,7 @@ export class SignalDelivery {
     frames.length = at;
     const { pc, mask } = leaveHandler(cpu, interrupted.frame);
     this.table.setMask(id, mask);
-    return this.#arrive(pc, interrupted.wait);
+    return this.#arrive(pc, interrupted);
   };
   forget(thread: number): void {
     this.#interrupted.delete(thread);
@@ -175,13 +181,13 @@ export class SignalDelivery {
     if (!table.handler(number)) throw new Error(`Guest received Darwin signal ${number}`);
     return true;
   }
-  /** `wait` is what the interrupted code goes on waiting for once the handler returned. */
+  /** `left` is what the interrupted code goes on with once the handler returned. */
   #start(
     thread: GuestThread,
     number: number,
     pc: number,
     cause: SignalCause,
-    wait?: WaitPoll,
+    { wait, failed = false }: Unfinished = {},
   ): number {
     const { table, cpu, control } = this,
       { stacks } = this.parts,
@@ -189,7 +195,9 @@ export class SignalDelivery {
       { handler, flags, mask } = table.action(number),
       previous = this.#replaced.get(id) ?? table.mask(id);
     this.#replaced.delete(id);
-    control.interruptCalls(thread, this.#interruptedCall);
+    control.interruptCalls(thread, () => {
+      this.#fail(thread);
+    });
     const active = stacks.active(thread),
       stack = flags & ActionFlag.OnStack ? stacks.next(thread) : undefined;
     const frame = enterHandler(cpu, {
@@ -206,24 +214,23 @@ export class SignalDelivery {
     const frames = (this.#interrupted.get(id) ?? []).filter(
       (left) => left.alternate !== alternate || left.frame > frame,
     );
-    this.#interrupted.set(id, [...frames, { frame, alternate, wait }]);
+    this.#interrupted.set(id, [...frames, { frame, alternate, wait, failed }]);
     const own = flags & ActionFlag.NoDefer ? 0 : signalBit(number);
     table.setMask(id, table.mask(id) | mask | own);
     if (flags & ActionFlag.ResetHandler) table.resetAction(number);
     cpu.setReg(Register.Pc, handler);
     return handler;
   }
-  readonly #interruptedCall = (): void => {
-    write32(this.cpu, this.parts.errno, Errno.Interrupted);
-  };
-  /** Ends the thread's wait, or takes it away until the handler returned; the latter is the result. */
-  #interrupt(thread: GuestThread): WaitPoll | undefined {
+  #fail(thread: GuestThread): void {
+    write32(this.cpu, this.control.errno(thread), Errno.Interrupted);
+  }
+  /** Ends the thread's wait, or takes it away until the handler returned. */
+  #interrupt(thread: GuestThread): Unfinished {
     const { wait } = thread;
-    if (!wait) return undefined;
+    if (!wait) return {};
     thread.wait = this.control.settled(thread);
-    if (!wait.interrupted) return wait;
-    this.#interruptedCall();
+    if (!wait.interrupted) return { wait };
     this.cpu.setReg(0, Number(wait.interrupted()));
-    return undefined;
+    return { failed: true };
   }
 }

@@ -15,7 +15,7 @@ export function fixture(namespace, storage, diagnostic, missingAsset, ipa, callG
     string(s) { const b = new TextEncoder().encode(s + "\0"); const p = this.zero(b.length); cpu.write(p, b); return p; }
   };
   const files = fileImports(cpu, ipa ?? { bundlePath: "Payload/Test.app", info: { CFBundleIdentifier: namespace },
-    has: () => false, entries: new Map() }, heap, 8, s => { if (s) console.log(s); }, storage, diagnostic, missingAsset, undefined, callGuest);
+    has: () => false, entries: new Map() }, heap, () => 8, s => { if (s) console.log(s); }, storage, diagnostic, missingAsset, undefined, callGuest);
   const call = (name, ...args) => files[name](i => args[i] ?? 0);
   return { call, files, heap, cpu, errno: () => view.getUint32(8,true) };
 }

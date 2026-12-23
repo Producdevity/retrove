@@ -25,8 +25,15 @@ async function setup() {
     install: () => -1,
     close: async () => undefined,
   };
+  const errno = heap.zero(WORD);
   const funcs = {
-    ...networkImports(cpu, heap, heap.zero(WORD), table, (code) => write32(cpu, hostError, code)),
+    ...networkImports(
+      cpu,
+      heap,
+      () => errno,
+      table,
+      (code) => write32(cpu, hostError, code),
+    ),
     ...networkNameImports(cpu, heap, {
       hostError,
       writeBytes: async (_, bytes) => {

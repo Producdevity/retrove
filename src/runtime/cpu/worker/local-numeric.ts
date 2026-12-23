@@ -34,7 +34,7 @@ class ErrnoProbe implements GuestMemory {
 
 function localAtof(memory: GuestMemory): LocalImport | undefined {
   const probe = new ErrnoProbe(memory),
-    atof = stringImports(probe, NO_ERRNO)["_atof"];
+    atof = stringImports(probe, () => NO_ERRNO)["_atof"];
   if (!atof) return undefined;
   return (a) => {
     probe.written = false;

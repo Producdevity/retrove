@@ -27,16 +27,23 @@ async function setup() {
     range: IDBKeyRange,
     locks: null,
   });
-  const files = fileImports(cpu, ipa, heap, errno, () => {}, storage);
+  const files = fileImports(
+    cpu,
+    ipa,
+    heap,
+    () => errno,
+    () => {},
+    storage,
+  );
   const number = async (name: string, a: GuestArguments): Promise<number> =>
     Number(await files[name]?.(a));
   const table = new Map<string, Host>(
     Object.entries<Host>({
       ...ctypeImports(),
-      ...stringImports(cpu, errno),
+      ...stringImports(cpu, () => errno),
       ...wideStringImports(cpu, heap),
-      ...wideClassImports(cpu, errno),
-      ...formatImports(cpu, heap, errno, {
+      ...wideClassImports(cpu, () => errno),
+      ...formatImports(cpu, heap, () => errno, {
         writeBytes: (fd, bytes) => files.writeBytes(fd, bytes),
         _fwrite: (a) => number("_fwrite", a),
       }),

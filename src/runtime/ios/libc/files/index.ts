@@ -1,3 +1,4 @@
+import type { ErrnoAddress } from "../bsd-errno";
 import type { GuestMemory } from "../../../memory/guest-memory";
 import { SaveStorage } from "../../../storage/save-storage";
 import type { FileMetadata } from "../../foundation/file-attributes";
@@ -135,7 +136,7 @@ export function fileImports(
   cpu: GuestMemory,
   ipa: BundleArchive,
   heap: GuestHeap,
-  errno: number,
+  errno: ErrnoAddress,
   log: (message: string) => void,
   storage: SaveStorage = defaultStorage(ipa),
   diagnostic?: DiagnosticSink,

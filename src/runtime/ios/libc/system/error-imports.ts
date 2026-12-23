@@ -1,3 +1,4 @@
+import type { ErrnoAddress } from "../bsd-errno";
 import { read32, readString, type GuestMemory, type Heap } from "../../../memory/guest-memory";
 import { Argument } from "../../objc/host";
 import type { FileImports } from "../files";
@@ -10,12 +11,12 @@ const STDERR = 2;
 export function errorImports(
   cpu: GuestMemory,
   heap: Heap,
-  errno: number,
+  errno: ErrnoAddress,
   files: FileImports,
 ): Record<string, SystemImport> {
   const messages = new Map<number, number>();
   return {
-    ___error: () => errno,
+    ___error: errno,
     _strerror: (a) => {
       const code = a(0) | 0;
       if (!messages.has(code)) messages.set(code, heap.string(errorText(code)));
@@ -26,7 +27,7 @@ export function errorImports(
       await files.writeBytes(
         STDERR,
         new TextEncoder().encode(
-          `${prefix ? `${prefix}: ` : ""}${errorText(read32(cpu, errno))}\n`,
+          `${prefix ? `${prefix}: ` : ""}${errorText(read32(cpu, errno()))}\n`,
         ),
       );
     },

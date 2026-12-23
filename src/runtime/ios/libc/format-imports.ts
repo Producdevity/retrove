@@ -4,7 +4,7 @@ import { asciiBytes } from "./byte-string";
 import { formatDarwin } from "./format";
 import { wide } from "./format-text";
 import { UINT32_MAX, type GuestHeap } from "./guest-imports";
-import { Errno } from "./bsd-errno";
+import { Errno, type ErrnoAddress } from "./bsd-errno";
 import { variadicList, type VariadicWords as Words } from "./variadic";
 import { wideFormatImports } from "./wide-format";
 
@@ -64,14 +64,14 @@ export function bufferImports(cpu: GuestMemory) {
 function allocatingImports(
   cpu: GuestMemory,
   heap: Pick<GuestHeap, "alloc">,
-  errno: number,
+  errno: ErrnoAddress,
 ): Record<string, (a: GuestArguments) => number> {
   const store = (output: number, template: number, words: Words): number => {
     const value = formatDarwin(cpu, template, words),
       pointer = heap.alloc(value.length + 1);
     write32(cpu, output, pointer);
     if (!pointer) {
-      write32(cpu, errno, Errno.NoMemory);
+      write32(cpu, errno(), Errno.NoMemory);
       return -1;
     }
     cpu.write(pointer, asciiBytes(value, value.length + 1));
@@ -91,7 +91,7 @@ interface FormatFiles {
 export function formatImports(
   cpu: GuestMemory,
   heap: Pick<GuestHeap, "alloc" | "free">,
-  errno: number,
+  errno: ErrnoAddress,
   files: FormatFiles,
   _log?: (message: string) => void,
 ) {
@@ -104,7 +104,7 @@ export function formatImports(
     if (!text.length) return 0;
     const ptr = heap.alloc(text.length);
     if (!ptr) {
-      write32(cpu, errno, Errno.NoMemory);
+      write32(cpu, errno(), Errno.NoMemory);
       return -1;
     }
     try {
@@ -119,7 +119,7 @@ export function formatImports(
     const fmt = wide(cpu, template),
       ptr = heap.alloc(fmt.length + 1);
     if (!ptr) {
-      write32(cpu, errno, Errno.NoMemory);
+      write32(cpu, errno(), Errno.NoMemory);
       return -1;
     }
     try {

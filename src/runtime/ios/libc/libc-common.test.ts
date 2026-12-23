@@ -172,7 +172,7 @@ describe("strings", () => {
 describe("paths, time text and data", () => {
   test("basename and dirname follow POSIX", () => {
     const { cpu, heap, put } = setup();
-    const call = caller(pathNameImports(cpu, heap, ERRNO));
+    const call = caller(pathNameImports(cpu, heap, () => ERRNO));
     const name = (fn: string, path: string): string =>
       readString(cpu, pointer(call(fn, put(SECOND, path))));
     expect(name("_basename", "/usr/lib/")).toBe("lib");
@@ -226,7 +226,7 @@ describe("dprintf", () => {
     const { formatImports } = await import("./format-imports");
     const { cpu, heap, put } = setup();
     const written: { fd: number; text: string }[] = [];
-    const table = formatImports(cpu, heap, ERRNO, {
+    const table = formatImports(cpu, heap, () => ERRNO, {
       writeBytes: async (fd, bytes) => {
         written.push({ fd, text: new TextDecoder().decode(bytes) });
         return bytes.length;

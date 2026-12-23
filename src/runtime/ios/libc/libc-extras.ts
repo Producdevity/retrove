@@ -1,3 +1,4 @@
+import type { ErrnoAddress } from "./bsd-errno";
 import type { GuestMemory, Heap } from "../../memory/guest-memory";
 import { fnmatchImports } from "./fnmatch";
 import { getoptImports } from "./getopt-imports";
@@ -24,7 +25,7 @@ export interface ExtraServices {
 export function extraLibcImports(
   cpu: GuestMemory,
   heap: Heap,
-  errno: number,
+  errno: ErrnoAddress,
   services: ExtraServices,
 ): Record<string, GuestImport> {
   return {

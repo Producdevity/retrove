@@ -1,5 +1,5 @@
 import { write32, type GuestMemory } from "../../memory/guest-memory";
-import { Errno } from "./bsd-errno";
+import { Errno, type ErrnoAddress } from "./bsd-errno";
 import { floatWord } from "./float-words";
 import { asciiLower } from "./rune-locale";
 import { UnitReader } from "./string-units";
@@ -124,7 +124,7 @@ export class StringNumbers {
 
   constructor(
     private readonly cpu: GuestMemory,
-    private readonly errno: number,
+    private readonly errno: ErrnoAddress,
   ) {}
 
   /** strtol and strtoul: values out of range clamp to the limit and set ERANGE. */
@@ -137,7 +137,7 @@ export class StringNumbers {
   ): bigint {
     const base = baseArgument | 0;
     if (base && (base < Radix.Min || base > Radix.Max)) {
-      write32(this.cpu, this.errno, Errno.Invalid);
+      write32(this.cpu, this.errno(), Errno.Invalid);
       if (end) write32(this.cpu, end, start);
       return ZERO;
     }
@@ -179,7 +179,7 @@ export class StringNumbers {
     }
     if (end) write32(this.cpu, end, stop);
     if (overflow) {
-      write32(this.cpu, this.errno, Errno.OutOfRange);
+      write32(this.cpu, this.errno(), Errno.OutOfRange);
       return signed && negative ? BigInt.asUintN(bits, -limit) : limit;
     }
     return negative ? BigInt.asUintN(bits, -value) : value;
@@ -218,7 +218,7 @@ export class StringNumbers {
           !Number.isFinite(value) ||
           (value < BINARY ** MIN_NORMAL_EXPONENT && NONZERO_DIGIT.test(significand))
         )
-          write32(this.cpu, this.errno, Errno.OutOfRange);
+          write32(this.cpu, this.errno(), Errno.OutOfRange);
       }
       if (sign === "-") value = -value;
       if (end) write32(this.cpu, end, source + whole.length * width);
@@ -235,7 +235,7 @@ export class StringNumbers {
     const outOfRange =
       Number.isFinite(wide) &&
       (!Number.isFinite(narrow) || (wide !== 0 && Math.abs(narrow) < SINGLE_MIN_NORMAL));
-    if (outOfRange) write32(this.cpu, this.errno, Errno.OutOfRange);
+    if (outOfRange) write32(this.cpu, this.errno(), Errno.OutOfRange);
     return floatWord(narrow);
   }
 }

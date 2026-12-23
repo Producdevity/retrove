@@ -1,5 +1,5 @@
 import { fill, read32, write32, type GuestMemory } from "../../../memory/guest-memory";
-import { Errno } from "../bsd-errno";
+import { Errno, type ErrnoAddress } from "../bsd-errno";
 import type { SystemImport } from "./types";
 
 /** struct termios: four flag words, twenty control characters and the two speeds. */
@@ -30,11 +30,11 @@ const FLOWS: readonly number[] = Object.values({ OutOff: 1, OutOn: 2, InOff: 3, 
 /** Terminal control. No descriptor of the app is a terminal, so only the termios edits succeed. */
 export function terminalImports(
   cpu: GuestMemory,
-  errno: number,
+  errno: ErrnoAddress,
   exists: (fd: number) => boolean,
 ): Record<string, SystemImport> {
   const fail = (code: number): number => {
-    write32(cpu, errno, code);
+    write32(cpu, errno(), code);
     return -1;
   };
   const device: SystemImport = (a) =>

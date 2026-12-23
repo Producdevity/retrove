@@ -52,7 +52,7 @@ export function savedFileHost(storage, archive) {
   const name = (s) => names.get(s) ?? (names.set(s, heap.string(s)), names.get(s));
   const buffer = heap.zero(1 << 20), stat = heap.zero(256);
   const files = fileImports(cpu, archive ?? { bundlePath: "Payload/T.app", info: {}, has: () => false, entries: new Map() },
-    heap, 8, () => {}, storage);
+    heap, () => 8, () => {}, storage);
   const call = (symbol, ...args) =>
     files[symbol]((i) => { const a = args[i] ?? 0; return typeof a === "string" ? name(a) : a >>> 0; });
   /** Turns a read's result, there already or not, into the bytes read. */

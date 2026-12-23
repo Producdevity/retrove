@@ -1,5 +1,5 @@
 import { readString, write32, type GuestMemory } from "../../../memory/guest-memory";
-import { Errno } from "../bsd-errno";
+import { Errno, type ErrnoAddress } from "../bsd-errno";
 import type { SystemImport } from "./types";
 
 const POPEN_MODES = ["r", "w", "r+"];
@@ -15,9 +15,9 @@ const EXEC_NAMES = [
 ] as const;
 
 /** The app sandbox forbids creating or replacing processes, as on a device. */
-export function spawnImports(cpu: GuestMemory, errno: number): Record<string, SystemImport> {
+export function spawnImports(cpu: GuestMemory, errno: ErrnoAddress): Record<string, SystemImport> {
   const fail = (code: number): number => {
-    write32(cpu, errno, code);
+    write32(cpu, errno(), code);
     return -1;
   };
   const denied: SystemImport = () => fail(Errno.NotPermitted);

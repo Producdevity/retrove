@@ -14,12 +14,14 @@ import {
 export const TLS_KEYS = 512;
 const WORD_BYTES = 4;
 /**
- * Words of a thread block: its signal mask, which setjmp keeps, and the SJLJ context chain, then
- * the visible pthread_self word and the TLS table pointer the ARM getter reads.
+ * Words around the address that is the thread's pthread_t: its signal mask, which setjmp keeps, and
+ * the SJLJ context chain before it, then its id, Darwin's `__cleanup_stack`, which the macros of
+ * pthread_cleanup_push write in place, the TLS table the ARM getter reads and errno.
  */
-const Block = { Bytes: 16, Self: 8, Keys: 12 } as const;
-/** Offsets from the pthread_self word. */
-const SelfOffset = { Mask: -8, Unwind: -4, Keys: 4 } as const;
+const SelfOffset = { Mask: -8, Unwind: -4, Id: 0, Cleanup: 4, Keys: 8, Errno: 12 } as const;
+const Block = { Bytes: 24, Self: 8 } as const;
+/** A `__darwin_pthread_handler_rec`. */
+const Cleanup = { Routine: 0, Argument: 4, Next: 8 } as const;
 const DEFAULT_STACK_BYTES = 524_288;
 const STACK_POINTER = 13;
 const STACK_TOP_RESERVE = 16;
@@ -48,6 +50,8 @@ export class ThreadTable {
   current: GuestThread;
   started: ((thread: number, creator: number) => void) | undefined;
   #nextId = MAIN_THREAD + 1;
+  /** The threads by their pthread_t. */
+  readonly #named = new Map<number, GuestThread>();
   constructor(
     private readonly cpu: ThreadCpu,
     private readonly heap: ThreadHeap,
@@ -70,6 +74,30 @@ export class ThreadTable {
     if (!this.main.pointer) throw Error("Guest heap exhausted initializing the main thread");
     cpu.threadPointer = this.main.pointer;
     this.current = this.main;
+    this.#named.set(this.main.pointer, this.main);
+  }
+  /** The thread a pthread_t names, until it is joined. */
+  named(pointer: number): GuestThread | undefined {
+    return this.#named.get(pointer);
+  }
+  /** The spawned thread a pthread_t names. */
+  worker(pointer: number): SpawnedThread | undefined {
+    const thread = this.#named.get(pointer);
+    return thread && this.workers.get(thread.id);
+  }
+  errno(thread = this.current): number {
+    return thread.pointer + SelfOffset.Errno;
+  }
+  /** Takes the cleanup handlers the current thread pushed and did not pop, the last one first. */
+  *cleanups(): Generator<readonly [routine: number, argument: number]> {
+    const top = this.current.pointer + SelfOffset.Cleanup;
+    for (let record; (record = read32(this.cpu, top));) {
+      write32(this.cpu, top, read32(this.cpu, record + Cleanup.Next));
+      yield [
+        read32(this.cpu, record + Cleanup.Routine),
+        read32(this.cpu, record + Cleanup.Argument),
+      ];
+    }
   }
   #threadPointer(id: number): number {
     const base = this.heap.zero(Block.Bytes),
@@ -78,13 +106,18 @@ export class ThreadTable {
       if (base) this.heap.free(base);
       return 0;
     }
-    write32(this.cpu, base + Block.Self, id);
-    write32(this.cpu, base + Block.Keys, keys);
-    return base + Block.Self;
+    const pointer = base + Block.Self;
+    write32(this.cpu, pointer + SelfOffset.Id, id);
+    write32(this.cpu, pointer + SelfOffset.Keys, keys);
+    return pointer;
   }
   /** Whether `id` names the main thread or a live guest-created one. */
   exists(id: number): boolean {
-    return id === MAIN_THREAD || this.workers.has(id);
+    return this.find(id) !== undefined;
+  }
+  /** The thread with the id, until it is joined. */
+  find(id: number): GuestThread | undefined {
+    return id === MAIN_THREAD ? this.main : this.workers.get(id);
   }
   /** Whether a guest-created thread is still running and may yet post work to the main thread. */
   get running(): boolean {
@@ -178,6 +211,7 @@ export class ThreadTable {
       resume: undefined,
     };
     this.workers.set(id, thread);
+    this.#named.set(pointer, thread);
     this.started?.(id, this.current.id);
     const remote = this.cpu.workers;
     if (remote) {
@@ -211,24 +245,24 @@ export class ThreadTable {
       this.current = outer;
     }
   }
-  /** Frees the thread's registers, stack and thread block. */
+  /** Frees the registers and stack of a thread that ended. */
   release(thread: SpawnedThread): void {
     if (thread.state !== undefined) this.cpu.freeState(thread.state);
     if (thread.stack && thread.ownsStack) this.heap.free(thread.stack);
-    if (thread.pointer) {
-      this.heap.free(this.keyTable(thread));
-      this.heap.free(thread.pointer - Block.Self);
-    }
-    thread.pointer = 0;
     thread.state = undefined;
     thread.stack = 0;
   }
+  /** Frees what is left of the thread; its pthread_t names it no longer. */
   reap(thread: SpawnedThread): void {
     this.release(thread);
     this.workers.delete(thread.id);
+    if (!thread.pointer) return;
+    this.#named.delete(thread.pointer);
+    this.heap.free(this.keyTable(thread));
+    this.heap.free(thread.pointer - Block.Self);
+    thread.pointer = 0;
   }
   close(): void {
-    for (const thread of this.workers.values()) this.release(thread);
-    this.workers.clear();
+    for (const thread of [...this.workers.values()]) this.reap(thread);
   }
 }
