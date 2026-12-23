@@ -41,6 +41,12 @@ export const CORE_FOUNDATION_TYPES = [
   "CVOpenGLESTexture",
   "CVOpenGLESTextureCache",
   "CFFileDescriptor",
+  "CMBufferQueue",
+  "CMSimpleQueue",
+  "CMClock",
+  "CMTimebase",
+  "CMMemoryPool",
+  "MTAudioProcessingTap",
 ] as const;
 export type CoreFoundationType = (typeof CORE_FOUNDATION_TYPES)[number];
 

@@ -51,6 +51,7 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
     defaultAllocator: allocators.current,
     allocate: allocators.reserve,
     deallocate: allocators.release,
+    createAllocator: allocators.create,
   });
   return {
     media,

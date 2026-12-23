@@ -21,23 +21,26 @@ export interface PixelFormat {
   readonly planar: boolean;
 }
 
-interface PlaneEntry {
+export interface PlaneEntry {
   readonly bits: number;
   readonly blockWidth?: number;
   readonly rowBlocks?: number;
   readonly subsampling?: number;
+  /** Rows per sample when they differ from the columns. */
+  readonly vertical?: number;
 }
 const planeFormat = ({
   bits,
   blockWidth = 1,
   rowBlocks = 1,
   subsampling = 1,
+  vertical = subsampling,
 }: PlaneEntry): PlaneFormat => ({
   blockBytes: bits / BITS_PER_BYTE,
   blockWidth,
   rowBlocks,
   horizontal: subsampling,
-  vertical: subsampling,
+  vertical,
 });
 function pixelFormat(code: number, planes: readonly PlaneEntry[]): [number, PixelFormat] {
   return [code, { code, planes: planes.map(planeFormat), planar: planes.length > 1 }];
@@ -53,3 +56,7 @@ const FORMATS = new Map<number, PixelFormat>([
   ),
 ]);
 export const pixelFormatOf = (code: number): PixelFormat | undefined => FORMATS.get(code);
+export const pixelFormatCodes = (): number[] => [...FORMATS.keys()];
+/** Makes a format that an app describes usable for its buffers. */
+export const addPixelFormat = (code: number, planes: readonly PlaneEntry[]): void =>
+  void FORMATS.set(...pixelFormat(code, planes));

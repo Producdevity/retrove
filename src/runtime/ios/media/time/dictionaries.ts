@@ -20,7 +20,8 @@ export const TIME_KEYS = {
   _kCMTimeRangeDurationKey: "duration",
 } as const;
 
-const timeFields = ({ value, timescale, epoch, flags }: Time) => ({
+/** The fields of a CMTimeCopyAsDictionary dictionary. */
+export const timeFields = ({ value, timescale, epoch, flags }: Time) => ({
   value,
   timescale,
   epoch,

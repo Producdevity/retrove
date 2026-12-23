@@ -14,7 +14,7 @@ import { TIMING_BYTES, timingAt, writeTiming } from "./sample-timing";
 const ArrayWord = { Room: 1, Array: 2, Needed: 3 } as const;
 
 /** Fills an array the caller sized, or tells how many entries it needs. */
-function fill(
+export function fill(
   host: MediaHost,
   a: Arguments,
   count: number,

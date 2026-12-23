@@ -52,6 +52,7 @@ export function installCoreFoundation(
     items: input.items,
     getRunLoop: displays.getRunLoop,
     blocks: () => core.late.dispatch(),
+    sourceTimers: () => core.late.dispatch().sourceTimers,
     graphics: (name, words) => core.late.graphics()(name, words),
     equal: identity.equalObjects,
     hash: identity.hashObject,

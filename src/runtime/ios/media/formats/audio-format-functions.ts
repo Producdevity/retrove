@@ -34,7 +34,7 @@ const UseBitmap = 0x10000;
 const DECODABLE: readonly number[] = [LINEAR_PCM, tag("ima4")];
 
 /** The one AudioFormatListItem of a description, with the tag of its layout when it names one. */
-function listItem(description: Uint8Array, layout: Uint8Array | undefined): Uint8Array {
+export function listItem(description: Uint8Array, layout: Uint8Array | undefined): Uint8Array {
   const item = formatListItem(readDescription(description));
   if (!layout) return item;
   const named = bytesView(layout).getUint32(0, true);

@@ -2,7 +2,7 @@ import { write32 } from "../../memory/guest-memory";
 import type { GuestImport } from "../libc/guest-imports";
 import { BlockRuntime, type BlockObjects, type NestedCall } from "./block-runtime";
 import { dataImports } from "./dispatch-data";
-import { functionAt, queueAt, type DispatchCpu } from "./dispatch-context";
+import { functionAt, queueAt, queueOwnership, type DispatchCpu } from "./dispatch-context";
 import { copiedBlock, jobWork } from "./dispatch-jobs";
 import { groupImports } from "./dispatch-group-imports";
 import { InlineCalls, type HostGate } from "./dispatch-inline";
@@ -13,6 +13,7 @@ import type { DispatchQueue } from "./dispatch-queues";
 import { DispatchScheduler, type SchedulerThreads } from "./dispatch-scheduler";
 import { stateImports } from "./dispatch-state-imports";
 import { sourceImports } from "./dispatch-source-imports";
+import { sourceTimers } from "./source-timers";
 import { Submissions } from "./dispatch-submit-imports";
 import { pthreadOnceImports } from "./pthread-once";
 
@@ -124,8 +125,8 @@ function createDispatch(
     },
     hasPendingMain: (): boolean => scheduler.hasPendingMain() || hasDelayed(),
     ...hostWork(context),
-    retainQueue: (handle: number): void => lifetime.retain(queueAt(context, handle)),
-    releaseQueue: (handle: number): Promise<void> => lifetime.release(queueAt(context, handle)),
+    ...queueOwnership(context),
+    sourceTimers: sourceTimers(context, source.sources),
     copy: (block: number): Promise<number> => blocks.copy(block),
     release: (block: number, byref?: boolean): Promise<void> => blocks.release(block, byref),
   };

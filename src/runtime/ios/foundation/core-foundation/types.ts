@@ -1,6 +1,7 @@
 import type { GlInvoke } from "../../../graphics/host-calls";
 import type { GuestMemory } from "../../../memory/guest-memory";
 import type { MediaParts } from "../../media/media-functions";
+import type { SourceTimers } from "../../threads/source-timers";
 import type { FoundationHost, GuestArguments, HostResult } from "../../objc/host";
 
 export type Pair = [key: number, value: number];
@@ -61,6 +62,8 @@ export interface CoreFoundationHost {
     copy(block: number): Promise<number>;
     release(block: number): Promise<void>;
   };
+  /** The timer sources of libdispatch. */
+  readonly sourceTimers: () => SourceTimers | undefined;
   readonly heap: CoreFoundationHeap;
   readonly isKind: (pointer: number, className: string) => boolean;
   /** A retained NSArray or NSMutableArray holding retained copies of the items. */
