@@ -275,3 +275,10 @@ test('an unknown class and a damaged object end in an error the app can handle',
   const result = await s.x.send(s.x.cls('NSKeyedUnarchiver'), 'unarchiveTopLevelObjectWithData:error:', await s.data(indexSet({})), error);
   assert.equal(result, 0); assert.notEqual(s.x.read(error), 0);
 });
+
+test('a counted set with a damaged count is refused', async t => {
+  const s = await session(t);
+  const counted = times => archiveOf({ $class: uid(3), 'NS.count': 1, 'NS.object0': uid(2), 'NS.count0': times }, 'coin', described('NSCountedSet', 'NSMutableSet', 'NSSet', 'NSObject'));
+  assert.equal(await s.x.send(await s.read(counted(3)), 'count'), 1);
+  for (const times of [-1, 0x7fffffff]) await rejects(s, counted(times), /holds an object/);
+});

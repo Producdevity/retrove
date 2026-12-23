@@ -1,4 +1,5 @@
 import { attributedStringCoding } from "./attributed-string-coding";
+import { ArchiveFormatError } from "./graph";
 import { indexPathCoding, indexSetCoding } from "./index-coding";
 import {
   installObjectCoding,
@@ -35,6 +36,8 @@ const orderedSet: ObjectCoding = {
 };
 
 const Counted = { Object: "NS.object", Count: "NS.count" } as const;
+/** Members are counted one by one, so a damaged count must not fill the memory. */
+const MAXIMUM_MEMBERS = 1_048_576;
 const countedSet: ObjectCoding = {
   async encode(self, writer) {
     const { host } = writer;
@@ -54,6 +57,8 @@ const countedSet: ObjectCoding = {
     const members: number[] = [];
     for (const [index, member] of (await numbered(reader, Counted.Object)).entries()) {
       const times = await reader.integer(`${Counted.Count}${index}`);
+      if (times < 0 || members.length + times > MAXIMUM_MEMBERS)
+        throw new ArchiveFormatError(`Archived counted set holds an object ${times} times`);
       members.push(...Array.from({ length: times }, () => member));
     }
     return pointer(await host.send(self, "initWithArray:", [host.array(members)]));
