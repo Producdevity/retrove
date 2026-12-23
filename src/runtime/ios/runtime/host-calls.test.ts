@@ -1,4 +1,4 @@
-import { expect, test } from "vite-plus/test";
+import { afterEach, expect, test, vi } from "vite-plus/test";
 import { createCPU } from "../../cpu/cpu";
 import { ImportMetrics } from "../../diagnostics/import-metrics";
 import { Heap } from "../../memory/guest-memory";
@@ -6,12 +6,15 @@ import { complexImports } from "../libc/complex-imports";
 import { doubleFromBits, doubleWords } from "../abi/scalars";
 import { threadImports } from "../threads/threads";
 import { GuestReport } from "./guest-report";
-import { HostCalls } from "./host-calls";
+import { HostCalls, THREAD_TIMING_STRIDE } from "./host-calls";
 import { HostGates, RETURN } from "./host-gates";
 import { RunState } from "./run-state";
 
 const LINK_REGISTER = 14;
 const CALLER = 0x4000;
+const SLICE_MS = 8;
+
+afterEach(() => vi.restoreAllMocks());
 
 test("a complex double result fills r0 to r3 and returns to the caller", async () => {
   const cpu = await createCPU(),
@@ -79,4 +82,37 @@ test("a function that throws in place is finished, and reported, by the runner",
   expect(() => calls.finishPending()).toThrow("host failed");
   expect(ran).toBe(1);
   expect(state.active).toEqual([]);
+});
+
+test("a slice ends once its in-place calls have taken long enough, not before", async () => {
+  const cpu = await createCPU(),
+    gates = new HostGates(new ImportMetrics()),
+    report = new GuestReport(
+      new RunState(),
+      () => {},
+      () => {},
+    ),
+    threads = threadImports(cpu, new Heap(cpu), RETURN),
+    calls = new HostCalls(cpu, threads, gates.stubs, report),
+    gate = gates.hostGate({ name: "_plain" }, () => 1),
+    endSlice = vi.fn<() => void>(),
+    clock = vi.spyOn(performance, "now");
+  cpu.endSlice = endSlice;
+  const run = () => {
+    for (let call = 0; call < THREAD_TIMING_STRIDE; call++) calls.hostInPlace(gate);
+  };
+  calls.sliceStarted = 100;
+  clock.mockReturnValue(100 + SLICE_MS);
+  run();
+  expect(endSlice).not.toHaveBeenCalled();
+  clock.mockReturnValue(101 + SLICE_MS);
+  run();
+  expect(endSlice).toHaveBeenCalledTimes(1);
+  // A synchronous callback's own slices do not extend the slice around them.
+  calls.sliceStarted = 101 + SLICE_MS;
+  run();
+  expect(endSlice).toHaveBeenCalledTimes(1);
+  calls.resumeSlice(100);
+  expect(endSlice).toHaveBeenCalledTimes(2);
+  expect(calls.sliceStarted).toBe(100);
 });

@@ -124,7 +124,8 @@ export class GuestRunner {
     }
   }
   #callSync(entry: number, args: readonly number[]): number {
-    const { cpu } = this;
+    const { cpu, calls } = this,
+      { sliceStarted } = calls;
     const state = cpu.saveState();
     const sp =
       Math.floor(
@@ -156,6 +157,7 @@ export class GuestRunner {
     } finally {
       cpu.restoreState(state);
       cpu.freeState(state);
+      calls.resumeSlice(sliceStarted);
     }
   }
   async #block(wait: () => unknown): Promise<void> {
@@ -222,6 +224,7 @@ export class GuestRunner {
       calls.pending = pc;
       return calls.finishPending();
     }
+    calls.sliceStarted = performance.now();
     let result;
     if (state.cpuSlices % THREAD_TIMING_STRIDE) result = cpu.run(pc, SLICE);
     else {

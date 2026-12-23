@@ -78,6 +78,7 @@ export function ownCpuObject(budget: ExecutionBudget, options: OwnCpuOptions) {
     trapRange: (first: number, last: number, fn: TrapHandler) => own.trapRange(first, last, fn),
     run: (startPC?: number, limits?: { until?: number; count?: number; translatingMs?: number }) =>
       own.run(startPC, limits),
+    endSlice: () => own.view.setInt32(own.layout.budget, 0, true),
     saveState: () => own.saveState(),
     restoreState: (saved: Saved) => own.restoreState(saved),
     freeState: () => own.freeState(),

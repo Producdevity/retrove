@@ -15,6 +15,8 @@ const HIGH_WORD_SHIFT = 32n;
 const LOW_WORD = 0xffffffffn;
 /** One in-place import in this many is timed; reading the clock on every call costs more than the estimate is worth. */
 export const THREAD_TIMING_STRIDE = 64;
+/** A slice whose time goes into in-place imports ends after this long; its budget counts only loops and entries. */
+const HOST_SLICE_MS = 8;
 
 /** A call the runner finishes. */
 interface CallSite {
@@ -51,6 +53,8 @@ function isPoll(value: unknown): value is WaitPoll {
 export class HostCalls {
   /** The gate the last trap stopped at. */
   pending = 0;
+  /** When the running slice of translated code began. */
+  sliceStarted = 0;
   /** An import translated code started in place but that did not complete there; the runner finishes it. */
   #deferred: StartedCall | undefined;
   #count = 0;
@@ -80,10 +84,18 @@ export class HostCalls {
     try {
       return this.#inPlace(host, gate);
     } finally {
-      if (timed)
-        this.report.state.inPlaceMilliseconds += (performance.now() - begun) * THREAD_TIMING_STRIDE;
+      if (timed) {
+        const now = performance.now();
+        this.report.state.inPlaceMilliseconds += (now - begun) * THREAD_TIMING_STRIDE;
+        if (now - this.sliceStarted > HOST_SLICE_MS) this.cpu.endSlice?.();
+      }
     }
   };
+  /** Continues the slice that began at `started`, after slices of its own inside one of its calls. */
+  resumeSlice(started: number): void {
+    this.sliceStarted = started;
+    if (performance.now() - started > HOST_SLICE_MS) this.cpu.endSlice?.();
+  }
   #inPlace(host: HostStub, gate: number): number | undefined {
     const { state } = this.report,
       lr = this.cpu.getReg(Register.Lr);
