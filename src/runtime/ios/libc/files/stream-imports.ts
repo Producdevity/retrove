@@ -12,6 +12,7 @@ import {
   ZERO,
 } from "./constants";
 import { Errno, raise } from "./errno";
+import { after } from "./eventually";
 import type { FileSystem } from "./file-system";
 import { openFile } from "./open";
 import { newStream, pushBack, setStreamStatus, streamMode } from "./streams";
@@ -141,13 +142,14 @@ export function streamLifecycleImports(fs: FileSystem): Record<string, GuestImpo
       const ch = a(0) | 0;
       return ch === -1 ? -1 : pushBack(fs, a(1), ch & BYTE_MASK);
     }),
-    _rewind: checked(async (a) => {
+    _rewind: checked((a) => {
       const pointer = a(0),
         stream = fs.streamFor(pointer);
-      await seekDescriptor(fs, stream.fd, ZERO, Whence.Set);
-      delete stream.pushback;
-      stream.eof = stream.error = false;
-      setStreamStatus(fs, pointer, stream);
+      return after(seekDescriptor(fs, stream.fd, ZERO, Whence.Set), () => {
+        delete stream.pushback;
+        stream.eof = stream.error = false;
+        setStreamStatus(fs, pointer, stream);
+      });
     }),
   };
 }

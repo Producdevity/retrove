@@ -11,6 +11,7 @@ import { PipeEnd } from "./pipe";
 import { RandomDevice } from "./random-device";
 import { DIRECTORY_LINKS, Device, Mode } from "./constants";
 import { Errno, raise } from "./errno";
+import type { Eventually } from "./eventually";
 import type { FileSystem } from "./file-system";
 import { parentPath } from "./paths";
 import { entryInode, storedInode } from "./stored";
@@ -41,7 +42,7 @@ function bundleStat(fs: FileSystem, path: string): FileStat {
   };
 }
 
-function saveStat(inode: number, node: StoredInode): FileStat {
+function saveStat(inode: number, node: Readonly<StoredInode>): FileStat {
   return {
     device: Device.Save,
     inode,
@@ -53,7 +54,7 @@ function saveStat(inode: number, node: StoredInode): FileStat {
   };
 }
 
-export async function descriptorStat(fs: FileSystem, fd: number): Promise<FileStat> {
+export function descriptorStat(fs: FileSystem, fd: number): Eventually<FileStat> {
   const device = fs.fds.get(fd)?.device;
   if (fs.isStandard(fd) || device instanceof ConsoleDevice || device instanceof RandomDevice)
     return {
@@ -71,6 +72,8 @@ export async function descriptorStat(fs: FileSystem, fd: number): Promise<FileSt
   if (file.bundle) return bundleStat(fs, file.bundle);
   const id = file.inode;
   if (id === undefined) throw new Error("Descriptor has no inode.");
+  const known = fs.storage.node(id);
+  if (known) return saveStat(id, known);
   return fs.run("readonly", async ({ inodes }) => saveStat(id, await storedInode(inodes, id)));
 }
 

@@ -10,6 +10,7 @@ import {
   WORD_BITS,
 } from "./constants";
 import { Errno, raise } from "./errno";
+import { after } from "./eventually";
 import type { FileSystem } from "./file-system";
 import { openFile } from "./open";
 import { descriptorStat, writeStat } from "./stat";
@@ -81,10 +82,13 @@ export function descriptorImports(fs: FileSystem): Record<string, GuestImport> {
     _fcntl: checked((a) => fcntl(fs, a)),
     _stat: checked((a) => writeStat(fs, a(0), a(1)), -1, "stat"),
     _lstat: checked((a) => writeStat(fs, a(0), a(1)), -1, "lstat"),
-    _fstat: checked(async (a) => {
-      if (!a(1)) raise(Errno.Fault);
-      fs.cpu.write(a(1), statBytes(await descriptorStat(fs, a(0))));
-      return 0;
+    _fstat: checked((a) => {
+      const output = a(1);
+      if (!output) raise(Errno.Fault);
+      return after(descriptorStat(fs, a(0)), (stat) => {
+        fs.cpu.write(output, statBytes(stat));
+        return 0;
+      });
     }),
     _fsync: checked((a) => {
       fs.fdFor(a(0));

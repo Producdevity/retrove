@@ -3,6 +3,7 @@ import { readString, write32, type GuestMemory } from "../../../memory/guest-mem
 import { BundleBlocks } from "../../../storage/bundle-blocks";
 import type { SaveStorage } from "../../../storage/save-storage";
 import type { SaveStores } from "../../../storage/stores";
+import type { HostResult } from "../../objc/host";
 import type { GuestHeap, GuestImport } from "../guest-imports";
 import { buildBundleIndex, type BundleDirectories } from "./bundle-index";
 import {
@@ -12,6 +13,7 @@ import {
   SAVE_ROOTS,
 } from "./constants";
 import { Errno, FileError, raise } from "./errno";
+import { recover, type Eventually } from "./eventually";
 import { parentPath, resolvePath } from "./paths";
 import type {
   BundleArchive,
@@ -87,16 +89,27 @@ export class FileSystem {
   async run<Result>(
     mode: IDBTransactionMode,
     action: (stores: SaveStores) => Promise<Result>,
+    durability?: IDBTransactionDurability,
   ): Promise<Result> {
-    try {
-      return await this.storage.run(mode, action);
-    } catch (error) {
-      if (error instanceof FileError) throw error;
-      if (isQuotaError(error)) raise(Errno.NoSpace);
-      this.log(`Save storage error: ${errorMessage(error)}`);
-      return raise(Errno.Io);
-    }
+    return recover(() => this.storage.run(mode, action, durability), this.#storageFailed);
   }
+
+  /** Reads a saved file at an offset into guest memory and returns the count. */
+  readSaved(inode: number, offset: number, pointer: number, count: number): Eventually<number> {
+    return recover(
+      () =>
+        this.storage.read(inode, offset, count, (done, bytes) => {
+          this.cpu.write(pointer + done, bytes);
+        }),
+      this.#storageFailed,
+    );
+  }
+  readonly #storageFailed = (error: unknown): never => {
+    if (error instanceof FileError) throw error;
+    if (isQuotaError(error)) raise(Errno.NoSpace);
+    this.log(`Save storage error: ${errorMessage(error)}`);
+    return raise(Errno.Io);
+  };
 
   private recordLookup(operation: string, address: number, code: number): void {
     if (this.#seenLookups.size >= LOOKUP_SAMPLE_LIMIT) return;
@@ -124,15 +137,15 @@ export class FileSystem {
 
   /** Runs a guest call, turning file errors into errno and the fallback result. */
   checked(fn: FileHandler, fallback: number | bigint = -1, operation?: string): GuestImport {
-    return async (a) => {
-      try {
-        return await fn(a);
-      } catch (error) {
-        if (!(error instanceof FileError)) throw error;
-        if (this.diagnostic && operation) this.recordLookup(operation, a(0), error.errno);
-        return this.fail(error.errno, fallback);
-      }
-    };
+    return (a) =>
+      recover<HostResult>(
+        () => fn(a),
+        (error) => {
+          if (!(error instanceof FileError)) throw error;
+          if (this.diagnostic && operation) this.recordLookup(operation, a(0), error.errno);
+          return this.fail(error.errno, fallback);
+        },
+      );
   }
 
   resolve(path: string): Located {

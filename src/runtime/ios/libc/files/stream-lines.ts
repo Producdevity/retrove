@@ -3,6 +3,7 @@ import { Argument } from "../../objc/host";
 import type { GuestImport } from "../guest-imports";
 import { BYTE_MASK, LINE_READ_BYTES, NEWLINE, Stream, WORD_BYTES, Whence } from "./constants";
 import { Errno, FileError, raise } from "./errno";
+import { after, type Eventually } from "./eventually";
 import type { FileSystem } from "./file-system";
 import { setStreamStatus, streamRead } from "./streams";
 import { seekDescriptor } from "./transfer";
@@ -113,16 +114,15 @@ async function getLine(fs: FileSystem, pointer: number, lengthAddress: number): 
 }
 
 /** getw reads one native-endian int; -1 is also a valid value, as in C. */
-async function getWord(fs: FileSystem, pointer: number): Promise<number> {
+function getWord(fs: FileSystem, pointer: number): Eventually<number> {
   const stream = fs.streamFor(pointer);
   const scratch = pointer + Stream.Scratch;
-  const count = await streamRead(fs, stream, scratch, WORD_BYTES);
-  if (count < WORD_BYTES) {
+  return after(streamRead(fs, stream, scratch, WORD_BYTES), (count) => {
+    if (count === WORD_BYTES) return read32(fs.cpu, scratch) | 0;
     stream.eof = true;
     setStreamStatus(fs, pointer, stream);
     return -1;
-  }
-  return read32(fs.cpu, scratch) | 0;
+  });
 }
 
 export function lineImports(fs: FileSystem): Record<string, GuestImport> {

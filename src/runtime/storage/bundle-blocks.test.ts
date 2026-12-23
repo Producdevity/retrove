@@ -55,3 +55,21 @@ test("the least recently used blocks leave once the budget is full", async () =>
   expect(tracked.reduce((sum, delta) => sum + delta, 0)).toBe(BLOCK * 2);
   expect(reads.map(([start]) => start)).toEqual([0, BLOCK, BLOCK * 2, BLOCK]);
 });
+
+test("a read whose blocks are all in memory is answered at once, any other not at all", async () => {
+  const { bytes, reads, blob } = source(BLOCK * 3 + 5),
+    blocks = new BundleBlocks(() => {}, BLOCK * 8, BLOCK),
+    out = new Uint8Array(BLOCK * 4);
+  const cached = (offset: number, count: number) =>
+    blocks.cached("pkg", blob.size, offset, count, (done, part) => out.set(part, done));
+  await collect(blocks, blob, 0, BLOCK * 2);
+  expect(cached(BLOCK - 3, 9)).toBe(9);
+  expect(out.subarray(0, 9)).toEqual(bytes.subarray(BLOCK - 3, BLOCK + 6));
+  out.fill(0);
+  expect(cached(BLOCK, BLOCK + 1)).toBeUndefined();
+  expect(out).toEqual(new Uint8Array(BLOCK * 4));
+  await collect(blocks, blob, BLOCK * 2, BLOCK * 2);
+  expect(cached(BLOCK * 3, BLOCK)).toBe(5);
+  expect(cached(BLOCK * 9, 4)).toBe(0);
+  expect(reads).toHaveLength(2);
+});

@@ -3,6 +3,7 @@ import { Argument } from "../../objc/host";
 import type { GuestImport } from "../guest-imports";
 import { WORD_BYTES } from "./constants";
 import { Errno, raise } from "./errno";
+import type { Eventually } from "./eventually";
 import type { FileSystem } from "./file-system";
 import { readLineBytes } from "./stream-io-imports";
 import { pushBack, readCharacter, writeBytes, writeCharacter } from "./streams";
@@ -56,7 +57,7 @@ async function readWideLine(
 /** The wide-character stdio functions, one byte a character as in Darwin's C locale. */
 export function wideStreamImports(fs: FileSystem): Record<string, GuestImport> {
   const checked = fs.checked.bind(fs);
-  const get = (pointer: number): Promise<number> => {
+  const get = (pointer: number): Eventually<number> => {
     orient(fs, pointer);
     return readCharacter(fs, pointer);
   };
