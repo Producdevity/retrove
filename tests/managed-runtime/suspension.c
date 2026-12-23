@@ -150,7 +150,7 @@ static void waits(void) {
   waiting(waitSemaphore, &semaphore, signalSemaphore);
   pthread_mutex_lock(&mutex);
   waiting(lock, &mutex, unlock);
-  waiting((int (*)(void *))usleep, (void *)12000, nothing);
+  waiting((int (*)(void *))usleep, (void *)300000, nothing);
   semaphore_destroy(mach_task_self(), semaphore);
 }
 

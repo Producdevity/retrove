@@ -54,9 +54,15 @@ static void timers(void) {
   usleep(12000);
   CHECK(rang == after);
   /* It ends a wait. */
+  sigset_t set, none;
+  sigemptyset(&none);
+  sigemptyset(&set);
+  sigaddset(&set, SIGALRM);
+  CHECK(sigprocmask(SIG_BLOCK, &set, NULL) == 0);
   CHECK(ualarm(4000, 0) == 0);
-  FAILS(pause(), EINTR);
+  FAILS(sigsuspend(&none), EINTR);
   CHECK(rang == after + 1);
+  CHECK(sigprocmask(SIG_UNBLOCK, &set, NULL) == 0);
   CHECK(alarm(50) == 0);
   CHECK(alarm(0) == 50);
   timer.it_value.tv_usec = 1000000;

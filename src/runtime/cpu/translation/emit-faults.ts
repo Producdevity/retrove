@@ -53,8 +53,9 @@ const anchored = (i: Instruction): boolean =>
  *
  * Without checks such accesses wrap around the span and read zeros near null. WebAssembly has no
  * traps for pages, so finding them costs a comparison each: `tests/fault-checks-benchmark.test.mjs`
- * measured 2-7% for a list walk, float fields and matrices, 15% for a heap sort, 24% for
+ * measured 2-11% for a list walk, float fields and matrices, 15% for a heap sort, 24-32% for
  * bounds-checked arrays, and 31% and 42% for loops of nothing but byte accesses or virtual calls.
+ * The code grows by 6-13%.
  * They are therefore on only for apps that need them; see `hasManagedCode`. Holes between mappings
  * and `mprotect` are not checked.
  */
