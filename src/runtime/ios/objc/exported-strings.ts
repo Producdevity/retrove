@@ -51,6 +51,7 @@ import { FontSymbols, TextAttributeSymbols, TextNotification } from "../uikit/te
 
 /** Exported NSString constants whose value is their own name. */
 const SELF_NAMED = [
+  "kAudioComponentRegistrationsChangedNotification",
   "UIApplicationDidFinishLaunchingNotification",
   "UIApplicationWillResignActiveNotification",
   "UIApplicationDidBecomeActiveNotification",

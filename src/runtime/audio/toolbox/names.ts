@@ -11,3 +11,13 @@ export const QueueFunctions = symbols(`
   AudioQueueProcessingTapNew AudioQueueProcessingTapDispose AudioQueueProcessingTapGetSourceAudio
   AudioQueueProcessingTapGetQueueTime
 `);
+export const UnitFunctions = symbols(`
+  AUListenerCreate AUListenerCreateWithDispatchQueue AUListenerDispose AUListenerAddParameter
+  AUListenerRemoveParameter AUEventListenerCreate AUEventListenerCreateWithDispatchQueue
+  AUEventListenerAddEventType AUEventListenerRemoveEventType AUEventListenerNotify AUParameterSet
+  AUParameterListenerNotify AUParameterFormatValue AUParameterValueFromLinear
+  AUParameterValueToLinear AudioComponentCopyName AudioComponentGetVersion
+  AudioComponentInstanceCanDo AudioComponentGetIcon AudioComponentGetLastActiveTime
+  AudioComponentRegister AudioOutputUnitPublish AudioOutputUnitGetHostIcon AudioUnitProcess
+  AudioUnitProcessMultiple AudioUnitScheduleParameters
+`);

@@ -68,6 +68,7 @@ export function toolboxGuest(extra: ToolboxFunctions = {}) {
     procs.set(at, run);
     return at;
   };
+  const gates = new Map<string, number>();
   const host: ToolboxHost = {
     runtime: audio.runtime,
     queues: queues.registry,
@@ -76,7 +77,13 @@ export function toolboxGuest(extra: ToolboxFunctions = {}) {
     io: disk.io,
     call: async (name, ...args) => Number(await invoke(name, args)),
     data: (name) => name.length,
-    gate: (_, run) => proc((...args) => Number(run((index) => args[index] ?? 0) ?? 0)),
+    gate: (name, run) => {
+      const made =
+        gates.get(name) ??
+        proc(async (...args) => Number((await run((index) => args[index] ?? 0)) ?? 0));
+      gates.set(name, made);
+      return made;
+    },
     text: (at) => {
       const value = cf.value(at);
       return typeof value === "string" ? value : "";
@@ -96,7 +103,16 @@ export function toolboxGuest(extra: ToolboxFunctions = {}) {
 
   const call = async (name: string, ...args: number[]): Promise<number> =>
     Number(await invoke(`_${name}`, args));
+  /** Makes a unit of this subtype and returns its handle. */
+  const unit = async (type: string, subtype: string): Promise<number> => {
+    const description = words(tag(type), tag(subtype), tag("appl"), 0, 0),
+      made = words(0);
+    const component = await call("AudioComponentFindNext", 0, description);
+    expect(await call("AudioComponentInstanceNew", component, made)).toBe(0);
+    return read32(cpu, made);
+  };
   return {
+    unit,
     ...{ cpu, view, live, procs, context, disk, cf, audio, queues, warnings, host },
     ...{ alloc, bytes, words, proc, call },
     text: heap.text,
@@ -145,22 +161,4 @@ export function pcm(format: Partial<StreamFormat>): StreamFormat {
 }
 export const shorts = (...values: number[]): Uint8Array =>
   new Uint8Array(Int16Array.from(values).buffer);
-const scratch = new DataView(new ArrayBuffer(8));
-/** The two argument words of a double. */
-export function double(value: number): [number, number] {
-  scratch.setFloat64(0, value, true);
-  return [scratch.getUint32(0, true), scratch.getUint32(4, true)];
-}
-export function single(value: number): number {
-  scratch.setFloat32(0, value, true);
-  return scratch.getUint32(0, true);
-}
-export const fromWords = (low: number, high: number): number => {
-  scratch.setUint32(0, low, true);
-  scratch.setUint32(4, high, true);
-  return scratch.getFloat64(0, true);
-};
-export const fromSingle = (word: number): number => {
-  scratch.setUint32(0, word, true);
-  return scratch.getFloat32(0, true);
-};
+export { double, fromSingle, fromWords, single } from "./words";
