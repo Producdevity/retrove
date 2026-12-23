@@ -64,3 +64,15 @@ test('an app that repeats a removal or dismissal it hears of does not let go of 
   await x.send(view, 'removeFromSuperview');
   assert.equal(await count(view), held);
 });
+test('a window shows the root controller that the app chose last, even while the one before goes away', async t => {
+  const x = await screens(t), [first, second, third] = [await x.screen(), await x.screen(), await x.screen()];
+  const count = self => x.send(self, 'retainCount'), shown = async self => x.send(await x.send(self, 'view'), 'superview');
+  await x.send(x.window, 'setRootViewController:', first);
+  await x.send(x.window, 'makeKeyAndVisible');
+  const held = await count(first);
+  x.during.set('viewDidDisappear:', async self => { if (self === first) await x.send(x.window, 'setRootViewController:', third); });
+  await x.send(x.window, 'setRootViewController:', second);
+  assert.equal(await x.send(x.window, 'rootViewController'), third);
+  assert.deepEqual([await shown(first), await shown(second), await shown(third)], [0, 0, x.window]);
+  assert.deepEqual([await count(first), await count(second), await count(third)], [held - 1, held - 1, held]);
+});

@@ -98,6 +98,7 @@ export async function attachRootView(ctx: UiContext, window: number): Promise<vo
   if (!controller) return;
   const root = Number(await send(controller, "view"));
   if (!root || kit.data(root).parent === window) return;
+  if (kit.data(window).rootController !== controller) return;
   const [, , width, height] = kit.data(root).bounds;
   if (!width) kit.setFrame(root, bounds[GeometryField.Width] ? bounds : kit.bounds());
   else if (turnsToLandscape(ctx, bounds) && width < height)
@@ -113,6 +114,7 @@ export function installWindowControllers(ctx: UiContext): void {
     const controller = args(0);
     const previous = view.rootController;
     if (previous === controller) return;
+    view.rootController = retain(controller);
     if (previous) {
       const old = state.controllerViews.get(previous);
       if (old && data(old).parent === self) {
@@ -120,8 +122,8 @@ export function installWindowControllers(ctx: UiContext): void {
       }
       await releaseFromHost(previous);
     }
-    view.rootController = retain(controller);
-    await attachRootView(ctx, self);
+    // The views that went away may have made the app choose another controller.
+    if (view.rootController === controller) await attachRootView(ctx, self);
   });
   method(WINDOW_CLASS, false, "rootViewController", (self) => data(self).rootController ?? 0);
 }
