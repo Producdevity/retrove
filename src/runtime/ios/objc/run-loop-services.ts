@@ -200,6 +200,7 @@ export function installRunLoopServices(
   });
   const loops = installRunLoops(core, frameworks, displays, scheduler, nestedUI),
     { runLoopSources } = loops;
+  late.bindings.runLoopSources = runLoopSources;
   /** Lets go of what is left on the run loop of a thread that has ended. */
   const forgetLoop = async (loop: number): Promise<void> => {
     loops.runs.forget(loop);

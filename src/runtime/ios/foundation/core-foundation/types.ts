@@ -1,5 +1,6 @@
 import type { GlInvoke } from "../../../graphics/host-calls";
 import type { GuestMemory } from "../../../memory/guest-memory";
+import type { LinkedText } from "../../objc/string-objects";
 import type { FoundationHost, GuestArguments, HostResult } from "../../objc/host";
 
 export type Pair = [key: number, value: number];
@@ -52,6 +53,7 @@ export interface CoreFoundationHost {
   readonly hostGate: (info: { name: string }, handler: (a: GuestArguments) => unknown) => number;
   readonly makeString: (value: string, target?: number) => number;
   readonly makeUTF16: (bytes: Uint8Array, target?: number) => number;
+  readonly linkedText: LinkedText;
   readonly foundation: FoundationBridge;
   readonly items: (pointer: number) => number[];
   readonly getRunLoop: () => number;
@@ -77,6 +79,8 @@ export interface CoreFoundationHost {
   readonly hash?: (value: number) => unknown;
 }
 export interface CoreFoundation {
+  /** What the functions are built on, for the parts that are loaded later. */
+  readonly host: CoreFoundationHost;
   readonly funcs: Record<string, CoreFoundationFunction>;
   resolveData(name: string): number | null;
   dictionaryEntries(pointer: number): Pair[] | undefined;

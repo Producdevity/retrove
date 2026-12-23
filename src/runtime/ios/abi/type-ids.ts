@@ -41,6 +41,18 @@ export const CORE_FOUNDATION_TYPES = [
   "CVOpenGLESTexture",
   "CVOpenGLESTextureCache",
   "CFFileDescriptor",
+  "CFMachPort",
+  "CFMessagePort",
+  "CFFileSecurity",
+  "CFURLEnumerator",
+  "CFPlugInInstance",
+  "CFSocket",
+  "CFHost",
+  "CFHTTPMessage",
+  "CFHTTPAuthentication",
+  "CFNetService",
+  "CFNetServiceBrowser",
+  "CFNetServiceMonitor",
 ] as const;
 export type CoreFoundationType = (typeof CORE_FOUNDATION_TYPES)[number];
 

@@ -9,8 +9,8 @@ import {BlockField,BlockFlag} from '../../src/runtime/ios/threads/block-runtime.
 export const TICK=0x5100,FINISH=0x5200,EVENT=0x5300,LAUNCH=0x5400;
 const BODIES=0x6000;
 export const RunResult={Finished:1,Stopped:2,TimedOut:3,HandledSource:4};
-/** Threads whose number a test sets, a target whose calls are recorded, and a clock that waits for the test. */
-export async function runLoops(t,page={}) {
+/** `system` gives the functions of the system library a test needs. Threads whose number a test sets, a target whose calls are recorded, and a clock that waits for the test. */
+export async function runLoops(t,{system,...page}={}) {
   vi.useFakeTimers({toFake:['Date','performance']});
   t.onTestFinished(()=>vi.useRealTimers());
   const thread={id:1},calls=[],exits=[],bodies=new Map(),workers=[];
@@ -20,7 +20,8 @@ export async function runLoops(t,page={}) {
   /** The address of a guest function that runs `body` with its arguments. */
   const guest=body=>{const pc=BODIES+bodies.size*16;bodies.set(pc,body);return pc;};
   const hostGate=(_,body)=>guest((...args)=>body(index=>args[index]??0)),service=async(_,mainTurn)=>{if(mainTurn)await x.objc.pumpMainQueue();};
-  const x=await fixture(t,call,new Map(),{threads,hostGate},{service,...page});
+  const options=(cpu,heap)=>({threads,hostGate,...system&&{sys:{funcs:system(cpu,heap)}}});
+  const x=await fixture(t,call,new Map(),options,{service,...page});
   const dispatch=dispatchImports(x.cpu,x.heap,threads,call,x.objc);x.objc.setDispatch(dispatch);
   const target=x.instance('Target',[['tick:',TICK],['finish:',FINISH],['stream:handleEvent:',EVENT],['application:didFinishLaunchingWithOptions:',LAUNCH]]);x.install({'__objc_classlist':[target]});
   const receiver=await x.send(target,'new');

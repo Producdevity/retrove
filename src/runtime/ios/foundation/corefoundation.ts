@@ -31,6 +31,8 @@ import { attributedStringFunctions } from "./core-foundation/attributed-string-f
 import { characterSetFunctions } from "./core-foundation/character-set-functions";
 import { percentFunctions } from "./core-foundation/percent";
 import { stringExtraFunctions } from "./core-foundation/string-extra-functions";
+import { stringFindFunctions } from "./core-foundation/string-find-functions";
+import { externalStringFunctions } from "./core-foundation/external-strings";
 import { stringEdits } from "./core-foundation/string-edits";
 import { stringTransforms } from "./core-foundation/string-transform-functions";
 import { stringQueries, stringSearches } from "./core-foundation/string-queries";
@@ -52,6 +54,7 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
   const collections = new Collections(host);
   const data = dataFunctions(host, allocators.release);
   return {
+    host,
     funcs: {
       ...bitVectorFunctions({
         ...host,
@@ -92,6 +95,8 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
       ...stringEdits(host),
       ...stringTransforms(host),
       ...stringExtraFunctions(host, allocators.release),
+      ...stringFindFunctions(host, collections),
+      ...externalStringFunctions(host, allocators.release),
       ...data,
       ...streamFunctions(host, (a) => data["_CFDataCreateWithBytesNoCopy"]?.(a)),
       ...percentFunctions(host),

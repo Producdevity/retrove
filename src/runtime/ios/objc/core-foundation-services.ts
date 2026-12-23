@@ -41,6 +41,7 @@ export function installCoreFoundation(
     makeString: strings.makeString,
     makeUTF16: strings.makeUTF16,
     utf8: strings.utf8,
+    linkedText: strings.linked,
     foundation: {
       description: objects.description,
       number: objects.number,

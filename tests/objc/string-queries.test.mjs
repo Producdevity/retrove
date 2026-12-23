@@ -66,7 +66,7 @@ test('string path, format and encoding helpers',async t=>{
  const x=await fixture(t),NS=x.cls('NSString'),str=v=>x.send(NS,'stringWithUTF8String:',x.heap.string(v)),text=async p=>(await import('./guest-values.mjs')).guestValues(x).text(p);
  assert.equal(await text(await x.send(await str('~/Documents'),'stringByExpandingTildeInPath')),'/Documents');
  assert.equal(await text(await x.send(await str('/a/./b/../c'),'stringByResolvingSymlinksInPath')),'/a/c');
- assert.equal(await text(await x.send(await str('Éa'),'stringByFoldingWithOptions:locale:',3,0)),'ea');
+ assert.equal(await text(await x.send(await str('Éa'),'stringByFoldingWithOptions:locale:',129,0)),'ea');
  assert.equal(await text(await x.send(NS,'localizedNameOfStringEncoding:',4)),'Unicode (UTF-8)');
  const list=await x.send(NS,'availableStringEncodings');assert.equal(x.read(list),1);
  const paths=await x.send(await str('/tmp'),'stringsByAppendingPaths:',await x.send(x.cls('NSArray'),'arrayWithObject:',await str('a.png')));

@@ -26,15 +26,17 @@ const ENCODING_NAMES = new Map<number, string>([
 ]);
 const LOCALE_SKIP = 2;
 const FOLD_CASE = 1;
-const FOLD_DIACRITIC = 2;
-const FOLD_WIDTH = 4;
+const FOLD_DIACRITIC = 128;
+const FOLD_WIDTH = 256;
+/** The ideographic space and the halfwidth and fullwidth forms. */
+const WIDTH_FORMS = /[\u3000\uff01-\uffee]+/gu;
 const COMBINING_MARKS = /\p{M}/gu;
 
 function folded(value: string, options: number): string {
   let result = value;
   if (options & FOLD_DIACRITIC) result = result.normalize("NFD").replace(COMBINING_MARKS, "");
   if (options & FOLD_CASE) result = result.toLowerCase();
-  if (options & FOLD_WIDTH) result = result.normalize("NFKC");
+  if (options & FOLD_WIDTH) result = result.replace(WIDTH_FORMS, (part) => part.normalize("NFKC"));
   return result;
 }
 

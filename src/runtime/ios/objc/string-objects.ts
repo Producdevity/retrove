@@ -6,7 +6,7 @@ import type { ObjcHeap } from "./runtime-types";
 
 /** NSString instances: flags, then a guest buffer and its length in code units. */
 export const StringField = { Flags: 4, Data: 8, Length: 12 } as const;
-const StringFlags = { UTF8: 0x7c8, UTF16: 0x7d0, Wide: 16 } as const;
+export const StringFlags = { UTF8: 0x7c8, UTF16: 0x7d0, Wide: 16 } as const;
 const MAX_LENGTH = 0x1000000;
 const UTF16_UNIT_BYTES = 2;
 const encoder = new TextEncoder();
@@ -44,6 +44,11 @@ export function stringObjects(
     if (!object) throw new Error(message);
     return object;
   };
+  const forgetUtf8 = (self: number): void => {
+    const cached = utf8Cache.get(self);
+    if (cached) heap.free(cached);
+    utf8Cache.delete(self);
+  };
   function makeString(value: string, self = ownership.alloc(stringClass())): number {
     const bytes = encoder.encode(value);
     const data = memory.zero(bytes.length + 1);
@@ -51,6 +56,7 @@ export function stringObjects(
     const object = storage(self, "Cannot initialize a constant NSString");
     for (const old of object.buffers) heap.free(old);
     object.buffers = [data];
+    forgetUtf8(self);
     write(self + StringField.Flags, StringFlags.UTF8);
     write(self + StringField.Data, data);
     write(self + StringField.Length, bytes.length);
@@ -75,11 +81,7 @@ export function stringObjects(
     memory.writeBytes(data, bytes);
     for (const pointer of object.buffers) heap.free(pointer);
     object.buffers = [data];
-    const cached = utf8Cache.get(self);
-    if (cached) {
-      heap.free(cached);
-      utf8Cache.delete(self);
-    }
+    forgetUtf8(self);
     write(self + StringField.Flags, StringFlags.UTF16);
     write(self + StringField.Data, data);
     write(self + StringField.Length, bytes.length / UTF16_UNIT_BYTES);
@@ -98,9 +100,7 @@ export function stringObjects(
     text,
     string: (value) => ownership.autorelease(makeString(value)),
     linked: {
-      set: (self, value) => {
-        makeString(value, self);
-      },
+      set: (self, value) => void makeString(value, self),
       follow: (self, changed) => {
         if (changed) followers.set(self, changed);
         else followers.delete(self);
