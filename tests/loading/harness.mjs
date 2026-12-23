@@ -65,7 +65,7 @@ async function pauses(promise) {
  * Runs the app with worker threads on (every created thread placed on a worker, `bundle` from
  * `bundleNodeWorker`) or off, and returns timings and the final snapshot's counters.
  */
-export async function run(blob, {bundle, timeoutMs = 60_000, settings = {}, wrap = port => port, graphics, audioContext} = {}) {
+export async function run(blob, {bundle, timeoutMs = 60_000, settings = {}, wrap = port => port, graphics, audioContext, mediaHost} = {}) {
   const workers = bundle !== undefined;
   const stored = {...settings, ...(workers ? {'retrove.sharedMemory': 'on', 'retrove.workerThreads': 'on'} : {})};
   vi.stubGlobal('localStorage', {getItem: key => stored[key] ?? null, setItem() {}, removeItem() {}});
@@ -76,7 +76,7 @@ export async function run(blob, {bundle, timeoutMs = 60_000, settings = {}, wrap
   let snapshot;
   try {
     const archive = await openIPA(blob), started = performance.now();
-    const {value: result, longestPauseMs, longestDroppedPauseMs, pausesOver50, pausesOver100, peakCodeBytes, meanCodeBytes, gcMs, longestGcMs} = await pauses(runGuest(archive, {...(graphics && {graphics}), ...(audioContext && {audioContext}), signal: AbortSignal.timeout(timeoutMs), report: s => { snapshot = s; }}));
+    const {value: result, longestPauseMs, longestDroppedPauseMs, pausesOver50, pausesOver100, peakCodeBytes, meanCodeBytes, gcMs, longestGcMs} = await pauses(runGuest(archive, {...(graphics && {graphics}), ...(audioContext && {audioContext}), ...(mediaHost && {mediaHost}), signal: AbortSignal.timeout(timeoutMs), report: s => { snapshot = s; }}));
     const rssMB = Math.round(process.memoryUsage().rss / (1 << 20));
     return {result, elapsedMs: performance.now() - started, longestPauseMs, longestDroppedPauseMs, pausesOver50, pausesOver100, peakCodeBytes, meanCodeBytes, gcMs, longestGcMs, rssMB, snapshot};
   } finally {

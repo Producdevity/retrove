@@ -260,6 +260,7 @@ export class SelectorQueue {
     for (const call of this.calls.filter((each) => this.inMode(each, loop, mode))) {
       if (call.at > now || !this.take(call)) continue;
       if (!isSelectorCall(call)) {
+        if (!call.delayed) delivered = true;
         await call.run();
         continue;
       }
