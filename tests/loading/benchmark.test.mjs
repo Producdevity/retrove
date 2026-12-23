@@ -5,10 +5,12 @@ import {app, run, summary} from './harness.mjs';
 /**
  * Loading and stutter benchmark on a generated app; runs only with RETROVE_BENCH set:
  *   RETROVE_BENCH=1 npx vp test run tests/loading/benchmark.test.mjs
- * RETROVE_BENCH=load,wait,busy,frames,budget,flush,wide,tight picks scenarios (all for every one); each stays under a minute.
+ * RETROVE_BENCH=load,wait,busy,frames,budget,flush,half,wide,most,tight picks scenarios (all for every one); each stays under a minute.
  */
 const which = (process.env.RETROVE_BENCH ?? '').split(',');
 const enabled = which[0] !== '';
+/** Reclaiming spread over frames (the default), every step at once, and a full flush instead. */
+const RECLAIM_MODES = ['one thread', 'one thread, at once', 'one thread, full flush'];
 const LOAD = {workers: 3, perThread: 250, shared: 150, chain: 3, size: 40, frames: 0};
 const SCENARIOS = {
   load: {program: LOAD},
@@ -24,13 +26,19 @@ const SCENARIOS = {
    * the whole: what dropping code that is still in use costs.
    */
   flush: {program: {workers: 0, perThread: 2000, shared: 100, chain: 3, size: 40, rounds: 20, mainWork: 'load'},
-    codeBudget: 5 << 20, modes: ['one thread', 'one thread, spread', 'one thread, full flush']},
+    codeBudget: 5 << 20, modes: RECLAIM_MODES},
+  /** The same with about half the budget in use all along. */
+  half: {program: {workers: 0, perThread: 2000, shared: 225, chain: 3, size: 40, rounds: 20, mainWork: 'load'},
+    codeBudget: 5 << 20, modes: RECLAIM_MODES},
   /** The same with three times the code in use all along, about two thirds of the budget. */
   wide: {program: {workers: 0, perThread: 2000, shared: 300, chain: 3, size: 40, rounds: 20, mainWork: 'load'},
-    codeBudget: 5 << 20, modes: ['one thread', 'one thread, spread', 'one thread, full flush']},
+    codeBudget: 5 << 20, modes: RECLAIM_MODES},
+  /** The same with about 70% of the budget in use all along. */
+  most: {program: {workers: 0, perThread: 2000, shared: 315, chain: 3, size: 40, rounds: 20, mainWork: 'load'},
+    codeBudget: 5 << 20, modes: RECLAIM_MODES},
   /** The same with more code in use all along than the budget holds. */
   tight: {program: {workers: 0, perThread: 2000, shared: 600, chain: 3, size: 40, rounds: 20, mainWork: 'load'},
-    codeBudget: 5 << 20, modes: ['one thread', 'one thread, spread', 'one thread, full flush']},
+    codeBudget: 5 << 20, modes: RECLAIM_MODES},
 };
 /** Runs per mode (RETROVE_BENCH_REPEAT); each column reports its median. */
 const REPEAT = Number(process.env.RETROVE_BENCH_REPEAT ?? 1);
@@ -60,7 +68,7 @@ for (const [name, {program: options, codeBudget = 0, modes: only}] of Object.ent
     const modes = Object.fromEntries(Object.entries({
       'one thread': {},
       'one thread, full flush': {settings: {'retrove.codeReclaim': 'off'}},
-      'one thread, spread': {settings: {'retrove.codeReclaimTuning': 'spread'}},
+      'one thread, at once': {settings: {'retrove.codeReclaimTuning': 'once'}},
       'workers, main translates': {bundle, settings: {'retrove.workerTranslation': 'off'}},
       'workers translate': {bundle},
     }).filter(([mode]) => (only ? only.includes(mode) : !mode.startsWith('one thread, '))));

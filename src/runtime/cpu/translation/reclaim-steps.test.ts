@@ -219,21 +219,20 @@ describe("reclaim steps", () => {
 });
 
 describe("reclaim tuning", () => {
-  it("does each step at once by default and with `once`, spreads with `spread`, and reports what it ignored", () => {
+  it("spreads by default, does each step at once with `once`, and reports what it ignored", () => {
     expect(parseReclaimTuning(null)).toMatchObject({
-      frameMs: 0,
-      skipRounds: 0,
-      dropAt: 1,
-      idleMs: 0,
-      ignored: [],
-    });
-    expect(parseReclaimTuning("once")).toEqual(parseReclaimTuning(null));
-    expect(parseReclaimTuning("spread")).toMatchObject({
       frameMs: 2,
       skipRounds: 2,
       dropAt: 0.95,
       keep: 0.75,
       idleMs: 1000,
+      ignored: [],
+    });
+    expect(parseReclaimTuning("once")).toMatchObject({
+      frameMs: 0,
+      skipRounds: 0,
+      dropAt: 1,
+      idleMs: 0,
     });
     const tuning = parseReclaimTuning(
       "once, frameMs=4, skipRounds=1.5, speed=3, keep=, frameMs=2=3",

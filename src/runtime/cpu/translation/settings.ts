@@ -106,8 +106,8 @@ export function codeReclaimEnabled(): boolean {
 }
 const CODE_RECLAIM_TUNING_KEY = "retrove.codeReclaimTuning";
 /**
- * How reclaiming spreads its work, from `retrove.codeReclaimTuning` (for example
- * `spread`, or `spread,frameMs=4`); see `ReclaimTuning`.
+ * How reclaiming spreads its work, from `retrove.codeReclaimTuning`: spread over frames unless it
+ * says `once`; pairs such as `frameMs=4` change either; see `ReclaimTuning`.
  */
 export function codeReclaimTuning(): ReclaimTuning {
   try {

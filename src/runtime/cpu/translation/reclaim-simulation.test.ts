@@ -122,9 +122,9 @@ it.each([
   [0.6, 10],
   [0.7, 10],
 ])(
-  "spread over frames, no module run every frame is dropped with %f of the budget in use and %i new a frame",
+  "by default no module run every frame is dropped with %f of the budget in use and %i new a frame",
   (share, fresh) => {
-    expect(simulateReclaim(load(share, fresh, "spread")).hotRetranslated).toBe(0);
+    expect(simulateReclaim(load(share, fresh, "")).hotRetranslated).toBe(0);
   },
 );
 
@@ -135,7 +135,7 @@ it("dropping everything at once loses code in use in the same loads", () => {
 it.each([0.8, 0.9, 0.95])(
   "past the budget, with %f of it in use, loses less code in use than dropping at once",
   (share) => {
-    const spread = simulateReclaim(load(share, 10, "spread")).hotRetranslated,
+    const spread = simulateReclaim(load(share, 10, "")).hotRetranslated,
       once = simulateReclaim(load(share, 10, "once")).hotRetranslated;
     expect(spread).toBeLessThan(once / 2);
   },

@@ -1,6 +1,6 @@
 /**
- * How reclaiming spreads its work; a tester sets it with `retrove.codeReclaimTuning`. By default
- * (`once`) each step is done at once, when the budget is passed; `spread` turns spreading on.
+ * How reclaiming spreads its work; a tester sets it with `retrove.codeReclaimTuning`. By default it
+ * is spread over frames; `once` does each step at once when the budget is passed, as before.
  */
 export interface ReclaimTuning {
   /** Milliseconds of arming and dropping in any 16 ms; 0 does each step at once. */
@@ -44,7 +44,7 @@ export const SPREAD_RECLAIM_TUNING: ReclaimTuning = {
   dropAt: 0.95,
   idleMs: 1000,
 };
-export const DEFAULT_RECLAIM_TUNING = ONCE_RECLAIM_TUNING;
+export const DEFAULT_RECLAIM_TUNING = SPREAD_RECLAIM_TUNING;
 const PRESETS: ReadonlyMap<string, ReclaimTuning> = new Map([
   ["once", ONCE_RECLAIM_TUNING],
   ["spread", SPREAD_RECLAIM_TUNING],
@@ -81,7 +81,7 @@ function fieldOf(pair: string): [Field, number] | undefined {
 }
 
 /**
- * Reads a preset (`once`, the default, or `spread`) and `name=value` pairs that change it,
+ * Reads a preset (`spread`, the default, or `once`) and `name=value` pairs that change it,
  * separated by commas, such as `once` or `frameMs=1,skipRounds=0`. `keep` must stay below
  * `dropAt`; otherwise it keeps the default ratio.
  */
