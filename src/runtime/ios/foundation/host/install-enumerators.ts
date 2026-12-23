@@ -1,5 +1,5 @@
 import { readString } from "../../../memory/guest-memory";
-import { comparisonOrder, mergeSorted } from "./sorting";
+import { comparisonOrder, mergeSorted, reorder } from "./sorting";
 import type { FoundationContext } from "./types";
 
 interface EnumeratorState {
@@ -58,9 +58,8 @@ function installArraySorting(
     autorelease(ctx.array(await sorted(items(self), readString(cpu, args(0))))),
   );
   method("NSMutableArray", false, "sortUsingSelector:", async (self, args) => {
-    const list = items(self);
-    const result = await sorted(list, readString(cpu, args(0)));
-    list.splice(0, list.length, ...result);
+    const result = await sorted(items(self), readString(cpu, args(0)));
+    reorder(items(self), result);
   });
   const byFunction = (self: number, compare: number, context: number) =>
     mergeSorted(items(self), async (left, right) =>
@@ -75,7 +74,7 @@ function installArraySorting(
     );
   method("NSMutableArray", false, "sortUsingFunction:context:", async (self, args) => {
     const result = await byFunction(self, args(0), args(1));
-    items(self).splice(0, result.length, ...result);
+    reorder(items(self), result);
   });
   method("NSArray", false, "componentsJoinedByString:", (self, args) =>
     ctx.string(

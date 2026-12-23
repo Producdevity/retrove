@@ -1,6 +1,7 @@
 import { after } from "../../libc/files/eventually";
 import { Argument } from "../../objc/host";
 import { BYTES_PER_WORD } from "../host/constants";
+import { reorder } from "../host/sorting";
 import type { FoundationContext } from "../host/types";
 import { checkedRange, sortedWithOptions } from "./array-queries";
 import { indexList } from "./index-sets";
@@ -140,7 +141,7 @@ function installEdits(ctx: FoundationContext, addAll: Members): void {
       items(self).slice(location, location + length),
       args(Argument.Fourth),
     );
-    items(self).splice(location, length, ...sorted);
+    reorder(items(self), sorted, location, location + length);
   });
   installIndexedEdits(ctx);
 }

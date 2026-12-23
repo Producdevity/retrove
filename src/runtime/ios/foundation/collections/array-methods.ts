@@ -1,6 +1,6 @@
 import { Argument } from "../../objc/host";
 import { NOT_FOUND } from "../host/constants";
-import { comparisonOrder, mergeSorted } from "../host/sorting";
+import { comparisonOrder, mergeSorted, reorder } from "../host/sorting";
 import type { FoundationContext } from "../host/types";
 import { copies, invokeBlock, positionOf, visitWithStop } from "./members";
 
@@ -45,7 +45,7 @@ export function installArrayBlocksAndRanges(ctx: FoundationContext): void {
   );
   method(MUTABLE_ARRAY, false, "sortUsingComparator:", async (self, args) => {
     const result = await sorted(self, args(Argument.First));
-    items(self).splice(0, result.length, ...result);
+    reorder(items(self), result);
   });
   method(MUTABLE_ARRAY, false, "exchangeObjectAtIndex:withObjectAtIndex:", (self, args) => {
     const list = items(self),

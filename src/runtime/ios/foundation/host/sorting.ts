@@ -34,3 +34,24 @@ export async function mergeSorted(
   }
   return result;
 }
+/**
+ * Puts the members of a list, or of a part of it, in the order a sort found. The app may have
+ * changed the list from its comparison: only members that are still there stay, new ones follow.
+ */
+export function reorder(
+  list: number[],
+  sorted: readonly number[],
+  start = 0,
+  end = list.length,
+): void {
+  const members = list.slice(start, end),
+    left = new Map<number, number>();
+  for (const member of members) left.set(member, (left.get(member) ?? 0) + 1);
+  const taken = (member: number): boolean => {
+    const count = left.get(member) ?? 0;
+    if (count) left.set(member, count - 1);
+    return count > 0;
+  };
+  const kept = sorted.filter(taken);
+  for (const member of [...kept, ...members.filter(taken)]) list[start++] = member;
+}

@@ -1,4 +1,4 @@
-import { comparisonOrder, mergeSorted } from "../host/sorting";
+import { comparisonOrder, mergeSorted, reorder } from "../host/sorting";
 import { allocatorDenied } from "./allocator";
 import { Argument, type CoreFoundationFunction, type CoreFoundationHost } from "./types";
 
@@ -173,10 +173,11 @@ function treeEditing({
       await detach(a(0));
     },
     _CFTreeSortChildren: async (a) => {
-      const target = node(a(0));
-      target.children = await mergeSorted(target.children, async (left, right) =>
+      const { children } = node(a(0));
+      const sorted = await mergeSorted(children, async (left, right) =>
         comparisonOrder(await host.callGuest(a(1), [left, right, a(Argument.Third)])),
       );
+      reorder(children, sorted);
     },
   };
 }
