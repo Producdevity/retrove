@@ -5,6 +5,7 @@ import { GuestMutexes, MutexType } from "./mutex";
 import type { SyncAttributes } from "./sync-attributes";
 import type { ThreadTable } from "./thread-table";
 import { asWait, KernReturn, ThreadError, type ThreadCpu } from "./thread-types";
+import { endingBy, wallTime } from "./timed-wait";
 
 const WORD_BYTES = 4;
 const MS_PER_SECOND = 1000;
@@ -79,12 +80,13 @@ export function conditionImports(
     const waiter: Waiter = { signaled: false };
     q.push(waiter);
     mutexes.unlock(pointer, id);
-    return asWait(() => {
+    const poll = () => {
       if (!waiter.signaled && Date.now() < deadline) return undefined;
       if (mutexes.take(pointer, id) === undefined) return undefined;
       q.splice(q.indexOf(waiter), 1);
       return waiter.signaled ? 0 : ThreadError.TimedOut;
-    });
+    };
+    return asWait(timed ? endingBy(poll, wallTime(deadline)) : poll);
   };
   return {
     _pthread_cond_init: (a: GuestArguments) => {
@@ -152,7 +154,8 @@ export function semaphoreImports(cpu: ThreadCpu) {
   };
 }
 
-const sleepUntil = (at: number) => asWait(() => (performance.now() >= at ? 0 : undefined));
+const sleepUntil = (at: number) =>
+  asWait(endingBy(() => (performance.now() >= at ? 0 : undefined), at));
 /** usleep, nanosleep and sleep block only the calling guest thread. */
 export function sleepImports(cpu: ThreadCpu) {
   return {

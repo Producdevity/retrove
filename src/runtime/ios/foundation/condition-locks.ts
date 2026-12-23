@@ -2,6 +2,7 @@ import { WORD_BYTES } from "../abi/scalars";
 import { Argument } from "../objc/host";
 import { GuestMutexes, MutexError, MutexLayout, MutexType, type MutexWait } from "../threads/mutex";
 import { deadlineOf, successful, type LockHost } from "./locks";
+import { endingBy, wallTime } from "../threads/timed-wait";
 
 interface Waiter {
   signaled: boolean;
@@ -64,14 +65,13 @@ function installCondition(host: LockHost, mutexes: GuestMutexes): void {
     const waiters = queue(self);
     waiters.push(waiter);
     mutexes.unlock(mutex, thread);
-    return {
-      wait() {
-        if (!waiter.signaled && Date.now() < deadline) return undefined;
-        if (mutexes.take(mutex, thread) === undefined) return undefined;
-        waiters.splice(waiters.indexOf(waiter), 1);
-        return Number(waiter.signaled);
-      },
+    const wait = () => {
+      if (!waiter.signaled && Date.now() < deadline) return undefined;
+      if (mutexes.take(mutex, thread) === undefined) return undefined;
+      waiters.splice(waiters.indexOf(waiter), 1);
+      return Number(waiter.signaled);
     };
+    return { wait: endingBy(wait, wallTime(deadline)) };
   };
   host.waitMethod(CONDITION, "wait", (self) => park(self, NO_DEADLINE));
   host.waitMethod(CONDITION, "waitUntilDate:", async (self, args) =>
@@ -131,7 +131,7 @@ function installConditionLock(host: LockHost, mutexes: GuestMutexes): void {
       if (attempt(self, condition)) return 1;
       return Date.now() >= deadline ? 0 : undefined;
     };
-    return wait() ?? { wait };
+    return wait() ?? { wait: endingBy(wait, wallTime(deadline)) };
   };
   host.method(CONDITION_LOCK, false, "tryLock", (self) => Number(attempt(self, undefined)));
   host.method(CONDITION_LOCK, false, "tryLockWhenCondition:", (self, args) =>

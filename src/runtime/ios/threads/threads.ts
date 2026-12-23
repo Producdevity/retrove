@@ -64,8 +64,17 @@ export interface GuestThreads {
   readonly remote: WorkerThreads | undefined;
   readonly serviceRemote: () => Promise<void>;
   connect(step: Step, nested: NestedCall): void;
-  /** Waits for an idle promise (a display refresh, a timer) while answering worker threads. */
-  idle<T>(promise: Promise<T>): Promise<T>;
+  /**
+   * Waits for an idle promise (a display refresh, a timer) while answering worker threads;
+   * `served` hears of each round of answers.
+   */
+  idle<T>(promise: Promise<T>, served?: () => void): Promise<T>;
+  /**
+   * The performance.now() time from which a guest-created thread can use a turn even if nothing
+   * wakes it. A wait that was to end by `served`, the time of the last turns, has something else
+   * to wait for.
+   */
+  wakesAt(served?: number): number;
   spawnDetached(pc: number, args: readonly number[], onExit?: (value: number) => unknown): number;
   onExit(handler: ExitHandler): void;
   /** Whether `id` names the main thread or a thread the guest created that is not yet joined. */
@@ -113,7 +122,20 @@ export function threadImports(
     connect(step, nested) {
       service.connected = { step, nested };
     },
-    idle: (promise) => (remote ? remote.idle(promise, service.service) : promise),
+    idle(promise, served) {
+      if (!remote) return promise;
+      return remote.idle(promise, served ? () => service.service().then(served) : service.service);
+    },
+    wakesAt(served = -Infinity) {
+      let earliest = Infinity;
+      for (const t of table.workers.values()) {
+        const wait = turns.waiting(t);
+        if (!wait && !t.done && !t.remote) return 0;
+        const until = wait?.until ?? Infinity;
+        if (until > served && until < earliest) earliest = until;
+      }
+      return earliest;
+    },
     exists: (id) => table.exists(id),
     running: () => table.running,
     spawnDetached: (pc, args, onExit) => table.spawn(pc, args, { detached: true }, onExit),

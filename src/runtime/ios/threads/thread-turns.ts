@@ -25,6 +25,10 @@ export class ThreadTurns {
   paused(thread: SpawnedThread): boolean {
     return this.#paused.has(thread);
   }
+  /** What the thread waits for, if it does. */
+  waiting(thread: SpawnedThread): WaitPoll | undefined {
+    return this.#paused.get(thread)?.wait ?? thread.wait;
+  }
   /** Whether the paused host call can go on. */
   ready(thread: SpawnedThread): boolean {
     const pause = this.#paused.get(thread);

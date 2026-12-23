@@ -22,7 +22,7 @@ function platform(gates) {
     const errno = heap.zero(4);
     return {
       hostGate: (_, fn) => { gates.push(fn); return 0x7100 + gates.length * 4; },
-      threads: {funcs: {_pthread_self: () => 2}},
+      threads: {funcs: {_pthread_self: () => 2}, wakesAt: () => Infinity, idle: work => work},
       sys: {funcs: {___error: () => errno, _stat: () => -1, _open: () => { position = 0; return 42; },
         _fstat: a => { write32(cpu, a(1) + 60, BYTES.length); return 0; },
         _read: a => { const chunk = BYTES.subarray(position, position + a(2)); position += chunk.length; cpu.write(a(1), chunk); return chunk.length; },

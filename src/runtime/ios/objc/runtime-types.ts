@@ -34,7 +34,8 @@ export interface GuestThreads {
   readonly funcs: { _pthread_self(): number };
   readonly remote?: unknown;
   readonly onExit?: (listener: (thread: number) => Promise<void>) => void;
-  readonly idle: (work: Promise<number>) => Promise<number>;
+  readonly idle: <T>(work: Promise<T>, served?: () => void) => Promise<T>;
+  readonly wakesAt: (served?: number) => number;
   readonly spawnDetached: (entry: number, args: number[], exited: () => Promise<void>) => number;
   readonly running?: () => boolean;
 }

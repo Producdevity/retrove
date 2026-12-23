@@ -71,9 +71,13 @@ export class RemoteService {
     const outer = table.current;
     let moved = false;
     if (pausing.paused(t)) {
+      let ready = false;
       table.current = t;
-      const ready = pausing.ready(t);
-      table.current = outer;
+      try {
+        ready = pausing.ready(t);
+      } finally {
+        table.current = outer;
+      }
       if (ready) await this.#asThread(t, () => pausing.resume(t));
       return ready;
     }

@@ -19,7 +19,11 @@ export const KernReturn = { InvalidArgument: 4, Terminated: 37 } as const;
 export const MAIN_THREAD = 1;
 
 /** Polls a blocked guest call: undefined while it still waits, otherwise the value for r0. */
-export type WaitPoll = () => unknown;
+export interface WaitPoll {
+  (): unknown;
+  /** The performance.now() time the wait ends at, if nothing else ends it before. */
+  readonly until?: number;
+}
 /** A host result that blocks the calling guest thread until `wait` returns a value. */
 export interface ThreadWait {
   readonly wait: WaitPoll;

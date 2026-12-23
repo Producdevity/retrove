@@ -134,10 +134,7 @@ export class CooperativeScheduler {
         t.resume = undefined;
       }
       this.turns.turns++;
-      await pausing.start(t, async () => {
-        await this.#slices(t, step, nested);
-        if (!t.done) t.state = cpu.saveState();
-      });
+      await pausing.start(t, () => this.#slices(t, step, nested));
     } finally {
       t.running = false;
     }
@@ -157,6 +154,7 @@ export class CooperativeScheduler {
     cpu.setReg(Register.Sp, t.sp);
     cpu.setReg(Register.Lr, this.returnAddress);
   }
+  /** Runs the thread until its turn is over and saves its registers. */
   async #slices(t: SpawnedThread, step: Step, nested: NestedCall): Promise<void> {
     const { turns, cpu } = this;
     const turnEnd = this.#blockDriven ? performance.now() + TURN_LIMIT_MS : 0;
@@ -167,7 +165,7 @@ export class CooperativeScheduler {
       if (result.done) {
         turns.exited++;
         await this.exits.finish(t, result.value, nested);
-        return;
+        break;
       }
       if (result.unwind && result.unwind.thread !== t.id) throw Error(CROSS_THREAD_EXCEPTION);
       t.pc = result.unwind ? result.unwind.restore(cpu) : result.pc;
@@ -176,18 +174,19 @@ export class CooperativeScheduler {
       if (this.remote.remote?.pending()) await this.remote.service();
       if (result.wait) {
         turns.blocked++;
-        return;
+        break;
       }
       if (result.budget) turns.budgetSteps++;
       if (!this.#blockDriven) {
         if (result.budget || i >= SLICE_STEPS) {
           turns.sliced++;
-          return;
+          break;
         }
       } else if ((result.budget || i % CLOCK_STRIDE === 0) && performance.now() >= turnEnd) {
         turns.limited++;
-        return;
+        break;
       }
     }
+    if (!t.done) t.state = cpu.saveState();
   }
 }
