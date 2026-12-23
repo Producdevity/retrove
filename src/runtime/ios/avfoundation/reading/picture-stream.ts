@@ -7,13 +7,19 @@ import type { PictureFormat, SampleMaker } from "./make-samples";
 import type { SampleStream } from "./sample-stream";
 
 /** Sample buffers with the decoded pictures of a track. */
-export function pictureStream(
+export const pictureStream = (
   maker: SampleMaker,
   timeline: Timeline<VideoMedia>,
   span: Span,
   format: PictureFormat,
+): SampleStream => timedStream(maker, new TimelineFrames(timeline, span), format);
+
+/** Sample buffers with pictures of any origin. */
+export function timedStream(
+  maker: SampleMaker,
+  frames: Pick<TimelineFrames, "next" | "close">,
+  format: PictureFormat,
 ): SampleStream {
-  const frames = new TimelineFrames(timeline, span);
   return {
     async next() {
       const shown = await frames.next();

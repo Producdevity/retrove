@@ -4,6 +4,7 @@ import { PictureCanvas } from "../frames/pixels";
 import { AudioMixes } from "../mixing/audio-mix-state";
 import { MediaLibrary } from "../timeline/library";
 import type { TrackTimeline } from "../timeline/library";
+import { VideoCompositions } from "../compositing/plans";
 import { SampleMaker } from "./make-samples";
 
 /** What the classes that read, compose and write media share. */
@@ -14,6 +15,7 @@ export interface ReadingContext {
   readonly canvas: PictureCanvas;
   readonly maker: SampleMaker;
   readonly mixes: AudioMixes;
+  readonly compositions: VideoCompositions;
   /** What an AVAssetTrack shows; undefined when it cannot be read. */
   timeline(track: number): Promise<TrackTimeline | undefined>;
 }
@@ -33,6 +35,7 @@ export function readingContext(host: AvHost, registry: AvRegistry): ReadingConte
     canvas,
     maker: new SampleMaker(host.media(), canvas),
     mixes: new AudioMixes(host),
+    compositions: new VideoCompositions(host),
     async timeline(pointer) {
       const track = registry.tracks.get(pointer);
       if (!track) return undefined;

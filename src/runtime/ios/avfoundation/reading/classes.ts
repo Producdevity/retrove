@@ -1,3 +1,4 @@
+import { CompositingClasses } from "../compositing/classes";
 import type { DeferredClasses } from "../../objc/deferred";
 
 /** The classes that read and mix media, whose code loads when an app first uses one. */
@@ -29,6 +30,14 @@ export const ReadingClasses: DeferredClasses = {
       "initWithAudioTracks:audioSettings: audioTracks audioSettings audioMix setAudioMix: " +
       "audioTimePitchAlgorithm setAudioTimePitchAlgorithm:",
   },
+  AVAssetReaderVideoCompositionOutput: {
+    parent: "AVAssetReaderOutput",
+    class: "assetReaderVideoCompositionOutputWithVideoTracks:videoSettings:",
+    instance:
+      "initWithVideoTracks:videoSettings: videoTracks videoSettings videoComposition " +
+      "setVideoComposition: customVideoCompositor",
+  },
+  ...CompositingClasses,
   AVAssetImageGenerator: {
     parent: "NSObject",
     class: "assetImageGeneratorWithAsset:",

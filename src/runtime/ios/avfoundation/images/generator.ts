@@ -19,6 +19,9 @@ import type { VideoMedia } from "../timeline/library";
 import { ticks } from "../timeline/timeline";
 import type { Time } from "../../media/time/rational";
 import { IDENTITY_TRANSFORM } from "../track-probe";
+import type { TrackTransform } from "../track-probe";
+import { usablePlan, videoLayers } from "../compositing/composition-output";
+import { Compositor } from "../compositing/compositor";
 
 const GENERATOR = "AVAssetImageGenerator";
 /** AVAssetImageGeneratorResult. */
@@ -54,6 +57,7 @@ class Images {
   constructor(private readonly context: ReadingContext) {}
 
   async at(state: GeneratorState, time: Time): Promise<Made> {
+    if (state.composition) return this.#composed(state, time);
     state.finder ??= this.#finder(state.asset);
     const finder = await state.finder;
     if (!(secondsOfTime(time) >= 0)) throw missing();
@@ -63,6 +67,21 @@ class Images {
       return { image: this.#draw(state, found.picture, found.media), time: found.time };
     } finally {
       found.picture.close();
+    }
+  }
+  /** A picture that a video composition puts together. */
+  async #composed({ asset, composition, maximum }: GeneratorState, time: Time): Promise<Made> {
+    const { host, registry } = this.context,
+      plan = usablePlan(this.context, composition),
+      layers = await videoLayers(this.context, await trackObjects(host, registry, asset)),
+      compositor = new Compositor(plan, layers, { start: time, duration: plan.frame });
+    try {
+      const made = await compositor.next();
+      if (!made) throw missing();
+      const image = this.#image(made.picture, made.picture, IDENTITY_TRANSFORM, maximum);
+      return { image, time };
+    } finally {
+      compositor.close();
     }
   }
   async #finder(asset: number): Promise<FrameFinder> {
@@ -82,8 +101,12 @@ class Images {
   #draw({ maximum, turned }: GeneratorState, picture: Picture, { track }: VideoMedia): number {
     const shown = trackPicture(track),
       size = shown.width && shown.height ? shown : picture,
-      transform = turned ? shown.transform : IDENTITY_TRANSFORM,
-      bounds = boundsOf(size, transform),
+      transform = turned ? shown.transform : IDENTITY_TRANSFORM;
+    return this.#image(picture, size, transform, maximum);
+  }
+  /** A CGImage of a picture that is shown at a size and then turned, no larger than `maximum`. */
+  #image(picture: Picture, size: Size, transform: TrackTransform, maximum: Size): number {
+    const bounds = boundsOf(size, transform),
       scale = Math.min(
         1,
         (maximum.width || Infinity) / bounds.width,

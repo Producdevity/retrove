@@ -20,7 +20,7 @@ export interface PixelPlanes {
   /** Absent for RGB. */
   readonly matrix?: YuvMatrix;
 }
-type Canvas2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+export type Canvas2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 const PIXEL_BYTES = 4;
 const HALF = 2;
@@ -56,7 +56,7 @@ export class PictureCanvas {
     return context.getImageData(0, 0, width, height).data;
   }
 }
-function canvasContext(width: number, height: number): Canvas2D {
+export function canvasContext(width: number, height: number): Canvas2D {
   if (typeof OffscreenCanvas !== "undefined") {
     const context = new OffscreenCanvas(width, height).getContext("2d", {
       willReadFrequently: true,

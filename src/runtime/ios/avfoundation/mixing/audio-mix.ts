@@ -1,8 +1,7 @@
 import { floatBits } from "../../abi/scalars";
-import { compare } from "../../media/time/arithmetic";
 import { Argument } from "../../objc/host";
 import type { HostMethod } from "../../objc/host";
-import { endOf } from "../timeline/timeline";
+import { rampAt } from "../compositing/ramps";
 import type { ReadingContext } from "../reading/context";
 import {
   floatArgument,
@@ -14,7 +13,6 @@ import {
 } from "../reading/guest-values";
 import { replace } from "../reading/instances";
 import { TIME_WORDS } from "../time";
-import type { MixParameters } from "./audio-mix-state";
 
 const Parameters = "AVAudioMixInputParameters";
 const MutableParameters = "AVMutableAudioMixInputParameters";
@@ -61,7 +59,7 @@ function installParameters({ host, registry, mixes }: ReadingContext): void {
   });
   method("getVolumeRampForTime:startVolume:endVolume:timeRange:", (self, args) => {
     const time = timeArgument(args, 0),
-      ramp = rampAt(parameters.get(self), time);
+      ramp = rampAt(parameters.get(self).ramps, time);
     if (!ramp) return 0;
     storeWords(host, args(TIME_WORDS), [floatBits(ramp.from)]);
     storeWords(host, args(TIME_WORDS + 1), [floatBits(ramp.to)]);
@@ -77,14 +75,6 @@ function installParameters({ host, registry, mixes }: ReadingContext): void {
     host.destroy(self);
   });
 }
-/** The ramp that has begun at a time; one that is over leaves its last volume. */
-function rampAt({ ramps }: MixParameters, time: ReturnType<typeof timeArgument>) {
-  return ramps.findLast(
-    ({ span }) =>
-      compare(span.start, time) <= 0 && (!span.duration.value || compare(time, endOf(span)) <= 0),
-  );
-}
-
 function installMixes({ host, mixes, maker }: ReadingContext): void {
   const start = (self: number) => mixes.mixes.add(self, { parameters: [] });
   host.method(Mix, false, "init", start);

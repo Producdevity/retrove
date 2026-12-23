@@ -6,6 +6,7 @@ import { GuestRaise } from "../../objc/guest-raise";
 import { structureMethod } from "../../uikit/host";
 import { AvError, AV_ERROR_DOMAIN } from "../constants";
 import { MediaFailure } from "../element";
+import { installCompositionOutput } from "../compositing/composition-output";
 import { writeTimeRange } from "../time";
 import { ticks } from "../timeline/timeline";
 import type { Span } from "../timeline/timeline";
@@ -185,6 +186,7 @@ export function installReaders(context: ReadingContext): void {
   installCreation(context, running);
   installAdding(context, running);
   installOutputs(context, outputs, (state, stream) => running.next(state, stream));
+  installCompositionOutput(context, outputs);
   method("asset", (self) => readers.get(self).asset);
   method("status", (self) => readers.get(self).status);
   method("error", (self) => readers.get(self).error);

@@ -2,6 +2,7 @@ import { bundlePath } from "../media/video-source";
 import type { ResumeRequests } from "../media/resume-requests";
 import { browserVideo } from "../avfoundation/browser-video";
 import { installAvFoundation } from "../avfoundation/install";
+import { cssColor } from "../uikit/layer-colors";
 import type { ServiceHost } from "../services/host";
 import { guestFiles } from "../../sqlite/guest-files";
 import type { AssetLocation } from "../avfoundation/asset-source";
@@ -43,6 +44,10 @@ export function installAvFoundationServices(
     background: (block, args, done) => late.dispatch().enqueueGlobal(block, args, done),
     createImage: (width, height, rgba) =>
       initialized(ownership.coreGraphics, "coreGraphics").createImage(width, height, rgba),
+    color: (pointer) => {
+      const rgba = ownership.coreGraphics?.colors.rgba(pointer);
+      return rgba && cssColor(rgba);
+    },
     sendStructure: structureSender(core),
     media: () => initialized(late.bindings.coreFoundation, "coreFoundation").media,
     note: (message, details) => options.diagnostic("info", "avfoundation", message, details),

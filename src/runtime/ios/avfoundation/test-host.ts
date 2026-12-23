@@ -190,6 +190,7 @@ export function setup(media: FakeMedia = { width: 640, height: 360, seconds: 10 
     },
     background: async (block, args) => void called.push({ block, args: [...args] }),
     createImage: () => 0,
+    color: () => undefined,
     note: () => undefined,
   });
   const settle = async () => {

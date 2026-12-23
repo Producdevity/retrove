@@ -19,6 +19,8 @@ export interface AvPlatform extends ServiceHost, SourceHost {
   background(block: number, args: readonly number[], done?: () => Promise<void>): Promise<void>;
   /** A CGImage that the caller owns, from RGBA pixels. */
   createImage(width: number, height: number, rgba: ArrayLike<number>): number;
+  /** A CGColor as CSS; undefined for other objects. */
+  color(pointer: number): string | undefined;
   /** Sends a message whose result is a structure of `words` words. */
   sendStructure(
     self: number,
