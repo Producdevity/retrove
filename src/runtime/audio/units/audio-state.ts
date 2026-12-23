@@ -82,6 +82,11 @@ export interface Session {
   interruptionCallback: number;
   ref: number;
 }
+/** An instance of an audio codec component; it has a decoder once it is initialized. */
+export interface OpenCodec {
+  readonly format: number;
+  decoder: { close(): void } | undefined;
+}
 export interface AudioRuntime {
   cpu: GuestMemory;
   heap: GuestHeap;
@@ -89,6 +94,7 @@ export interface AudioRuntime {
   getAudioContext: AudioContextSource;
   units: Map<number, OutputUnit>;
   mixers: Map<number, MixerUnit>;
+  codecs: Map<number, OpenCodec>;
   /** The next AudioUnit or AUGraph handle. */
   nextHandle: number;
   /** Guest memory to free once no unit is rendering. */

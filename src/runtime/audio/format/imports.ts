@@ -119,7 +119,7 @@ function noCodecs(specifier: Uint8Array): Uint8Array {
 /** An AudioClassDescription for each decoder of the format ID in `specifier`. */
 function decoders(specifier: Uint8Array): Uint8Array {
   const id = word(specifier);
-  return words(MPEG_FORMATS.includes(id) ? [Codec.Decoder, id, Codec.Software] : []);
+  return words(id === IMA4 || MPEG_FORMATS.includes(id) ? [Codec.Decoder, id, Codec.Software] : []);
 }
 
 /** What a stream can be decoded to, best first; its magic cookie may tell more than its format. */

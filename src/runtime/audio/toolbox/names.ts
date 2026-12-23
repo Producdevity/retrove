@@ -21,3 +21,9 @@ export const UnitFunctions = symbols(`
   AudioComponentRegister AudioOutputUnitPublish AudioOutputUnitGetHostIcon AudioUnitProcess
   AudioUnitProcessMultiple AudioUnitScheduleParameters
 `);
+export const CodecFunctions = symbols(`
+  AudioCodecGetPropertyInfo AudioCodecGetProperty AudioCodecSetProperty AudioCodecInitialize
+  AudioCodecUninitialize AudioCodecReset AudioCodecAppendInputData
+  AudioCodecAppendInputBufferList AudioCodecProduceOutputPackets
+  AudioCodecProduceOutputBufferList
+`);

@@ -9,6 +9,7 @@ import { componentFor } from "../components";
 import type { AudioComponent } from "../components";
 import { listenerFunctions } from "../listeners/functions";
 import { scheduleParameters } from "../listeners/values";
+import codecNames from "../../codecs/component/codec-names.json";
 import components from "./component-names.json";
 
 /** kAudioComponentErr_NotPermitted. */
@@ -19,12 +20,14 @@ const VERSION = 0x10000;
 const SELECTOR_MASK = 0xffff;
 
 const selectorsOf = (host: ToolboxHost, instance: number): readonly number[] => {
-  const { units, mixers } = host.runtime;
+  const { units, mixers, codecs } = host.runtime;
   if (units.has(instance)) return [...components.unitSelectors, ...components.outputSelectors];
+  if (codecs.has(instance)) return components.codecSelectors;
   return mixers.has(instance) ? components.unitSelectors : [];
 };
+const names = [...components.names, ...codecNames.formats];
 const nameOf = ({ subtype }: AudioComponent): string =>
-  components.names.find(({ id }) => tag(id) === subtype)?.name ?? "";
+  names.find(({ id }) => tag(id) === subtype)?.name ?? "";
 
 /** AudioComponent.h and AudioUnit functions beyond those that every game with audio uses. */
 export function componentFunctions(host: ToolboxHost): ToolboxFunctions {

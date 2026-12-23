@@ -84,12 +84,19 @@ function unitImports(runtime: AudioRuntime): Record<string, AudioImport> {
         release(runtime, unit);
         return 0;
       }),
-    _AudioComponentInstanceDispose: (args) =>
-      withUnit(runtime, args, (unit) => {
+    _AudioComponentInstanceDispose: (args) => {
+      const codec = runtime.codecs.get(args(0));
+      if (codec) {
+        codec.decoder?.close();
+        runtime.codecs.delete(args(0));
+        return 0;
+      }
+      return withUnit(runtime, args, (unit) => {
         release(runtime, unit);
         units.delete(args(0));
         return 0;
-      }),
+      });
+    },
   });
 }
 
@@ -106,6 +113,7 @@ export function audioImports(
     getAudioContext,
     units: new Map(),
     mixers: new Map(),
+    codecs: new Map(),
     nextHandle: 1,
     unused: [],
     session: newSession(),
@@ -136,6 +144,8 @@ export function audioImports(
       runtime.units.clear();
       for (const mixer of runtime.mixers.values()) uninitializeMixer(runtime, mixer);
       runtime.mixers.clear();
+      for (const codec of runtime.codecs.values()) codec.decoder?.close();
+      runtime.codecs.clear();
     },
     session: session.control,
     bindSessionObjects(objects: SessionObjects): void {
