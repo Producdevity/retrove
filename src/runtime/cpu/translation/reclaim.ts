@@ -63,6 +63,8 @@ const FRAME_WINDOW_MS = 16;
 export class CodeReclaimer {
   /** Least recently installed or run first. */
   readonly #live = new Set<Tracked>();
+  /** Armed modules, in the order they were armed. */
+  readonly #armedOrder = new Set<Tracked>();
   readonly #bySlot = new Map<number, Tracked>();
   readonly #events: CodeEventLog;
   readonly #now: () => number;
@@ -108,6 +110,7 @@ export class CodeReclaimer {
     const started = this.#now();
     tracked.armed = false;
     tracked.restoredIn = this.#rounds;
+    this.#armedOrder.delete(tracked);
     this.#live.delete(tracked);
     this.#live.add(tracked);
     tracked.slots.forEach((slot, k) => this.parts.table.set(slot, tracked.functions[k]));
@@ -134,6 +137,7 @@ export class CodeReclaimer {
   /** Forgets every module, after a flush dropped them all. */
   clear(): void {
     this.#live.clear();
+    this.#armedOrder.clear();
     this.#bySlot.clear();
     this.#installed = 0;
     if (this.#round) this.#events.finish(this.#round.episode);
@@ -175,11 +179,10 @@ export class CodeReclaimer {
     return episode;
   }
   /**
-   * Which modules go first past the budget: those left armed for `idleMs`, then those neither armed
-   * nor put back in the last `skipRounds` rounds, then any; each in the order they were used.
+   * Which modules go past the budget after those left armed for `idleMs`: first those not put back
+   * in the last `skipRounds` rounds, then any; each in the order they were used.
    */
   readonly #pastOrder: readonly ((tracked: Tracked) => boolean)[] = [
-    (tracked) => this.#idle(tracked),
     (tracked) => tracked.restoredIn < this.#rounds - this.parts.tuning.skipRounds - 1,
     () => true,
   ];
@@ -188,20 +191,28 @@ export class CodeReclaimer {
    * a step of `spell` if given.
    */
   #dropPast(spell: CodeEpisode | undefined, deadline: number): void {
-    const { budget, statistics, tuning } = this.parts,
+    const { budget, tuning } = this.parts,
       down = budget.limit * tuning.dropAt,
-      started = this.#now();
+      started = this.#now(),
+      done = () => budget.live <= down || (!budget.exceeded && this.#now() >= deadline);
     let slots = 0;
+    const drop = (tracked: Tracked): void => {
+      this.#dropOne(tracked);
+      slots += tracked.slots.length;
+    };
+    // Modules armed later are idle for less time: the first that is not idle ends the pass.
+    for (const tracked of tuning.idleMs ? this.#armedOrder : this.#live) {
+      if (done() || !this.#idle(tracked)) break;
+      drop(tracked);
+    }
     for (const may of this.#pastOrder)
       for (const tracked of this.#live) {
-        if (budget.live <= down || (!budget.exceeded && this.#now() >= deadline)) break;
-        if (!may(tracked)) continue;
-        this.#dropOne(tracked);
-        slots += tracked.slots.length;
+        if (done()) break;
+        if (may(tracked)) drop(tracked);
       }
     if (spell) return this.#events.step(spell, started, this.#now(), slots);
     this.#events.once("drop", started, this.#now(), slots);
-    statistics.reclaims++;
+    this.parts.statistics.reclaims++;
   }
   #startDropping(): void {
     this.#dropping = this.#events.start("drop", this.#now());
@@ -252,6 +263,7 @@ export class CodeReclaimer {
       }
       tracked.armed = true;
       tracked.armedAt = started;
+      this.#armedOrder.add(tracked);
       for (const slot of tracked.slots) table.set(slot, trap);
       armed += tracked.slots.length;
     }
@@ -263,6 +275,7 @@ export class CodeReclaimer {
   #dropOne(tracked: Tracked): void {
     const { table, budget, labels, statistics } = this.parts;
     this.#live.delete(tracked);
+    this.#armedOrder.delete(tracked);
     for (const slot of tracked.slots) {
       this.#bySlot.delete(slot);
       table.set(slot, null);

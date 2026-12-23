@@ -205,6 +205,23 @@ describe("reclaim steps", () => {
     expect(live().length).toBeLessThanOrEqual((Limit * 0.95) / ModuleBytes);
   });
 
+  it("past the budget, does not scan every module for idle ones again before idleMs", () => {
+    const all = Limit / ModuleBytes,
+      { reclaim, install, armed, clock, nextFrame } = reclaimer(
+        "frameMs=2,skipRounds=0,watch=0.1,dropAt=0.95,keep=0.75,idleMs=60000",
+        all,
+      );
+    for (let frame = 0; armed().length < all && frame < all; frame++) {
+      reclaim.check();
+      nextFrame();
+    }
+    expect(armed()).toHaveLength(all);
+    install(1);
+    const started = clock.ms;
+    reclaim.check();
+    expect(clock.ms - started).toBeLessThan(FrameWindowMs);
+  });
+
   it("logs a round of arming spread over frames as one event of several steps", () => {
     const { reclaim, statistics, armed, nextFrame } = reclaimer("frameMs=2", quarter);
     for (let frame = 0; armed().length < quarter && frame < quarter; frame++) {
