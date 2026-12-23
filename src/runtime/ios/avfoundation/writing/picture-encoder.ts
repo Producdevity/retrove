@@ -2,8 +2,10 @@ import { AvError } from "../constants";
 import { box, halves, text } from "../container/writing/boxes";
 import type { TimedSamples } from "../container/writing/timed-samples";
 import { MediaFailure } from "../element";
+import { CODEC_SILENCE_MS, Patience } from "../patience";
 import type { PictureSettings } from "../settings/picture-settings";
 import type { Time } from "../../media/time/rational";
+import { encodesPictures } from "./encoder-trials";
 import { visualEntry } from "./visual-entry";
 import { secondsOfTime } from "../../media/core-media-time";
 
@@ -44,6 +46,11 @@ export class PictureEncoder {
   #sinceKey = Infinity;
   #keyTime = -Infinity;
   #failure: Error | undefined;
+  #finishing = false;
+  /** Runs while something waits for the encoder. */
+  readonly #patience = new Patience(CODEC_SILENCE_MS, () =>
+    this.#fail(new Error("The encoder does not answer")),
+  );
 
   private constructor(
     private readonly settings: PictureSettings,
@@ -53,15 +60,12 @@ export class PictureEncoder {
   ) {
     this.#encoder = new VideoEncoder({
       output: (chunk, metadata) => this.#add(chunk, metadata?.decoderConfig),
-      error: (error) => {
-        this.#failure = error;
-        this.#wake();
-      },
+      error: (error) => this.#fail(error),
     });
     this.#encoder.configure(config);
   }
 
-  /** The first of the settings' codecs that the browser encodes, or undefined. */
+  /** The first of the settings' codecs that the browser really encodes, or undefined. */
   static async configuration(settings: PictureSettings): Promise<VideoEncoderConfig | undefined> {
     if (typeof VideoEncoder === "undefined") return undefined;
     for (const codec of settings.codecs) {
@@ -76,7 +80,7 @@ export class PictureEncoder {
       const { supported } = await VideoEncoder.isConfigSupported(config).catch(() => ({
         supported: false,
       }));
-      if (supported) return config;
+      if (supported && (await encodesPictures(codec))) return config;
     }
     return undefined;
   }
@@ -93,13 +97,13 @@ export class PictureEncoder {
     );
   }
 
+  /** Also true once the encoder has failed, which the next picture reports. */
   get ready(): boolean {
-    return this.#times.size < MOST_WAITING;
+    return !!this.#failure || this.#times.size < MOST_WAITING;
   }
   /** Waits while the encoder is behind, then encodes a picture and closes it. */
   async encode(frame: VideoFrame, time: Time): Promise<void> {
-    while (!this.ready && !this.#failure)
-      await new Promise<void>((resolve) => this.#waiting.push(resolve));
+    while (!this.ready) await this.#news();
     const seconds = secondsOfTime(time),
       { keyFrames, keySeconds } = this.settings;
     const keyFrame = ++this.#sinceKey >= keyFrames || seconds - this.#keyTime >= keySeconds;
@@ -111,28 +115,49 @@ export class PictureEncoder {
     try {
       this.#check();
       this.#encoder.encode(frame, { keyFrame });
+      this.#watch();
     } finally {
       frame.close();
     }
   }
   async finish(): Promise<void> {
     this.#check();
-    await this.#encoder.flush().catch((error: unknown) => {
-      this.#failure ??= error instanceof Error ? error : new Error(String(error));
-    });
+    this.#finishing = true;
+    this.#watch();
+    this.#encoder.flush().then(
+      () => {
+        this.#finishing = false;
+        this.#wake();
+      },
+      (error: unknown) => this.#fail(error instanceof Error ? error : new Error(String(error))),
+    );
+    // Some encoders give out every picture and still never say that they are done.
+    while (this.#finishing && this.#times.size && !this.#failure) await this.#news();
     this.#check();
     this.close();
   }
   close(): void {
     if (this.#encoder.state !== "closed") this.#encoder.close();
-    this.#failure ??= new Error("The encoder is closed");
-    this.#wake();
+    this.#fail(new Error("The encoder is closed"));
   }
 
   #check(): void {
     if (this.#failure) throw new MediaFailure(AvError.Unknown, this.#failure.message);
   }
+  #fail(error: Error): void {
+    this.#failure ??= error;
+    this.#wake();
+  }
+  #news(): Promise<void> {
+    return new Promise((resolve) => this.#waiting.push(resolve));
+  }
+  #watch(): void {
+    if (this.#times.size && !this.#failure && (this.#finishing || !this.ready))
+      this.#patience.start();
+    else this.#patience.stop();
+  }
   #wake(): void {
+    this.#watch();
     for (const resolve of this.#waiting.splice(0)) resolve();
     this.drained();
   }

@@ -11,11 +11,11 @@ const HEXADECIMAL = 16;
 const LEVEL_DIGITS = 2;
 /** Bits for each pixel of a second, about what the cameras of these devices record. */
 const Quality = { Small: 4.05, Large: 10.1, SmallPixels: 307_200 } as const;
-/** The profile and its constraints, as they start an avc1 codec string. */
+/** The profiles and their constraints, as they start an avc1 codec string; the plainest is last. */
 const PROFILES: Readonly<Record<string, string>> = {
-  Baseline: "42e0",
-  Main: "4d40",
   High: "6400",
+  Main: "4d40",
+  Baseline: "42e0",
 };
 const DEFAULT_PROFILE = "Main";
 

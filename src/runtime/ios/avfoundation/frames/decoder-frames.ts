@@ -1,6 +1,7 @@
 import { AvError } from "../constants";
 import { MediaFailure } from "../element";
 import type { Movie, MovieTrack } from "../container/movie";
+import { CODEC_SILENCE_MS, Patience } from "../patience";
 import { decoderConfig } from "./codec";
 import { FrameOrder } from "./frame-order";
 import type { Frame, FrameCursor, FrameSource, Picture } from "./picture";
@@ -40,6 +41,10 @@ class DecoderCursor implements FrameCursor {
   #wake: (() => void) | undefined;
   #roomCheck: ReturnType<typeof setTimeout> | undefined;
   readonly #first: number;
+  /** Runs while a caller waits for a picture. */
+  readonly #patience = new Patience(CODEC_SILENCE_MS, () =>
+    this.#fail("The decoder does not answer"),
+  );
 
   constructor(
     private readonly movie: Movie,
@@ -64,6 +69,14 @@ class DecoderCursor implements FrameCursor {
   }
 
   async next(): Promise<Frame | undefined> {
+    if (!this.#ready.has(this.#position)) this.#patience.start();
+    try {
+      return await this.#next();
+    } finally {
+      this.#patience.stop();
+    }
+  }
+  async #next(): Promise<Frame | undefined> {
     for (;;) {
       if (this.#failure) throw this.#failure;
       const position = this.#position;
@@ -118,6 +131,7 @@ class DecoderCursor implements FrameCursor {
       this.#ready.get(position)?.close();
       this.#ready.set(position, frame);
     }
+    if (this.#wake) this.#patience.start();
     this.#progress();
   }
   #fail(error: unknown): void {

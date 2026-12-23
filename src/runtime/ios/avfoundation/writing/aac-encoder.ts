@@ -1,6 +1,8 @@
 import { AvError } from "../constants";
 import { MediaFailure } from "../element";
+import { CODEC_SILENCE_MS, Patience } from "../patience";
 import type { AacSettings } from "../settings/sound-settings";
+import { encodesSound } from "./encoder-trials";
 
 const CODEC = "mp4a.40.2";
 const MICROSECONDS = 1_000_000;
@@ -25,6 +27,11 @@ export class AacEncoder {
   readonly #waiting: (() => void)[] = [];
   #failure: Error | undefined;
   #frames = 0;
+  #finishing = false;
+  /** Runs while something waits for the encoder. */
+  readonly #patience = new Patience(CODEC_SILENCE_MS, () =>
+    this.#fail(new Error("The encoder does not answer")),
+  );
   private constructor(
     private readonly settings: AacSettings,
     config: AudioEncoderConfig,
@@ -38,10 +45,7 @@ export class AacEncoder {
         output({ bytes, config: bytesOf(metadata?.decoderConfig?.description) });
         this.#wake();
       },
-      error: (error) => {
-        this.#failure = error;
-        this.#wake();
-      },
+      error: (error) => this.#fail(error),
     });
     this.#encoder.configure(config);
   }
@@ -57,7 +61,7 @@ export class AacEncoder {
     const { supported } = await AudioEncoder.isConfigSupported(config).catch(() => ({
       supported: false,
     }));
-    return supported ? config : undefined;
+    return supported && (await encodesSound(config)) ? config : undefined;
   }
   static async open(
     settings: AacSettings,
@@ -68,15 +72,15 @@ export class AacEncoder {
     if (config) return new AacEncoder(settings, config, output, drained);
     throw new MediaFailure(AvError.EncoderNotFound, "The browser cannot encode AAC");
   }
+  /** Also true once the encoder has failed, which the next sound reports. */
   get ready(): boolean {
-    return this.#encoder.encodeQueueSize < MOST_WAITING;
+    return !!this.#failure || this.#encoder.encodeQueueSize < MOST_WAITING;
   }
   async encode(samples: Float64Array): Promise<void> {
     const { rate, channels } = this.settings,
       frames = samples.length / channels;
     if (!frames) return;
-    while (!this.ready && !this.#failure)
-      await new Promise<void>((resolve) => this.#waiting.push(resolve));
+    while (!this.ready) await this.#news();
     this.#check();
     const data = new AudioData({
       format: "f32",
@@ -89,27 +93,46 @@ export class AacEncoder {
     this.#frames += frames;
     try {
       this.#encoder.encode(data);
+      this.#watch();
     } finally {
       data.close();
     }
   }
   async finish(): Promise<void> {
     this.#check();
-    await this.#encoder.flush().catch((error: unknown) => {
-      this.#failure ??= error instanceof Error ? error : new Error(String(error));
-    });
+    this.#finishing = true;
+    this.#watch();
+    this.#encoder.flush().then(
+      () => {
+        this.#finishing = false;
+        this.#wake();
+      },
+      (error: unknown) => this.#fail(error instanceof Error ? error : new Error(String(error))),
+    );
+    while (this.#finishing && !this.#failure) await this.#news();
     this.#check();
     this.close();
   }
   close(): void {
     if (this.#encoder.state !== "closed") this.#encoder.close();
-    this.#failure ??= new Error("The encoder is closed");
-    this.#wake();
+    this.#fail(new Error("The encoder is closed"));
   }
   #check(): void {
     if (this.#failure) throw new MediaFailure(AvError.Unknown, this.#failure.message);
   }
+  #fail(error: Error): void {
+    this.#failure ??= error;
+    this.#wake();
+  }
+  #news(): Promise<void> {
+    return new Promise((resolve) => this.#waiting.push(resolve));
+  }
+  #watch(): void {
+    if (!this.#failure && (this.#finishing || !this.ready)) this.#patience.start();
+    else this.#patience.stop();
+  }
   #wake(): void {
+    this.#watch();
     for (const resolve of this.#waiting.splice(0)) resolve();
     this.drained();
   }
