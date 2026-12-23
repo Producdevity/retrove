@@ -17,6 +17,9 @@ interface MediaResume {
 }
 /** How long an app may take to save before it is stopped. */
 const SAVE_LIMIT_MS = 2000;
+/** How long a stopped app may take to finish its writes; Safari can keep one waiting for ever. */
+const CLOSE_LIMIT_MS = 5000;
+const after = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 export class PlayerSession {
   private readonly controller = new AbortController();
   private readonly closing = new ApplicationClosing();
@@ -92,14 +95,10 @@ export class PlayerSession {
   }
   async stop(): Promise<void> {
     const ended = this.running?.catch(() => undefined);
-    await Promise.race([
-      this.closing.request(),
-      ended,
-      new Promise((resolve) => setTimeout(resolve, SAVE_LIMIT_MS)),
-    ]);
+    await Promise.race([this.closing.request(), ended, after(SAVE_LIMIT_MS)]);
     this.abort();
     try {
-      await this.running;
+      await Promise.race([this.running, after(CLOSE_LIMIT_MS)]);
     } catch (error) {
       if (error !== this.failure) throw error;
     }
