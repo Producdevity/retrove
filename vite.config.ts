@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { defineConfig } from "vite-plus";
+import { chunkName } from "./src/build/chunks";
 import { runtimeVendors } from "./src/build/runtime-vendor-plugin";
 import { ISOLATION_HEADERS } from "./src/pwa/isolation";
 import { offlineAssets } from "./src/build/offline-plugin";
@@ -32,6 +33,10 @@ export default defineConfig({
         "service-worker": "src/pwa/worker.ts",
       },
       output: {
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [{ name: chunkName }],
+        },
         entryFileNames: (chunk) =>
           chunk.name === "service-worker" ? "sw.js" : "assets/[name]-[hash].js",
       },
