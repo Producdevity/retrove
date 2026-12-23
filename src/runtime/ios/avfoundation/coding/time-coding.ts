@@ -11,17 +11,9 @@ import type { ReadingContext } from "../reading/context";
 import { SPAN_WORDS, spanArgument, timeArgument } from "../reading/guest-values";
 import { TIME_RANGE_BYTES, TIME_WORDS, writeTime, writeTimeRange } from "../time";
 import type { Span } from "../timeline/timeline";
-import type { DeferredClasses } from "../../objc/deferred";
 
 const CODER = "NSCoder";
 const MAPPING = { Source: "source", Target: "target" } as const;
-
-export const CodingClasses: DeferredClasses = {
-  [CODER]: {
-    instance: "encodeCMTime:forKey: encodeCMTimeRange:forKey: encodeCMTimeMapping:forKey:",
-    structures: "decodeCMTimeForKey: decodeCMTimeRangeForKey: decodeCMTimeMappingForKey:",
-  },
-};
 
 const rangeFields = ({ start, duration }: Span) => ({
   [TIME_KEYS._kCMTimeRangeStartKey]: timeFields(start),

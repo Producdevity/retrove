@@ -1,4 +1,4 @@
-import { CodingClasses } from "../coding/time-coding";
+import { CodingClasses } from "../coding/classes";
 import { MetadataClasses } from "../metadata/classes";
 import { ExportingClasses } from "../exporting/classes";
 import { PlayingClasses } from "../outputs/classes";
