@@ -1,16 +1,11 @@
 import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
-import {spriteKit, near, F} from './fixture.mjs';
+import {spriteKit, near, turn, F} from './fixture.mjs';
 import {withFramework} from '../framework.mjs';
 import {FakeVideo} from '../../../src/runtime/ios/avfoundation/fake-video.ts';
 
 const MOVIE = new Map([['Payload/Test.app/intro.mp4', Uint8Array.of(0, 0, 0, 8)]]);
 const setup = async t => withFramework(await spriteKit(t, {draw: true, files: MOVIE}), 'SpriteKit video');
-/** Lets the page work, then turns the main run loop once. */
-const turn = async k => {
-  for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
-  await k.f('_CFRunLoopRunInMode', await k.str('kCFRunLoopDefaultMode'), 0, 0, 0);
-};
 /** Keeps the movies that the page makes from loading until the test releases them. */
 function held(k) {
   const {document} = k.page, create = document.createElement, videos = [];

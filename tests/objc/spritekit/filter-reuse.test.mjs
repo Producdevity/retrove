@@ -2,7 +2,7 @@ import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {cgbiPng} from '../glkit-images.mjs';
 import {withFramework} from '../framework.mjs';
-import {spriteKit, D, F} from './fixture.mjs';
+import {spriteKit, D, F, turn} from './fixture.mjs';
 
 const image = bgra => cgbiPng(4, 4, Array.from({length: 16}, () => bgra).flat());
 const FILES = new Map([
@@ -87,6 +87,7 @@ test('a new video frame makes the filter run again', async t => {
   const s = await stage(t, {filter: '', framework: 'SpriteKit video'}), {k, effect} = s;
   const node = await k.send(k.cls('SKVideoNode'), 'videoNodeWithVideoFileNamed:', await k.str('intro.mp4'));
   await k.send(effect, 'addChild:', node);
+  await turn(k);
   await k.frame(s.view);
   const {video} = k.page.draws().map(({image}) => image).find(({video}) => video);
   await k.send(effect, 'setFilter:', await s.make('CIGaussianBlur'));

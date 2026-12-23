@@ -115,3 +115,9 @@ export function near(actual, expected, tolerance = 1e-3) {
 }
 export const wordsToDouble = doubleFromBits;
 export const wordsToFloat = floatFromBits;
+
+/** Lets the page work, then turns the main run loop once. */
+export const turn = async k => {
+  for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+  await k.f('_CFRunLoopRunInMode', await k.str('kCFRunLoopDefaultMode'), 0, 0, 0);
+};
