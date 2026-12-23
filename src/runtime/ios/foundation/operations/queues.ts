@@ -54,6 +54,7 @@ export class OperationQueues {
       await this.host.send(operation, "start");
     } finally {
       this.running.delete(thread);
+      await this.host.release(operation);
     }
   }
   get(self: number): Queue {
@@ -119,14 +120,15 @@ export class OperationQueues {
     for (const operation of [...state.active])
       if (await this.host.send(operation, "isFinished")) await this.finished(state, operation);
   }
-  /** Takes the operations that are ready one by one, as long as fewer than `maximum` run. */
+  /** Takes the operations that are ready one by one, retained, while fewer than `maximum` run. */
   private async *ready(state: Queue, maximum: number): AsyncGenerator<number> {
     for (const operation of await this.byPriority(state.pending)) {
       if (state.suspended || state.active.size >= maximum) return;
       if (!(await this.host.send(operation, "isReady"))) continue;
       state.pending.splice(state.pending.indexOf(operation), 1);
       state.active.add(operation);
-      yield operation;
+      // It counts as finished before its -start and completion block have returned.
+      yield this.host.retain(operation);
     }
   }
   private async startWorkers(queue: number, state: Queue): Promise<void> {
@@ -146,8 +148,12 @@ export class OperationQueues {
     let ran = false;
     for await (const operation of this.ready(state, 1)) {
       ran = true;
-      await this.host.send(operation, "start");
-      if (await this.host.send(operation, "isFinished")) await this.finished(state, operation);
+      try {
+        await this.host.send(operation, "start");
+        if (await this.host.send(operation, "isFinished")) await this.finished(state, operation);
+      } finally {
+        await this.host.release(operation);
+      }
     }
     return ran;
   }
@@ -164,7 +170,7 @@ export class OperationQueues {
       .map(({ operation }) => operation);
   }
   private async finished(state: Queue, operation: number): Promise<void> {
-    state.active.delete(operation);
+    if (!state.active.delete(operation)) return;
     this.queued.delete(operation);
     await this.host.release(operation);
   }

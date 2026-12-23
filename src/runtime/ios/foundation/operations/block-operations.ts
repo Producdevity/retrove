@@ -1,4 +1,5 @@
 import { Argument } from "../../objc/host";
+import { swapHeld } from "../../objc/swap-held";
 import { ExceptionName } from "../exceptions";
 import { OperationClass, type OperationHost, pointer } from "./host";
 import type { OperationQueues } from "./queues";
@@ -38,24 +39,18 @@ export function installBlockOperations(
   });
   host.method(base, false, "completionBlock", (self) => operations.get(self).completion);
   host.method(base, false, "setCompletionBlock:", async (self, args) => {
-    const state = operations.get(self),
-      previous = state.completion;
-    state.completion = args(Argument.First) ? await host.blocks.copy(args(Argument.First)) : 0;
-    if (previous) await host.blocks.release(previous);
+    const block = args(Argument.First) ? await host.blocks.copy(args(Argument.First)) : 0;
+    await swapHeld(operations.get(self), "completion", block, (old) => host.blocks.release(old));
   });
   host.method(base, false, "name", (self) => operations.get(self).name);
   host.method(base, false, "setName:", async (self, args) => {
-    const state = operations.get(self),
-      previous = state.name;
-    state.name = await copyName(args(Argument.First));
-    await host.release(previous);
+    const name = await copyName(args(Argument.First));
+    await swapHeld(operations.get(self), "name", name, (old) => host.release(old));
   });
   host.method(queue, false, "name", (self) => queues.get(self).name);
   host.method(queue, false, "setName:", async (self, args) => {
-    const state = queues.get(self),
-      previous = state.name;
-    state.name = await copyName(args(Argument.First));
-    await host.release(previous);
+    const name = await copyName(args(Argument.First));
+    await swapHeld(queues.get(self), "name", name, (old) => host.release(old));
   });
   host.method(queue, false, "addOperationWithBlock:", async (self, args) => {
     const operation = await host.send(blockClass, "blockOperationWithBlock:", [

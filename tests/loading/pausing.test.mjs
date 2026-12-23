@@ -17,10 +17,10 @@ const SELECTORS = {
   observe: 'addObserver:selector:name:object:', observeBlock: 'addObserverForName:object:queue:usingBlock:', remove: 'removeObserver:',
   watch: 'addObserver:forKeyPath:options:context:', unwatch: 'removeObserver:forKeyPath:', seen: 'observeValueForKeyPath:ofObject:change:context:',
   will: 'willChangeValueForKey:', did: 'didChangeValueForKey:', launched: 'application:didFinishLaunchingWithOptions:', show: 'makeKeyAndVisible',
-  link: 'displayLinkWithTarget:selector:', loop: 'mainRunLoop', schedule: 'addToRunLoop:forMode:',
+  link: 'displayLinkWithTarget:selector:', loop: 'mainRunLoop', schedule: 'addToRunLoop:forMode:', complete: 'setCompletionBlock:',
 };
 const CLASSES = ['NSObject', 'NSString', 'NSNotificationCenter', 'NSOperationQueue', 'NSOperation', 'UIWindow', 'MKMapView', 'CADisplayLink', 'NSRunLoop'];
-const WORDS = ['trail', 'started', 'done', 'word', 'other', 'name', 'cls', 'sub', 'a', 'b', 'c', 'token', 'queue', 'second', 'operation', 'thread', 'count', 'link'];
+const WORDS = ['trail', 'started', 'done', 'word', 'other', 'name', 'cls', 'sub', 'a', 'b', 'c', 'token', 'queue', 'second', 'operation', 'thread', 'count', 'link', 'weak', 'freed'];
 const LIBRARIES = ['Foundation', 'UIKit'].map(name => `/System/Library/Frameworks/${name}.framework/${name}`);
 const LONG = 60_000, SHORT = 1000, GLOBAL_BLOCK = 1 << 28;
 
@@ -222,6 +222,36 @@ describe.each([['on one CPU', () => undefined], ['with workers', () => worker]])
       functions: {isReady: out => { out.set('started'); out.pause(LONG); out.a.movImm(0, 0); }},
     })).toBe(1);
   }, 20_000);
+
+  describe.each([
+    ['sleeps', out => out.pause(LONG)],
+    ['computes', ({a}) => { a.li(7, 5_000_000).label('spin').subsImm(7, 7, 1).b('spin', Cond.NE); }],
+  ])('while the completion block of an operation %s', (_, linger) => {
+    test.each(['the main thread adds an operation', 'another operation ends'])('%s and it lives on', async meanwhile => {
+      const adds = meanwhile.startsWith('the main');
+      expect(await trail(out => {
+        const {address, load} = out;
+        out.define('cls', 'Made', () => out.cls('NSOperation'), {dealloc: 'dealloc'});
+        out.make(() => out.cls('NSOperationQueue'), 'queue');
+        if (!adds) { address(2, 'block other'); out.send('operate'); }
+        out.make(made(out), 'operation'); out.a.mov(1, 0); address(0, 'weak'); out.call('_objc_storeWeak');
+        load(0, 'operation'); address(2, 'block finishing'); out.send('complete');
+        load(0, 'queue'); load(2, 'operation'); out.send('add'); release(out, 'operation'); out.until('started');
+        if (adds) { load(0, 'queue'); address(2, 'block other'); out.send('operate'); }
+        out.until('freed'); out.mark(9);
+      }, {
+        blocks: {
+          other: out => out.until('started'),
+          finishing: out => {
+            const {a, address, call} = out;
+            out.set('started'); linger(out); address(0, 'weak'); call('_objc_loadWeakRetained');
+            a.mov(8, 0).cmpImm(0, 0).movImm(0, 1).b('alive', Cond.NE); a.movImm(0, 2).label('alive'); out.digit(); a.mov(0, 8); call('_objc_release');
+          },
+        },
+        functions: {dealloc: out => { out.mark(4); out.set('freed'); }},
+      })).toBe(149);
+    }, 20_000);
+  });
 
   test.each(['thread', 'operation'])('a sleep in the %s ends on time while the main thread is busy', async how => {
     // Of 100 sleeps of a millisecond each, main counts how many end in 200 ms of its own work.

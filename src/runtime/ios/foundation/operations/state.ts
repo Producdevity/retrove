@@ -80,8 +80,13 @@ export class Operations {
       block = state.completion;
     if (!block) return;
     state.completion = 0;
-    await this.host.blocks.call(block);
-    await this.host.blocks.release(block);
+    this.host.retain(self);
+    try {
+      await this.host.blocks.call(block);
+      await this.host.blocks.release(block);
+    } finally {
+      await this.host.release(self);
+    }
   }
   async initializeInvocation(
     self: number,
