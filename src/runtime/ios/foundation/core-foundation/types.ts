@@ -60,6 +60,8 @@ export interface CoreFoundationHost {
     copy(block: number): Promise<number>;
     release(block: number): Promise<void>;
   };
+  /** The address dlsym finds for a symbol, or 0; `name` has its leading underscore. */
+  readonly symbol: (name: string) => Promise<number>;
   /** Keeps a dispatch queue alive for the caller of a Copy function. */
   readonly retainQueue: (queue: number) => void;
   readonly heap: CoreFoundationHeap;

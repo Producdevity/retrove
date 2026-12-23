@@ -1,6 +1,7 @@
 import { Argument } from "../../objc/host";
 import { BundleKey } from "../bundle";
 import { BUNDLE_CLASS, BundleState } from "./bundle-state";
+import { installBundleLoading } from "./install-bundle-loading";
 import { installBundleResources } from "./install-bundle-resources";
 import type { FoundationContext } from "./types";
 
@@ -20,6 +21,7 @@ export function installBundles(ctx: FoundationContext): void {
   installBundleLookup(ctx, state);
   installBundlePaths(ctx, state);
   installBundleInfo(ctx, state);
+  installBundleLoading(ctx, state);
   installBundleResources(ctx, state);
 }
 
@@ -167,7 +169,4 @@ function installBundleInfo(ctx: FoundationContext, state: BundleState): void {
   method(BUNDLE_CLASS, false, "classNamed:", (self, args) =>
     state.isMain(state.pathOf(self)) ? (ctx.names.get(ctx.text(args(Argument.First))) ?? 0) : 0,
   );
-  for (const name of ["isLoaded", "load", "unload"]) method(BUNDLE_CLASS, false, name, () => 1);
-  for (const name of ["loadAndReturnError:", "preflightAndReturnError:"])
-    method(BUNDLE_CLASS, false, name, () => 1);
 }

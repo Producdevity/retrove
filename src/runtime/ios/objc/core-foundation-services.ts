@@ -6,6 +6,20 @@ import type { FoundationObjects } from "./late-bindings";
 import type { ObjectIdentity } from "./object-identity";
 import { requiredGate } from "./runtime-types";
 
+const RTLD_DEFAULT = 0xfffffffe;
+
+/** Looks a symbol up among those of the app and of the system, as dlsym with RTLD_DEFAULT does. */
+async function symbolAddress({ options, guest }: ObjcCore, name: string): Promise<number> {
+  const dlsym = options.sys?.funcs["_dlsym"];
+  if (!dlsym) return 0;
+  const text = guest.heap.string(name.slice(1));
+  try {
+    return Number(await dlsym((index) => [RTLD_DEFAULT, text][index] ?? 0));
+  } finally {
+    guest.heap.free(text);
+  }
+}
+
 export function installCoreFoundation(
   core: ObjcCore,
   objects: FoundationObjects,
@@ -53,6 +67,7 @@ export function installCoreFoundation(
     getRunLoop: displays.getRunLoop,
     blocks: () => core.late.dispatch(),
     retainQueue: (queue) => core.late.dispatch().retainQueue(queue),
+    symbol: (name) => symbolAddress(core, name),
     graphics: (name, words) => core.late.graphics()(name, words),
     equal: identity.equalObjects,
     hash: identity.hashObject,

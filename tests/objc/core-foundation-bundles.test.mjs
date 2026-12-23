@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {fixture} from './fixture.mjs';
 import {guestValues} from './guest-values.mjs';
 import {fileImports} from '../../src/runtime/ios/libc/files/index.ts';
+import {dlImports} from '../../src/runtime/ios/libc/dl-imports.ts';
 import {memoryStorage} from '../memory-storage.mjs';
 
 const ROOT = 'Payload/Test.app';
@@ -15,9 +16,10 @@ const files = new Map(Object.entries({
   'Extra.bundle/Info.plist': bytes(infoPlist), 'Extra.bundle/data.txt': bytes('x'), 'Extra.bundle/Extra': bytes('bin'),
   'Frameworks/x.txt': bytes('x'),
 }).map(([name, value]) => [`${ROOT}/${name}`, value]));
+const symbols = {resolve: name => ({_answer: 0x4001, _table: 0x5000})[name]};
 const withFiles = (cpu, heap) => {
   const errno = heap.zero(4), ipa = {bundlePath: ROOT, info: {CFBundleIdentifier: 'com.test.fixture'}, has: p => files.has(p), entries: files};
-  return {sys: {funcs: {...fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage()), ___error: () => errno}}};
+  return {sys: {funcs: {...fileImports(cpu, ipa, heap, errno, () => {}, memoryStorage()), ...dlImports(cpu, heap, symbols), ___error: () => errno}}};
 };
 async function setup(t) {
   const x = await fixture(t, undefined, files, withFiles);
@@ -82,4 +84,31 @@ test('CFBundle lists resources, localized resources, folders and package info', 
   assert.equal(await x.f('_CFArrayGetCount', await x.f('_CFBundleGetAllBundles')) >= 2, true);
   const preferred = await x.f('_CFBundleCopyLocalizationsForPreferences', await x.array([await x.str('en'), await x.str('fr')]), await x.array([await x.str('fr')]));
   assert.equal(await x.text(await x.f('_CFArrayGetValueAtIndex', preferred, 0)), 'fr');
+});
+
+test('CFBundle finds the symbols of the app and loads no other code', async t => {
+  const x = await setup(t), {bundle} = x, out = x.heap.zero(8), error = x.heap.zero(4);
+  const url = async path => x.f('_CFURLCreateWithFileSystemPath', 0, await x.str(`/${ROOT}/${path}`), 0, 1);
+  assert.equal(await x.f('_CFBundleGetFunctionPointerForName', bundle, await x.str('answer')), 0x4001);
+  assert.equal(await x.f('_CFBundleGetFunctionPointerForName', bundle, await x.str('nothing')), 0);
+  assert.equal(await x.f('_CFBundleGetDataPointerForName', bundle, await x.str('table')), 0x5000);
+  x.write(out, 7);
+  await x.f('_CFBundleGetFunctionPointersForNames', bundle, await x.array([await x.str('nothing'), await x.str('answer')]), out);
+  assert.deepEqual([x.read(out), x.read(out + 4)], [0, 0x4001]);
+  assert.equal(await x.f('_CFBundleLoadExecutable', bundle), 1);
+
+  const extra = await x.f('_CFBundleCreate', 0, await url('Extra.bundle'));
+  assert.equal(await x.f('_CFBundleGetFunctionPointerForName', extra, await x.str('answer')), 0);
+  assert.equal(await x.f('_CFBundleLoadExecutableAndReturnError', extra, error), 0);
+  assert.equal(await x.send(x.read(error), 'code'), 3587);
+  assert.equal(await x.f('_CFBundlePreflightExecutable', extra, 0), 0);
+  assert.equal(await x.send(extra, 'isLoaded'), 0);
+
+  const info = await x.f('_CFBundleCopyInfoDictionaryInDirectory', await url('Extra.bundle'));
+  assert.equal(await x.text(await x.send(info, 'objectForKey:', await x.str('CFBundleIdentifier'))), 'com.test.extra');
+  assert.equal(await x.send(await x.f('_CFBundleCopyExecutableArchitecturesForURL', await url('Extra.bundle')), 'count'), 1);
+  assert.equal(await x.f('_CFBundleGetPackageInfoInDirectory', await url('Extra.bundle'), out, 0), 1);
+  assert.equal(x.read(out), 0x4150504c, 'APPL');
+  assert.equal(await x.f('_CFBundleGetPackageInfoInDirectory', await url('none.bundle'), out, 0), 0);
+  assert.deepEqual(await x.list(await x.f('_CFBundleCreateBundlesFromDirectory', 0, await url(''), await x.str('bundle'))), [extra]);
 });

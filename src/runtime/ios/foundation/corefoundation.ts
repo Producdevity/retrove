@@ -2,6 +2,7 @@ import { installAllocators } from "./core-foundation/allocator";
 import { timeFunctions } from "./core-foundation/time-functions";
 import { valueFunctions } from "./core-foundation/value-functions";
 import { bundleExtraFunctions } from "./core-foundation/bundle-extra-functions";
+import { bundleCodeFunctions } from "./core-foundation/bundle-code-functions";
 import { bundleQueries } from "./core-foundation/bundle-queries";
 import { localeFunctions } from "./core-foundation/locale-functions";
 import { preferencesFunctions } from "./core-foundation/preferences-functions";
@@ -77,6 +78,7 @@ export function coreFoundation(host: CoreFoundationHost): CoreFoundation {
       ...urlAccessFunctions(host),
       ...bundleQueries(host),
       ...bundleExtraFunctions(host),
+      ...bundleCodeFunctions(host),
       ...localeFunctions(host),
       ...preferencesFunctions(host),
       _CFNumberGetValue: numberValue(host.cpu, host.foundation),

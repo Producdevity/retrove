@@ -39,6 +39,18 @@ export function bundleExtraFunctions(
     );
     return value && host.isKind(value, "NSString") ? host.text(value) : fallback;
   };
+  const packageInfo = async (self: number, type: number, signature: number): Promise<void> => {
+    if (type)
+      host.write(
+        type,
+        fourCharacterCode(await infoText(self, PACKAGE_TYPE_KEY, DEFAULT_PACKAGE_TYPE)),
+      );
+    if (signature)
+      host.write(
+        signature,
+        fourCharacterCode(await infoText(self, SIGNATURE_KEY, DEFAULT_SIGNATURE)),
+      );
+  };
   const folders = Object.fromEntries(
     FOLDERS.map(([name, selector]): [string, CoreFoundationFunction] => [
       name,
@@ -87,11 +99,11 @@ export function bundleExtraFunctions(
     _CFBundleGetAllBundles: async () => tools.pointer(await host.send(bundle, "allBundles")),
     _CFBundleIsExecutableLoaded: async (a) =>
       Number(a(First) === tools.pointer(await host.send(bundle, "mainBundle"))),
-    _CFBundleGetPackageInfo: async (a) => {
-      const type = await infoText(a(First), PACKAGE_TYPE_KEY, DEFAULT_PACKAGE_TYPE);
-      const signature = await infoText(a(First), SIGNATURE_KEY, DEFAULT_SIGNATURE);
-      if (a(Second)) host.write(a(Second), fourCharacterCode(type));
-      if (a(Third)) host.write(a(Third), fourCharacterCode(signature));
+    _CFBundleGetPackageInfo: (a) => packageInfo(a(First), a(Second), a(Third)),
+    _CFBundleGetPackageInfoInDirectory: async (a) => {
+      const found = await bundleAt(a(First));
+      if (found) await packageInfo(found, a(Second), a(Third));
+      return Number(found !== 0);
     },
   };
 }
