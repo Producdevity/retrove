@@ -1,4 +1,5 @@
 import { GuestLayout } from "./guest-layout";
+import { LiveBlocks } from "./live-blocks";
 const PAGE = 4096;
 const HEAP_BASE: number = GuestLayout.HeapBase;
 const HEAP_LIMIT: number = GuestLayout.HeapLimit;
@@ -147,7 +148,8 @@ export const blockSize = (bytes: number): number =>
   Math.ceil(Math.max(1, bytes) / HEAP_ALIGNMENT) * HEAP_ALIGNMENT;
 
 export class Heap {
-  readonly live = new Map<number, number>();
+  /** The size of every block handed out. */
+  readonly live = new LiveBlocks();
   #next = HEAP_BASE;
   #mapped = HEAP_BASE;
   readonly #free: FreeBlock[] = [];
