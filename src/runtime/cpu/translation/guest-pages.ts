@@ -138,8 +138,9 @@ export class GuestPages {
     const host = this.host(address);
     return host < 0 ? undefined : this.view.getUint32(host, true);
   }
-  /** Host byte address of a guest range, or -1 when one of its pages is unmapped. */
+  /** Host byte address of a guest range, or -1 when one of its pages is unmapped; an empty one touches none. */
   range(address: number, size: number): number {
+    if (size === 0) return this.arena;
     const end = address + size;
     for (let page = address - (address & PAGE_OFFSET_MASK); page < end; page += PageBytes)
       if (!this.mapped(page)) return -1;

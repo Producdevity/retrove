@@ -36,6 +36,24 @@ test("a write that reaches an unmapped page fails and changes nothing", async ()
   }
 });
 
+test("empty reads and writes touch no page, so any address will do", async () => {
+  const cpu = await createCPU({ cpu: "own", translation: true });
+  try {
+    cpu.map(PAGE, PAGE, 3);
+    for (const address of [0, 6, 2 * PAGE - 1, 2 * PAGE + 6, 0xffffffff]) {
+      expect(cpu.read(address, 0)).toEqual(new Uint8Array(0));
+      expect(peek(cpu, address, 0)).toEqual(new Uint8Array(0));
+      cpu.write(address, new Uint8Array(0));
+      fill(cpu, address, 1, 0);
+      move(cpu, address, PAGE, 0);
+      move(cpu, PAGE, address, 0);
+    }
+    expect(() => cpu.read(6, 1)).toThrow("Invalid memory read (unmapped)");
+  } finally {
+    cpu.close();
+  }
+});
+
 test("a string may end at the last mapped byte and must end within the limit", async () => {
   const cpu = await createCPU({ cpu: "own", translation: true });
   try {
