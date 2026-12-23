@@ -93,3 +93,37 @@ test("without storage every visit looks again", async () => {
   await visit().updated(list);
   expect(keep).toHaveBeenCalledTimes(4);
 });
+
+test("a visit that is closed during a download is repeated by the next one", async () => {
+  const { visit, keep } = device(),
+    closed = () => new Promise<undefined>(() => undefined);
+  keep.mockImplementationOnce(closed);
+  void visit("one").updated(list);
+  await vi.waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
+  await visit("one").updated(list);
+  expect(keep).toHaveBeenCalledTimes(3);
+  keep.mockImplementationOnce(closed);
+  void visit("one").added(second);
+  await visit("one").updated(list);
+  expect(keep).toHaveBeenCalledTimes(6);
+});
+
+test("of two apps added at once the last one to be done marks the build", async () => {
+  const { visit, keep } = device(),
+    library = visit("one");
+  await library.updated(async () => []);
+  let finish = (): void => undefined;
+  keep.mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve(undefined))));
+  const slow = library.added(first);
+  await library.added(second);
+  await visit("one")
+    .updated(async () => {
+      expect(keep).toHaveBeenCalledTimes(2);
+      throw new Error("looked again");
+    })
+    .catch((error: unknown) => expect(String(error)).toContain("looked again"));
+  finish();
+  await slow;
+  await visit("one").updated(list);
+  expect(keep).toHaveBeenCalledTimes(2);
+});

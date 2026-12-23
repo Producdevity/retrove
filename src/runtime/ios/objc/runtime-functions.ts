@@ -1,3 +1,4 @@
+import { after } from "../libc/files/eventually";
 import { gameControllerFunctions } from "../gamecontroller/install";
 import { glkitMathFunctions } from "../glkit/math/functions";
 import type { geometry } from "../../graphics/core-graphics/geometry";
@@ -161,15 +162,14 @@ function messagingFunctions(
     _sel_isEqual: (a: GuestArguments) => Number(a(0) === a(1)),
     _objc_getClass: (a: GuestArguments) => classNamed(memory.cString(a(0))),
     _objc_lookUpClass: (a: GuestArguments) => classNamed(memory.cString(a(0))),
-    _objc_getMetaClass: (a: GuestArguments) => {
-      const cls = registry.names.get(memory.cString(a(0)));
-      return cls ? memory.read(cls) : 0;
-    },
+    _objc_getMetaClass: (a: GuestArguments) =>
+      after(classNamed(memory.cString(a(0))), (cls) => (cls ? memory.read(cls) : 0)),
     _objc_getRequiredClass: (a: GuestArguments) => {
-      const name = memory.cString(a(0)),
-        cls = registry.names.get(name);
-      if (!cls) throw new Error(`Required Objective-C class ${name} does not exist`);
-      return cls;
+      const name = memory.cString(a(0));
+      return after(classNamed(name), (cls) => {
+        if (!cls) throw new Error(`Required Objective-C class ${name} does not exist`);
+        return cls;
+      });
     },
     _object_getClass: (a: GuestArguments) => (a(0) ? memory.read(a(0)) : 0),
     _class_createInstance: (a: GuestArguments) => (a(0) ? root.allocateObject(a(0), a(1)) : 0),

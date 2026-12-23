@@ -8,10 +8,10 @@ test("chunks are downloaded before they are imported", () => {
   expect(() => downloadedFirst("export const other = 1")).toThrow("another way");
 });
 
-test("another page downloads the chunks of the player and does not run them", () => {
-  expect(downloadedFirst("export const __vitePreload = 1")).toContain(
-    "runs ? loadNow(load, files, importer) : undefined",
-  );
+test("another page keeps the chunks of the player and does not run them", () => {
+  const code = downloadedFirst("export const __vitePreload = 1");
+  expect(code).toContain("downloadChunks(addresses).then(() => loadNow(load, files, importer))");
+  expect(code).toContain(": keepChunks(addresses)");
 });
 
 test("an import of a single file names that file", () => {

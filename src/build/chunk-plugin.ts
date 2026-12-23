@@ -9,13 +9,14 @@ const DOWNLOADS = fileURLToPath(new URL("../pwa/chunk-downloads.ts", import.meta
 export function downloadedFirst(helper: string): string {
   if (!helper.includes(EXPORTED)) throw new Error("Vite loads chunks in another way now.");
   return [
-    `import { downloadChunks, runsChunks } from ${JSON.stringify(DOWNLOADS)};`,
+    `import { downloadChunks, keepChunks, runsChunks } from ${JSON.stringify(DOWNLOADS)};`,
     helper.replace(EXPORTED, "const loadNow = "),
     `${EXPORTED}(load, files, importer) => {`,
-    "  const runs = runsChunks();",
-    "  return downloadChunks((files ?? []).map((file) =>",
-    "    new URL(assetsURL(file, importer), import.meta.url).href)).then(() =>",
-    "    runs ? loadNow(load, files, importer) : undefined);",
+    "  const addresses = (files ?? []).map((file) =>",
+    "    new URL(assetsURL(file, importer), import.meta.url).href);",
+    "  return runsChunks()",
+    "    ? downloadChunks(addresses).then(() => loadNow(load, files, importer))",
+    "    : keepChunks(addresses);",
     "};",
   ].join("\n");
 }
@@ -53,11 +54,11 @@ export function chunkDownloads(): Plugin {
   };
 }
 
-type Imports = (id: string) => readonly string[];
+export type Imports = (id: string) => readonly string[];
 
-/** Every module that `entry` reaches over `imports`. */
-function reached(entry: string, imports: Imports): ReadonlySet<string> {
-  const found = new Set([entry]);
+/** Every module that `entries` reach over `imports`. */
+export function reached(entries: Iterable<string>, imports: Imports): ReadonlySet<string> {
+  const found = new Set(entries);
   for (const id of found) for (const imported of imports(id)) found.add(imported);
   return found;
 }
@@ -72,17 +73,17 @@ export class PlayerScript {
   /** Works out the modules from the entries of the build. */
   find(player: string, others: readonly string[], atStart: Imports, onDemand: Imports): void {
     const elsewhere = others.map((entry) =>
-      reached(entry, (id) => [...atStart(id), ...onDemand(id)]),
+      reached([entry], (id) => [...atStart(id), ...onDemand(id)]),
     );
     this.#modules = new Set(
-      [...reached(player, atStart)].filter((id) => !elsewhere.some((other) => other.has(id))),
+      [...reached([player], atStart)].filter((id) => !elsewhere.some((other) => other.has(id))),
     );
   }
   readonly has = (id: string): boolean => this.#modules.has(id);
 }
 
 /** Lists the frameworks, which other pages download for the player but never run. */
-const CATALOG = /[\\/]frameworks[\\/]catalog\.ts$/u;
+export const CATALOG = /[\\/]frameworks[\\/]catalog\.ts$/u;
 const isPlayer = (id: string): boolean => id.endsWith("/player.html");
 
 /** Tells `script` which modules belong to the player's page alone. */

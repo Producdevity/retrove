@@ -3,6 +3,7 @@ import { defineConfig } from "vite-plus";
 import { runtimeVendors } from "./src/build/runtime-vendor-plugin";
 import { ISOLATION_HEADERS } from "./src/pwa/isolation";
 import { chunkDownloads, playerModules, PlayerScript } from "./src/build/chunk-plugin";
+import { frameworkModules, FrameworkScripts } from "./src/build/framework-scripts";
 import { offlineAssets } from "./src/build/offline-plugin";
 
 const DEVELOPMENT_PORT = 8088;
@@ -10,7 +11,8 @@ const SOURCE_LINE_LIMIT = 300;
 const FUNCTION_LINE_LIMIT = 80;
 const TEST_WORKERS = 2;
 
-const playerScript = new PlayerScript();
+const playerScript = new PlayerScript(),
+  frameworkScripts = new FrameworkScripts();
 
 export default defineConfig({
   define: {
@@ -18,7 +20,13 @@ export default defineConfig({
       execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim(),
     ),
   },
-  plugins: [runtimeVendors(), chunkDownloads(), playerModules(playerScript), offlineAssets()],
+  plugins: [
+    runtimeVendors(),
+    chunkDownloads(),
+    playerModules(playerScript),
+    frameworkModules(frameworkScripts),
+    offlineAssets(),
+  ],
   server: {
     host: "127.0.0.1",
     port: DEVELOPMENT_PORT,
@@ -37,6 +45,7 @@ export default defineConfig({
       output: {
         entryFileNames: (chunk) =>
           chunk.name === "service-worker" ? "sw.js" : "assets/[name]-[hash].js",
+        chunkFileNames: frameworkScripts.fileName,
         codeSplitting: {
           includeDependenciesRecursively: false,
           groups: [{ name: "runtime", test: playerScript.has }],

@@ -26,6 +26,20 @@ test('a class whose framework cannot be downloaded is not there, and is found on
   assert.notEqual(await x.f('_NSClassFromString', name), 0);
 });
 
+test('the runtime functions that name a class load its framework too', async t => {
+  const meta = await app(t), required = await app(t), name = x => x.heap.string('SKNode');
+  assert.equal(await meta.f('_objc_getMetaClass', name(meta)), meta.read(meta.cls('SKNode')));
+  assert.equal(await required.f('_objc_getRequiredClass', name(required)), required.cls('SKNode'));
+  assert.notEqual(required.cls('SKNode'), 0);
+});
+
+test('a class whose framework cannot be downloaded has no metaclass and is missed when required', async t => {
+  const x = await app(t), name = x.heap.string('SKNode');
+  offline('SpriteKit');
+  assert.equal(await x.f('_objc_getMetaClass', name), 0);
+  await assert.rejects(async () => x.f('_objc_getRequiredClass', name), /SKNode does not exist/);
+});
+
 test('what the executable imports must be downloaded', async t => {
   const x = await app(t);
   offline('PDF');

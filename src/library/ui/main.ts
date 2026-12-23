@@ -100,8 +100,7 @@ const libraries = new AppLibraries({
     libraryJournal.record(DiagnosticOperation.Offline, { app: app.id }, cause),
 });
 const added = async (app: InstalledApplication): Promise<void> => {
-  await compatibility.added(app);
-  await libraries.added(app);
+  await Promise.all([libraries.added(app), compatibility.added(app)]);
 };
 connectImport(library, refresh, added, failure, (milliseconds) => dock.wake(milliseconds));
 void refresh()

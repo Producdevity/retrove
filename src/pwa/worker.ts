@@ -8,6 +8,7 @@ declare const clients: {
   claim(): Promise<void>;
 };
 declare function skipWaiting(): Promise<void>;
+import { isKeptScript } from "./kept-files";
 import { discardKept, keptModule, refreshKept, type KeptAddresses } from "./kept-updates";
 import { withIsolation } from "./isolation";
 import { navigationResponse, shellDocument } from "./navigation";
@@ -20,7 +21,7 @@ const keptFiles = __RETROVE_KEPT__;
 const CACHE_PREFIX = SHELL_CACHE_PREFIX;
 const cacheName = CACHE_PREFIX + __RETROVE_VERSION__;
 const assets = new Set(__RETROVE_ASSETS__);
-const keptModules = new Set(Object.values(keptFiles).filter((path) => path.endsWith(".js")));
+const keptModules = new Set(Object.values(keptFiles).flat().filter(isKeptScript));
 interface LifetimeEvent extends Event {
   waitUntil(promise: Promise<unknown>): void;
 }

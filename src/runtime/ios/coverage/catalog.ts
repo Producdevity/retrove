@@ -1,4 +1,4 @@
-import { downloadOnly } from "../../../pwa/chunk-downloads";
+import { keepOnly } from "../../../pwa/chunk-downloads";
 import { keptFile } from "../../../pwa/kept-files";
 import { isLibrarySymbol } from "../../cxx/library/names";
 import { selectLibraries } from "../../cxx/library/select";
@@ -62,7 +62,7 @@ export async function keepLibraries(archive: Blob): Promise<void> {
   const { entries, executablePath, stream } = await openIPA(archive);
   const size = entries.get(executablePath)?.size ?? 0,
     image = await readLinkTables(await stream(executablePath), size);
-  await Promise.all(demandedFrameworks(image.imports).map(({ load }) => downloadOnly(load)));
+  await Promise.all(demandedFrameworks(image.imports).map(({ load }) => keepOnly(load)));
   if (!image.imports.some(isLibrarySymbol)) return;
   const { symbols } = await implemented();
   await selectLibraries(image, (name) => symbols.has(name));

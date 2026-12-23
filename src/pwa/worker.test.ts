@@ -24,8 +24,8 @@ const OLD = "retrove.shell:old-build",
   CURRENT = "retrove.shell:test-build";
 const MODULE = "/assets/framework-maps-new.js";
 const KEPT = {
-  "libcxx-armv7.bin": "/assets/libcxx-armv7-new.bin",
-  "framework-maps.js": MODULE,
+  "libcxx-armv7.bin": ["/assets/libcxx-armv7-new.bin"],
+  "framework-maps.js": [MODULE],
 };
 async function worker(failInstall = false) {
   const handlers = new Map<string, (event: Event) => void>();
@@ -109,7 +109,7 @@ test("installing updates the files this device kept, and fails when it cannot", 
   state.network.mockResolvedValue(new Response("new"));
   await state.run("install");
   await state.run("activate");
-  expect(state.storage.paths(KEPT_CACHE)).toEqual([KEPT["libcxx-armv7.bin"]]);
+  expect(state.storage.paths(KEPT_CACHE)).toEqual(KEPT["libcxx-armv7.bin"]);
 });
 test("activation still completes offline when a kept file has no new version yet", async () => {
   const state = await worker(),
