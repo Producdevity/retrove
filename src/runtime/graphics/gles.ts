@@ -7,7 +7,10 @@ import { GlesContext, type GlesFunction, type GlesHeap, type GlesOptions } from 
 import { installFramebuffers } from "./gles/framebuffers";
 import { installImageTextures } from "./gles/image-textures";
 import { installObjects } from "./gles/objects";
+import { installInstancing } from "./gles/instancing";
+import { installOcclusionQueries } from "./gles/occlusion-queries";
 import { installPrograms } from "./gles/programs";
+import { installSync } from "./gles/sync";
 import { installQueries } from "./gles/queries";
 import { installAttributeQueries } from "./gles/attribute-queries";
 import { installBufferRanges } from "./gles/buffer-ranges";
@@ -62,6 +65,9 @@ export function glesImports(
   installShaderQueries(host);
   installTextureParameters(host);
   installVertexArrays(host);
+  installInstancing(host);
+  installOcclusionQueries(host);
+  installSync(host);
   installAliases(host.api);
   const closeFixedFunction = installFixedFunction({
     api: host.api,

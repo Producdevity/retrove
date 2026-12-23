@@ -71,6 +71,9 @@ const FIXED_FUNCTION: readonly (readonly [string, Requirement])[] = [
 ];
 const PROGRAMMABLE: readonly (readonly [string, Requirement])[] = [
   ["GL_APPLE_rgb_422", always],
+  ["GL_APPLE_sync", hasBlit],
+  ["GL_EXT_instanced_arrays", coreOr("ANGLE_instanced_arrays")],
+  ["GL_EXT_occlusion_query_boolean", hasBlit],
   ["GL_EXT_sRGB", coreOr("EXT_sRGB")],
   ["GL_EXT_pvrtc_sRGB", coreOr("EXT_sRGB")],
   ["GL_EXT_texture_rg", hasBlit],

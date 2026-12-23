@@ -15,9 +15,10 @@ const ObjectType = {
   Renderbuffer: 0x8d41,
   Framebuffer: 0x8d40,
   Query: 0x9153,
+  Sync: 0x8a53,
   ProgramPipeline: 0x8a4f,
 } as const;
-/** EXT_debug_label object types; queries and program pipelines are not implemented, so none exist. */
+/** EXT_debug_label object types; program pipelines are not implemented, so none exist. */
 const LABEL_KINDS = new Map<number, HandleKind | null>([
   [ObjectType.Buffer, HandleKind.Buffer],
   [ObjectType.Shader, HandleKind.Shader],
@@ -26,7 +27,8 @@ const LABEL_KINDS = new Map<number, HandleKind | null>([
   [ObjectType.Texture, HandleKind.Texture],
   [ObjectType.Renderbuffer, HandleKind.Renderbuffer],
   [ObjectType.Framebuffer, HandleKind.Framebuffer],
-  [ObjectType.Query, null],
+  [ObjectType.Query, HandleKind.Query],
+  [ObjectType.Sync, HandleKind.Sync],
   [ObjectType.ProgramPipeline, null],
 ]);
 

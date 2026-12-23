@@ -7,6 +7,8 @@ export const HandleKind = {
   Shader: "Shader",
   Program: "Program",
   VertexArray: "VertexArray",
+  Query: "Query",
+  Sync: "Sync",
 } as const;
 export type HandleKind = (typeof HandleKind)[keyof typeof HandleKind];
 
@@ -18,6 +20,8 @@ interface HandleTypes {
   readonly Shader: WebGLShader;
   readonly Program: WebGLProgram;
   readonly VertexArray: VertexArrayObject;
+  readonly Query: WebGLQuery;
+  readonly Sync: WebGLSync;
 }
 
 /** Guest-visible names for the WebGL objects a context created. */
@@ -35,6 +39,8 @@ export class GlesHandles {
     Shader: new Map(),
     Program: new Map(),
     VertexArray: new Map(),
+    Query: new Map(),
+    Sync: new Map(),
   };
   #next = 1;
 
@@ -59,6 +65,13 @@ export class GlesHandles {
 
   vertexArray(object: VertexArrayObject | null): number {
     return this.#register(object, HandleKind.VertexArray, this.#tables.VertexArray);
+  }
+
+  query(object: WebGLQuery | null): number {
+    return this.#register(object, HandleKind.Query, this.#tables.Query);
+  }
+  sync(object: WebGLSync | null): number {
+    return this.#register(object, HandleKind.Sync, this.#tables.Sync);
   }
 
   /** A name for an object the driver reported; its kind stays unknown unless it is a native one. */
@@ -94,6 +107,13 @@ export class GlesHandles {
 
   getVertexArray(handle: number): VertexArrayObject | null {
     return this.#get(handle, this.#tables.VertexArray);
+  }
+
+  getQuery(handle: number): WebGLQuery | null {
+    return this.#get(handle, this.#tables.Query);
+  }
+  getSync(handle: number): WebGLSync | null {
+    return this.#get(handle, this.#tables.Sync);
   }
 
   is(handle: number, kind: HandleKind): boolean {
