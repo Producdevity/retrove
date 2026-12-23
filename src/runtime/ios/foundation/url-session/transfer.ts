@@ -63,8 +63,7 @@ export class TaskTransfers {
     if (!task.streamed || !(await responds(this.ctx, delegate, BODY_STREAM)))
       return start(await this.withBody(task));
     const block = this.blocks.create(async (args) => {
-      if (this.running.get(task) === collection)
-        await start(await this.withStream(task, args(1)));
+      if (this.running.get(task) === collection) await start(await this.withStream(task, args(1)));
     });
     task.blocks.push(block);
     await this.ctx.send(delegate, BODY_STREAM, [session, task.pointer, block]);

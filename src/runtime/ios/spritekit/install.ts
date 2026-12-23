@@ -88,7 +88,13 @@ async function releaseContent(host: SkHost, node: NodeState, emitters: Emitters)
   }
 }
 
-/** SpriteKit as iOS 7.1 has it, except for video and Core Image filters. */
+/** What the parts of SpriteKit outside the main bundle build on. */
+export interface SpriteKitParts {
+  readonly host: SkHost;
+  readonly store: NodeStore;
+}
+
+/** SpriteKit as iOS 7.1 has it, except for Core Image filters; video nodes load on demand. */
 export function installSpriteKit(core: ObjcCore, service: ServiceHost): void {
   const host = spriteKitHost(core, service);
   for (const [name, parent] of CLASSES) host.hostClass(name, parent);
@@ -99,6 +105,7 @@ export function installSpriteKit(core: ObjcCore, service: ServiceHost): void {
     sprites = new Sprites(host, textures),
     finder = new NodeFinder(host),
     actions = new ActionObjects(host);
+  core.late.bindings.spriteKit = { host, store };
   const input = () => core.late.input();
   const rasterizer = new Rasterizer(core.options.mediaHost?.ownerDocument, input().screenScale);
   const geometry = new NodeGeometry((node) => rasterizer.labelBox(contentOf(node, "label")));

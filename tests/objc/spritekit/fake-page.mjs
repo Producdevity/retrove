@@ -1,3 +1,5 @@
+import {FakeVideo} from '../../../src/runtime/ios/avfoundation/fake-video.ts';
+
 const VERTEX_WORDS = 6;
 /** A 2D context that measures every character as half the font size and records what is drawn. */
 function fakeText(canvas, log) {
@@ -25,7 +27,7 @@ function fakeGl(frames) {
     activeTexture: unit => { state.unit = Number(unit.at(-1)); },
     bindTexture: (_, texture) => { state.textures[state.unit] = texture; },
     pixelStorei: (name, value) => { state.pixels[name] = value; },
-    texImage2D: (...args) => Object.assign(state.textures[state.unit], {width: args[3], height: args[4], rgba: args[8], premultiply: state.pixels.UNPACK_PREMULTIPLY_ALPHA_WEBGL}),
+    texImage2D: (...args) => Object.assign(state.textures[state.unit], args.length === 6 ? {video: args[5], frame: args[5].currentTime} : {width: args[3], height: args[4], rgba: args[8], premultiply: state.pixels.UNPACK_PREMULTIPLY_ALPHA_WEBGL}),
     texStorage2D: (_, levels, format, width, height) => Object.assign(state.textures[state.unit], {width, height, target: true}),
     texParameteri: (_, name, value) => { state.textures[state.unit].filter[name] = value; },
     generateMipmap: () => { state.textures[state.unit].mipmapped = true; },
@@ -57,7 +59,8 @@ function fakeGl(frames) {
 /** A page whose canvases record what SpriteKit draws. */
 export function fakePage() {
   const frames = [], text = [], canvases = [];
-  const createElement = () => {
+  const createElement = kind => {
+    if (kind === 'video') return Object.assign(new FakeVideo(), {remove: () => {}, removeAttribute: () => {}, load: () => {}, canPlayType: () => 'maybe'});
     const canvas = Object.assign(new EventTarget(), {
       width: 300, height: 150, style: {}, isConnected: true, remove: () => {},
       getContext: kind => (canvas.context ??= kind === 'webgl2' ? fakeGl(frames) : fakeText(canvas, text)),

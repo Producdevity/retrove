@@ -66,6 +66,7 @@ export const DEMANDED: readonly DemandedFramework[] = [
     /^kCGFontVariationAxis|^CGFont(?:CopyTableTags|CopyVariation|CreateCopyWith|CopyGlyphName|GetGlyphWithGlyphName|GetStemV)|^CGColorSpace(?:CreateLab|CreateIndexed|GetColorTable|CreateWithICCProfile|CopyICCProfile)$/u,
     () => import("../quartz-extras/framework-quartz-extras"),
   ),
+  part("SpriteKit video", /^SKVideoNode$/u, () => import("../spritekit/video/framework-video")),
   part(
     "TextKit",
     /^NS(?:LayoutManager|TextStorage|TextContainer|TextAttachment|TextTab|TabColumnTerminators)/u,

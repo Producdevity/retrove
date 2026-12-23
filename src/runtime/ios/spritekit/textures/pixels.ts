@@ -1,5 +1,11 @@
 import type { DecodedImage } from "../../../formats/cgbi";
 
+/** A picture that keeps changing, such as a video. */
+export interface LivePicture {
+  readonly element: HTMLVideoElement;
+  /** Changes with every new frame. */
+  readonly stamp: number;
+}
 /**
  * The pixels one or more textures share. Pixels that can be loaded again are dropped once every
  * renderer that wanted them has its own copy.
@@ -10,6 +16,8 @@ export class TexturePixels {
   image: DecodedImage | undefined;
   /** Textures using these pixels. */
   users = 0;
+  /** What to show in place of the pixels. */
+  live: LivePicture | undefined;
   readonly #disposers = new Set<() => void>();
   #loading: Promise<void> | undefined;
 
