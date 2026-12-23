@@ -31,11 +31,13 @@ export interface PlannedCode {
 export interface ModuleSink {
   record(compiled: CompiledModule): void;
   flush(): void;
+  /** Whether `count` slots can be retired now; not while a thread is too far behind. */
+  mayRetire(count: number): boolean;
   /**
    * Asks every other thread to give up table slots that nothing leads to any more; returns a ticket
-   * for `released`, or undefined when threads are too far behind to be asked now.
+   * for `released`. Only after `mayRetire`.
    */
-  retire(slots: readonly number[]): number | undefined;
+  retire(slots: readonly number[]): number;
   /** Whether every thread gave up the slots of `ticket` and those before it. */
   released(ticket: number): boolean;
 }

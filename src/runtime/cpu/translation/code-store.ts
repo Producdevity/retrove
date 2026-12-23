@@ -25,7 +25,7 @@ export interface CodeStoreParts {
   readonly budget: CodeBudget;
   readonly statistics: TierStatistics;
   /** Other threads with instances of the modules, if any. */
-  readonly modules: Pick<ModuleSink, "retire" | "released"> | undefined;
+  readonly modules: Pick<ModuleSink, "mayRetire" | "retire" | "released"> | undefined;
   /** Whether translated frames are on this thread's stack. */
   readonly codeOnStack: () => boolean;
   /** Whether the index or the foreign pages still lead to the place's slot. */
@@ -76,13 +76,16 @@ export class CodeStore {
       if (left) this.#reuse(left.code);
     }
   }
-  /** Drops a module, with no translated frame on the stack; false when other threads must catch up first. */
+  /**
+   * Drops a module, with no translated frame on the stack; false, with nothing changed, when other
+   * threads must catch up first.
+   */
   drop(code: LiveCode): boolean {
     const { table, modules, budget } = this.parts;
+    if (modules && !modules.mayRetire(code.slots.length)) return false;
     // Places go first: a thread that has seen the slots retired must not find a way to them.
     for (const place of code.places) this.parts.release(place);
     const ticket = modules?.retire(code.slots);
-    if (modules && ticket === undefined) return false;
     this.#unreachable.delete(code);
     for (const slot of code.slots) {
       this.#bySlot.delete(slot);

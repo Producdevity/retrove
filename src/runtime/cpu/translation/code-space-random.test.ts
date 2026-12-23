@@ -24,7 +24,8 @@ const Code = 0x10000,
   /** Generous, so a slow machine does not fail it: the work is fixed by the seeds. */
   TimeoutMs = 120_000;
 const TUNINGS = ["once", "spread", "spread,idleMs=0", "frameMs=0.5,watch=0.1,dropAt=0.6,keep=0.3"];
-const BUDGET_UNITS = [2, 3, 5, 12];
+const BUDGET_UNITS = [2, 3, 5, 12],
+  WORKER_BUDGET_UNITS = 3;
 
 /** A Wasm module exporting `f`, which does nothing: a callable table entry. */
 const NOTHING = new Uint8Array([
@@ -55,8 +56,12 @@ function random(seed: number) {
 }
 
 /** A code space under a random mix of installs, entries, flushes, writes and time passing. */
-function session(seed: number, tuning: string, budgetUnits: number) {
+function session(seed: number, tuning: string, budgetUnits: number, workers: boolean) {
   const time = { ms: 0 },
+    /** A worker that takes notice of retired slots now and then, and has no room for more at times. */
+    worker = { room: true, retired: 0, seen: 0 },
+    /** Slots the worker may still run, each with its ticket. */
+    leaving = new Map<number, number>(),
     /** Table slots of translated frames on the stack, whose code must stay as it is. */
     frames: { readonly slot: number; readonly held: unknown }[] = [],
     table = new WebAssembly.Table({ element: "anyfunc", initial: 0 }),
@@ -72,6 +77,17 @@ function session(seed: number, tuning: string, budgetUnits: number) {
       codeBudget: budgetUnits * Unit,
       reclaim: { trap: () => trap, tuning: parseReclaimTuning(tuning) },
       codeOnStack: () => frames.length > 0,
+      modules: workers
+        ? {
+            mayRetire: () => worker.room,
+            retire: (slots) => {
+              worker.retired += slots.length;
+              for (const slot of slots) leaving.set(slot, worker.retired);
+              return worker.retired;
+            },
+            released: (ticket) => worker.seen >= ticket,
+          }
+        : undefined,
       dropped: (slots) => windows.dropped(slots),
       now: () => time.ms,
     }),
@@ -87,6 +103,7 @@ function session(seed: number, tuning: string, budgetUnits: number) {
       own = functions[installs++],
       block = labels.allocate(LabelBytes) ?? 0,
       range = window ? windows.record(whole, [whole.start], slot + 1, undefined) : whole;
+    if ((leaving.get(slot) ?? 0) > worker.seen) throw new Error(`Slot ${slot} is still in use`);
     table.set(slot, own);
     owners.set(slot, own);
     const bytes = Unit / 2 + below(Unit);
@@ -138,6 +155,8 @@ function session(seed: number, tuning: string, budgetUnits: number) {
   const step = (): void => {
     const roll = below(100);
     if (below(5) === 0) frames.pop();
+    if (workers && below(20) === 0) worker.room = !worker.room;
+    if (worker.room && below(10) === 0) worker.seen = worker.retired;
     if (roll < 20) install(someRange());
     else if (roll < 30) install(sameStart());
     // The same range object again, as `functionAt` gives a listed function each time.
@@ -150,6 +169,7 @@ function session(seed: number, tuning: string, budgetUnits: number) {
     else if (roll < 94) {
       if (frames.length) return;
       code.clear();
+      leaving.clear();
       windows.dropped();
     } else {
       const range = pick([...ranges.values()]);
@@ -180,6 +200,7 @@ function session(seed: number, tuning: string, budgetUnits: number) {
   /** Modules in the table that no entry leads to, once no frame is left. */
   const leaked = (): number => {
     frames.length = 0;
+    worker.room = true;
     code.sweep();
     const reached = new Set<number>();
     for (let pc = Code; pc < Code + CodeSpan; pc += 2) reached.add(code.entry(pc) - 1);
@@ -192,12 +213,15 @@ function session(seed: number, tuning: string, budgetUnits: number) {
 
 describe("a code space under random use", () => {
   for (const tuning of TUNINGS)
-    for (const budgetUnits of BUDGET_UNITS)
+    for (const [budgetUnits, workers] of [
+      ...BUDGET_UNITS.map((units) => [units, false] as const),
+      [WORKER_BUDGET_UNITS, true] as const,
+    ])
       it(
-        `leaves no entry to an emptied slot or a foreign range: ${tuning}, ${budgetUnits} units`,
+        `leaves no entry to an emptied slot or a foreign range: ${tuning}, ${budgetUnits} units${workers ? ", with a slow worker" : ""}`,
         () => {
           for (let seed = 1; seed <= Seeds; seed++) {
-            const { step, wrong, leaked, reused } = session(seed, tuning, budgetUnits);
+            const { step, wrong, leaked, reused } = session(seed, tuning, budgetUnits, workers);
             for (let k = 1; k <= Operations; k++) {
               step();
               if (k % CheckEvery) continue;

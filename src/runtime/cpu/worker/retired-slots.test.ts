@@ -30,7 +30,7 @@ test.each([0, 0x7fff_ffff - 1])(
   (head) => {
     const { main, side, given, empty } = shared(head),
       seen = [main.start(0), main.start(1)] as const,
-      ticket = main.retire([3, 9, 4]) ?? 0;
+      ticket = main.retire([3, 9, 4]);
     expect(main.released(ticket)).toBe(false);
     expect(side.giveUp(0, seen[0], empty)).toBe(ticket);
     expect(given).toEqual([3, 9, 4]);
@@ -44,9 +44,10 @@ test("slots a worker has not seen are never overwritten", () => {
   const { main, side, given, empty } = shared();
   let seen = main.start(1);
   const all = Array.from({ length: Ring }, (_, slot) => slot);
-  expect(main.retire([...all, Ring])).toBeUndefined();
+  expect(main.hasRoom(Ring + 1)).toBe(false);
   expect(main.retire(all)).toBe(Ring);
-  expect(main.retire([1])).toBeUndefined();
+  expect(main.hasRoom(1)).toBe(false);
+  expect(() => main.retire([1])).toThrow(RangeError);
   seen = side.giveUp(1, seen, empty);
   expect(given).toEqual(all);
   expect(main.retire([1])).toBe(seen + 1);

@@ -74,6 +74,7 @@ function simulateReclaim(load: SimulatedLoad): SimulatedResult {
         for (const slot of dropped.slots) table.set(slot, null);
         budget.remove(dropped.bytes);
         reclaimer.forget(dropped);
+        return true;
       },
       now: () => clock.ms,
     });

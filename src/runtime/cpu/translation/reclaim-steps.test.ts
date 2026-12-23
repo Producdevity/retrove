@@ -41,6 +41,7 @@ function reclaimer(tuningText: string, count: number, tick = Tick) {
         for (const slot of dropped.slots) table.set(slot, null);
         budget.remove(dropped.bytes);
         reclaim.forget(dropped);
+        return true;
       },
       now: () => (clock.ms += tick),
     });

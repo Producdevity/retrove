@@ -32,7 +32,7 @@ interface CodeSpaceParts {
     | { readonly trap: () => WebAssembly.ExportValue; readonly tuning: ReclaimTuning }
     | undefined;
   /** Other threads with instances of the modules, if any. */
-  readonly modules?: Pick<ModuleSink, "retire" | "released"> | undefined;
+  readonly modules?: Pick<ModuleSink, "mayRetire" | "retire" | "released"> | undefined;
   /** Whether translated frames are on the stack; no code is dropped then. */
   readonly codeOnStack?: (() => boolean) | undefined;
   /** Forgets what else is kept for a dropped module before its slots hold other code. */
@@ -74,7 +74,7 @@ export class CodeSpace {
         budget: this.budget,
         events: this.events,
         now: this.#now,
-        drop: (code) => void this.#store.drop(code),
+        drop: (code) => this.#store.drop(code),
       });
   }
   #createStore(): CodeStore {

@@ -42,16 +42,17 @@ export class RetiredSlots {
   stop(worker: number): void {
     this.#running.delete(worker);
   }
-  /**
-   * Main side: retires slots after the last way to them is gone. Returns a ticket for `released`, or
-   * undefined when a worker is so far behind that it would miss some.
-   */
-  retire(slots: readonly number[]): number | undefined {
+  /** Main side: whether `count` slots can be retired; not while a worker is so far behind that it would miss some. */
+  hasRoom(count: number): boolean {
+    const next = (this.head + count) | 0;
+    for (const worker of this.#running) if (((next - this.#seen(worker)) | 0) > RING) return false;
+    return count <= RING;
+  }
+  /** Main side: retires slots after the last way to them is gone; returns a ticket for `released`. */
+  retire(slots: readonly number[]): number {
+    if (!this.hasRoom(slots.length)) throw new RangeError("A worker would miss retired slots.");
     const head = this.head,
       next = (head + slots.length) | 0;
-    for (const worker of this.#running)
-      if (((next - this.#seen(worker)) | 0) > RING) return undefined;
-    if (slots.length > RING) return undefined;
     slots.forEach((slot, k) => {
       this.words[this.#at(head + k)] = slot;
     });

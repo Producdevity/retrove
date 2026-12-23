@@ -20,8 +20,8 @@ export interface ReclaimParts {
   readonly tuning: ReclaimTuning;
   /** The function an armed slot holds: it leaves translated code at the called PC. */
   readonly trap: () => WebAssembly.ExportValue;
-  /** Drops a module; the reclaimer hears of it through `forget`. */
-  readonly drop: (code: LiveCode) => void;
+  /** Drops a module, which the reclaimer hears of through `forget`; false when none can go now. */
+  readonly drop: (code: LiveCode) => boolean;
   readonly events: CodeEventLog;
   /** Milliseconds since the page started. */
   readonly now: () => number;
@@ -165,7 +165,11 @@ export class CodeReclaimer {
       const next = scan.next();
       if (next.done) return this.#finishDropping(tuning.idleMs, episode, started, slots);
       if (!this.#idle(next.value)) continue;
-      this.#dropOne(next.value);
+      if (!this.#dropOne(next.value)) {
+        // The module stays, so the next check starts over instead of going on after it.
+        this.#scan = undefined;
+        break;
+      }
       slots += next.value.code.slots.length;
     }
     if (slots) this.#events.step(episode, started, this.#now(), slots);
@@ -187,11 +191,12 @@ export class CodeReclaimer {
     const { budget, tuning } = this.parts,
       down = budget.limit * tuning.dropAt,
       started = this.#now(),
-      done = () => budget.live <= down || (!budget.exceeded && this.#now() >= deadline);
-    let slots = 0;
+      done = () => refused || budget.live <= down || (!budget.exceeded && this.#now() >= deadline);
+    let slots = 0,
+      refused = false;
     const drop = (tracked: Tracked): void => {
-      this.#dropOne(tracked);
-      slots += tracked.code.slots.length;
+      refused = !this.#dropOne(tracked);
+      if (!refused) slots += tracked.code.slots.length;
     };
     // Modules armed later are idle for less time: the first that is not idle ends the pass.
     for (const tracked of tuning.idleMs ? this.#armedOrder : this.#live) {
@@ -203,6 +208,7 @@ export class CodeReclaimer {
         if (done()) break;
         if (may(tracked)) drop(tracked);
       }
+    if (refused && !slots) return;
     if (spell) this.#past = undefined;
     const episode = spell ?? (this.#past ??= this.#startPast(started));
     this.#events.step(episode, started, this.#now(), slots);
@@ -273,8 +279,9 @@ export class CodeReclaimer {
     this.#events.finish(round.episode);
     this.#round = undefined;
   }
-  #dropOne(tracked: Tracked): void {
-    this.parts.drop(tracked.code);
-    this.parts.statistics.reclaimedModules++;
+  #dropOne(tracked: Tracked): boolean {
+    const dropped = this.parts.drop(tracked.code);
+    if (dropped) this.parts.statistics.reclaimedModules++;
+    return dropped;
   }
 }
