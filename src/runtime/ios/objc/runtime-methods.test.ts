@@ -35,7 +35,7 @@ function setup() {
     [CHILD, new Map<string, MethodValue>()],
   ]);
   memory.set(CHILD + 4, BASE);
-  const types = new Map([[0x5000, "q@:i{Pair=ii}"]]);
+  const types = new Map([[`${BASE} typed:with:`, "q@:i{Pair=ii}"]]);
   const imports = runtimeMethodImports({
     read: (pointer) => memory.get(pointer) ?? 0,
     write: (pointer, value) => void memory.set(pointer, value),
@@ -47,8 +47,8 @@ function setup() {
     methods: (pointer) => methods.get(pointer),
     classList: () => [BASE, CHILD],
     address: (value) => (typeof value === "number" ? value : 0),
-    typeEncoding: (value) => (typeof value === "number" ? types.get(value) : undefined),
-    setTypeEncoding: (implementation, encoding) => void types.set(implementation, encoding),
+    typeEncoding: (owner, name) => types.get(`${owner} ${name}`),
+    setTypeEncoding: (owner, name, encoding) => void types.set(`${owner} ${name}`, encoding),
     copyString: text,
     setRegister: (register, value) => void registers.set(register, value),
   });
@@ -58,7 +58,8 @@ function setup() {
 }
 
 describe("runtime methods", () => {
-  it("keeps the types a method is added or replaced with", () => {
+  // As in objc4: replacing a method that is there ignores the types given.
+  it("keeps the types a method is added with", () => {
     const { call, selector, strings, text } = setup();
     const typesOf = (name: string) =>
       strings.get(
@@ -67,9 +68,11 @@ describe("runtime methods", () => {
     call("_class_addMethod", CHILD, selector("child"), 0x3000, text("@@:"));
     expect(typesOf("child")).toBe("@@:");
     call("_class_replaceMethod", CHILD, selector("child"), 0x4000, text("i@:"));
-    expect(typesOf("child")).toBe("i@:");
-    call("_class_replaceMethod", CHILD, selector("child"), 0x3000);
     expect(typesOf("child")).toBe("@@:");
+    call("_class_replaceMethod", CHILD, selector("other"), 0x4000, text("i@:"));
+    expect(typesOf("other")).toBe("i@:");
+    call("_class_addMethod", CHILD, selector("third"), 0x3000, text("f@:i"));
+    expect([typesOf("child"), typesOf("third")]).toEqual(["@@:", "f@:i"]);
   });
   it("finds inherited methods and exchanges implementations", () => {
     const { call, selector, methods } = setup();

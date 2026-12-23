@@ -28,8 +28,9 @@ export interface RuntimeMethodsHost {
   /** Every non-meta class the runtime knows. */
   classList(): readonly number[];
   address(value: MethodValue, name: string): number;
-  typeEncoding(value: MethodValue): string | undefined;
-  setTypeEncoding(implementation: number, types: string): void;
+  typeEncoding(classPointer: number, name: string): string | undefined;
+  /** Sets the encoding of a method the class defines itself. */
+  setTypeEncoding(classPointer: number, name: string, types: string): void;
   /** A fresh C string the guest may free(). */
   copyString(value: string): number;
   setRegister(register: number, value: number): void;
@@ -111,16 +112,22 @@ export class MethodHandles {
   }
   /** The method's type encoding, or one built from its selector when the host has none. */
   types(pointer: number): string {
-    const entry = this.#handles.get(pointer),
-      method = this.value(pointer);
-    const known = method === undefined ? undefined : this.host.typeEncoding(method);
-    if (known || !entry) return known ?? GENERIC_TYPES;
-    return GENERIC_TYPES + "@".repeat(entry.name.split(":").length - 1);
+    const entry = this.#handles.get(pointer);
+    if (!entry) return GENERIC_TYPES;
+    return this.known(pointer) ?? GENERIC_TYPES + "@".repeat(entry.name.split(":").length - 1);
   }
-  setImp(pointer: number, imp: number): number {
+  /** The type encoding of a guest method. */
+  known(pointer: number): string | undefined {
+    const entry = this.#handles.get(pointer);
+    return entry && this.host.typeEncoding(entry.owner, entry.name);
+  }
+  /** A method keeps its encoding whatever implements it; `types` are for one that has none. */
+  setImp(pointer: number, imp: number, types?: string): number {
     const entry = this.#handles.get(pointer),
       old = this.imp(pointer);
-    if (entry && imp) this.host.methods(entry.owner)?.set(entry.name, imp);
+    if (!entry || !imp) return old;
+    this.host.methods(entry.owner)?.set(entry.name, imp);
+    if (types && !this.known(pointer)) this.host.setTypeEncoding(entry.owner, entry.name, types);
     return old;
   }
 }
@@ -140,8 +147,9 @@ function methodImports(host: RuntimeMethodsHost, handles: MethodHandles): Import
       const first = handles.imp(a(Arg.Target)),
         second = handles.imp(a(Arg.Second));
       if (!first || !second) return;
-      handles.setImp(a(Arg.Target), second);
-      handles.setImp(a(Arg.Second), first);
+      const types = [handles.known(a(Arg.Target)), handles.known(a(Arg.Second))] as const;
+      handles.setImp(a(Arg.Target), second, types[1]);
+      handles.setImp(a(Arg.Second), first, types[0]);
     },
   };
 }
@@ -152,10 +160,12 @@ function classImports(host: RuntimeMethodsHost, handles: MethodHandles): Imports
     const start = meta ? host.read(a(Arg.Target) + Class.Isa) : a(Arg.Target);
     return handles.find(start, host.cString(a(Arg.Name)));
   };
-  const define = (methods: Map<string, MethodValue>, name: string, a: GuestArguments): void => {
-    methods.set(name, a(Arg.Value));
-    if (a(Arg.Types)) host.setTypeEncoding(a(Arg.Value), host.cString(a(Arg.Types)));
-  };
+  const define = (name: string, a: GuestArguments): number =>
+    handles.setImp(
+      handles.handle(a(Arg.Target), name),
+      a(Arg.Value),
+      a(Arg.Types) ? host.cString(a(Arg.Types)) : undefined,
+    );
   return {
     _class_getInstanceMethod: (a) => lookup(a),
     _class_getClassMethod: (a) => lookup(a, true),
@@ -168,16 +178,12 @@ function classImports(host: RuntimeMethodsHost, handles: MethodHandles): Imports
       const methods = host.methods(a(Arg.Target)),
         name = host.cString(a(Arg.Name));
       if (!methods || methods.has(name)) return 0;
-      define(methods, name, a);
+      define(name, a);
       return 1;
     },
     _class_replaceMethod: (a) => {
-      const methods = host.methods(a(Arg.Target)),
-        name = host.cString(a(Arg.Name));
-      if (!methods) return 0;
-      const old = methods.get(name);
-      define(methods, name, a);
-      return old === undefined ? 0 : host.address(old, name);
+      if (!host.methods(a(Arg.Target))) return 0;
+      return define(host.cString(a(Arg.Name)), a);
     },
     _class_copyMethodList: (a) => {
       const methods = host.methods(a(Arg.Target));

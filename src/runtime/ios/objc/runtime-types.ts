@@ -16,7 +16,12 @@ export type ObjcMethod = HostMethod | StructureMethod;
 /** A guest IMP address or a host implementation. */
 export type MethodValue = number | ObjcMethod;
 export type MethodTable = Map<string, MethodValue>;
-export interface ClassRecord {
+/** The methods a class defines itself, and their type encodings: a C string of the image, or a text. */
+export interface OwnMethods {
+  readonly methods: MethodTable;
+  readonly types: Map<string, number | string>;
+}
+export interface ClassRecord extends OwnMethods {
   readonly name: string;
   readonly pointer: number;
   readonly isMeta: boolean;
@@ -25,7 +30,6 @@ export interface ClassRecord {
   readonly size: number;
   /** Framework classes the app links but Retrove does not implement are unsupported. */
   readonly supported: boolean;
-  readonly methods: MethodTable;
 }
 export type ObjcHeap = Pick<Heap, "alloc" | "free" | "zero" | "string" | "live">;
 export interface GuestCall {

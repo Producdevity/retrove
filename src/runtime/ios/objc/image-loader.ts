@@ -2,7 +2,7 @@ import { WORD_BYTES } from "../abi/scalars";
 import { ClassField } from "./class-registry";
 import type { ObjcCore } from "./core";
 import type { Protocols } from "./invocation-calls";
-import type { MethodTable, MethodValue } from "./runtime-types";
+import type { MethodValue, OwnMethods } from "./runtime-types";
 
 /** category_t: name, class, then instance and class method lists. */
 const CategoryField = { Class: 4, InstanceMethods: 8, ClassMethods: 12 } as const;
@@ -35,11 +35,13 @@ function categoryLoader(
     const cls = memory.read(category + CategoryField.Class);
     const info = registry.classes.get(cls);
     if (!info) throw new Error("Unknown class in Objective-C category");
-    registry.loadMethods(memory.read(category + CategoryField.InstanceMethods), info.methods);
-    const methods: MethodTable = new Map();
-    registry.loadMethods(memory.read(category + CategoryField.ClassMethods), methods);
+    registry.loadMethods(memory.read(category + CategoryField.InstanceMethods), info);
+    const own: OwnMethods = { methods: new Map(), types: new Map() },
+      { methods } = own;
+    registry.loadMethods(memory.read(category + CategoryField.ClassMethods), own);
     const metaclass = registry.record(memory.read(cls));
     for (const [name, implementation] of methods) metaclass.methods.set(name, implementation);
+    for (const [name, types] of own.types) metaclass.types.set(name, types);
     if (nonLazyCategories.has(category) && methods.has(LOAD))
       loads.push({ cls, implementation: methods.get(LOAD) });
   };

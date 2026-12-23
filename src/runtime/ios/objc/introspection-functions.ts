@@ -42,8 +42,8 @@ export function introspectionFunctions(
           .filter((info) => !info.isMeta && info.supported)
           .map((info) => info.pointer),
       address: (value, name) => root.implementationAddress(value, name),
-      typeEncoding: (value) => registry.typeEncoding(value),
-      setTypeEncoding: registry.setTypeEncoding,
+      typeEncoding: registry.typeEncoding,
+      setTypeEncoding: (pointer, name, types) => registry.record(pointer).types.set(name, types),
     }),
     ...classPairImports(memory, registry, created, copyString),
     ...classInformationImports({

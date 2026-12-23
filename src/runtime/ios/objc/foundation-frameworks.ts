@@ -186,13 +186,13 @@ function installFoundation(
     diagnostic: options.diagnostic,
     getCFEntries: (pointer) => late.bindings.coreFoundation?.dictionaryEntries(pointer),
     returnType: (self, name) => {
-      const types = registry.typeEncoding(registry.lookup(memory.read(self), name));
+      const types = registry.typeEncoding(memory.read(self), name);
       if (!types) throw new Error("Missing invocation method signature for " + name);
       return types.replace(INSTRUCTION_QUALIFIERS, "").charAt(0);
     },
     argumentType: (self, name) =>
       registry
-        .typeEncoding(registry.lookup(memory.read(self), name))
+        .typeEncoding(memory.read(self), name)
         ?.replace(FIXED_ARGUMENTS, "")
         .replace(INSTRUCTION_QUALIFIERS, "")
         .charAt(0),
