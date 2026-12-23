@@ -48,6 +48,11 @@ const FRAME_WINDOW_MS = 16;
 export class CodeReclaimer {
   /** Least recently installed or run first. */
   readonly #live = new Set<Tracked>();
+  /**
+   * The live modules not put back in the last `skipRounds` rounds, in the order of `#live`; found
+   * when first needed in a round, since each round makes more modules count as such.
+   */
+  #notPutBack: Set<Tracked> | undefined;
   /** Armed modules, in the order they were armed. */
   readonly #armedOrder = new Set<Tracked>();
   readonly #bySlot = new Map<number, Tracked>();
@@ -81,6 +86,7 @@ export class CodeReclaimer {
         armedAt: 0,
       };
     this.#live.add(tracked);
+    this.#notPutBack?.add(tracked);
     for (const slot of code.slots) this.#bySlot.set(slot, tracked);
     this.#installed += code.bytes;
   }
@@ -94,6 +100,7 @@ export class CodeReclaimer {
     this.#armedOrder.delete(tracked);
     this.#live.delete(tracked);
     this.#live.add(tracked);
+    this.#notPutBack?.delete(tracked);
     tracked.code.slots.forEach((slot, k) => this.parts.table.set(slot, tracked.functions[k]));
     this.parts.statistics.rearmedModules++;
     this.#events.restored(started, this.#now());
@@ -120,6 +127,7 @@ export class CodeReclaimer {
     const tracked = this.#bySlot.get(slot);
     if (!tracked) return;
     this.#live.delete(tracked);
+    this.#notPutBack?.delete(tracked);
     this.#armedOrder.delete(tracked);
     // A round of arming can still list it, which must not keep its code alive.
     tracked.functions = [];
@@ -128,6 +136,7 @@ export class CodeReclaimer {
   /** Forgets every module, after a flush dropped them all. */
   clear(): void {
     this.#live.clear();
+    this.#notPutBack = undefined;
     this.#armedOrder.clear();
     this.#bySlot.clear();
     this.#installed = 0;
@@ -175,17 +184,16 @@ export class CodeReclaimer {
     if (slots) this.#events.step(episode, started, this.#now(), slots);
     return episode;
   }
+  #findNotPutBack(): Set<Tracked> {
+    const found = new Set<Tracked>(),
+      before = this.#rounds - this.parts.tuning.skipRounds - 1;
+    for (const tracked of this.#live) if (tracked.restoredIn < before) found.add(tracked);
+    return found;
+  }
   /**
-   * Which modules go past the budget after those left armed for `idleMs`: first those not put back
-   * in the last `skipRounds` rounds, then any; each in the order they were used.
-   */
-  readonly #pastOrder: readonly ((tracked: Tracked) => boolean)[] = [
-    (tracked) => tracked.restoredIn < this.#rounds - this.parts.tuning.skipRounds - 1,
-    () => true,
-  ];
-  /**
-   * Drops modules in `#pastOrder` down to the budget, then on to `dropAt` while the frame allows; as
-   * a step of `spell` if given.
+   * Drops modules down to the budget, then on to `dropAt` while the frame allows; as a step of
+   * `spell` if given. First go those left armed for `idleMs`, then those not put back in the last
+   * `skipRounds` rounds, then any; each in the order they were used.
    */
   #dropPast(spell: CodeEpisode | undefined, deadline: number): void {
     const { budget, tuning } = this.parts,
@@ -203,11 +211,12 @@ export class CodeReclaimer {
       if (done() || !this.#idle(tracked)) break;
       drop(tracked);
     }
-    for (const may of this.#pastOrder)
-      for (const tracked of this.#live) {
-        if (done()) break;
-        if (may(tracked)) drop(tracked);
-      }
+    if (!done())
+      for (const modules of [(this.#notPutBack ??= this.#findNotPutBack()), this.#live])
+        for (const tracked of modules) {
+          if (done()) break;
+          drop(tracked);
+        }
     if (refused && !slots) return;
     if (spell) this.#past = undefined;
     const episode = spell ?? (this.#past ??= this.#startPast(started));
@@ -250,6 +259,7 @@ export class CodeReclaimer {
     if (!this.#round && this.#installed >= budget.limit * tuning.watch) {
       this.#installed = 0;
       this.#rounds++;
+      this.#notPutBack = undefined;
       const episode = this.#events.start("arm", this.#now());
       this.#round = { episode, modules: [...this.#live], next: 0 };
     }

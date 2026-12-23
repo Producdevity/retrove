@@ -137,7 +137,7 @@ export function kitFunctions(runtime: PdfRuntime, contexts: PdfContexts): GuestF
       host.retain(data);
       begin(args, async (bytes) => {
         host.appendData(data, bytes);
-        host.release(data);
+        await host.release(data);
       });
     },
     _UIGraphicsBeginPDFPage: () => void contexts.beginPage(current(), new Map()),

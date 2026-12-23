@@ -3,6 +3,7 @@ import type { QuartzTable } from "../core-graphics/quartz-table";
 import type { CGFont, TextCanvas, TextState } from "../core-graphics/text";
 import type { InstalledFonts } from "../fonts/installed";
 import type { TextMeasurer } from "../fonts/measure";
+import type { Eventually } from "../../ios/libc/files/eventually";
 import type { TabStop } from "../../ios/uikit/text/layout";
 import type { WantedFace } from "../../ios/uikit/font-matching";
 import type { Face } from "./faces";
@@ -60,7 +61,8 @@ export interface CoreTextHost {
   /** An owned CTFontManager error (+1) about the font at `url`, 0 for one without a file. */
   fontError(code: number, url: number): Promise<number>;
   retain(pointer: number): number;
-  release(pointer: number): void;
+  /** Comes later when the object's dealloc waits. */
+  readonly release: (pointer: number) => Eventually<void>;
   /** A UIFont; undefined for any other object. */
   font(pointer: number): HostFont | undefined;
   /** A UIColor; undefined for any other object. */

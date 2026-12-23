@@ -31,7 +31,7 @@ const CHUNK = 0x10000;
 export function dataConsumerImports(host: DataConsumerHost) {
   const { imageIo } = host;
   const consumers = new QuartzTable<Target>(host, async (target) => {
-    if (target.kind === "data") imageIo?.release(target.pointer);
+    if (target.kind === "data") await imageIo?.release(target.pointer);
     else if (target.kind === "file")
       await imageIo?.writeFile(target.path, concatenated(target.chunks));
     else if (target.release) await host.callGuest?.(target.release, [target.info]);
