@@ -24,3 +24,26 @@ export const CLOCK_NAMES: readonly string[] = [
     "AddTimer AddTimerDispatchSource CreateWithMasterClock CreateWithMasterTimebase CreateWithSourceClock CreateWithSourceTimebase GetEffectiveRate GetMaster GetMasterClock GetMasterTimebase GetRate GetTime GetTimeAndRate GetTimeWithTimeScale GetUltimateMasterClock NotificationBarrier RemoveTimer RemoveTimerDispatchSource SetAnchorTime SetMasterClock SetMasterTimebase SetRate SetRateAndAnchorTime SetSourceClock SetSourceTimebase SetTime SetTimerDispatchSourceNextFireTime SetTimerDispatchSourceToFireImmediately SetTimerNextFireTime SetTimerToFireImmediately",
   ),
 ];
+export const DATA_NAMES: readonly string[] = [
+  ...symbols("CMMemoryPool", "Create Flush GetAllocator Invalidate"),
+  ...symbols("CMVideoFormatDescription", "CreateFromH264ParameterSets GetH264ParameterSetAtIndex"),
+  ...symbols(
+    "CMTextFormatDescription",
+    "GetDefaultStyle GetDefaultTextBox GetDisplayFlags GetFontName GetJustification",
+  ),
+  ...symbols(
+    "CMTimeCodeFormatDescription",
+    "Create GetFrameDuration GetFrameQuanta GetTimeCodeFlags",
+  ),
+  ...symbols("CMMetadataFormatDescription", "CreateWithKeys GetKeyWithLocalID"),
+  "_CMAudioFormatDescriptionCreateSummary",
+  "_CMSampleBufferGetOutputSampleTimingInfoArray",
+  ...symbols(
+    "CVPixelBuffer",
+    "CreateResolvedAttributesDictionary CreateWithIOSurface GetIOSurface IsCompatibleWithAttributes",
+  ),
+  ...symbols(
+    "CVPixelFormatDescription",
+    "ArrayCreateWithAllPixelFormatTypes CreateWithPixelFormatType RegisterDescriptionWithPixelFormatType",
+  ),
+];

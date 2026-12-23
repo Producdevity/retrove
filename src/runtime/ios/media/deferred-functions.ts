@@ -1,6 +1,6 @@
 import type { CoreFoundationFunction } from "../foundation/core-foundation/types";
 import { deferredFunctions } from "../objc/deferred";
-import { CLOCK_NAMES, QUEUE_NAMES } from "./deferred-names";
+import { CLOCK_NAMES, DATA_NAMES, QUEUE_NAMES } from "./deferred-names";
 import type { MediaParts } from "./media-functions";
 
 /** The functions few games use, whose code is downloaded with the first call. */
@@ -12,5 +12,8 @@ export const deferredMediaFunctions = (
   ),
   ...deferredFunctions(CLOCK_NAMES, async () =>
     (await import("./clocks/index")).allClockFunctions(parts.host, await parts.clocks.get()),
+  ),
+  ...deferredFunctions(DATA_NAMES, async () =>
+    (await import("./data-functions")).dataFunctions(parts),
   ),
 });
