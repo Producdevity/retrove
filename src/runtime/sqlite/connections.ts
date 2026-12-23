@@ -102,8 +102,8 @@ export class SqliteObjects {
     if (!connection.path || !this.engine.number("sqlite3_get_autocommit", connection.db)) return;
     const changes = this.engine.number("sqlite3_total_changes", connection.db);
     if (changes === connection.savedChanges) return;
-    connection.savedChanges = changes;
     await this.host.writeFile(connection.path, this.engine.save(connection.db));
+    connection.savedChanges = changes;
   }
   releaseRow(statement: Statement): void {
     for (const pointer of statement.row.splice(0)) this.host.free(pointer);

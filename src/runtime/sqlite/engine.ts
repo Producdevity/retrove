@@ -129,9 +129,10 @@ export class SqliteEngine {
     const size = this.allocate(INT64_BYTES);
     try {
       const image = this.number("sqlite3_serialize", db, main, size, 0) & POINTER_MASK;
-      if (!image) return new Uint8Array();
       const heap = this.module.wasm.heap8u();
       const length = Number(new DataView(heap.buffer, heap.byteOffset).getBigInt64(size, true));
+      if (!image && length !== 0) throw new Error("Not enough memory to save the SQLite database");
+      if (!image) return new Uint8Array();
       const bytes = this.read(image, length);
       this.run("sqlite3_free", image);
       return bytes;

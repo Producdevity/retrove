@@ -3,20 +3,18 @@ import type { GuestMemory, Heap } from "../memory/guest-memory";
 
 const CHUNK = 65_536;
 const O_RDONLY = 0;
-const O_WRONLY = 1;
-const O_CREAT = 0x200;
-const O_TRUNC = 0x400;
-const FILE_MODE = 0o644;
 
 export interface GuestLibc {
   readonly funcs: Readonly<Record<string, (a: GuestArguments) => unknown>>;
+  /** Replaces a whole file, or none of it; returns an errno, 0 on success. */
+  readonly replaceFile: (path: string, bytes: Uint8Array) => Promise<number>;
 }
 export interface GuestFiles {
   readonly readFile: (path: string) => Promise<Uint8Array | undefined>;
   readonly writeFile: (path: string, bytes: Uint8Array) => Promise<void>;
 }
 
-/** Whole-file reads and writes through the guest's libc, so paths resolve like the app's own. */
+/** Whole-file reads and writes whose paths resolve like the app's own. */
 export function guestFiles(
   cpu: GuestMemory,
   heap: Pick<Heap, "alloc" | "free" | "string">,
@@ -63,23 +61,8 @@ export function guestFiles(
     });
   }
   async function writeFile(path: string, bytes: Uint8Array): Promise<void> {
-    await withPath(path, async (pointer) => {
-      const fd = (await call("_open", pointer, O_WRONLY | O_CREAT | O_TRUNC, FILE_MODE)) | 0;
-      if (fd < 0) throw new Error(`Could not write SQLite database ${path}`);
-      const buffer = heap.alloc(CHUNK);
-      try {
-        for (let offset = 0; offset < bytes.length;) {
-          const size = Math.min(CHUNK, bytes.length - offset);
-          cpu.write(buffer, bytes.subarray(offset, offset + size));
-          const written = (await call("_write", fd, buffer, size)) | 0;
-          if (written <= 0) throw new Error(`Could not write SQLite database ${path}`);
-          offset += written;
-        }
-      } finally {
-        heap.free(buffer);
-        await call("_close", fd);
-      }
-    });
+    const errno = await sys.replaceFile(path, bytes);
+    if (errno) throw new Error(`Could not write SQLite database ${path} (errno ${errno})`);
   }
   return { readFile, writeFile };
 }

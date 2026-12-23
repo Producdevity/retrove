@@ -10,6 +10,7 @@ import { SavesInUse } from "../../../storage/saves-in-use";
 import { FileError } from "./errno";
 import { FileSystem } from "./file-system";
 import { setMetadata, storedProtection } from "./namespace";
+import { replaceFile } from "./replace";
 import { funopenImports } from "./funopen";
 import { copyfileImports } from "./copyfile-imports";
 import { directoryExtraImports } from "./directory-extras";
@@ -45,6 +46,8 @@ export interface FileServices {
   /** The data protection class recorded for a saved file, if one was. */
   protection(path: string): Promise<string | undefined>;
   writeBytes(fd: number, bytes: Uint8Array): Promise<number>;
+  /** Replaces a whole file, or none of it; returns an errno, 0 on success. */
+  replaceFile(path: string, bytes: Uint8Array): Promise<number>;
   descriptors: DescriptorTable;
   /** Opens the saves before the guest needs them; fails while another tab keeps them. */
   openFiles(): Promise<void>;
@@ -87,6 +90,15 @@ function services(fs: FileSystem): FileServices {
       }
     },
     writeBytes: (fd, bytes) => writeBytes(fs, fd, bytes),
+    async replaceFile(path, bytes) {
+      try {
+        await replaceFile(fs, path, bytes);
+        return 0;
+      } catch (error) {
+        if (error instanceof FileError) return error.errno;
+        throw error;
+      }
+    },
     descriptors: {
       get: (fd) => fs.fds.get(fd),
       close: (fd) => closeDescriptor(fs, fd),

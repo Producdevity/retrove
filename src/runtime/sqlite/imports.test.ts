@@ -63,6 +63,22 @@ describe("libsqlite3", () => {
     );
     expect(await second.call("_sqlite3_step", select)).toBe(Code.Done);
   });
+  it("saves again after a write that failed", async () => {
+    const path = "/Documents/game.db",
+      files = new Map<string, Uint8Array>(),
+      memory = guest(files),
+      db = await memory.open(path);
+    await memory.exec(db, "CREATE TABLE scores (score INTEGER); INSERT INTO scores VALUES (1)");
+    const stored = files.get(path);
+    memory.disk.full = true;
+    await expect(memory.exec(db, "INSERT INTO scores VALUES (2)")).rejects.toThrow("full");
+    expect(files.get(path)).toBe(stored);
+    memory.disk.full = false;
+    await memory.exec(db, "SELECT 1");
+    const reopened = guest(files),
+      count = await reopened.scalar(await reopened.open(path), "SELECT count(*) FROM scores");
+    expect(count.integer).toBe(2);
+  });
   it("reports errors and runs exec callbacks per row", async () => {
     const memory = guest(new Map());
     const slot = memory.allocate(4);
