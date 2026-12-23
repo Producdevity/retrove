@@ -27,8 +27,14 @@ export function installItemTracks(host: AvHost, registry: AvRegistry): void {
   });
   host.method(AvClass.ItemTrack, false, "assetTrack", (self) => track(self).assetTrack);
   host.method(AvClass.ItemTrack, false, "isEnabled", (self) => Number(track(self).enabled));
-  host.method(AvClass.ItemTrack, false, "setEnabled:", (self, args) => {
-    track(self).enabled = !!args(Argument.First);
+  host.method(AvClass.ItemTrack, false, "setEnabled:", async (self, args) => {
+    const state = track(self),
+      enabled = !!args(Argument.First);
+    if (state.enabled === enabled) return;
+    state.enabled = enabled;
+    const { renderItem } = await import("./mixing/item-mix");
+    for (const item of registry.items.values())
+      if (item.tracks.includes(self)) renderItem(host, registry, item);
   });
   host.method(AvClass.ItemTrack, false, "currentVideoFrameRate", (self) => {
     const info = registry.tracks.get(track(self).assetTrack)?.info;

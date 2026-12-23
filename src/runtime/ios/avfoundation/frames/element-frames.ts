@@ -13,7 +13,7 @@ type Painted = VideoSurface &
   Pick<HTMLVideoElement, "requestVideoFrameCallback" | "cancelVideoFrameCallback">;
 const announcesFrames = (surface: VideoSurface): surface is Painted =>
   "requestVideoFrameCallback" in surface;
-const isDrawable = (node: unknown): node is HTMLVideoElement =>
+export const isDrawable = (node: unknown): node is HTMLVideoElement =>
   typeof HTMLVideoElement !== "undefined" && node instanceof HTMLVideoElement;
 
 /** Waits until the element shows the picture it sought. */

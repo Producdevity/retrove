@@ -2,24 +2,15 @@ import {test, vi} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {readMovie} from '../../../src/runtime/ios/avfoundation/container/movie.ts';
 import {avFixture, float, time} from './fixture.mjs';
+import {elements} from './browser-element.mjs';
 import {wave} from './wave.mjs';
 
 const RATE = 600;
-/** An element that plays everything; on a phone its volume cannot be set. */
-const player = phone => class extends EventTarget {
-  style = {}; error = null; paused = true; muted = false; videoWidth = 0; videoHeight = 0; duration = 1; readyState = 4; currentTime = 0; playbackRate = 1;
-  buffered = {length: 0}; #src = ''; #volume = 1;
-  get volume() { return this.#volume; }
-  set volume(value) { if (!phone) this.#volume = value; }
-  get src() { return this.#src; }
-  set src(value) { this.#src = value; this.currentTime = 0; queueMicrotask(() => { for (const name of ['loadedmetadata','loadeddata']) this.dispatchEvent(new Event(name)); }); }
-  pause() { this.paused = true; } async play() { this.paused = false; } load() {} remove() {} removeAttribute() {} canPlayType() { return ''; }
-};
 async function open(t, phone) {
-  const videos = [], blobs = new Map(), create = URL.createObjectURL;
+  const {Video, made: videos} = elements({phone}), blobs = new Map(), create = URL.createObjectURL;
   URL.createObjectURL = blob => { const url = create(blob); blobs.set(url, blob); return url; };
   t.onTestFinished(() => { URL.createObjectURL = create; });
-  const Video = player(phone), x = await avFixture(t, {'a.wav': wave(1, 600, () => 8000, RATE)}, {video: () => { const made = new Video(); videos.push(made); return made; }});
+  const x = await avFixture(t, {'a.wav': wave(1, 600, () => 8000, RATE)}, {video: () => new Video()});
   const asset = await x.asset('a.wav'), item = await x.send(x.cls('AVPlayerItem'), 'playerItemWithAsset:', asset), video = videos[0];
   await vi.waitFor(() => assert.notEqual(video.src, ''));
   const mix = async (...calls) => {

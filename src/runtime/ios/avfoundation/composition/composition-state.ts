@@ -86,7 +86,7 @@ export class Compositions {
 
   create(self: number): number {
     const source = new CompositionSource(this.context, this, self);
-    this.context.registry.assets.set(self, { url: 0, source, tracks: [] });
+    this.context.registry.assets.set(self, { url: 0, source, tracks: [], owned: [] });
     return this.states.add(self, { source, size: undefined });
   }
   trackPointers(composition: number): readonly number[] {

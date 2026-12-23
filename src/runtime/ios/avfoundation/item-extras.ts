@@ -15,22 +15,14 @@ const STORED = [
   ["textStyleRules", "setTextStyleRules:"],
   ["audioTimePitchAlgorithm", "setAudioTimePitchAlgorithm:"],
 ] as const;
-/** Properties that are nil because items here have no logs, dates, metadata or compositors. */
-const ABSENT = [
-  "accessLog",
-  "errorLog",
-  "currentDate",
-  "timedMetadata",
-  "customVideoCompositor",
-  "selectedMediaOptionInMediaSelectionGroup:",
-] as const;
+/** Properties that are nil because items here have no dates, metadata or compositors. */
+const ABSENT = ["currentDate", "timedMetadata", "customVideoCompositor"] as const;
 
-/** Plays an item as its audio mix wants, for which another movie may have to be made. */
-function renderItem(host: AvHost, registry: AvRegistry, state: ItemState): void {
-  void import("./mixing/item-mix")
-    .then(({ mixItem }) => mixItem(host, registry, state))
-    .catch((error: unknown) => host.note("The audio mix of an item failed", error));
-}
+/** The code for what few apps do with an item, which loads when it is first needed. */
+const render = async (host: AvHost, registry: AvRegistry, state: ItemState): Promise<void> => {
+  const { renderItem } = await import("./mixing/item-mix");
+  renderItem(host, registry, state);
+};
 
 /** Keeps the keys an item was created to load as the property apps can read back. */
 export function storeLoadedKeys(
@@ -90,13 +82,16 @@ function installOutputs(host: AvHost, registry: AvRegistry): void {
   method("addOutput:", (self, args) => {
     const state = registry.item(self);
     const output = args(Argument.First);
-    if (output && !state.outputs.includes(output)) state.outputs.push(host.retain(output));
+    if (!output || state.outputs.includes(output)) return;
+    state.outputs.push(host.retain(output));
+    registry.outputsChanged(self);
   });
   method("removeOutput:", async (self, args) => {
     const state = registry.item(self);
     const output = args(Argument.First);
     if (!state.outputs.includes(output)) return;
     state.outputs = state.outputs.filter((entry) => entry !== output);
+    registry.outputsChanged(self);
     await host.release(output);
   });
 }
@@ -108,14 +103,42 @@ function installUnavailable(host: AvHost, registry: AvRegistry): void {
   method("seekToDate:", () => 0);
   method("seekToDate:completionHandler:", () => 0);
   method("stepByCount:", () => undefined);
-  method("selectMediaOption:inMediaSelectionGroup:", () => undefined);
-  method("selectMediaOptionAutomaticallyInMediaSelectionGroup:", () => undefined);
   method("seekingWaitsForVideoCompositionRendering", (self) =>
     Number(registry.item(self).seekWaitsForComposition),
   );
   method("setSeekingWaitsForVideoCompositionRendering:", (self, args) => {
     registry.item(self).seekWaitsForComposition = !!args(Argument.First);
   });
+}
+
+/** What an item says of media from the network, and which of its alternatives it plays. */
+function installChoices(host: AvHost, registry: AvRegistry): void {
+  const method = (selector: string, implementation: HostMethod) =>
+    host.method(AvClass.Item, false, selector, implementation);
+  for (const kind of ["access", "error"] as const)
+    method(`${kind}Log`, async (self) => {
+      const state = registry.item(self),
+        { itemLog } = await import("./logs/item-log");
+      return itemLog(host, registry, state, kind);
+    });
+  method("selectedMediaOptionInMediaSelectionGroup:", async (self, args) => {
+    const group = args(Argument.First);
+    if (!group) return 0;
+    const { selectedOption } = await import("./selection/selection");
+    return selectedOption(host, registry, registry.item(self), group);
+  });
+  const select = async (self: number, option: number, group: number): Promise<void> => {
+    if (!group) return;
+    const { selectOption } = await import("./selection/selection");
+    if (selectOption(host, registry, registry.item(self), { option, group }))
+      await render(host, registry, registry.item(self));
+  };
+  method("selectMediaOption:inMediaSelectionGroup:", (self, args) =>
+    select(self, args(Argument.First), args(Argument.Second)),
+  );
+  method("selectMediaOptionAutomaticallyInMediaSelectionGroup:", (self, args) =>
+    select(self, 0, args(Argument.First)),
+  );
 }
 
 /** AVPlayerItem properties apps set and read back, and the ones this host cannot provide. */
@@ -127,6 +150,7 @@ export function installItemExtras(
   installEndTimes(host, registry);
   installOutputs(host, registry);
   installUnavailable(host, registry);
+  installChoices(host, registry);
   for (const [getter, setter] of STORED) {
     host.method(AvClass.Item, false, getter, (self) => {
       const stored = registry.item(self).props.get(getter);
@@ -139,7 +163,7 @@ export function installItemExtras(
       const state = registry.item(self),
         changes = getter === MIX && args(Argument.First) !== (state.props.get(getter) ?? 0);
       await store(host, state, getter, args(Argument.First));
-      if (changes) renderItem(host, registry, state);
+      if (changes) await render(host, registry, state);
     });
   }
   host.method(

@@ -57,6 +57,7 @@ function createItem(host: AvHost, registry: AvRegistry, self: number, asset: num
     forwardEnd: INVALID_TIME,
     reverseEnd: INVALID_TIME,
     props: new Map(),
+    selected: new Map(),
     seekWaitsForComposition: false,
     outputs: [],
     tracks: [],

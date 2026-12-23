@@ -4,6 +4,9 @@ import { installCompositions } from "../composition/composition";
 import type { AvHost } from "../host";
 import { installImageGenerator } from "../images/generator";
 import { installAudioMixes } from "../mixing/audio-mix";
+import { installLogs } from "../logs/item-log";
+import { installItemOutputs } from "../outputs/item-outputs";
+import { installSelections } from "../selection/selection";
 import type { AvRegistry } from "../state";
 import { readingContext } from "./context";
 import { installReaders } from "./reader";
@@ -19,4 +22,7 @@ export const installReading =
     installImageGenerator(registering);
     installCompositions(registering);
     installVideoCompositions(registering);
+    installItemOutputs(registering);
+    installSelections(registering);
+    installLogs(registering);
   };

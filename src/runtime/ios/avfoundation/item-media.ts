@@ -64,6 +64,8 @@ export class ItemMedia {
   likelyToKeepUp = false;
   bufferEmpty = true;
   bufferFull = false;
+  /** Whether an output takes the pictures, so that layers do not show them. */
+  hidden = false;
   readonly #listeners = new Set<Listener>();
   readonly #playback: MoviePlayback;
   /** Counts the sources, of which only the last one opens. */

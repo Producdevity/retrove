@@ -130,7 +130,7 @@ test("logs, dates and metadata are absent and date seeks do not move", async () 
   expect(await x.call(pointer, "seekToDate:", 0x77)).toBe(0);
   expect(await x.call(pointer, "seekToDate:completionHandler:", 0x77, 0x500)).toBe(0);
   expect(x.called).toEqual([]);
-  expect(await x.call(pointer, "selectedMediaOptionInMediaSelectionGroup:", 0x78)).toBe(0);
+  expect(await x.call(pointer, "selectedMediaOptionInMediaSelectionGroup:", 0)).toBe(0);
 });
 
 test("a copy plays the same asset with the same end time", async () => {

@@ -1,3 +1,4 @@
+import { PlayingClasses } from "../outputs/classes";
 import { CompositingClasses } from "../compositing/classes";
 import type { DeferredClasses } from "../../objc/deferred";
 
@@ -38,6 +39,7 @@ export const ReadingClasses: DeferredClasses = {
       "setVideoComposition: customVideoCompositor",
   },
   ...CompositingClasses,
+  ...PlayingClasses,
   AVAssetImageGenerator: {
     parent: "NSObject",
     class: "assetImageGeneratorWithAsset:",

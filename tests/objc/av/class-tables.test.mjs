@@ -5,7 +5,7 @@ import {AvRegistry} from '../../../src/runtime/ios/avfoundation/state.ts';
 import {ReadingClasses} from '../../../src/runtime/ios/avfoundation/reading/classes.ts';
 import {installReading} from '../../../src/runtime/ios/avfoundation/reading/install.ts';
 
-const host = {media: () => ({})};
+const host = {media: () => ({host: {foundation: {}}})};
 for (const [name, classes, install] of [['reading', ReadingClasses, installReading]])
   test(`the ${name} classes list exactly the methods that their code has`, () => {
     assert.deepEqual(listedMethods(classes).sort(), installedMethods(install(host, new AvRegistry())).sort());

@@ -15,12 +15,11 @@ const EMPTY_LISTS = [
   "availableMetadataFormats",
   "metadataForFormat:",
   "availableChapterLocales",
-  "availableMediaCharacteristicsWithMediaSelectionOptions",
   "chapterMetadataGroupsBestMatchingPreferredLanguages:",
   "chapterMetadataGroupsWithTitleLocale:containingItemsWithCommonKeys:",
   "trackGroups",
 ] as const;
-const ABSENT = ["creationDate", "lyrics", "mediaSelectionGroupForMediaCharacteristic:"] as const;
+const ABSENT = ["creationDate", "lyrics"] as const;
 
 /** The media types the page's own elements can play, which is what assets are played with. */
 function playable(host: AvHost, pick: (type: (typeof MEDIA_TYPES)[number]) => string): number {
@@ -50,7 +49,7 @@ function installUrlAssets(host: AvHost): void {
     host.method(AvClass.UrlAsset, false, name, () => 0);
 }
 
-/** AVAsset properties for metadata and media selection, which assets here never have. */
+/** AVAsset properties for metadata, which assets here never have, and for media selection. */
 export function installAssetExtras(host: AvHost, registry: AvRegistry): void {
   const method = (selector: string, implementation: HostMethod) =>
     host.method(AvClass.Asset, false, selector, implementation);
@@ -68,6 +67,15 @@ export function installAssetExtras(host: AvHost, registry: AvRegistry): void {
         return type !== undefined && hasCharacteristic(type, characteristic);
       }),
     );
+  });
+  method("mediaSelectionGroupForMediaCharacteristic:", async (self, args) => {
+    const characteristic = host.text(args(Argument.First)),
+      { selectionGroup } = await import("./selection/selection");
+    return selectionGroup(host, registry, self, characteristic);
+  });
+  method("availableMediaCharacteristicsWithMediaSelectionOptions", async (self) => {
+    const { selectionCharacteristics } = await import("./selection/selection");
+    return selectionCharacteristics(host, registry, self);
   });
   method("unusedTrackID", async (self) => {
     const info = await loaded(registry.asset(self));

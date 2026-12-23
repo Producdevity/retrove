@@ -83,7 +83,12 @@ function installReadings(
     context.state(self).allowsAirPlay = args(Argument.First) !== 0;
   });
   method("isAirPlayVideoActive", () => 0);
-  for (const log of ["accessLog", "errorLog", "timedMetadata"]) method(log, () => 0);
+  for (const kind of ["access", "error"] as const)
+    method(`${kind}Log`, (self) => {
+      const { video, blobURL } = context.state(self);
+      return video?.currentSrc && !blobURL ? (host.movieLog?.(kind, video) ?? 0) : 0;
+    });
+  method("timedMetadata", () => 0);
   method("cancelAllThumbnailImageRequests", () => undefined);
 }
 

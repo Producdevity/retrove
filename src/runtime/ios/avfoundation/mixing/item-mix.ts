@@ -1,3 +1,4 @@
+import { silencedTracks } from "../selection/selection-state";
 import { itemMovie } from "../composition/item-movie";
 import { trackObjects } from "../asset";
 import { MediaType } from "../constants";
@@ -5,19 +6,29 @@ import type { AvHost } from "../host";
 import { readingContext } from "../reading/context";
 import type { AvRegistry, ItemState } from "../state";
 
+/** Plays an item as its audio mix and tracks want, for which another movie may have to be made. */
+export function renderItem(host: AvHost, registry: AvRegistry, state: ItemState): void {
+  mixItem(host, registry, state).catch((error: unknown) =>
+    host.note("An item cannot be mixed", error),
+  );
+}
+
 /** The last mix that each item was asked to play, so that a slow one does not replace it. */
 const latest = new WeakMap<ItemState, number>();
 /**
- * Plays an item with its audio mix. One volume for all tracks is the volume of the element;
- * anything else is mixed into another movie, which goes on where the first one was.
+ * Plays an item with its audio mix and the tracks that the app wants. One volume for all tracks is
+ * the volume of the element; anything else is mixed into another movie, which goes on where the
+ * first one was.
  */
-export async function mixItem(host: AvHost, registry: AvRegistry, state: ItemState): Promise<void> {
+async function mixItem(host: AvHost, registry: AvRegistry, state: ItemState): Promise<void> {
   const context = readingContext(host, registry),
     mix = state.props.get("audioMix") ?? 0,
     turn = (latest.get(state) ?? 0) + 1,
     current = () => latest.get(state) === turn && !state.media.closed;
   latest.set(state, turn);
-  const tracks = await trackObjects(host, registry, state.asset),
+  const silenced = await silencedTracks(context, state),
+    all = await trackObjects(host, registry, state.asset),
+    tracks = all.filter((track) => !silenced.tracks.has(registry.tracks.get(track)?.info.id ?? 0)),
     layers = tracks
       .flatMap((track) => registry.tracks.get(track)?.info ?? [])
       .filter(({ mediaType }) => mediaType === MediaType.Audio)
@@ -25,7 +36,8 @@ export async function mixItem(host: AvHost, registry: AvRegistry, state: ItemSta
   if (!current()) return;
   const [first] = layers,
     volume = first ? first.volume.constant : 1,
-    even = layers.every((layer) => !layer.tap && layer.volume.constant === volume);
+    even =
+      !silenced.changed && layers.every((layer) => !layer.tap && layer.volume.constant === volume);
   // A page on an iPhone cannot set volumes, but there is nothing to set for full volume.
   if (even && volume !== undefined && (state.media.setGain(volume) || volume === 1)) {
     if (!state.media.remade) return;
@@ -36,7 +48,7 @@ export async function mixItem(host: AvHost, registry: AvRegistry, state: ItemSta
   const movie = await itemMovie(context, tracks, mix);
   if (!current()) return;
   if (!movie) {
-    host.note("An audio mix needs a file of the app and is not heard");
+    host.note("Only a file of the app can be played with this audio mix or choice of tracks");
     return;
   }
   state.media.setGain(1);

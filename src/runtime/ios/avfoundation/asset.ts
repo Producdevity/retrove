@@ -22,6 +22,7 @@ export function createAsset(host: AvHost, registry: AvRegistry, self: number, ur
     url: host.retain(url),
     source: new AssetSource(host, () => host.locate(url)),
     tracks: [],
+    owned: [],
   });
   return self;
 }
@@ -149,7 +150,7 @@ export function installAssets(host: AvHost, registry: AvRegistry): void {
     registry.assets.delete(self);
     if (state) {
       state.source.close();
-      for (const track of state.tracks) await host.release(track);
+      for (const object of [...state.tracks, ...state.owned]) await host.release(object);
       await host.release(state.url);
     }
     host.destroy(self);

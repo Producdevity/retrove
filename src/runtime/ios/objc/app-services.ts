@@ -162,6 +162,7 @@ function installMovies(
     write: core.memory.write,
     ipa,
     mediaHost: options.mediaHost,
+    movieLog: async (kind, video) => (await late.bindings.movieLog?.(kind, video)) ?? 0,
     needsMovieResume: (needed) => resume.set(MOVIE_PLAYERS, needed),
     diagnostic: (level, area, message, details) => {
       if (isDiagnosticLevel(level)) options.diagnostic(level, area, message, details);

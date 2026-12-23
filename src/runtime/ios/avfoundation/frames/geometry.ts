@@ -40,6 +40,21 @@ function inverse({ a, b, c, d }: TrackTransform): TrackTransform {
   return { a: d / scale, b: -b / scale, c: -c / scale, d: a / scale, tx: 0, ty: 0 };
 }
 
+/** A picture without the rotation that a video element gave it. */
+export function turnedBack(
+  picture: Picture,
+  transform: TrackTransform,
+  canvas: PictureCanvas,
+): Picture {
+  if (isIdentity(transform)) return picture;
+  const back = inverse(transform),
+    { x, y, width, height } = boundsOf(picture, back),
+    context = canvas.context(width, height);
+  context.setTransform(back.a, back.b, back.c, back.d, -x, -y);
+  context.drawImage(picture.source, 0, 0);
+  return { source: context.canvas, width, height, close: () => picture.close() };
+}
+
 /** Undoes the rotation that a video element applies, as readers give pictures as they are stored. */
 export function unturned(
   source: FrameSource,
@@ -47,21 +62,13 @@ export function unturned(
   canvas: PictureCanvas,
 ): FrameSource {
   if (isIdentity(transform)) return source;
-  const turn = (picture: Picture): Picture => {
-    const back = inverse(transform),
-      { x, y, width, height } = boundsOf(picture, back),
-      context = canvas.context(width, height);
-    context.setTransform(back.a, back.b, back.c, back.d, -x, -y);
-    context.drawImage(picture.source, 0, 0);
-    return { source: context.canvas, width, height, close: () => picture.close() };
-  };
   return {
     open(ticks) {
       const cursor = source.open(ticks);
       return {
         async next() {
           const frame = await cursor.next();
-          return frame && { ...frame, picture: turn(frame.picture) };
+          return frame && { ...frame, picture: turnedBack(frame.picture, transform, canvas) };
         },
         close: () => cursor.close(),
       };

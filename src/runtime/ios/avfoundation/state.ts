@@ -10,6 +10,8 @@ export interface AssetState {
   readonly source: MediaSource;
   /** AVAssetTrack objects, created when the metadata has loaded. */
   tracks: number[];
+  /** Other objects that go away with the asset. */
+  readonly owned: number[];
 }
 export interface TrackState {
   readonly asset: number;
@@ -41,6 +43,8 @@ export interface ItemState {
   /** Retained objects the app stored on the item, by property name. */
   readonly props: Map<string, number>;
   seekWaitsForComposition: boolean;
+  /** The chosen track of each media selection group, by characteristic. */
+  readonly selected: Map<string, number>;
   /** Retained AVPlayerItemOutput objects. */
   outputs: number[];
   /** AVPlayerItemTrack objects, created once the asset's tracks are known. */
@@ -62,6 +66,9 @@ export class AvRegistry {
   readonly items = new Map<number, ItemState>();
   readonly players = new Map<number, PlayerControl>();
   readonly layers = new Map<number, LayerState>();
+
+  /** Told of an item whose outputs changed, once an app has made one. */
+  outputsChanged: (item: number) => void = () => undefined;
 
   asset(pointer: number): AssetState {
     const state = this.assets.get(pointer);

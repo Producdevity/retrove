@@ -48,6 +48,8 @@ export interface MovieHost {
   ipa: MovieArchive;
   mediaHost: HTMLElement | null | undefined;
   diagnostic: MovieDiagnostic;
+  /** The access or error log of a movie from the network, or zero. */
+  movieLog?: ((kind: "access" | "error", video: HTMLVideoElement) => Promise<number>) | undefined;
   needsMovieResume?: ((needed: boolean) => void) | undefined;
 }
 export interface PlayerState {
