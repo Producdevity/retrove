@@ -92,7 +92,12 @@ function runtimeHandlers(services: CallbackServices): SqliteImports {
     ),
     _sqlite3_busy_handler: connected(
       services,
-      (objects, connection, a) => objects.setBusyHandler(connection, a(Arg.Second), a(Arg.Third)),
+      (objects, connection, a) =>
+        objects.setBusyRule(connection, {
+          handler: a(Arg.Second),
+          argument: a(Arg.Third),
+          timeout: 0,
+        }),
       SqliteCode.Misuse,
     ),
     _sqlite3_set_authorizer: connected(

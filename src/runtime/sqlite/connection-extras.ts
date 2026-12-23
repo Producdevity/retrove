@@ -1,4 +1,5 @@
 import type { GuestArguments } from "../ios/objc/host";
+import { NEVER_WAITS } from "./busy";
 import type { Connection, SqliteObjects } from "./connections";
 import { SqliteCode } from "./engine";
 import type { GuestCopies } from "./guest-copies";
@@ -57,7 +58,9 @@ function connectionInfo(ready: () => SqliteObjects, copies: GuestCopies): Sqlite
         ),
       NOT_ATTACHED,
     ),
-    _sqlite3_busy_timeout: plain("sqlite3_busy_timeout", Arg.Second),
+    _sqlite3_busy_timeout: connected(ready, (objects, connection, a) =>
+      objects.setBusyRule(connection, { ...NEVER_WAITS, timeout: Math.max(0, a(Arg.Second) | 0) }),
+    ),
     _sqlite3_limit: plain("sqlite3_limit", Arg.Second, Arg.Third),
     _sqlite3_extended_result_codes: plain("sqlite3_extended_result_codes", Arg.Second),
     _sqlite3_interrupt: connected(

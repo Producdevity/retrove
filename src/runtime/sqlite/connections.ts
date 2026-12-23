@@ -1,5 +1,6 @@
-import type { BusyHandler } from "./busy";
+import { NEVER_WAITS, type BusyRule } from "./busy";
 import { SqliteCode, type SqliteEngine } from "./engine";
+import type { InUse } from "./in-use";
 import type { SharedDatabases } from "./shared/databases";
 import { Trampolines } from "./trampoline";
 
@@ -29,7 +30,7 @@ export interface Connection {
   readonly db: number;
   /** The name it was opened with. */
   readonly path: string;
-  busy: BusyHandler;
+  busy: BusyRule;
   closed: boolean;
   message: number;
   /** The latest write of what a call that goes on has committed. */
@@ -44,6 +45,7 @@ export interface Statement {
   /** Guest copies of the current row's text and blobs, valid until the next step. */
   readonly row: number[];
   readonly names: Map<string, number>;
+  readonly uses: InUse;
 }
 
 /** Guest handles for SQLite connections and statements. */
@@ -51,17 +53,17 @@ export class SqliteObjects {
   readonly connections = new Map<number, Connection>();
   readonly statements = new Map<number, Statement>();
   readonly databases: SharedDatabases;
-  /** Whether SQLite asked a busy handler of the app. */
-  asked = false;
-  /** Stands for the app's handlers, which whoever called SQLite asks and which can then wait. */
+  /** SQLite's pointer to the connection that latest met a lock it would wait for. */
+  asked = 0;
+  /** Takes the place of handlers and timeouts: whoever called SQLite does the waiting. */
   readonly #noteBusy: number;
   constructor(
     readonly host: SqliteHost,
     readonly engine: SqliteEngine,
   ) {
     this.databases = host.databases;
-    this.#noteBusy = new Trampolines(engine).install("ii>i", () => {
-      this.asked = true;
+    this.#noteBusy = new Trampolines(engine).install("ii>i", (db) => {
+      this.asked = Number(db);
       return 0;
     });
   }
@@ -101,20 +103,16 @@ export class SqliteObjects {
       { code, db } = await this.databases.open(name, flags),
       handle = this.host.allocate(1);
     this.connections.set(handle, {
-      ...{ handle, db, path: TEXT.decode(name), busy: { handler: 0, argument: 0 } },
+      ...{ handle, db, path: TEXT.decode(name), busy: NEVER_WAITS },
       ...{ closed: false, message: 0, running: 0 },
     });
     return { code, handle };
   }
-  /** Lets a function of the app decide how long a connection waits for another one's lock. */
-  setBusyHandler(connection: Connection, handler: number, argument: number): number {
-    connection.busy = { handler, argument };
-    return this.engine.number(
-      "sqlite3_busy_handler",
-      connection.db,
-      handler ? this.#noteBusy : 0,
-      0,
-    );
+  setBusyRule(connection: Connection, rule: BusyRule): number {
+    const { db } = connection,
+      noted = rule.handler || rule.timeout ? this.#noteBusy : 0;
+    connection.busy = rule;
+    return this.engine.number("sqlite3_busy_handler", db, noted, db);
   }
   /** Copies what a call committed that goes on, and waits for the write in the end. */
   keep(connection: Connection): void {

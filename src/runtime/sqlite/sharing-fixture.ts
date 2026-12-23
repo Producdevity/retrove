@@ -7,6 +7,7 @@ export const Code = {
   Busy: 5,
   ReadOnly: 8,
   CannotOpen: 14,
+  Misuse: 21,
   Row: 100,
   Done: 101,
 } as const;

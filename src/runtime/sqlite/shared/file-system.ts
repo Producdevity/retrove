@@ -13,8 +13,6 @@ const INDEX_VERSION = 2;
 export interface Databases {
   /** The database to open for a name, or undefined when there is none or it is not loaded yet. */
   find(name: string, creates: boolean): SharedDatabase | undefined;
-  /** A connection with a timeout met a lock and would sleep, which stops all threads. */
-  slept(): void;
   committed(database: SharedDatabase): void;
   closed(database: SharedDatabase): void;
 }
@@ -56,10 +54,8 @@ export class DatabaseFileSystem {
       engine.setWord(output, Number(this.#beside.get(name)?.exists ?? false));
       return SqliteCode.Ok;
     });
-    this.#replace(vfs, Vfs.Sleep, "ii>i", (_vfs, microseconds) => {
-      databases.slept();
-      return microseconds;
-    });
+    // Sleeping would stop every thread of the app.
+    this.#replace(vfs, Vfs.Sleep, "ii>i", (_vfs, microseconds) => microseconds);
     const code = engine.number("sqlite3_vfs_register", vfs, 0);
     if (code !== SqliteCode.Ok) throw new Error(`SQLite refused a file system (code ${code})`);
   }

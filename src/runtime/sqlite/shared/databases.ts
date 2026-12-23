@@ -46,8 +46,6 @@ export class SharedDatabases {
   /** SQLite's memory holds the files of every app of the page. */
   readonly #name = `retrove-${++systems}`;
   #last = 0;
-  /** Whether a connection with a timeout met a lock since this was last cleared. */
-  slept = false;
   /** Counts the locks given up. */
   releases = 0;
   readonly saves: Saves;
@@ -60,9 +58,6 @@ export class SharedDatabases {
         engine,
         {
           find: (path, creates) => this.#find(path, creates),
-          slept: () => {
-            this.slept = true;
-          },
           committed: (database) => this.saves.changed(database),
           closed: (database) => this.#dropUnused(database),
         },

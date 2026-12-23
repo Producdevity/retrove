@@ -2,6 +2,7 @@ import type { GuestArguments } from "../ios/objc/host";
 import { settle } from "./busy";
 import type { Connection, SqliteObjects } from "./connections";
 import { SqliteCode } from "./engine";
+import { InUse } from "./in-use";
 import type { SqliteImports } from "./statements";
 
 const Arg = { First: 0, Second: 1, Third: 2, Fourth: 3 } as const;
@@ -11,6 +12,7 @@ interface Backup {
   readonly backup: number;
   readonly source: Connection;
   readonly destination: Connection;
+  readonly uses: InUse;
 }
 /** The online backup API. */
 export function backupImports(ready: () => SqliteObjects): SqliteImports {
@@ -35,7 +37,7 @@ export function backupImports(ready: () => SqliteObjects): SqliteImports {
     if (!backup) return 0;
     const handle = host.allocate(1);
     source.running++;
-    backups.set(handle, { backup, source, destination });
+    backups.set(handle, { backup, source, destination, uses: new InUse() });
     return handle;
   };
   const count = (name: string) => (a: GuestArguments) => {
@@ -49,12 +51,10 @@ export function backupImports(ready: () => SqliteObjects): SqliteImports {
         known = backups.get(a(Arg.First)),
         pages = a(Arg.Second) | 0;
       if (!known) return SqliteCode.Misuse;
-      const code = settle(objects, known.destination, () =>
-        objects.engine.number("sqlite3_backup_step", known.backup, pages),
-      );
-      return typeof code === "number"
-        ? objects.saved(code)
-        : code.then((settled) => objects.saved(settled));
+      const { backup, source, destination: connection, uses } = known,
+        attempt = () => objects.engine.number("sqlite3_backup_step", backup, pages),
+        code = settle(objects, { connection, source, uses, attempt });
+      return typeof code === "number" ? objects.saved(code) : code;
     },
     _sqlite3_backup_pagecount: count("sqlite3_backup_pagecount"),
     _sqlite3_backup_remaining: count("sqlite3_backup_remaining"),
@@ -65,10 +65,15 @@ export function backupImports(ready: () => SqliteObjects): SqliteImports {
       if (!known) return SqliteCode.Ok;
       backups.delete(handle);
       objects.host.free(handle);
-      const code = objects.engine.number("sqlite3_backup_finish", known.backup);
-      const released = objects.release(known.source),
-        saved = objects.saved(code);
-      return typeof released === "number" ? saved : Promise.all([released, saved]).then(() => code);
+      const finish = (): number | Promise<number> => {
+        const code = objects.engine.number("sqlite3_backup_finish", known.backup),
+          released = objects.release(known.source),
+          saved = objects.saved(code);
+        return typeof released === "number"
+          ? saved
+          : Promise.all([released, saved]).then(() => code);
+      };
+      return known.uses.after(finish) ?? SqliteCode.Ok;
     },
   };
 }

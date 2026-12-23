@@ -32,7 +32,7 @@ export function logImports(ready: () => SqliteObjects): SqliteImports {
           if (outputs[index]) host.write(outputs[index], value >>> 0);
       return code === SqliteCode.Ok && busy ? SqliteCode.Busy : code;
     };
-    return settle(objects, connection, attempt);
+    return settle(objects, { connection, attempt });
   };
   return {
     _sqlite3_wal_autocheckpoint: (a) => {

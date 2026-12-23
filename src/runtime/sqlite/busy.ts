@@ -1,75 +1,86 @@
 import { endingBy } from "../ios/threads/timed-wait";
 import type { Connection, SqliteObjects } from "./connections";
 import { SqliteCode } from "./engine";
-import { pragma } from "./pragma";
+import type { InUse } from "./in-use";
 
-/** The function an app gives sqlite3_busy_handler. */
-export interface BusyHandler {
+/** How a connection waits for another one's lock: as a function of the app says, or for a time. */
+export interface BusyRule {
   readonly handler: number;
   readonly argument: number;
+  readonly timeout: number;
 }
+export const NEVER_WAITS: BusyRule = { handler: 0, argument: 0, timeout: 0 };
 const PRIMARY_CODE = 0xff;
 /** How long others get before a handler that did not sleep is asked again. */
 const TURN_MS = 1;
 
+/** A call into SQLite that may meet a lock. */
+export interface LockedCall {
+  readonly connection: Connection;
+  /** Another connection the call uses, whose own rule counts for the locks it meets. */
+  readonly source?: Connection;
+  /** What the call works with. */
+  readonly uses?: InUse;
+  readonly attempt: () => number;
+  /** Runs before anything the call uses goes away. */
+  readonly ended?: (code: number) => void;
+}
 /**
  * Runs a call into SQLite. When it stops at another connection's lock, waits as the connection
  * asked for, while other threads run, and tries again; SQLite itself could only wait in vain.
  */
-export function settle(
-  objects: SqliteObjects,
-  connection: Connection,
-  attempt: () => number,
-): number | Promise<number> {
-  forget(objects);
-  const code = attempt(),
+export function settle(objects: SqliteObjects, call: LockedCall): number | Promise<number> {
+  const { connection, uses, ended } = call;
+  objects.asked = 0;
+  const code = call.attempt(),
     wanted = objects.databases.takeWanted();
-  if (!wanted && !isBusy(objects, code)) return code;
-  return objects.whileOpen(connection, async () => {
-    const loaded = wanted ? await objects.databases.load(wanted, attempt) : code;
-    return retry(objects, connection, attempt, loaded);
-  });
+  if (!wanted && !waiting(objects, call, code)) {
+    ended?.(code);
+    return code;
+  }
+  const work = async (): Promise<number> => {
+    const loaded = wanted ? await objects.databases.load(wanted, call.attempt) : code,
+      settled = await retry(objects, call, loaded);
+    ended?.(settled);
+    return settled;
+  };
+  return objects.whileOpen(connection, () => (uses ? uses.during(work) : work()));
 }
-function forget(objects: SqliteObjects): void {
-  objects.asked = objects.databases.slept = false;
+/**
+ * The connection that would wait for a lock. Where two wait for each other SQLite asks neither.
+ */
+function waiting(
+  { asked }: SqliteObjects,
+  { connection, source }: LockedCall,
+  code: number,
+): Connection | undefined {
+  if (!asked || (code & PRIMARY_CODE) !== SqliteCode.Busy) return undefined;
+  return source?.db === asked ? source : connection;
 }
-/** Whether SQLite would wait for a lock; where two connections wait for each other it does not. */
-const isBusy = ({ asked, databases }: SqliteObjects, code: number): boolean =>
-  (asked || databases.slept) && (code & PRIMARY_CODE) === SqliteCode.Busy;
-
-async function retry(
-  objects: SqliteObjects,
-  connection: Connection,
-  attempt: () => number,
-  first: number,
-): Promise<number> {
+async function retry(objects: SqliteObjects, call: LockedCall, first: number): Promise<number> {
   const began = performance.now();
   let code = first;
   for (let count = 0; ; count++) {
-    objects.keep(connection);
-    if (!isBusy(objects, code) || !(await waits(objects, connection, count, began))) return code;
-    forget(objects);
-    code = attempt();
+    objects.keep(call.connection);
+    const connection = waiting(objects, call, code);
+    if (!connection || !(await waits(objects, connection.busy, count, began))) return code;
+    objects.asked = 0;
+    code = call.attempt();
   }
 }
 /** Waits for a lock to be given up; false when the connection has waited long enough. */
 async function waits(
-  objects: SqliteObjects,
-  connection: Connection,
+  { databases, host }: SqliteObjects,
+  { handler, argument, timeout }: BusyRule,
   count: number,
   began: number,
 ): Promise<boolean> {
-  const { databases, host, asked } = objects,
-    { releases } = databases,
-    { handler, argument } = connection.busy;
-  let until = performance.now() + TURN_MS;
-  if (asked) {
+  const { releases } = databases;
+  let until = began + timeout;
+  if (handler) {
     if (!(await host.callGuest(handler, [argument, count]))) return false;
-  } else {
-    const [timeout = 0] = pragma(objects, connection, "busy_timeout", 1).row;
-    until = began + timeout;
-    if (performance.now() >= until) return false;
-  }
+    until = performance.now() + TURN_MS;
+  } else if (performance.now() >= until) return false;
   const poll = (): number | undefined =>
     databases.releases !== releases || performance.now() >= until ? 1 : undefined;
   await databases.host.wait(endingBy(poll, until));

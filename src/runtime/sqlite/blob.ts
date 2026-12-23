@@ -190,9 +190,10 @@ function blobAccess(ready: () => SqliteObjects, blobs: Map<number, Blob>): Sqlit
       if (typeof row === "number") return fail(objects.engine, blob.connection, "blob row is gone");
       const bytes = row.bytes.slice();
       bytes.set(objects.host.readBytes(a(Arg.Second), length), offset);
-      const code = await settle(objects, blob.connection, () =>
-        update(objects.engine, blob, { type: row.type, bytes }),
-      );
+      const code = await settle(objects, {
+        connection: blob.connection,
+        attempt: () => update(objects.engine, blob, { type: row.type, bytes }),
+      });
       return objects.saved(code);
     }),
     _sqlite3_blob_reopen: withBlob((blob, objects, a) => {
