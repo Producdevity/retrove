@@ -92,18 +92,7 @@ function runtimeHandlers(services: CallbackServices): SqliteImports {
     ),
     _sqlite3_busy_handler: connected(
       services,
-      (objects, connection, a) => {
-        const callback = a(Arg.Second);
-        const slot = install(
-          services,
-          connection,
-          "busy",
-          callback,
-          "ii>i",
-          (o, argument = 0, count = 0) => callGuest(o, callback, [argument, count]),
-        );
-        return objects.engine.number("sqlite3_busy_handler", connection.db, slot, a(Arg.Third));
-      },
+      (objects, connection, a) => objects.setBusyHandler(connection, a(Arg.Second), a(Arg.Third)),
       SqliteCode.Misuse,
     ),
     _sqlite3_set_authorizer: connected(

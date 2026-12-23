@@ -4,10 +4,7 @@ const HeaderField = { Magic: 0, PageSize: 8, Salt: 16, Checksum: 24 } as const;
 const FrameField = { Page: 0, Pages: 4, Salt: 8, Checksum: 16 } as const;
 const WORD = 4;
 const PAIR = 8;
-/** Bytes 18 and 19 of a database hold the journal mode: 1 for a rollback journal, 2 for a log. */
-const FormatField = { Write: 18, Read: 19 } as const;
 const PAGES_FIELD = 28;
-const ROLLBACK = 1;
 
 type Sum = readonly [number, number];
 function checksum(view: DataView, from: number, to: number, start: Sum, little: boolean): Sum {
@@ -61,19 +58,14 @@ function committedPages(log: Uint8Array): Committed | undefined {
   }
   return pages ? { pageSize, pages, content } : undefined;
 }
-/**
- * The database with the committed part of its write-ahead log applied, and marked as using a
- * rollback journal, which is how a database held in memory can be opened.
- */
-export function withLog(database: Uint8Array, log: Uint8Array | undefined): Uint8Array {
-  const committed = log && committedPages(log);
-  const image = new Uint8Array(committed ? committed.pages * committed.pageSize : database.length);
+/** The database with the committed part of its write-ahead log applied. */
+export function withLog(database: Uint8Array, log: Uint8Array): Uint8Array {
+  const committed = committedPages(log);
+  if (!committed) return database;
+  const { pageSize, pages, content } = committed,
+    image = new Uint8Array(pages * pageSize);
   image.set(database.subarray(0, image.length));
-  if (committed) {
-    for (const [page, bytes] of committed.content)
-      if (page <= committed.pages) image.set(bytes, (page - 1) * committed.pageSize);
-    viewOf(image).setUint32(PAGES_FIELD, committed.pages);
-  }
-  if (image.length) for (const field of Object.values(FormatField)) image[field] = ROLLBACK;
+  for (const [page, bytes] of content) if (page <= pages) image.set(bytes, (page - 1) * pageSize);
+  viewOf(image).setUint32(PAGES_FIELD, pages);
   return image;
 }

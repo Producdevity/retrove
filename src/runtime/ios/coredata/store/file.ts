@@ -1,45 +1,45 @@
-import { loadSqlite } from "../../../sqlite/engine";
+import { OpenFlag, SqliteCode } from "../../../sqlite/engine";
+import type { SharedDatabases } from "../../../sqlite/shared/databases";
+import type { SharedDatabase } from "../../../sqlite/shared/shared-database";
+import { endingBy } from "../../threads/timed-wait";
 import { ErrorCode } from "../constants";
 import { CoreDataError } from "../errors";
-import { Database, isDatabase } from "./database";
+import { change } from "./changes";
+import { Database } from "./database";
 import type { StoreFiles } from "./files";
 import type { ObjectId } from "./cells";
 import type { Records } from "./records";
-import { withLog } from "./wal";
 
-const LOG = "-wal";
-const LOG_INDEX = "-shm";
-const HEADER_BYTES = 100;
+const encoder = new TextEncoder();
+/** The files of a SQLite database, in the order that never leaves a log another one would use. */
+const SUFFIXES = ["", "-wal", "-shm"];
 
-/** Identifies a version of a database file: SQLite counts every change in its header. */
-const mark = (image: Uint8Array): string =>
-  `${image.length}:${image.subarray(0, HEADER_BYTES).join()}`;
-
-async function writeImage(files: StoreFiles, path: string, image: Uint8Array): Promise<void> {
-  try {
-    await files.writeFile(path, image);
-  } catch {
-    throw new CoreDataError(ErrorCode.FileWrite, `Failed to write the store at ${path}`);
-  }
+interface Kept {
+  readonly databases: SharedDatabases;
+  readonly shared: SharedDatabase;
 }
-/** An open database and the file it is kept in, shared by all stores on that file. */
+/** The connection all stores on one file use, or a database in memory. */
 export class StoreFile {
   /** The records of each store on the file, whose caches a save elsewhere makes stale. */
   readonly #holders = new Set<Records>();
-  #mark: string;
+  #closed = false;
+  /** The last key given out in each table, which the next save stores. */
+  readonly lastKeys = new Map<string, number>();
   constructor(
-    readonly path: string | undefined,
     readonly database: Database,
-    private readonly files: PathWrites,
-    image: Uint8Array,
-    private readonly closed: () => void,
-    /** Whether there is a log beside the file, which must be gone before the file changes. */
-    private logged = false,
-  ) {
-    this.#mark = mark(image);
+    private readonly kept?: Kept,
+    private readonly closed?: () => void,
+  ) {}
+  get lasting(): boolean {
+    return this.kept !== undefined;
   }
-  holds(image: Uint8Array): boolean {
-    return this.#mark === mark(image);
+  /** Whether another connection, or a save on its way to the disk, keeps this one from writing. */
+  get busy(): boolean {
+    return this.kept?.shared.busy ?? false;
+  }
+  /** Whether everything committed is on the disk. */
+  get stored(): boolean {
+    return !this.kept?.databases.saves.has(this.kept.shared);
   }
   hold(records: Records): void {
     this.#holders.add(records);
@@ -48,11 +48,12 @@ export class StoreFile {
     this.#holders.delete(records);
     this.closeUnheld();
   }
-  /** Closes the database when no store is on it, once it has been written. */
+  /** Closes the database when no store is on it. */
   closeUnheld(): void {
-    if (this.#holders.size) return;
-    this.closed();
-    void this.files.settled(this.path).then(() => this.database.close());
+    if (this.#holders.size || this.#closed) return;
+    this.#closed = true;
+    this.closed?.();
+    this.database.close();
   }
   /** Tells the other stores on the file which records changed. */
   changed(source: Records, ids: readonly ObjectId[]): void {
@@ -63,123 +64,84 @@ export class StoreFile {
           if (own) records.forget(own);
         }
   }
-  /** Goes back to an earlier image of the database. */
-  restore(image: Uint8Array): void {
-    this.database.load(image);
+  /** Lets other threads run until a lock on the file is given up, at most until a time. */
+  async unlocked(until: number): Promise<void> {
+    if (!this.kept) return;
+    const { databases } = this.kept,
+      { releases } = databases;
+    const poll = (): number | undefined =>
+      databases.releases !== releases || performance.now() >= until ? 1 : undefined;
+    await databases.host.wait(endingBy(poll, until));
+  }
+  /** Keeps others from writing while what was committed is stored. */
+  lock(): () => void {
+    return this.kept?.shared.hold() ?? (() => undefined);
+  }
+  /** Stores what was committed. */
+  async flush(): Promise<void> {
+    await this.kept?.databases.saves.store();
+  }
+  /** Replaces everything in the file. */
+  replace(image: Uint8Array): void {
+    this.database.replace(image);
     for (const records of this.#holders) records.forgetAll();
   }
-  /** Writes the database to its file, after any write under way. */
-  async flush(): Promise<void> {
-    const { path } = this;
-    if (path === undefined) return;
-    await this.files.write(path, async (files) => {
-      const image = this.database.image();
-      await this.#foldLog(files, path);
-      await writeImage(files, path, image);
-      this.#mark = mark(image);
-    });
+  /** Goes back to `image` after a failure; `stored` tells that the disk still holds the same. */
+  restore(image: Uint8Array, stored: boolean): void {
+    this.replace(image);
+    if (stored && this.kept) this.kept.databases.saves.forget(this.kept.shared);
   }
   /** Moves what a log beside the file holds into it. */
   async fold(): Promise<void> {
-    const { path } = this;
-    if (path !== undefined) await this.files.write(path, (files) => this.#foldLog(files, path));
-  }
-  async #foldLog(files: StoreFiles, path: string): Promise<void> {
-    if (this.logged) await foldLog(files, path);
-    this.logged = false;
+    const { kept } = this;
+    if (kept?.shared.leftovers.length)
+      await change([this], () => kept.databases.saves.changed(kept.shared));
   }
 }
-/** Lets the writes to one path happen one after another, and readers wait for them. */
-class PathWrites {
-  readonly #last = new Map<string, Promise<void>>();
-  constructor(private readonly files: StoreFiles) {}
-  async settled(path: string | undefined): Promise<void> {
-    if (path !== undefined) await this.#last.get(path);
-  }
-  write(path: string, work: (files: StoreFiles) => Promise<void>): Promise<void> {
-    const written = this.settled(path).then(() => work(this.files));
-    const last = written.then(
-      () => undefined,
-      () => undefined,
-    );
-    this.#last.set(path, last);
-    void last.then(() => {
-      if (this.#last.get(path) === last) this.#last.delete(path);
-    });
-    return written;
-  }
-}
-interface FoundFile {
-  readonly image: Uint8Array;
-  readonly exists: boolean;
-  /** Whether there is a write-ahead log. */
-  readonly logged: boolean;
-}
-/** Every store file the app has open, by path. */
+/** Every store file the app has open. */
 export class OpenFiles {
-  readonly #open = new Map<string, StoreFile>();
-  readonly #writes: PathWrites;
-  constructor(private readonly files: StoreFiles) {
-    this.#writes = new PathWrites(files);
+  readonly #open = new Map<SharedDatabase, StoreFile>();
+  constructor(
+    private readonly databases: () => SharedDatabases,
+    private readonly files: StoreFiles,
+  ) {}
+  async inMemory(): Promise<StoreFile> {
+    return new StoreFile(Database.inMemory(await this.databases().engine()));
   }
-  /** The contents of a database file with its write-ahead log applied; empty without a file. */
-  async read(path: string): Promise<FoundFile> {
-    await this.#writes.settled(path);
-    const bytes = await this.files.readFile(path),
-      log = await this.files.readFile(path + LOG);
-    if (bytes?.length && !isDatabase(bytes))
-      throw new CoreDataError(ErrorCode.FileCorrupt, "The file is not a Core Data store");
-    // Without a database SQLite takes a log for a leftover and deletes it.
-    const image = bytes?.length ? withLog(bytes, log) : new Uint8Array();
-    return { image, exists: bytes !== undefined, logged: Boolean(log?.length) };
-  }
-  async open(path: string | undefined, readOnly: boolean): Promise<StoreFile> {
-    const engine = await loadSqlite();
-    if (path === undefined)
-      return this.#keep(path, new Database(engine, new Uint8Array()), new Uint8Array());
-    const { image, exists, logged } = await this.read(path);
-    if (readOnly && !exists)
-      throw new CoreDataError(ErrorCode.NoSuchFile, `There is no store at ${path}`);
-    if (readOnly && !image.length)
-      throw new CoreDataError(ErrorCode.FileCorrupt, `The store at ${path} is empty`);
-    const known = exists ? this.#open.get(path) : undefined;
-    if (known?.holds(image)) return known;
-    return this.#keep(path, new Database(engine, image), image, logged);
-  }
-  #keep(
-    path: string | undefined,
-    database: Database,
-    image: Uint8Array,
-    logged = false,
-  ): StoreFile {
-    const closed = () => {
-      if (path !== undefined && this.#open.get(path) === file) this.#open.delete(path);
-    };
-    const file: StoreFile = new StoreFile(path, database, this.#writes, image, closed, logged);
-    if (path !== undefined) this.#open.set(path, file);
+  /** Opens the database at a path; `creates` makes an empty one where there is no file. */
+  async open(path: string, creates: boolean): Promise<StoreFile> {
+    const databases = this.databases(),
+      flags = OpenFlag.ReadWrite | (creates ? OpenFlag.Create : 0),
+      { code, db, database: shared, failure } = await databases.open(encoder.encode(path), flags),
+      database = new Database(await databases.engine(), db);
+    if (code !== SqliteCode.Ok || !shared) {
+      database.close();
+      if (failure) throw new CoreDataError(ErrorCode.FileRead, failure.message);
+      throw creates
+        ? new CoreDataError(ErrorCode.FileWrite, `Failed to create a store at ${path}`)
+        : new CoreDataError(ErrorCode.NoSuchFile, `There is no store at ${path}`);
+    }
+    const known = this.#open.get(shared);
+    if (known) {
+      database.close();
+      return known;
+    }
+    const file = new StoreFile(database, { databases, shared }, () => this.#open.delete(shared));
+    this.#open.set(shared, file);
     return file;
   }
   /** Puts a database in the place of the one at a path. */
-  replace(path: string, image: Uint8Array): Promise<void> {
-    return this.#writes.write(path, async (files) => {
-      await foldLog(files, path);
-      await writeImage(files, path, image);
-    });
+  async replace(path: string, image: Uint8Array): Promise<void> {
+    const file = await this.open(path, true);
+    try {
+      await change([file], () => file.replace(image));
+    } finally {
+      file.closeUnheld();
+    }
   }
-  remove(path: string): Promise<void> {
-    return this.#writes.write(path, async (files) => {
-      await foldLog(files, path);
-      await files.remove(path);
-    });
+  async remove(path: string): Promise<void> {
+    // What is still on its way there would otherwise come after the deletion.
+    await this.databases().saves.settled();
+    for (const suffix of SUFFIXES) await this.files.remove(path + suffix);
   }
-}
-/**
- * Moves the log of a file into it and removes the log. This comes before any other change to the
- * file: SQLite would apply the log to the new contents if the app ended between the two.
- */
-async function foldLog(files: StoreFiles, path: string): Promise<void> {
-  const log = await files.readFile(path + LOG),
-    bytes = log?.length ? await files.readFile(path) : undefined;
-  if (bytes && isDatabase(bytes)) await writeImage(files, path, withLog(bytes, log));
-  for (const suffix of [LOG, LOG_INDEX]) await files.remove(path + suffix);
 }

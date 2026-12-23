@@ -117,15 +117,15 @@ test('follows a relationship through mutableSetValueForKey: when the object is r
   assert.equal(await send(books, 'count'), 3);
   assert.equal(await send(books, 'containsObject:', extra), 1);
 });
-test('writes the earlier contents again after a refused write', async t => {
+test('keeps the earlier contents after a refused write', async t => {
   const x = await library(t), context = await x.context(), mary = await x.add(context, 'Author', {name: 'Mary'});
   await x.save(context);
   await x.set(mary, 'name', await x.str('Mary S.'));
   let refused = 0;
   x.disk.refuses = path => path.includes('Library') && !refused++;
   assert.equal((await save(x, context))[0], 0);
-  assert.equal(refused > 1, true);
-  assert.deepEqual(await onDisk(x), ['Mary']);
+  assert.equal(refused, 1);
+  assert.deepEqual([await authors(x, x.owner), await onDisk(x)], [['Mary'], ['Mary']]);
 });
 test('keeps the log of a store it cannot replace', async t => {
   const x = await library(t), context = await x.context(), {send} = x;
@@ -178,10 +178,10 @@ const stops = async (x, change) => {
     const {owner} = await x.coordinate(0, path);
     seen.push([...await authors(x, owner), await x.send(await x.context(owner), 'countForFetchRequest:error:', await x.send(x.cls('NSFetchRequest'), 'fetchRequestWithEntityName:', await x.str('Tag')), 0)].join());
   }
-  return [seen.filter((names, index) => names !== seen[index - 1]), states.some(([file, log], index) => !log && states[index - 1]?.[1])];
+  return [seen.filter((names, index) => names !== seen[index - 1]), states.at(-1)[1] === undefined];
 };
 test('holds a whole store wherever the app ends while a store with a log changes', async t => {
-  for (const [name, expected] of [['replace', ['Jane,0', 'Mary,1']], ['label', ['Jane,0']], ['destroy', ['Jane,0', '0']]]) {
+  for (const [name, expected] of [['replace', ['Mary,1']], ['label', ['Jane,0']], ['destroy', ['0']]]) {
     const x = await logged(t);
     assert.deepEqual(await stops(x, x[name]), [expected, true], name);
   }

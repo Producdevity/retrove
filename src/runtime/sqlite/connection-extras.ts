@@ -3,17 +3,15 @@ import type { Connection, SqliteObjects } from "./connections";
 import { SqliteCode } from "./engine";
 import type { GuestCopies } from "./guest-copies";
 import { int64 } from "./numbers";
+import { logImports } from "./log-imports";
 import type { SqliteImports } from "./statements";
 import { encodeUtf16 } from "./utf16";
 
 const Arg = { First: 0, Second: 1, Third: 2, Fourth: 3, Fifth: 4 } as const;
 const NOT_FOUND = 12;
-const WAL_NOT_ACTIVE = -1;
 const DbConfig = { MainDatabaseName: 1000, Lookaside: 1001 } as const;
-const MAIN = "main";
 const INT64_BYTES = 8;
 const INT64_PAIR_BYTES = 16;
-const ENCODER = new TextEncoder();
 const UNIT_BYTES = 2;
 const NOT_ATTACHED = -1;
 
@@ -44,10 +42,10 @@ function connectionInfo(ready: () => SqliteObjects, copies: GuestCopies): Sqlite
     _sqlite3_db_filename: connected(
       ready,
       (objects, connection, a) => {
-        const name = a(Arg.Second)
-          ? new TextDecoder().decode(objects.host.cString(a(Arg.Second)))
-          : MAIN;
-        return name === MAIN ? copies.keep(ENCODER.encode(connection.path ?? "")) : 0;
+        const name = withName(objects, a(Arg.Second), (copy) =>
+          objects.engine.number("sqlite3_db_filename", connection.db, copy),
+        );
+        return name && copies.keep(objects.engine.cString(name));
       },
       0,
     ),
@@ -156,17 +154,15 @@ function configuration(ready: () => SqliteObjects): SqliteImports {
       });
     }),
     _sqlite3_file_control: connected(ready, () => NOT_FOUND),
-    _sqlite3_wal_autocheckpoint: connected(ready, () => SqliteCode.Ok),
-    _sqlite3_wal_checkpoint: connected(ready, () => SqliteCode.Ok),
-    _sqlite3_wal_checkpoint_v2: connected(ready, (objects, _connection, a) => {
-      for (const output of [a(Arg.Fourth), a(Arg.Fifth)])
-        if (output) objects.host.write(output, WAL_NOT_ACTIVE >>> 0);
-      return SqliteCode.Ok;
-    }),
   };
 }
 
 /** Connection queries, limits and per-database settings. */
 export function connectionExtras(ready: () => SqliteObjects, copies: GuestCopies): SqliteImports {
-  return { ...connectionInfo(ready, copies), ...databaseStatus(ready), ...configuration(ready) };
+  return {
+    ...connectionInfo(ready, copies),
+    ...databaseStatus(ready),
+    ...configuration(ready),
+    ...logImports(ready),
+  };
 }

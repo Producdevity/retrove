@@ -5,6 +5,7 @@ import { SAVE_CHUNK_BYTES } from "../../../storage/records";
 import { SaveStorage } from "../../../storage/save-storage";
 import type { SaveStores } from "../../../storage/stores";
 import { Errno } from "./errno";
+import type { FileIdentity } from "./whole-files";
 
 const PATH = "/Documents/game.db";
 const HOME = "Documents/game.db";
@@ -31,6 +32,7 @@ class FailingStorage extends SaveStorage {
     return super.run(mode, limited, durability);
   }
 }
+type Files = ReturnType<typeof saves>["files"];
 function saves() {
   const storage = new FailingStorage("replace", {
     factory: new IDBFactory(),
@@ -46,6 +48,11 @@ async function contents(storage: SaveStorage): Promise<Uint8Array> {
     bytes = new Uint8Array(size);
   expect(await storage.read(id, 0, size, (done, part) => bytes.set(part, done))).toBe(size);
   return bytes;
+}
+async function identity(files: Files, path: string, create = false): Promise<FileIdentity> {
+  const found = await files.identifyFile(path, create);
+  if (typeof found === "number") throw new Error(`errno ${found}`);
+  return found;
 }
 const filled = (length: number, value: number): Uint8Array => new Uint8Array(length).fill(value);
 
@@ -115,9 +122,68 @@ test("what cannot be replaced says why", async () => {
     ["/Payload/Test.app/game.db", Errno.ReadOnly],
     ["/Documents/../private", Errno.Access],
   ] as const) {
-    expect(await files.checkWritable(path)).toBe(errno);
     expect(await files.replaceFile(path, bytes)).toBe(errno);
   }
-  expect(await files.checkWritable(PATH)).toBe(0);
   expect(await files.readFile(PATH)).toBe(Errno.NoEntry);
+});
+test("a file is the same under every name it has, and gets a version with new contents", async () => {
+  const { files, call, heap } = saves();
+  expect(await files.identifyFile(PATH, false)).toBe(Errno.NoEntry);
+  const made = await identity(files, PATH, true);
+  expect(await files.readFile(PATH)).toEqual(new Uint8Array());
+  await call("_rename", heap.string(PATH), heap.string("/Documents/moved.db"));
+  for (const path of ["Documents/moved.db", "/Documents/../Documents/./moved.db"])
+    expect(await files.identifyFile(path, false)).toEqual(made);
+  await files.replaceFile("/Documents/moved.db", Uint8Array.of(1));
+  const { file, version } = await identity(files, "/Documents/moved.db");
+  expect(file).toBe(made.file);
+  expect(version).not.toBe(made.version);
+  expect((await identity(files, PATH, true)).file).not.toBe(made.file);
+});
+test("what cannot be opened says why, and what cannot be written says so", async () => {
+  const { files, call, heap } = saves();
+  for (const [path, errno] of [
+    ["/Documents/Missing/game.db", Errno.NoEntry],
+    ["/Documents", Errno.IsDirectory],
+    ["/Payload/Test.app", Errno.IsDirectory],
+    ["/Payload/Test.app/missing.db", Errno.NoEntry],
+  ] as const)
+    expect(await files.identifyFile(path, true)).toBe(errno);
+  await files.replaceFile(PATH, Uint8Array.of(1));
+  await call("_chmod", heap.string(PATH), 0o400);
+  expect((await identity(files, PATH)).writable).toBe(false);
+  await call("_chmod", heap.string(PATH), 0);
+  expect(await files.identifyFile(PATH, true)).toBe(Errno.Access);
+});
+test("several files and what is beside them change together or not at all", async () => {
+  const { files, storage, call, heap } = saves(),
+    paths = [PATH, "/Documents/other.db"],
+    log = `${PATH}-wal`;
+  for (const path of [...paths, log]) await files.replaceFile(path, filled(5, 1));
+  const changes = await Promise.all(
+    paths.map(async (path) => {
+      const { file } = await identity(files, path);
+      return {
+        file: Number(file),
+        path,
+        bytes: filled(SAVE_CHUNK_BYTES * 2, 2),
+        without: ["-wal"],
+      };
+    }),
+  );
+  storage.room = 3;
+  expect(await files.replaceFiles(changes)).toBe(Errno.Io);
+  for (const path of [...paths, log]) expect(await files.readFile(path)).toEqual(filled(5, 1));
+  storage.room = Number.POSITIVE_INFINITY;
+  const versions = await files.replaceFiles(changes);
+  for (const [index, path] of paths.entries()) {
+    expect(await files.readFile(path)).toEqual(filled(SAVE_CHUNK_BYTES * 2, 2));
+    expect(versions).toHaveProperty(String(index), (await identity(files, path)).version);
+  }
+  expect(await files.readFile(log)).toBe(Errno.NoEntry);
+  // A file that is gone stays gone, and what now has its name is another one's.
+  await call("_unlink", heap.string(PATH));
+  for (const path of [PATH, log]) await files.replaceFile(path, filled(5, 3));
+  expect(await files.replaceFiles(changes)).toEqual([undefined, expect.any(String)]);
+  for (const path of [PATH, log]) expect(await files.readFile(path)).toEqual(filled(5, 3));
 });

@@ -2,7 +2,7 @@ import {encodeBinaryPlist} from '../../../src/runtime/ios/foundation/archives/pl
 import {Database} from '../../../src/runtime/ios/coredata/store/database.ts';
 import {loadSqlite} from '../../../src/runtime/sqlite/engine.ts';
 
-export const databaseOf = async (image = new Uint8Array()) => new Database(await loadSqlite(), image);
+export const databaseOf = async (image = new Uint8Array()) => Database.inMemory(await loadSqlite(), image);
 
 /** A database file made by running `statements`; each is SQL or [SQL, values]. */
 export async function databaseFile(statements, start) {

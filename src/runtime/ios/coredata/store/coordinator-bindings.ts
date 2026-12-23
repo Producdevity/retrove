@@ -10,6 +10,7 @@ import type { Stores } from "./opening";
 import { ModelMismatch } from "./opening";
 import { storeOptions, type StoreOptions } from "./options";
 import { pathOf } from "./store-bindings";
+import { change } from "./changes";
 import type { StoreState } from "./state";
 
 const { Coordinator } = CdClass;
@@ -158,12 +159,14 @@ function installAdding(objects: StoreObjects, stores: Stores, migrate: Migrate):
           await stores.files.replace(await pathOf(objects, url), source.file.database.image());
         else throw invalid("A store cannot move into memory");
         const added = await add(self, addition),
-          { metadata } = objects.stores.of(added);
-        objects.stores.of(added).setMetadata({
+          store = objects.stores.of(added),
+          { metadata } = store;
+        store.metadata = {
           ...metadata,
           values: { ...metadata.values, [Key.StoreType]: addition.type },
-        });
-        await objects.stores.of(added).file.flush();
+        };
+        await change([store.file], () => store.writeMetadata());
+        store.metadataStored();
         await remove(objects, self, source);
         return added;
       });
@@ -232,7 +235,7 @@ function installLookup(objects: StoreObjects): void {
   );
   host.method(Coordinator, false, "setMetadata:forPersistentStore:", (_, args) => {
     const store = objects.stores.of(args(Argument.Second));
-    store.setMetadata(metadataFrom(host, args(Argument.First), store.metadata));
+    store.metadata = metadataFrom(host, args(Argument.First), store.metadata);
   });
   const named = (self: number, uri: string): number => {
     const id = objects.fromUri(coordinators.of(self), uri);

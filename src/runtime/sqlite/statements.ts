@@ -1,9 +1,10 @@
-import type { GuestArguments } from "../ios/objc/host";
+import type { GuestArguments, HostWait } from "../ios/objc/host";
+import { settle } from "./busy";
 import { SqliteCode, TRANSIENT } from "./engine";
 import type { SqliteObjects, Statement } from "./connections";
 import { doubleBits, doubleFrom, int64 } from "./numbers";
 
-type Result = number | bigint | Promise<number | bigint>;
+type Result = number | bigint | HostWait | Promise<number | bigint>;
 export type SqliteImports = Record<string, (args: GuestArguments) => Result>;
 const INT64_BITS = 64;
 const Arg = { First: 0, Second: 1, Third: 2, Fourth: 3, Fifth: 4, Sixth: 5 } as const;
@@ -22,19 +23,19 @@ export function statementImports(ready: () => SqliteObjects): SqliteImports {
     if (output) host.write(output, 0);
     if (!connection) return SqliteCode.Misuse;
     const sql = a(Arg.Second),
-      limit = a(Arg.Third) | 0;
+      limit = a(Arg.Third) | 0,
+      flags = v3 ? a(Arg.Fourth) : 0;
     const text = limit < 0 ? host.cString(sql) : host.readBytes(sql, limit);
     const end = text.indexOf(0);
     const source = engine.copyString(end < 0 ? text : text.subarray(0, end));
-    try {
-      return engine.withPointer((slot) =>
+    const attempt = (): number =>
+      engine.withPointer((slot) =>
         engine.withPointer((tail) => {
           const code = v3
-            ? engine.number(PREPARE_V3, connection.db, source, -1, a(Arg.Fourth), slot, tail)
+            ? engine.number(PREPARE_V3, connection.db, source, -1, flags, slot, tail)
             : engine.number("sqlite3_prepare_v2", connection.db, source, -1, slot, tail);
           if (tailOutput) host.write(tailOutput, sql + (engine.word(tail) - source));
           const stmt = engine.word(slot);
-          if (code !== SqliteCode.Ok) objects.reportFailure("prepare", connection, code, source);
           if (code !== SqliteCode.Ok || !stmt) return code;
           const handle = host.allocate(1);
           objects.statements.set(handle, { handle, stmt, connection, row: [], names: new Map() });
@@ -42,9 +43,13 @@ export function statementImports(ready: () => SqliteObjects): SqliteImports {
           return code;
         }),
       );
-    } finally {
+    const finish = (code: number): number => {
+      if (code !== SqliteCode.Ok) objects.reportFailure("prepare", connection, code, source);
       engine.free(source);
-    }
+      return code;
+    };
+    const code = settle(objects, connection, attempt);
+    return typeof code === "number" ? finish(code) : code.then(finish);
   };
   const withStatement: WithStatement =
     (use, missing = SqliteCode.Misuse) =>
@@ -57,18 +62,20 @@ export function statementImports(ready: () => SqliteObjects): SqliteImports {
     _sqlite3_prepare: (a) => prepare(a),
     _sqlite3_prepare_v2: (a) => prepare(a),
     _sqlite3_prepare_v3: (a) => prepare(a, true),
-    _sqlite3_step: withStatement(async (statement, objects) => {
+    _sqlite3_step: withStatement((statement, objects) => {
+      const { stmt, connection } = statement;
       objects.releaseRow(statement);
-      const code = objects.engine.number("sqlite3_step", statement.stmt);
-      if (code === SqliteCode.Done) await objects.persist(statement.connection);
-      else if (code !== SqliteCode.Row) objects.reportFailure("step", statement.connection, code);
-      return code;
+      const finish = (code: number): number | Promise<number> => {
+        if (code !== SqliteCode.Row && code !== SqliteCode.Done)
+          objects.reportFailure("step", connection, code);
+        return objects.saved(code);
+      };
+      const code = settle(objects, connection, () => objects.engine.number("sqlite3_step", stmt));
+      return typeof code === "number" ? finish(code) : code.then(finish);
     }),
     _sqlite3_reset: withStatement((statement, objects) => {
       objects.releaseRow(statement);
-      const code = objects.engine.number("sqlite3_reset", statement.stmt);
-      if (!objects.uncollected(statement.connection)) return code;
-      return objects.persist(statement.connection).then(() => code);
+      return objects.saved(objects.engine.number("sqlite3_reset", statement.stmt));
     }, SqliteCode.Ok),
     _sqlite3_finalize: (a) => {
       const objects = ready(),
@@ -76,7 +83,7 @@ export function statementImports(ready: () => SqliteObjects): SqliteImports {
       if (!statement) return SqliteCode.Ok;
       const code = objects.engine.number("sqlite3_finalize", statement.stmt);
       objects.dropStatement(statement);
-      return objects.persist(statement.connection).then(() => code);
+      return objects.saved(code);
     },
     ...bindImports(withStatement),
     ...columnImports(withStatement),

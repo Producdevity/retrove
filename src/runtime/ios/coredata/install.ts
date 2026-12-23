@@ -41,9 +41,14 @@ export function installCoreData(
   installProperties(models);
   installRequests(models);
   const { heap } = core.guest;
+  const databases = () => {
+    const { databases: shared } = core.options;
+    if (!shared) throw new Error("Core Data needs the app's database files");
+    return shared;
+  };
   const objects = new StoreObjects(host, models),
     files = storeFiles(heap, systemServices(core.options)),
-    stores = new Stores(host, new OpenFiles(files));
+    stores = new Stores(host, new OpenFiles(databases, files));
   installIds(objects);
   const migrator = new Migrator(objects, stores, files.readFile);
   installCoordinators(objects, stores, (request) => migrator.automatic(request));

@@ -1,4 +1,5 @@
 import type { GuestArguments } from "../ios/objc/host";
+import { settle } from "./busy";
 import type { Connection, SqliteObjects } from "./connections";
 import { SqliteCode, TRANSIENT, type SqliteEngine } from "./engine";
 import { int64 } from "./numbers";
@@ -189,9 +190,10 @@ function blobAccess(ready: () => SqliteObjects, blobs: Map<number, Blob>): Sqlit
       if (typeof row === "number") return fail(objects.engine, blob.connection, "blob row is gone");
       const bytes = row.bytes.slice();
       bytes.set(objects.host.readBytes(a(Arg.Second), length), offset);
-      const code = update(objects.engine, blob, { type: row.type, bytes });
-      await objects.persist(blob.connection);
-      return code;
+      const code = await settle(objects, blob.connection, () =>
+        update(objects.engine, blob, { type: row.type, bytes }),
+      );
+      return objects.saved(code);
     }),
     _sqlite3_blob_reopen: withBlob((blob, objects, a) => {
       const rowid = int64(a(Arg.Second), a(Arg.Third));

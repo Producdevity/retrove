@@ -29,7 +29,11 @@ const plain = (cell: Cell): SqlValue => (cell instanceof ObjectId ? keyOf(cell) 
 export class Writer {
   readonly #database: Database;
   readonly #schema: Schema;
-  constructor(private readonly records: Records) {
+  constructor(
+    private readonly records: Records,
+    /** The last key given out in each table since the file was opened. */
+    private readonly lastKeys: Map<string, number>,
+  ) {
     this.#database = records.database;
     this.#schema = records.schema;
   }
@@ -40,7 +44,7 @@ export class Writer {
       `SELECT MAX(COALESCE((SELECT Z_MAX FROM ${Reserved.Keys} WHERE ${Reserved.Entity} = ?), 0), COALESCE((SELECT MAX(${Reserved.Key}) FROM ${root.table}), 0))`,
       [root.number],
     );
-    return Number(row?.[0]);
+    return Math.max(Number(row?.[0]), this.lastKeys.get(root.table) ?? 0);
   }
   setLastKey(entity: EntityState, key: number): void {
     this.#database.all(`UPDATE ${Reserved.Keys} SET Z_MAX = ? WHERE ${Reserved.Entity} = ?`, [
@@ -48,10 +52,10 @@ export class Writer {
       this.#schema.of(rootOf(entity)).number,
     ]);
   }
-  /** Ids for `count` new records of an entity; keys are never used twice. */
+  /** Ids for `count` new records of an entity; keys are never used twice, and saved with a record. */
   newIds(entity: EntityState, count: number): ObjectId[] {
     const last = this.lastKey(entity);
-    this.setLastKey(entity, last + count);
+    this.lastKeys.set(this.#schema.of(rootOf(entity)).table, last + count);
     return Array.from({ length: count }, (_, index) =>
       this.records.ids.of(entity, last + index + 1),
     );
@@ -62,6 +66,8 @@ export class Writer {
       for (const change of changes.updated) this.#update(change);
       for (const change of [...changes.inserted, ...changes.updated]) this.#links(change);
       for (const id of changes.deleted) this.#delete(id);
+      const families = new Set(changes.inserted.map((change) => rootOf(change.id.entity)));
+      for (const root of families) this.setLastKey(root, this.lastKey(root));
     });
     for (const change of changes.inserted)
       this.records.remember({ id: change.id, version: FIRST_VERSION, cells: change.cells });

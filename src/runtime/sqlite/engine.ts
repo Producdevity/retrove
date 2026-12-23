@@ -13,14 +13,13 @@ export const SqliteCode = {
 export const SQLITE_VERSION = "3.54.1";
 export const OpenFlag = { ReadOnly: 1, ReadWrite: 2, Create: 4 } as const;
 /** sqlite3_deserialize flags: the database owns and may grow the buffer. */
-const Deserialize = { FreeOnClose: 1, Resizeable: 2, ReadOnly: 4 } as const;
+const Deserialize = { FreeOnClose: 1, Resizeable: 2 } as const;
 const DESERIALIZE_OWNED = Deserialize.FreeOnClose | Deserialize.Resizeable;
 /** SQLITE_TRANSIENT: SQLite copies bound values before the call returns. */
 export const TRANSIENT = -1;
 const WORD = 4;
 const POINTER_MASK = 0xffffffff;
 const INT64_BYTES = 8;
-const DATA_VERSION_CONTROL = 35;
 /** Header bytes of a database file that name its journal mode, and their values. */
 const Journal = { Write: 18, Read: 19, Rollback: 1, Log: 2 } as const;
 
@@ -53,6 +52,14 @@ export class SqliteEngine {
     if (!(table instanceof WebAssembly.Table)) throw new Error("SQLite lacks a function table.");
     return table;
   }
+  /** Calls a function of the module by its pointer. */
+  call(pointer: number, ...args: Value[]): number {
+    const target: unknown = this.table.get(pointer);
+    if (typeof target !== "function") throw new Error("SQLite has no function at this pointer.");
+    const result: unknown = Reflect.apply(target, undefined, args);
+    if (typeof result !== "number") throw new Error("An SQLite function did not return a number.");
+    return result;
+  }
   allocate(bytes: number): number {
     const pointer = this.module.wasm.alloc(Math.max(1, bytes));
     if (!pointer) throw new Error("SQLite memory is exhausted.");
@@ -67,9 +74,17 @@ export class SqliteEngine {
   read(pointer: number, length: number): Uint8Array {
     return this.module.wasm.heap8u().slice(pointer, pointer + length);
   }
+  /** The module's own bytes, until it runs again. */
+  view(pointer: number, length: number): Uint8Array {
+    return this.module.wasm.heap8u().subarray(pointer, pointer + length);
+  }
   word(pointer: number): number {
     const heap = this.module.wasm.heap8u();
     return new DataView(heap.buffer, heap.byteOffset).getUint32(pointer, true);
+  }
+  setWord(pointer: number, value: number): void {
+    const heap = this.module.wasm.heap8u();
+    new DataView(heap.buffer, heap.byteOffset).setUint32(pointer, value, true);
   }
   /** Bytes of a NUL-terminated string, without the terminator. */
   cString(pointer: number): Uint8Array {
@@ -84,21 +99,25 @@ export class SqliteEngine {
     this.write(pointer + bytes.length, new Uint8Array(1));
     return pointer;
   }
-  withPointer<T>(use: (slot: number) => T): T {
-    const slot = this.allocate(WORD);
+  /** Hands `use` a copy of `bytes` that lasts as long as the call. */
+  withBytes<T>(bytes: Uint8Array, use: (copy: number) => T): T {
+    const copy = this.allocate(bytes.length);
     try {
-      this.write(slot, new Uint8Array(WORD));
-      return use(slot);
+      this.write(copy, bytes);
+      return use(copy);
     } finally {
-      this.free(slot);
+      this.free(copy);
     }
   }
+  withPointer<T>(use: (slot: number) => T): T {
+    return this.withBytes(new Uint8Array(WORD), use);
+  }
   /** Opens `name`, returning the result code and the handle SQLite sets even on failure. */
-  open(name: Uint8Array, flags: number): { code: number; db: number } {
+  open(name: Uint8Array, flags: number, vfs = 0): { code: number; db: number } {
     const path = this.copyString(name);
     try {
       return this.withPointer((slot) => {
-        const code = this.number("sqlite3_open_v2", path, slot, flags, 0);
+        const code = this.number("sqlite3_open_v2", path, slot, flags, vfs);
         return { code, db: this.word(slot) };
       });
     } finally {
@@ -106,7 +125,7 @@ export class SqliteEngine {
     }
   }
   /** Replaces the main database with a copy of `bytes`. */
-  load(db: number, bytes: Uint8Array, readOnly: boolean): number {
+  load(db: number, bytes: Uint8Array): number {
     if (!bytes.length) return SqliteCode.Ok;
     const buffer = this.allocate(bytes.length);
     this.write(buffer, bytes);
@@ -116,26 +135,10 @@ export class SqliteEngine {
     const main = this.copyString(new TextEncoder().encode("main"));
     try {
       const size = BigInt(bytes.length);
-      return this.number(
-        "sqlite3_deserialize",
-        db,
-        main,
-        buffer,
-        size,
-        size,
-        DESERIALIZE_OWNED | (readOnly ? Deserialize.ReadOnly : 0),
-      );
+      return this.number("sqlite3_deserialize", db, main, buffer, size, size, DESERIALIZE_OWNED);
     } finally {
       this.free(main);
     }
-  }
-  /** A number that changes with every commit to the main database. */
-  version(db: number): number {
-    return this.withPointer((slot) => {
-      const code = this.number("sqlite3_file_control", db, 0, DATA_VERSION_CONTROL, slot);
-      if (code !== SqliteCode.Ok) throw new Error(`SQLite has no data version (code ${code})`);
-      return this.word(slot);
-    });
   }
   /** The main database's file image. */
   save(db: number): Uint8Array {

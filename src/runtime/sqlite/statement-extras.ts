@@ -219,7 +219,8 @@ async function prepare16(
 ): Promise<number | bigint> {
   const { host } = ready();
   const sql = a(Arg.Second),
-    limit = a(Arg.Third) | 0;
+    limit = a(Arg.Third) | 0,
+    output = a(Arg.Fifth);
   const raw = host.readBytes(sql, limit < 0 ? utf16Length(host, sql) : limit);
   const utf8 = utf16ToUtf8(raw);
   const buffer = host.allocate(utf8.length + NUL);
@@ -227,8 +228,8 @@ async function prepare16(
   host.writeBytes(buffer + utf8.length, new Uint8Array(NUL));
   const tailSlot = host.allocate(POINTER_BYTES);
   const forward = [a(Arg.First), buffer, utf8.length, a(Arg.Fourth), tailSlot];
-  const code = prepare ? await prepare((index) => forward[index] ?? 0) : SqliteCode.Misuse;
-  const output = a(Arg.Fifth);
+  const prepared = await prepare?.((index) => forward[index] ?? 0),
+    code = typeof prepared === "number" ? prepared : SqliteCode.Misuse;
   if (output) {
     const consumed = Math.max(0, host.read(tailSlot) - buffer);
     host.write(output, sql + TEXT.decode(utf8.subarray(0, consumed)).length * UNIT_BYTES);

@@ -5,10 +5,9 @@ import type { CdHost } from "../host";
 import { hashesOf, modelFit } from "../model/hashes";
 import { hashEntries } from "../model/loading";
 import type { EntityState, ModelState } from "../model/state";
-import { Database } from "./database";
+import { change } from "./changes";
 import { createTables, readLayout, readMetadata, writeMetadata, type Metadata } from "./creation";
 import type { OpenFiles, StoreFile } from "./file";
-import { loadSqlite } from "../../../sqlite/engine";
 import { LayoutMismatch, Schema } from "./schema";
 import { StoreState, type StoreSettings } from "./state";
 
@@ -64,7 +63,9 @@ export class Stores {
   async open(request: OpenRequest): Promise<StoreState> {
     if (!Object.values<string>(StoreType).includes(request.type))
       throw new CoreDataError(ErrorCode.InvalidStoreType, `Unknown store type ${request.type}`);
-    const file = await this.files.open(request.path, request.readOnly);
+    const file = await (request.path === undefined
+      ? this.files.inMemory()
+      : this.files.open(request.path, !request.readOnly));
     try {
       return await this.#attach(request, file);
     } catch (failure) {
@@ -90,6 +91,8 @@ export class Stores {
     if (!layout) {
       if (tables.size)
         throw new CoreDataError(ErrorCode.IncompatibleVersion, "The database is not a store");
+      if (request.readOnly && request.path !== undefined)
+        throw new CoreDataError(ErrorCode.FileCorrupt, "The store is empty");
       return this.#create(request, file);
     }
     const metadata = readMetadata(database);
@@ -98,33 +101,46 @@ export class Stores {
     const fit = modelFit(entitiesFor(wanted), storedModelHashes(metadata));
     if (fit === "different" && !request.ignoresVersion) throw new ModelMismatch(metadata);
     const schema = new Schema(request.model, request.configuration, layout);
-    if (!request.readOnly) await file.fold();
-    return new StoreState(request, file, schema, metadata);
+    const state = new StoreState(request, file, schema, metadata);
+    return this.#kept(state, async () => request.readOnly || file.fold());
   }
   async #create(request: OpenRequest, file: StoreFile): Promise<StoreState> {
     const schema = new Schema(request.model, request.configuration);
-    createTables(file.database, schema);
     const metadata = {
       uuid: newUuid(),
       values: modelMetadata(this.host, request.model, entitiesFor(schema), request.type),
     };
     const state = new StoreState(request, file, schema, metadata);
-    state.setMetadata(metadata);
+    return this.#kept(state, () =>
+      change([file], () => {
+        createTables(file.database, schema);
+        state.writeMetadata();
+      }),
+    );
+  }
+  /** Ends the preparations for a store that is already on its file, or takes it off again. */
+  async #kept(state: StoreState, prepare: () => Promise<unknown>): Promise<StoreState> {
     try {
-      await file.flush();
+      await prepare();
+      return state;
     } catch (failure) {
-      state.close();
+      state.file.release(state.records);
       throw failure;
     }
-    return state;
   }
   /** The metadata of a store file nobody needs to have open. */
   async metadataAt(path: string): Promise<Metadata> {
-    return this.#withFile(path, (database) => {
+    const file = await this.files.open(path, false);
+    try {
+      const { database } = file;
+      if (!database.tables().size)
+        throw new CoreDataError(ErrorCode.NoSuchFile, `There is no store at ${path}`);
       const metadata = readLayout(database) && readMetadata(database);
       if (!metadata) throw new CoreDataError(ErrorCode.FileCorrupt, "The file is not a store");
       return metadata;
-    });
+    } finally {
+      file.closeUnheld();
+    }
   }
   /** Changes the metadata of a store file, and of the store that has it open. */
   async setMetadataAt(path: string, metadata: Metadata): Promise<void> {
@@ -132,21 +148,9 @@ export class Stores {
     try {
       if (!readLayout(file.database))
         throw new CoreDataError(ErrorCode.NoSuchFile, `There is no store at ${path}`);
-      writeMetadata(file.database, metadata);
-      await file.flush();
+      await change([file], () => writeMetadata(file.database, metadata));
     } finally {
       file.closeUnheld();
-    }
-  }
-  async #withFile<Result>(path: string, use: (database: Database) => Result): Promise<Result> {
-    const found = await this.files.read(path);
-    if (!found.image.length)
-      throw new CoreDataError(ErrorCode.NoSuchFile, `There is no store at ${path}`);
-    const database = new Database(await loadSqlite(), found.image);
-    try {
-      return use(database);
-    } finally {
-      database.close();
     }
   }
 }

@@ -1,13 +1,13 @@
-import { OpenFlag, SqliteCode, type SqliteEngine } from "./engine";
-import { UnreadableFile } from "./guest-files";
+import type { BusyHandler } from "./busy";
+import { SqliteCode, type SqliteEngine } from "./engine";
+import type { SharedDatabases } from "./shared/databases";
+import { Trampolines } from "./trampoline";
 
-const MEMORY = ":memory:";
 const TEXT = new TextDecoder();
 const SQL_PREVIEW = 160;
-/** The part of SQLite's file header with the schema, user and application versions. */
-const Versions = { Start: 40, End: 72 } as const;
+const NO_MEMORY = new TextEncoder().encode("out of memory");
 
-/** Guest memory, files and calls the libsqlite3 bridge needs. */
+/** Guest memory and calls the libsqlite3 bridge needs. */
 export interface SqliteHost {
   read(pointer: number): number;
   write(pointer: number, value: number): void;
@@ -17,34 +17,24 @@ export interface SqliteHost {
   cString(pointer: number): Uint8Array;
   allocate(bytes: number): number;
   free(pointer: number): void;
-  readFile(path: string): Promise<Uint8Array | undefined>;
-  writeFile(path: string, bytes: Uint8Array): Promise<void>;
-  /** Whether the file can be written, or created when there is none. */
-  writable(path: string): Promise<boolean>;
   callGuest(implementation: number, args: readonly number[]): Promise<number>;
   /** Runs guest code to completion while SQLite, which cannot wait, is mid-call. */
   callGuestSync(implementation: number, args: readonly number[]): number;
-  engine(): Promise<SqliteEngine>;
+  /** The app's database files. */
+  readonly databases: SharedDatabases;
   warn(message: string, details: Record<string, unknown>): void;
-}
-interface SavedState {
-  readonly commits: number;
-  readonly rows: number;
-  /** The header's schema, user and application versions. */
-  readonly versions: string;
 }
 export interface Connection {
   readonly handle: number;
   readonly db: number;
-  /** The guest file the database persists to; undefined for in-memory databases. */
-  readonly path: string | undefined;
-  /** What the latest save, under way or done, wrote; undefined when it failed. */
-  saved: SavedState | undefined;
-  saving: Promise<void> | undefined;
-  /** The save of the file this connection has loaded or written. */
-  revision: number;
+  /** The name it was opened with. */
+  readonly path: string;
+  busy: BusyHandler;
+  closed: boolean;
   message: number;
-  /** The sqlite3_exec calls under way, whose callbacks can wait. */
+  /** The latest write of what a call that goes on has committed. */
+  kept?: Promise<void> | undefined;
+  /** The calls and backups that need it to stay open. */
   running: number;
 }
 export interface Statement {
@@ -56,21 +46,36 @@ export interface Statement {
   readonly names: Map<string, number>;
 }
 
-/** Guest handles for SQLite connections and statements, and database persistence. */
+/** Guest handles for SQLite connections and statements. */
 export class SqliteObjects {
   readonly connections = new Map<number, Connection>();
   readonly statements = new Map<number, Statement>();
-  private readonly revisions = new Map<string, number>();
+  readonly databases: SharedDatabases;
+  /** Whether SQLite asked a busy handler of the app. */
+  asked = false;
+  /** Stands for the app's handlers, which whoever called SQLite asks and which can then wait. */
+  readonly #noteBusy: number;
   constructor(
     readonly host: SqliteHost,
     readonly engine: SqliteEngine,
-  ) {}
+  ) {
+    this.databases = host.databases;
+    this.#noteBusy = new Trampolines(engine).install("ii>i", () => {
+      this.asked = true;
+      return 0;
+    });
+  }
   /** A guest copy of `bytes` with a terminator, owned by the caller. */
   guestString(bytes: Uint8Array): number {
     const pointer = this.host.allocate(bytes.length + 1);
     this.host.writeBytes(pointer, bytes);
     this.host.writeBytes(pointer + bytes.length, new Uint8Array(1));
     return pointer;
+  }
+  /** A guest copy of the message of the latest failure. */
+  errorText({ db }: Connection): number {
+    const message = db ? this.engine.number("sqlite3_errmsg", db) : 0;
+    return this.guestString(message ? this.engine.cString(message) : NO_MEMORY);
   }
   /** Logs a failed call with SQLite's message and, when given, the statement text. */
   reportFailure(call: string, connection: Connection, code: number, sql = 0): void {
@@ -91,82 +96,36 @@ export class SqliteObjects {
   statement(handle: number): Statement | undefined {
     return this.statements.get(handle);
   }
-  /** The bytes of a database file, undefined when there is none and null when it cannot be read. */
-  private async stored(path: string): Promise<Uint8Array | null | undefined> {
-    try {
-      return await this.host.readFile(path);
-    } catch (error) {
-      if (!(error instanceof UnreadableFile)) throw error;
-      this.host.warn("SQLite database is unreadable", { path, message: error.message });
-      return null;
-    }
-  }
   async open(pathPointer: number, flags: number): Promise<{ code: number; handle: number }> {
-    const name = pathPointer ? this.host.cString(pathPointer) : new Uint8Array();
-    const path = TEXT.decode(name);
-    const persistent = path !== "" && path !== MEMORY && !path.startsWith("file::memory:");
-    const revision = this.revisions.get(path) ?? 0;
-    const stored = persistent ? await this.stored(path) : undefined;
-    const writable =
-      (flags & OpenFlag.ReadWrite) !== 0 && (!persistent || (await this.host.writable(path)));
-    // SQLite itself fails to open what is not there, with its own message.
-    const creates = writable && (flags & OpenFlag.Create) !== 0;
-    const fails = stored === null || (persistent && !stored && !creates);
-    const opened = this.engine.open(
-      fails ? name : new TextEncoder().encode(MEMORY),
-      fails ? flags & ~OpenFlag.Create : OpenFlag.ReadWrite | OpenFlag.Create,
-    );
-    let code = opened.code;
-    if (code === SqliteCode.Ok && stored) code = this.engine.load(opened.db, stored, !writable);
-    const handle = this.host.allocate(1);
+    const name = pathPointer ? this.host.cString(pathPointer) : new Uint8Array(),
+      { code, db } = await this.databases.open(name, flags),
+      handle = this.host.allocate(1);
     this.connections.set(handle, {
-      handle,
-      db: opened.db,
-      path: persistent && code === SqliteCode.Ok && writable ? path : undefined,
-      saved: code === SqliteCode.Ok ? this.state(opened.db, stored ?? new Uint8Array()) : undefined,
-      saving: undefined,
-      revision,
-      message: 0,
-      running: 0,
+      ...{ handle, db, path: TEXT.decode(name), busy: { handler: 0, argument: 0 } },
+      ...{ closed: false, message: 0, running: 0 },
     });
     return { code, handle };
   }
-  private state(db: number, image: Uint8Array): SavedState {
-    return {
-      commits: this.engine.version(db),
-      rows: this.engine.number("sqlite3_total_changes", db),
-      versions: image.subarray(Versions.Start, Versions.End).join(),
-    };
+  /** Lets a function of the app decide how long a connection waits for another one's lock. */
+  setBusyHandler(connection: Connection, handler: number, argument: number): number {
+    connection.busy = { handler, argument };
+    return this.engine.number(
+      "sqlite3_busy_handler",
+      connection.db,
+      handler ? this.#noteBusy : 0,
+      0,
+    );
   }
-  /** Whether the connection has committed something `persist` has not looked at. */
-  uncollected({ path, db, saved }: Connection): boolean {
-    if (!path || !this.engine.number("sqlite3_get_autocommit", db)) return false;
-    return this.engine.version(db) !== saved?.commits;
+  /** Copies what a call committed that goes on, and waits for the write in the end. */
+  keep(connection: Connection): void {
+    const stored = this.databases.saves.store();
+    // Whoever waits for it hears of a failure.
+    stored?.catch(() => undefined);
+    connection.kept = stored ?? connection.kept;
   }
-  /** Writes the database back to its guest file after committed changes. */
-  async persist(connection: Connection): Promise<void> {
-    const { path, saved } = connection;
-    if (!path || !this.uncollected(connection)) return connection.saving;
-    const image = this.engine.save(connection.db),
-      state = this.state(connection.db, image),
-      sameRows = state.rows === saved?.rows,
-      revision = this.revisions.get(path) ?? 0;
-    connection.saved = state;
-    if (sameRows && state.versions === saved.versions) return connection.saving;
-    if (sameRows && connection.revision !== revision) {
-      this.host.warn("SQLite schema change not saved over another connection's save", { path });
-      return connection.saving;
-    }
-    connection.revision = revision + 1;
-    this.revisions.set(path, connection.revision);
-    const saving = this.host.writeFile(path, image);
-    connection.saving = saving;
-    try {
-      await saving;
-    } catch (error) {
-      if (connection.saving === saving) connection.saved = undefined;
-      throw error;
-    }
+  /** Hands on `code` once what the call committed is stored. */
+  saved<T extends number | bigint>(code: T): T | Promise<T> {
+    return this.databases.saves.store()?.then(() => code) ?? code;
   }
   releaseRow(statement: Statement): void {
     for (const pointer of statement.row.splice(0)) this.host.free(pointer);
@@ -178,19 +137,39 @@ export class SqliteObjects {
     this.host.free(statement.handle);
   }
   /** `deferred` is sqlite3_close_v2: unfinalized statements stay usable until finalized. */
-  async close(connection: Connection, deferred: boolean) {
-    const pending =
-      connection.running > 0 ||
-      [...this.statements.values()].some((s) => s.connection === connection);
-    if (!deferred && pending) return SqliteCode.Busy;
-    if (connection.db) await this.persist(connection);
-    const code = connection.db
-      ? this.engine.number("sqlite3_close_v2", connection.db)
-      : SqliteCode.Ok;
-    if (code !== SqliteCode.Ok) return code;
+  close(connection: Connection, deferred: boolean): number | Promise<number> {
+    const { db, handle, running } = connection;
+    if (!deferred && (running || this.#hasStatements(connection))) return SqliteCode.Busy;
+    connection.closed = true;
+    if (running) return SqliteCode.Ok;
+    if (db) this.engine.number("sqlite3_close_v2", db);
     if (connection.message) this.host.free(connection.message);
-    this.connections.delete(connection.handle);
-    this.host.free(connection.handle);
-    return code;
+    this.connections.delete(handle);
+    this.host.free(handle);
+    const { saves } = this.databases;
+    return (saves.store() ?? saves.retry())?.then(() => SqliteCode.Ok) ?? SqliteCode.Ok;
+  }
+  #hasStatements(connection: Connection): boolean {
+    for (const statement of this.statements.values())
+      if (statement.connection === connection) return true;
+    return false;
+  }
+  /** Ends a use of the connection, which closes if the app asked for that meanwhile. */
+  release(connection: Connection): number | Promise<number> {
+    connection.running--;
+    return connection.closed && !connection.running ? this.close(connection, true) : SqliteCode.Ok;
+  }
+  /** Keeps a connection open for `work`, during which the app may ask to close it. */
+  async whileOpen(connection: Connection, work: () => Promise<number>): Promise<number> {
+    connection.running++;
+    try {
+      return await work();
+    } finally {
+      await this.release(connection);
+      const { saves } = this.databases,
+        { kept } = connection;
+      connection.kept = undefined;
+      await (saves.store() ?? kept ?? saves.retry());
+    }
   }
 }
