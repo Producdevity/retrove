@@ -86,7 +86,7 @@ export function moviePlayers(host: MovieHost) {
   };
   return {
     videoForView: (view: unknown) =>
-      [...players.values()].find((player) => player.view === view)?.video,
+      [...players.values()].find((player) => player.view === view && !player.sought)?.video,
     pump: () => (delivering || !(players.size + tasks.length) ? undefined : deliverAll()),
     close(): void {
       for (const player of players.values()) resetPlayer(player);

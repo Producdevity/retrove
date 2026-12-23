@@ -5,7 +5,13 @@ import { readPicture } from "./movie-picture";
 import { preparedVideos } from "./prepared-videos";
 import { ShownPicture } from "./shown-picture";
 import { bundlePath, readVideoBlob } from "./video-source";
-import { FINISH_ENDED, FINISH_ERROR, FINISH_USER_EXITED, objectFit } from "./movie-state";
+import {
+  dropVideo,
+  FINISH_ENDED,
+  FINISH_ERROR,
+  FINISH_USER_EXITED,
+  objectFit,
+} from "./movie-state";
 import type { MovieContext, PlayerState } from "./movie-state";
 import { postMovie } from "./movie-notices";
 import { watchMetadata } from "./timed-cues";
@@ -105,6 +111,7 @@ async function openAsset(
       if (local) URL.revokeObjectURL(src);
       return;
     }
+    player.sought = false;
     player.picture = new ShownPicture(video, picture);
     player.blobURL = local ? src : null;
     if (!local) watchMetadata(video, () => tellMetadata(context, self, video));
@@ -115,7 +122,9 @@ async function openAsset(
     if ((player.prepared && player.autoplay) || player.wantsPlay) playElement(player);
   } catch (error) {
     diagnostic("warn", "movie", "Movie asset read failed", { path, message: String(error) });
-    if (player.video === video && !player.reported) player.reason = FINISH_ERROR;
+    if (player.video !== video) return;
+    dropVideo(player);
+    if (!player.reported) player.reason = FINISH_ERROR;
   }
 }
 function tellMetadata(context: MovieContext, self: number, video: HTMLVideoElement): void {
@@ -140,6 +149,7 @@ export async function loadMovie(context: MovieContext, self: number): Promise<vo
   const document = mediaHost.ownerDocument;
   const video = createVideo(player, document);
   player.video = video;
+  player.sought = !host.ipa.entries?.has(path);
   attachPlayback(context, player, video, path, document);
   if (player.fullscreen) showFullscreen(player);
   await openAsset(context, self, video, path);

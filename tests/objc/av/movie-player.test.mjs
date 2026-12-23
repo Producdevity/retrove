@@ -25,8 +25,8 @@ class Tracks extends EventTarget {
   show(track, ...cues) { track.activeCues = cues; track.dispatchEvent(new Event('cuechange')); }
   [Symbol.iterator]() { return this.list[Symbol.iterator](); }
 }
-async function movies(t, files = {}) {
-  const {Video, made} = elements({width: 64, height: 32, duration: 2});
+async function movies(t, files = {}, options = {}) {
+  const {Video, made} = elements({width: 64, height: 32, duration: 2, ...options});
   class Streaming extends Video { textTracks = new Tracks(); dataset = {}; }
   const x = await avFixture(t, files, {video: () => new Streaming()});
   const player = async url => x.send(await x.send(x.cls('MPMoviePlayerController'), 'alloc'), 'initWithContentURL:', url);
@@ -45,6 +45,18 @@ test('a movie from Documents plays like one of the app', async t => {
   await x.send(await x.send(x.cls('NSData'), 'dataWithBytes:length:', at, bytes.length), 'writeToFile:atomically:', path, 0);
   await x.player(await x.send(x.cls('NSURL'), 'fileURLWithPath:', path));
   assert.match(x.made.at(-1).src, /^blob:/);
+});
+test('a movie that the app lacks ends at once and was never paused', async t => {
+  const x = await movies(t), player = await x.player(await x.url('intro.mp4'));
+  await x.listen('MPMoviePlayerPlaybackStateDidChangeNotification', player);
+  await x.listen('MPMoviePlayerPlaybackDidFinishNotification', player);
+  await x.send(player, 'play');
+  assert.equal(await x.send(player, 'playbackState'), 0);
+  for (let left = 3; left; left--) await x.objc.pumpMovies();
+  assert.deepEqual(await Promise.all(x.heard.map(async note => x.text(await x.send(note, 'name')))), ['MPMoviePlayerPlaybackDidFinishNotification']);
+  const reason = await x.send(await x.send(x.heard[0], 'userInfo'), 'objectForKey:', await x.str('MPMoviePlayerPlaybackDidFinishReasonUserInfoKey'));
+  assert.equal(await x.send(reason, 'intValue'), 1);
+  assert.equal(await x.send(player, 'playbackState'), 0);
 });
 test('a movie from the network plays from its address and has a log', async t => {
   const x = await movies(t), player = await x.player(await x.remote('https://media.test/a.m3u8'));
@@ -92,6 +104,14 @@ test('thumbnails of a movie arrive one after another until they are cancelled', 
   await x.send(player, 'cancelAllThumbnailImageRequests');
   for (let left = 5; left; left--) await x.objc.pumpMovies();
   assert.equal(x.heard.length, 4);
+});
+test('a browser that holds a movie back gives no thumbnail', async t => {
+  const x = await movies(t, {'a.mp4': await frames()}, {held: true}), player = await x.player(await x.url('a.mp4'));
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+  t.onTestFinished(() => vi.useRealTimers());
+  let image;
+  void x.send(player, 'thumbnailImageAtTime:timeOption:', ...double(0.5), 1).then(made => { image = made; });
+  await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(1000); assert.equal(image, 0); });
 });
 test('the rectangles of a volume view and of artwork', async t => {
   const x = await movies(t), view = await x.send(await x.send(x.cls('MPVolumeView'), 'alloc'), 'init'), words = values => [...new Uint32Array(Float32Array.from(values).buffer)];

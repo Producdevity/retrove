@@ -82,6 +82,8 @@ export interface PlayerState {
   fullscreen: number;
   source: number;
   needsResume: boolean;
+  /** Whether the movie is still being looked for outside the app's bundle. */
+  sought: boolean;
   playback: MoviePlayback | null;
   video: HTMLVideoElement | null;
   blobURL: string | null;
@@ -126,6 +128,7 @@ export function newPlayer(host: MovieHost): PlayerState {
     fullscreen: 0,
     source: 0,
     needsResume: false,
+    sought: false,
     playback: null,
     video: null,
     blobURL: null,
@@ -150,11 +153,8 @@ export function validRate(rate: number): boolean {
   return Number.isFinite(rate) && rate > 0 && rate <= MAX_RATE;
 }
 
-export function resetPlayer(player: PlayerState): void {
-  clearInterval(player.seekTimer);
-  player.seekTimer = undefined;
-  player.loading.reset();
-  player.prepared = false;
+/** Lets go of the element of a movie. */
+export function dropVideo(player: PlayerState): void {
   player.playback?.close();
   player.playback = null;
   player.video?.remove();
@@ -162,6 +162,14 @@ export function resetPlayer(player: PlayerState): void {
   player.video = null;
   player.blobURL = null;
   player.picture = undefined;
+  player.sought = false;
+}
+export function resetPlayer(player: PlayerState): void {
+  clearInterval(player.seekTimer);
+  player.seekTimer = undefined;
+  player.loading.reset();
+  player.prepared = false;
+  dropVideo(player);
   player.reason = undefined;
   player.reported = false;
   player.wantsPlay = false;
@@ -172,6 +180,6 @@ export const PlaybackState = { Stopped: 0, Playing: 1, Paused: 2 } as const;
 
 export function playbackState(player: PlayerState): number {
   const { video } = player;
-  if (!video || video.ended) return PlaybackState.Stopped;
+  if (!video || video.ended || player.sought) return PlaybackState.Stopped;
   return video.paused ? PlaybackState.Paused : PlaybackState.Playing;
 }
