@@ -7,6 +7,7 @@ import { Gauge, gauges } from "../../diagnostics/gauges";
 import { GraphicsMetrics } from "../../diagnostics/graphics-metrics";
 import { ImportMetrics } from "../../diagnostics/import-metrics";
 import { MemoryTimeline } from "../../diagnostics/memory-timeline";
+import { RecentImports } from "../../diagnostics/recent-imports";
 import type { RemoteGraphics } from "../../graphics/remote/remote-graphics";
 import type { Heap } from "../../memory/guest-memory";
 import type { MachOImage } from "../macho/macho";
@@ -78,11 +79,10 @@ export class RunState {
   yieldMilliseconds = 0;
   // Host imports that translated code ran in place are inside the CPU's run time; guest time excludes them.
   inPlaceMilliseconds = 0;
-  readonly recent: string[] = [];
+  readonly recent = new RecentImports();
   readonly active: ActiveImport[] = [];
   /** Unmapped pages standing in for unresolved eager imports. */
   readonly deferred = new Map<string, number>();
-  readonly lastCall = { gate: 0, lr: 0, thread: 0 };
   readonly missingAssets: string[] = [];
   readonly missingAssetSet = new Set<string>();
   readonly recentMissingAssets: string[] = [];

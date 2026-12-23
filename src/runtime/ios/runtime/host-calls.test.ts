@@ -32,3 +32,51 @@ test("a complex double result fills r0 to r3 and returns to the caller", async (
   expect(doubleFromBits(cpu.getReg(0), cpu.getReg(1))).toBe(0);
   expect(doubleFromBits(cpu.getReg(2), cpu.getReg(3))).toBe(2);
 });
+
+test("a tail call continues in place at its target; a wait is left to the runner", async () => {
+  const cpu = await createCPU(),
+    gates = new HostGates(new ImportMetrics()),
+    state = new RunState(),
+    report = new GuestReport(
+      state,
+      () => {},
+      () => {},
+    ),
+    threads = threadImports(cpu, new Heap(cpu), RETURN),
+    calls = new HostCalls(cpu, threads, gates.stubs, report);
+  const target = 0x5001,
+    jump = gates.hostGate({ name: "_jump" }, () => ({ jump: target })),
+    wait = gates.hostGate({ name: "_wait" }, () => ({ wait: () => 1 }));
+  cpu.setReg(LINK_REGISTER, CALLER);
+  expect(calls.hostInPlace(jump)).toBe(target);
+  expect(state.active).toEqual([]);
+  expect(calls.hostInPlace(wait)).toBeUndefined();
+  expect(state.active.map((call) => call.name)).toEqual(["_wait"]);
+  calls.pending = wait;
+  expect(await calls.finishPending()).toMatchObject({ pc: CALLER });
+  expect(state.active).toEqual([]);
+  expect(state.calls).toBe(2);
+});
+
+test("a function that throws in place is finished, and reported, by the runner", async () => {
+  const cpu = await createCPU(),
+    gates = new HostGates(new ImportMetrics()),
+    state = new RunState(),
+    report = new GuestReport(
+      state,
+      () => {},
+      () => {},
+    ),
+    threads = threadImports(cpu, new Heap(cpu), RETURN),
+    calls = new HostCalls(cpu, threads, gates.stubs, report);
+  let ran = 0;
+  const gate = gates.hostGate({ name: "_fail" }, () => {
+    ran++;
+    throw new Error("host failed");
+  });
+  expect(calls.hostInPlace(gate)).toBeUndefined();
+  calls.pending = gate;
+  expect(() => calls.finishPending()).toThrow("host failed");
+  expect(ran).toBe(1);
+  expect(state.active).toEqual([]);
+});
