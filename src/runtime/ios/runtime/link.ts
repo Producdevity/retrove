@@ -205,6 +205,8 @@ export function linkGuest(context: ImportContext, layers: Layers) {
     },
   };
   layers.system.sys.symbols.resolve = (name) => {
+    const own = context.image.findExport(name);
+    if (own) return own;
     const { address, host } = lookup.find(name);
     if (address !== null && address !== undefined) return address;
     if (!host) return undefined;

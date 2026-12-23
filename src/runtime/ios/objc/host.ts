@@ -8,6 +8,10 @@ export interface GuestJump {
 export interface HostWait {
   wait(): unknown;
 }
+/** Blocks the thread and then makes the call again, with r0 replaced by the value. */
+export interface HostRepeat extends HostWait {
+  readonly again: true;
+}
 /** A result that fills the argument registers from r0, such as a complex double. */
 export class GuestWords {
   constructor(readonly words: readonly number[]) {}

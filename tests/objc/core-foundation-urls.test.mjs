@@ -1,0 +1,121 @@
+import {test} from 'vite-plus/test';
+import assert from 'node:assert/strict';
+import {withFiles} from './files-fixture.mjs';
+
+const UTF8 = 0x08000100, LATIN1 = 0x0201, NOT_FOUND = 0xffffffff;
+const URLText = 'http://user:pw@example.com:8080/a%20b/c.txt;v=1%2C2?q=1#frag';
+
+test('CFURL is made of bytes and gives its bytes and ranges back', async t => {
+  const x = await withFiles(t), buffer = x.heap.zero(128);
+  const url = await x.f('_CFURLCreateWithBytes', 0, x.bytesOf(URLText), URLText.length, UTF8, 0);
+  assert.equal(await x.f('_CFURLGetBytes', url, 0, 0), URLText.length);
+  assert.equal(await x.f('_CFURLGetBytes', url, buffer, 128), URLText.length);
+  assert.equal(new TextDecoder().decode(x.cpu.read(buffer, URLText.length)), URLText);
+  assert.equal(await x.f('_CFURLGetBytes', url, buffer, 10) >>> 0, NOT_FOUND);
+  const range = x.heap.zero(8), outer = x.heap.zero(8);
+  await x.f('_CFURLGetByteRangeForComponent', range, url, 8, outer);
+  assert.equal(URLText.substr(x.read(range), x.read(range + 4)), 'example.com');
+  assert.equal(URLText.substr(x.read(outer), x.read(outer + 4)), '@example.com:');
+  assert.equal(await x.text(await x.f('_CFURLCopyNetLocation', url)), 'user:pw@example.com:8080');
+  assert.equal(await x.text(await x.f('_CFURLCopyPath', url)), '/a%20b/c.txt');
+  assert.equal(await x.text(await x.f('_CFURLCopyStrictPath', url, x.out)), 'a%20b/c.txt');
+  assert.equal(x.cpu.read(x.out, 1)[0], 1);
+  assert.equal(await x.text(await x.f('_CFURLCopyParameterString', url, 0)), 'v=1%2C2');
+  assert.equal(await x.text(await x.f('_CFURLCopyParameterString', url, await x.str(''))), 'v=1,2');
+  assert.equal(await x.text(await x.send(url, 'parameterString')), 'v=1%2C2');
+  assert.equal(await x.dataText(await x.f('_CFURLCreateData', 0, url, LATIN1, 0)), URLText);
+  const base = await x.f('_CFURLCreateWithBytes', 0, x.bytesOf('http://a.com/x/y'), 16, UTF8, 0);
+  const joined = await x.f('_CFURLCreateAbsoluteURLWithBytes', 0, x.bytesOf('../z'), 4, UTF8, base, 1);
+  assert.equal(await x.text(await x.f('_CFURLGetString', joined)), 'http://a.com/z');
+  const mail = await x.f('_CFURLCreateWithBytes', 0, x.bytesOf('mailto:a@b.c'), 12, UTF8, 0);
+  assert.equal(await x.f('_CFURLCanBeDecomposed', mail), 0);
+  assert.equal(await x.f('_CFURLCopyPath', mail), 0);
+  assert.equal(await x.f('_CFURLCreateWithBytes', 0, x.bytesOf('http://'), 7, UTF8, 0), 0);
+});
+
+test('CFURL builds file URLs on a base', async t => {
+  const x = await withFiles(t), base = await x.fileURL('/Documents', 1);
+  const path = async url => x.text(await x.f('_CFURLCopyFileSystemPath', url, 0));
+  const file = await x.f('_CFURLCreateFromFileSystemRepresentationRelativeToBase', 0, x.bytesOf('a b.txtIGNORED'), 7, 0, base);
+  assert.equal(await path(file), '/Documents/a b.txt');
+  assert.equal(await x.text(await x.f('_CFURLCopyPath', file)), '/Documents/a%20b.txt');
+  const folder = await x.f('_CFURLCreateWithFileSystemPathRelativeToBase', 0, await x.str('dir/'), 0, 1, base);
+  assert.equal(await x.text(await x.f('_CFURLGetString', folder)), 'file:///Documents/dir/');
+  const absolute = await x.f('_CFURLCreateWithFileSystemPathRelativeToBase', 0, await x.str('/tmp/x'), 0, 0, base);
+  assert.equal(await path(absolute), '/tmp/x');
+  assert.equal(await path(await x.f('_CFCopyHomeDirectoryURL')), '/');
+  assert.equal(await x.f('_CFURLCreateFromFSRef', 0, x.out), 0);
+});
+
+test('CFURL resource properties are the resource values of NSURL', async t => {
+  const x = await withFiles(t), url = await x.fileURL('/Documents/save.dat'), error = x.heap.zero(4);
+  const size = x.symbol('_kCFURLFileSizeKey'), name = x.symbol('_kCFURLNameKey');
+  assert.equal(await x.f('_CFURLResourceIsReachable', url, error), 0);
+  assert.equal(await x.send(x.read(error), 'code'), 260);
+  assert.equal(await x.f('_CFGetTypeID', x.read(error)), await x.f('_CFErrorGetTypeID'));
+  await x.send(await x.data('12345'), 'writeToURL:atomically:', url, 1);
+  x.write(error, 7);
+  assert.equal(await x.f('_CFURLResourceIsReachable', url, error), 1);
+  assert.equal(x.read(error), 7, 'the error variable is left alone on success');
+  assert.equal(await x.f('_CFURLCopyResourcePropertyForKey', url, size, x.out, error), 1);
+  assert.equal(await x.send(x.read(x.out), 'intValue'), 5);
+  const values = await x.f('_CFURLCopyResourcePropertiesForKeys', url, await x.array([size, name]), 0);
+  assert.equal(await x.text(await x.send(values, 'objectForKey:', name)), 'save.dat');
+  const excluded = x.symbol('_kCFURLIsExcludedFromBackupKey'), yes = await x.number(1);
+  assert.equal(await x.f('_CFURLSetResourcePropertyForKey', url, excluded, yes, error), 1);
+  await x.f('_CFURLCopyResourcePropertyForKey', url, excluded, x.out, 0);
+  assert.equal(await x.send(x.read(x.out), 'boolValue'), 1);
+  const wrong = await x.send(x.cls('NSDictionary'), 'dictionaryWithObject:forKey:', yes, name);
+  assert.equal(await x.f('_CFURLSetResourcePropertiesForKeys', url, wrong, error), 0);
+  const unset = await x.send(await x.send(x.read(error), 'userInfo'), 'objectForKey:', x.symbol('_kCFURLKeysOfUnsetValuesKey'));
+  assert.deepEqual(await x.texts(unset), ['NSURLNameKey']);
+  await x.f('_CFURLSetTemporaryResourcePropertyForKey', url, name, await x.str('other'));
+  await x.f('_CFURLCopyResourcePropertyForKey', url, name, x.out, 0);
+  assert.equal(await x.text(x.read(x.out)), 'other');
+  assert.equal(await x.f('_CFURLIsFileReferenceURL', url), 0);
+  assert.notEqual(await x.f('_CFURLCreateFilePathURL', 0, url, 0), 0);
+  assert.equal(await x.f('_CFURLCreateFileReferenceURL', 0, await x.fileURL('/Documents/none'), error), 0);
+  assert.equal(await x.send(x.read(error), 'code'), 260);
+});
+
+test('CFURL bookmarks lead back to the file', async t => {
+  const x = await withFiles(t), url = await x.fileURL('/Documents/save.dat'), error = x.heap.zero(4);
+  await x.send(await x.data('12345'), 'writeToURL:atomically:', url, 1);
+  const mark = await x.f('_CFURLCreateBookmarkData', 0, url, 0, 0, 0, error);
+  const back = await x.f('_CFURLCreateByResolvingBookmarkData', 0, mark, 0, 0, 0, x.out, error);
+  assert.equal(await x.text(await x.f('_CFURLCopyFileSystemPath', back, 0)), '/Documents/save.dat');
+  assert.equal(x.cpu.read(x.out, 1)[0], 0);
+  const name = x.symbol('_kCFURLNameKey');
+  assert.equal(await x.text(await x.f('_CFURLCreateResourcePropertyForKeyFromBookmarkData', 0, name, mark)), 'save.dat');
+  const file = await x.fileURL('/Documents/mark');
+  assert.equal(await x.f('_CFURLWriteBookmarkDataToFile', mark, file, 0, error), 1);
+  assert.equal(await x.f('_CFEqual', mark, await x.f('_CFURLCreateBookmarkDataFromFile', 0, file, error)), 1);
+  assert.equal(await x.f('_CFURLCreateBookmarkDataFromFile', 0, url, error), 0);
+  assert.equal(await x.send(x.read(error), 'code'), 259);
+});
+
+test('CFURL reads, writes and removes whole files', async t => {
+  const x = await withFiles(t), url = await x.fileURL('/Documents/note.txt'), code = x.heap.zero(4), info = x.heap.zero(4);
+  assert.equal(await x.f('_CFURLCreateDataAndPropertiesFromResource', 0, url, x.out, 0, 0, code), 0);
+  assert.equal(x.read(code) | 0, -12);
+  assert.equal(await x.f('_CFURLWriteDataAndPropertiesToResource', url, await x.data('hello'), 0, code), 1);
+  assert.equal(x.read(code), 0);
+  assert.equal(await x.f('_CFURLCreateDataAndPropertiesFromResource', 0, url, x.out, info, 0, code), 1);
+  assert.equal(await x.dataText(x.read(x.out)), 'hello');
+  const length = x.symbol('_kCFURLFileLength');
+  assert.equal(await x.send(await x.send(x.read(info), 'objectForKey:', length), 'intValue'), 5);
+  const exists = await x.f('_CFURLCreatePropertyFromResource', 0, url, x.symbol('_kCFURLFileExists'), code);
+  assert.equal(await x.send(exists, 'boolValue'), 1);
+  assert.equal(await x.f('_CFURLCreatePropertyFromResource', 0, url, await x.str('other'), code), 0);
+  assert.equal(x.read(code) | 0, -16);
+  const folder = await x.fileURL('/Documents/new', 1);
+  assert.equal(await x.f('_CFURLWriteDataAndPropertiesToResource', folder, await x.data(''), 0, 0), 1);
+  const contents = await x.f('_CFURLCreatePropertyFromResource', 0, await x.fileURL('/Documents', 1), x.symbol('_kCFURLFileDirectoryContents'), code);
+  assert.deepEqual((await Promise.all((await x.list(contents)).map(async each => x.text(await x.f('_CFURLGetString', each))))).sort(), ['file:///Documents/SaveGames/', 'file:///Documents/new/', 'file:///Documents/note.txt']);
+  assert.equal(await x.f('_CFURLDestroyResource', url, code), 1);
+  assert.equal(await x.f('_CFURLDestroyResource', url, code), 0);
+  assert.equal(x.read(code) | 0, -12);
+  const remote = await x.f('_CFURLCreateWithString', 0, await x.str('http://a.com/'), 0);
+  assert.equal(await x.f('_CFURLCreateDataAndPropertiesFromResource', 0, remote, x.out, 0, 0, code), 0);
+  assert.equal(x.read(code) | 0, -14);
+});

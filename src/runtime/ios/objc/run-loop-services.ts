@@ -79,7 +79,7 @@ function installNetwork(
   frameworks: FoundationFrameworks,
   sources: RunLoopSources,
 ): (name: string) => number | undefined {
-  const { memory, ownership, strings, messenger, data, guest, ipa, registry } = core;
+  const { memory, ownership, strings, messenger, data, guest, registry } = core;
   const { foundation: objects, input, files, cf } = frameworks;
   const network = installCFNetwork(
     {
@@ -87,6 +87,7 @@ function installNetwork(
       read: memory.read,
       zero: memory.zero,
       readBytes: memory.bytes,
+      writeBytes: memory.writeBytes,
       callGuest: guest.callGuest,
       dataBytes: (pointer) => dataBytes(core, pointer),
       ownedData: (bytes) => data.archivedData(bytes),
@@ -124,11 +125,28 @@ function installNetwork(
         ),
       urlString: async (url) =>
         strings.text(pointerResult(await messenger.send(url, "absoluteString"))),
+      networkStream: async (direction, kept = []) => {
+        const name = direction === "read" ? "__CFNetworkInputStream" : "__CFNetworkOutputStream";
+        const stream = pointerResult(await messenger.send(registry.names.get(name) ?? 0, "new"));
+        for (const [index, object] of kept.entries())
+          await messenger.send(stream, "setProperty:forKey:", [
+            object,
+            strings.string(`_kept${index}`),
+          ]);
+        return stream;
+      },
       error: (domain, code) => ownership.retain(files.error(code, domain)),
     },
     sources,
   );
   Object.assign(cf.funcs, network.functions);
+  installBundleFunctions(core, cf);
+  return (name) => network.data(name);
+}
+function installBundleFunctions(
+  { ipa, messenger, registry, memory, strings, ownership }: ObjcCore,
+  cf: FoundationFrameworks["cf"],
+): void {
   const version = ipa.info["CFBundleVersion"];
   Object.assign(
     cf.funcs,
@@ -149,7 +167,6 @@ function installNetwork(
         ),
     }),
   );
-  return (name) => network.data(name);
 }
 /** Media players, the Foundation run loop, CFRunLoopSource and CFNetwork, in registration order. */
 export function installRunLoopServices(
@@ -184,6 +201,7 @@ export function installRunLoopServices(
   });
   const loops = installRunLoops(core, frameworks, displays, scheduler, nestedUI),
     { runLoopSources } = loops;
+  late.bindings.runLoopSources = runLoopSources;
   /** Lets go of what is left on the run loop of a thread that has ended. */
   const forgetLoop = async (loop: number): Promise<void> => {
     loops.runs.forget(loop);

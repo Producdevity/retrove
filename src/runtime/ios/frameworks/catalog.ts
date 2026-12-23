@@ -17,7 +17,22 @@ function part(
 
 /** Frameworks and parts of them outside the main bundle; each `framework-*` module is a file. */
 export const DEMANDED: readonly DemandedFramework[] = [
+  part(
+    "AddressBook",
+    /^(?:AB|kAB)[A-Z]/u,
+    () => import("../services/address-book/framework-address-book"),
+  ),
   part("AssetsLibrary", /^AL(?:Asset|Error)/u, () => import("../photos/framework-photos")),
+  part(
+    "CoreFoundationExtras",
+    /^CF(?:(?:MachPort|MessagePort|PlugIn|FileSecurity|URLEnumerator)(?!(?:Instance)?GetTypeID$)|BundleGetPlugIn$|Locale\w+(?:Windows|ScriptManager))/u,
+    () => import("../foundation/core-foundation-extras/framework-core-foundation-extras"),
+  ),
+  part(
+    "CFNetworkExtras",
+    /^CF(?:FTPCreate|NetDiagnostic|NetworkExecute)/u,
+    () => import("../cfnetwork/extras/framework-cfnetwork-extras"),
+  ),
   part("CoreBluetooth", /^CB[A-Z]/u, () => import("../bluetooth/framework-bluetooth")),
   part(
     "ExternalAccessory",

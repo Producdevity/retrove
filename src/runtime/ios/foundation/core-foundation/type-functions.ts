@@ -49,6 +49,17 @@ const CLASS_TYPES: readonly (readonly [string, CoreFoundationType])[] = [
   ["NSOutputStream", "CFWriteStream"],
   ["NSNotificationCenter", "CFNotificationCenter"],
   ["CFFileDescriptor", "CFFileDescriptor"],
+  ["NSMachPort", "CFMachPort"],
+  ["CFMessagePort", "CFMessagePort"],
+  ["CFFileSecurity", "CFFileSecurity"],
+  ["CFURLEnumerator", "CFURLEnumerator"],
+  ["CFPlugInInstance", "CFPlugInInstance"],
+  ["CFHost", "CFHost"],
+  ["__CFHTTPMessage", "CFHTTPMessage"],
+  ["_CFHTTPAuthentication", "CFHTTPAuthentication"],
+  ["__CFNetService", "CFNetService"],
+  ["__CFNetServiceBrowser", "CFNetServiceBrowser"],
+  ["__CFNetServiceMonitor", "CFNetServiceMonitor"],
   ["__CFDarwinNotificationCenter", "CFNotificationCenter"],
 ];
 const NUMBER_CLASS = "NSNumber";
@@ -75,6 +86,8 @@ export function typeFunctions(host: CoreFoundationHost): Record<string, CoreFoun
       const name = typeIdName(a(0));
       return name ? host.makeString(name) : 0;
     },
+    // A CFPlugIn is the CFBundle it is made from.
+    _CFPlugInGetTypeID: () => coreFoundationTypeId("CFBundle"),
     _CFAutorelease: (a) => host.autorelease(a(0)),
   };
   for (const type of CORE_FOUNDATION_TYPES)

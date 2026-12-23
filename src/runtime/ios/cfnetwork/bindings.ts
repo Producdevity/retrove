@@ -3,10 +3,10 @@ import { Argument } from "../objc/host";
 import type { RunLoopSources } from "../foundation/run-loop-sources";
 import { authenticationFunctions } from "./authentication";
 import type { CFNetworkHost } from "./host";
+import { hostFunctions } from "./hosts";
 import { HttpMessage } from "./http-message";
 import { netServiceFunctions } from "./net-services";
 import { socketFunctions } from "./socket-functions";
-import { OfflineStreams } from "./streams";
 import { CFNetworkIntegers } from "./symbols";
 
 export type { CFNetworkHost } from "./host";
@@ -64,6 +64,8 @@ function messageFunctions(host: CFNetworkHost, messages: Messages): Functions {
         ),
       ),
     _CFHTTPMessageCreateEmpty: (a) => messages.create(new HttpMessage(Boolean(a(Argument.Second)))),
+    _CFHTTPMessageCreateCopy: (a) => messages.create(messages.get(a(Argument.Second)).copy()),
+    _CFHTTPMessageIsRequest: (a) => Number(message(a).request),
     _CFHTTPMessageSetHeaderFieldValue: (a) => {
       message(a).setHeader(host.text(a(Argument.Second)), messages.text(a(Argument.Third)));
     },
@@ -89,42 +91,19 @@ function messageFunctions(host: CFNetworkHost, messages: Messages): Functions {
       message(a).body = a(Argument.Second) ? host.dataBytes(a(Argument.Second)) : new Uint8Array();
     },
     _CFHTTPMessageCopyBody: (a) => host.ownedData(message(a).body),
-    _CFHTTPMessageApplyCredentialDictionary: () => 0,
   };
 }
-function streamFunctions(streams: OfflineStreams): Functions {
-  const functions: Functions = {
-    _CFReadStreamCreateForHTTPRequest: (a) => streams.create([a(Argument.Second)]),
-    _CFReadStreamCreateForStreamedHTTPRequest: (a) =>
-      streams.create([a(Argument.Second), a(Argument.Third)]),
-    _CFReadStreamRead: () => streams.read(),
-    _CFReadStreamHasBytesAvailable: () => 0,
+/** Streams to HTTP and FTP servers, which keep their request or URL and fail to open. */
+function requestStreams(host: CFNetworkHost): Functions {
+  const create = async (...kept: number[]): Promise<number> =>
+    host.networkStream("read", kept.filter(Boolean));
+  return {
+    _CFReadStreamCreateWithFTPURL: (a) => create(a(Argument.Second)),
+    _CFWriteStreamCreateWithFTPURL: (a) =>
+      host.networkStream("write", [a(Argument.Second)].filter(Boolean)),
+    _CFReadStreamCreateForHTTPRequest: (a) => create(a(Argument.Second)),
+    _CFReadStreamCreateForStreamedHTTPRequest: (a) => create(a(Argument.Second), a(Argument.Third)),
   };
-  for (const kind of ["Read", "Write"]) {
-    const name = (suffix: string) => `_CF${kind}Stream${suffix}`;
-    functions[name("Open")] = (a: Arguments) => streams.open(a(Argument.First));
-    functions[name("Close")] = (a: Arguments) => {
-      streams.close(a(Argument.First));
-    };
-    functions[name("GetStatus")] = (a: Arguments) => streams.status(a(Argument.First));
-    functions[name("GetError")] = (a: Arguments) => {
-      streams.writeError(a(Argument.First), a(Argument.Second));
-    };
-    functions[name("CopyError")] = (a: Arguments) => streams.copyError(a(Argument.First));
-    functions[name("SetClient")] = (a: Arguments) =>
-      streams.setClient(a(Argument.First), a(Argument.Second), a(Argument.Third), a(Fourth));
-    functions[name("ScheduleWithRunLoop")] = (a: Arguments) =>
-      streams.schedule(a(Argument.First), a(Argument.Second), a(Argument.Third));
-    functions[name("UnscheduleFromRunLoop")] = (a: Arguments) =>
-      streams.unschedule(a(Argument.First), a(Argument.Second), a(Argument.Third));
-    functions[name("SetProperty")] = (a: Arguments) =>
-      streams.setProperty(a(Argument.First), a(Argument.Second), a(Argument.Third));
-    functions[name("CopyProperty")] = (a: Arguments) =>
-      streams.copyProperty(a(Argument.First), a(Argument.Second));
-  }
-  functions["_CFWriteStreamWrite"] = () => streams.read();
-  functions["_CFWriteStreamCanAcceptBytes"] = () => 0;
-  return functions;
 }
 
 /** No proxy is configured, so every URL connects directly. */
@@ -149,14 +128,14 @@ export function installCFNetwork(
   sources: RunLoopSources,
 ): { functions: Functions; data(name: string): number | undefined } {
   const integers = new Map<string, number>(),
-    messages = new Messages(host),
-    streams = new OfflineStreams(host, sources);
+    messages = new Messages(host);
   return {
     functions: {
       ...messageFunctions(host, messages),
       ...authenticationFunctions(host, (pointer) => messages.get(pointer)),
-      ...streamFunctions(streams),
-      ...socketFunctions(host, streams),
+      ...requestStreams(host),
+      ...socketFunctions(host),
+      ...hostFunctions(host, sources),
       ...proxyFunctions(host),
       ...netServiceFunctions(host, sources),
     },

@@ -93,3 +93,31 @@ test('CFPreferences reads and writes the app domain through NSUserDefaults', asy
   assert.equal(await x.f('_CFPreferencesCopyAppValue', key, other), 0);
   assert.equal(await x.f('_CFPreferencesAppSynchronize', other), 0);
 });
+
+test('CFPreferences keeps other names as suites and changes several values at once', async t => {
+  const x = await setup(t), app = x.read(x.data('_kCFPreferencesCurrentApplication')), suite = await x.str('group.shared');
+  const any = x.read(x.data('_kCFPreferencesAnyHost')), user = x.read(x.data('_kCFPreferencesCurrentUser'));
+  const [name, level, gone] = [await x.str('name'), await x.str('level'), await x.str('gone')];
+  await x.f('_CFPreferencesSetAppValue', name, await x.str('Sissel'), suite);
+  const shared = await x.send(await x.send(x.cls('NSUserDefaults'), 'alloc'), 'initWithSuiteName:', suite);
+  assert.equal(await x.text(await x.send(shared, 'stringForKey:', name)), 'Sissel');
+  assert.equal(await x.f('_CFPreferencesCopyAppValue', name, app), 0);
+  await x.f('_CFPreferencesAddSuitePreferencesToApp', app, suite);
+  assert.equal(await x.text(await x.f('_CFPreferencesCopyAppValue', name, app)), 'Sissel');
+  await x.f('_CFPreferencesRemoveSuitePreferencesFromApp', app, suite);
+  assert.equal(await x.f('_CFPreferencesCopyAppValue', name, app), 0);
+
+  await x.f('_CFPreferencesSetAppValue', gone, await x.number(1), app);
+  const values = await x.send(x.cls('NSMutableDictionary'), 'dictionary');
+  await x.send(values, 'setObject:forKey:', await x.number(3), level);
+  await x.send(values, 'setObject:forKey:', await x.str('a'), name);
+  await x.f('_CFPreferencesSetMultiple', values, await x.array([gone]), app, user, any);
+  assert.equal(await x.f('_CFPreferencesCopyAppValue', gone, app), 0);
+  const some = await x.f('_CFPreferencesCopyMultiple', await x.array([level, gone]), app, user, any);
+  assert.equal(await x.send(some, 'count'), 1);
+  assert.equal(await x.send(await x.send(some, 'objectForKey:', level), 'intValue'), 3);
+  const all = await x.f('_CFPreferencesCopyMultiple', 0, app, user, any);
+  assert.deepEqual((await x.texts(await x.send(all, 'allKeys'))).sort(), ['level', 'name']);
+  assert.equal(await x.send(await x.f('_CFPreferencesCopyMultiple', 0, app, x.read(x.data('_kCFPreferencesAnyUser')), any), 'count'), 0);
+  assert.deepEqual(await x.texts(await x.f('_CFPreferencesCopyApplicationList', user, any)), ['com.test.fixture', 'group.shared']);
+});

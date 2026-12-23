@@ -1,6 +1,7 @@
 import type { Eventually } from "../../libc/files/eventually";
 import type { GlInvoke } from "../../../graphics/host-calls";
 import type { GuestMemory } from "../../../memory/guest-memory";
+import type { LinkedText } from "../../objc/string-objects";
 import type { FoundationHost, GuestArguments, HostResult } from "../../objc/host";
 
 export type Pair = [key: number, value: number];
@@ -53,6 +54,7 @@ export interface CoreFoundationHost {
   readonly hostGate: (info: { name: string }, handler: (a: GuestArguments) => unknown) => number;
   readonly makeString: (value: string, target?: number) => number;
   readonly makeUTF16: (bytes: Uint8Array, target?: number) => number;
+  readonly linkedText: LinkedText;
   readonly foundation: FoundationBridge;
   readonly items: (pointer: number) => number[];
   readonly getRunLoop: () => number;
@@ -61,6 +63,10 @@ export interface CoreFoundationHost {
     copy(block: number): Promise<number>;
     release(block: number): Promise<void>;
   };
+  /** The address dlsym finds for a symbol, or 0; `name` has its leading underscore. */
+  readonly symbol: (name: string) => Promise<number>;
+  /** Keeps a dispatch queue alive for the caller of a Copy function. */
+  readonly retainQueue: (queue: number) => void;
   readonly heap: CoreFoundationHeap;
   readonly isKind: (pointer: number, className: string) => boolean;
   /** A retained NSArray or NSMutableArray holding retained copies of the items. */
@@ -74,6 +80,8 @@ export interface CoreFoundationHost {
   readonly hash?: (value: number) => unknown;
 }
 export interface CoreFoundation {
+  /** What the functions are built on, for the parts that are loaded later. */
+  readonly host: CoreFoundationHost;
   readonly funcs: Record<string, CoreFoundationFunction>;
   resolveData(name: string): number | null;
   dictionaryEntries(pointer: number): Pair[] | undefined;

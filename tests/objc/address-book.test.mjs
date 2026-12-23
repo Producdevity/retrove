@@ -1,13 +1,14 @@
 import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {fixture} from './fixture.mjs';
+import {withFramework} from './framework.mjs';
 import {guestValues} from './guest-values.mjs';
 
 const Property = {first: 0, last: 1, phone: 3, email: 4, address: 5, middle: 6, organization: 10, kind: 15, prefix: 20, suffix: 21};
 const MultiString = 0x101, MultiDictionary = 0x105;
 
 async function setup(t) {
-  const f = await fixture(t), v = guestValues(f);
+  const f = await withFramework(await fixture(t), 'AddressBook'), v = guestValues(f);
   const constant = async name => f.read(f.objc.resolveData(name));
   const error = f.heap.zero(4);
   return {...f, ...v, constant, error};

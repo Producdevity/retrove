@@ -2,7 +2,7 @@ import { after } from "../libc/files/eventually";
 import { timeFunctions } from "../media/time/functions";
 import { DataField } from "../foundation/data";
 import { decimalFunctions } from "../foundation/decimal/functions";
-import type { ObjcCore } from "./core";
+import { isKind, type ObjcCore } from "./core";
 import type { FoundationFrameworks } from "./foundation-frameworks";
 import { Argument, type GuestArguments } from "./host";
 import { decimalSeparator } from "./locale-separator";
@@ -57,6 +57,12 @@ export function foundationFunctions(
       ),
     _CFShow: (a: GuestArguments) =>
       after(a(Argument.First) ? objects.described(a(Argument.First)) : "(null)", log),
+    _CFShowStr: (a: GuestArguments) => {
+      const value = a(Argument.First) ? strings.text(a(Argument.First)) : undefined;
+      if (value === undefined) return log("(null)");
+      const mutable = Number(isKind(core, a(Argument.First), "NSMutableString"));
+      return log(`Length ${value.length}\nMutable ${mutable}\nContents ${value}`);
+    },
     _CFRetain: (a: GuestArguments) => ownership.retain(a(Argument.First)),
     _CFRelease: (a: GuestArguments) => ownership.release(a(Argument.First)),
     _CFEqual: (a: GuestArguments) => frameworks.equalObjects(a(Argument.First), a(Argument.Second)),

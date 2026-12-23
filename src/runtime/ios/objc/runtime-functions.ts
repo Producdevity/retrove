@@ -7,7 +7,6 @@ import { rectDrawingFunctions } from "../uikit/image/rect-functions";
 import { textAlignmentFunctions } from "../uikit/text-alignment-functions";
 import { avGeometryFunctions } from "../media/av-geometry";
 import { cfNetwork } from "../cfnetwork/cfnetwork";
-import { addressBookFunctions } from "../services/address-book";
 import { coreMediaTimeFunctions } from "../media/core-media-time";
 import { photoAlbumFunctions } from "../services/photo-album";
 import type { ServiceHost } from "../services/host";
@@ -17,13 +16,12 @@ import { accessibilityFunctions } from "../uikit/accessibility-functions";
 import type { Exceptions } from "./app-services";
 import { arcFunctions } from "./arc-functions";
 import { blockImplementationFunctions } from "./block-implementations";
-import { blockServices } from "./block-services";
 import { introspectionFunctions } from "./introspection-functions";
 import { runtimeHandlerFunctions } from "./runtime-handlers";
 import { objectRuntimeFunctions } from "./object-runtime";
 import { ClassField } from "./class-registry";
 import type { ObjcCore } from "./core";
-import { isKind, standardHost } from "./core";
+import { standardHost } from "./core";
 import { DispatchMode } from "./messaging";
 import type { FoundationFrameworks } from "./foundation-frameworks";
 import { coreFoundationFunctions } from "./core-foundation-functions";
@@ -272,16 +270,6 @@ export function runtimeFunctions(parts: FunctionParts): GuestFunctions {
     ...textAlignmentFunctions,
     ...avGeometryFunctions(memory.write),
     ...locationFunctions(memory.write),
-    ...addressBookFunctions({
-      ...standardHost(core),
-      ...blockServices(core),
-      later: (task) => core.late.scheduler().later(task),
-      send: async (pointer, selector, args) =>
-        pointerResult(await messenger.send(pointer, selector, args)),
-      array: (values) => ownership.retain(frameworks.input.array([...values])),
-      error: (code, domain) => frameworks.files.error(code, domain),
-      isKind: (pointer, name) => isKind(core, pointer, name),
-    }),
     ...coreMediaTimeFunctions(memory.writeBytes),
     ...assistiveFunctions(parts),
     ...photoAlbumFunctions({
