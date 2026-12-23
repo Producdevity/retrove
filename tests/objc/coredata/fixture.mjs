@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {vi} from 'vite-plus/test';
 import {fixture} from '../fixture.mjs';
 import {guestValues} from '../guest-values.mjs';
 import {doubleFromBits, doubleWords} from '../../../src/runtime/ios/abi/scalars.ts';
@@ -6,9 +7,12 @@ import {fileImports} from '../../../src/runtime/ios/libc/files/index.ts';
 import {guestFiles} from '../../../src/runtime/sqlite/guest-files.ts';
 import {memoryStorage} from '../../memory-storage.mjs';
 
+// The app fetches SQLite's code; tests read the build made for Node.
+vi.mock('../../../web/vendor/sqlite3.mjs', () => import('../../../web/vendor/sqlite3-node.mjs'));
+
 export const Type = {Integer16: 100, Integer32: 200, Integer64: 300, Decimal: 400, Double: 500, Float: 600, String: 700, Boolean: 800, Date: 900, Binary: 1000, Transformable: 1800};
 export const Rule = {NoAction: 0, Nullify: 1, Cascade: 2, Deny: 3};
-export const FOLDER = '/var/mobile/Applications/Retrove/Documents';
+export const FOLDER = '/Documents';
 export const D = doubleWords;
 const BLOCK_CODE = 0x9001;
 const LIBRARIES = ['/System/Library/Frameworks/CoreData.framework/CoreData'];

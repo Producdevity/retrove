@@ -52,10 +52,10 @@ export function isKindOf(entity: EntityState, ancestor: EntityState): boolean {
     if (at === ancestor || at.name === ancestor.name) return true;
   return false;
 }
-/** The entity and everything below it, parents before children. */
+/** The entity and everything below it, parents before children and siblings by name. */
 export function* familyOf(entity: EntityState): Generator<EntityState> {
   yield entity;
-  for (const child of entity.subentities) yield* familyOf(child);
+  for (const child of [...entity.subentities].sort(compareNames)) yield* familyOf(child);
 }
 export const compareNames = (left: { name: string }, right: { name: string }): number =>
   left.name < right.name ? -1 : Number(left.name > right.name);

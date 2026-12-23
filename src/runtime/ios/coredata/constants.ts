@@ -158,4 +158,6 @@ export const ErrorCode = {
   EntityMigrationPolicy: 134170,
   InferredMapping: 134190,
   FileCorrupt: 259,
+  NoSuchFile: 260,
+  FileWrite: 512,
 } as const;

@@ -1291,6 +1291,11 @@
       "instance": "",
       "class": ""
     },
+    "NSManagedObjectID": {
+      "parent": "NSObject",
+      "instance": "URIRepresentation copy copyWithZone: description entity hash isEqual: isTemporaryID persistentStore",
+      "class": ""
+    },
     "NSManagedObjectModel": {
       "parent": "NSObject",
       "instance": "configurations copy copyWithZone: dealloc entities entitiesByName entitiesForConfiguration: entityVersionHashesByName fetchRequestFromTemplateWithName:substitutionVariables: fetchRequestTemplateForName: fetchRequestTemplatesByName hash init initWithContentsOfURL: isConfiguration:compatibleWithStoreMetadata: isEqual: localizationDictionary setEntities: setEntities:forConfiguration: setFetchRequestTemplate:forName: setLocalizationDictionary: setVersionIdentifiers: versionIdentifiers",
@@ -1435,6 +1440,16 @@
       "parent": "NSObject",
       "instance": "alignment baseWritingDirection copy copyWithZone: dealloc defaultTabInterval firstLineHeadIndent headIndent hyphenationFactor lineBreakMode lineHeightMultiple lineSpacing maximumLineHeight minimumLineHeight mutableCopy mutableCopyWithZone: paragraphSpacing paragraphSpacingBefore tailIndent",
       "class": "defaultParagraphStyle defaultWritingDirectionForLanguage:"
+    },
+    "NSPersistentStore": {
+      "parent": "NSObject",
+      "instance": "URL configurationName dealloc didAddToPersistentStoreCoordinator: identifier isReadOnly metadata options persistentStoreCoordinator setIdentifier: setMetadata: setReadOnly: setURL: type willRemoveFromPersistentStoreCoordinator:",
+      "class": "metadataForPersistentStoreWithURL:error: migrationManagerClass setMetadata:forPersistentStoreWithURL:error:"
+    },
+    "NSPersistentStoreCoordinator": {
+      "parent": "NSObject",
+      "instance": "URLForPersistentStore: addPersistentStoreWithType:configuration:URL:options:error: dealloc initWithManagedObjectModel: lock managedObjectIDForURIRepresentation: managedObjectIDFromUTF8String:length: managedObjectModel metadataForPersistentStore: migratePersistentStore:toURL:options:withType:error: persistentStoreForURL: persistentStores removePersistentStore:error: setMetadata:forPersistentStore: setURL:forPersistentStore: tryLock unlock",
+      "class": "metadataForPersistentStoreOfType:URL:error: metadataForPersistentStoreOfType:URL:options:error: registeredStoreTypes removeUbiquitousContentAndPersistentStoreAtURL:options:error: setMetadata:forPersistentStoreOfType:URL:error: setMetadata:forPersistentStoreOfType:URL:options:error:"
     },
     "NSPersistentStoreRequest": {
       "parent": "NSObject",

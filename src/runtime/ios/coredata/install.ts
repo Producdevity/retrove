@@ -1,6 +1,9 @@
 import type { ObjcCore } from "../objc/core";
 import type { FoundationFrameworks } from "../objc/foundation-frameworks";
+import { systemServices } from "../objc/system-services";
 import type { ServiceHost } from "../services/host";
+import { ErrorCode } from "./constants";
+import { CoreDataError } from "./errors";
 import { installRequests } from "./fetch/request-bindings";
 import { coreDataHost } from "./host";
 import { installEntities } from "./model/entity-bindings";
@@ -8,6 +11,13 @@ import { ModelFiles } from "./model/loading";
 import { installModels } from "./model/model-bindings";
 import { ModelObjects } from "./model/objects";
 import { installProperties } from "./model/property-bindings";
+import { StoreObjects } from "./store/coordinator";
+import { installCoordinators } from "./store/coordinator-bindings";
+import { OpenFiles } from "./store/file";
+import { storeFiles } from "./store/files";
+import { installIds } from "./store/id-bindings";
+import { Stores } from "./store/opening";
+import { installStores } from "./store/store-bindings";
 import { dataSymbols } from "./symbols";
 
 export interface CoreData {
@@ -21,11 +31,22 @@ export function installCoreData(
   frameworks: FoundationFrameworks,
 ): CoreData {
   const host = coreDataHost(core, service, frameworks);
-  const objects = new ModelObjects(host);
-  const files = new ModelFiles(objects, (path) => frameworks.files.contents(host.string(path)));
-  installModels(objects, files);
-  installEntities(objects);
-  installProperties(objects);
-  installRequests(objects);
+  const models = new ModelObjects(host);
+  installModels(
+    models,
+    new ModelFiles(models, (path) => frameworks.files.contents(host.string(path))),
+  );
+  installEntities(models);
+  installProperties(models);
+  installRequests(models);
+  const { cpu, heap } = core.guest;
+  const objects = new StoreObjects(host, models),
+    files = storeFiles(cpu, heap, systemServices(core.options)),
+    stores = new Stores(host, new OpenFiles(files));
+  installIds(objects);
+  installCoordinators(objects, stores, ({ mismatch }) =>
+    Promise.reject(new CoreDataError(ErrorCode.Migration, mismatch.reason)),
+  );
+  installStores(objects, stores);
   return { resolveData: dataSymbols(core, new Map()) };
 }
