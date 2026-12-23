@@ -2,10 +2,10 @@ import { doubleFromBits, floatBits, floatFromBits } from "../abi/scalars";
 import {
   installObjectCoding,
   installObjectEncoding,
-  propertyCoding,
   type CodingHost,
   type ObjectCoding,
 } from "../foundation/archives/object-coding";
+import { propertyCoding } from "../foundation/archives/property-coding";
 
 import { resolved } from "../../graphics/core-graphics/path-geometry";
 import type { Segment } from "../../graphics/core-graphics/paths";

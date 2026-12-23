@@ -1,4 +1,5 @@
-import { propertyCoding, type ObjectCoding } from "./object-coding";
+import type { ObjectCoding } from "./object-coding";
+import { propertyCoding } from "./property-coding";
 
 const DATE_FORMAT = "dateFormat";
 const dateFormatter = propertyCoding({

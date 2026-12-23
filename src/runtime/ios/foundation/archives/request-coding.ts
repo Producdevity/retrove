@@ -1,6 +1,6 @@
-import { ExceptionName, GuestRaise } from "../exceptions";
 import { ArchiveFormatError } from "./graph";
 import type { ObjectCoding, ObjectReader } from "./object-coding";
+import { urlRequestCoding } from "./url-request-coding";
 
 const pointer = (value: unknown): number => (typeof value === "number" ? value : 0);
 /** The URL of a response; Apple's archives number the parts, and those cannot be read. */
@@ -43,24 +43,9 @@ const httpResponse: ObjectCoding = {
       ]),
     ),
 };
-/** Apple archives a request as numbered parts in an order that it has not published. */
-const request: ObjectCoding = {
-  encode() {
-    throw new GuestRaise(
-      ExceptionName.InvalidArchiveOperation,
-      "NSURLRequest cannot be archived: the order of its archived parts is not known",
-    );
-  },
-  decode() {
-    throw new ArchiveFormatError(
-      "Archived NSURLRequest cannot be read: the order of its parts is not known",
-    );
-  },
-};
-
 /** URL requests and responses. */
 export const REQUEST_CODINGS: Readonly<Record<string, ObjectCoding>> = {
   NSURLResponse: response,
   NSHTTPURLResponse: httpResponse,
-  NSURLRequest: request,
+  NSURLRequest: urlRequestCoding,
 };

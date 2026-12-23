@@ -6,12 +6,12 @@ import { FORMATTER_CODINGS } from "./formatter-coding";
 import { geometryText, geometryValues } from "./geometry-coding";
 import {
   installObjectCoding,
-  propertyCoding,
   type CodingHost,
   type ObjectCoding,
   type ObjectReader,
 } from "./object-coding";
 import { ArchiveFormatError } from "./graph";
+import { propertyCoding } from "./property-coding";
 import { REQUEST_CODINGS } from "./request-coding";
 
 const pointer = (value: unknown): number => (typeof value === "number" ? value : 0);

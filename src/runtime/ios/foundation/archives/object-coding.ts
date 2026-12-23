@@ -55,6 +55,8 @@ export function resultWords(value: HostResult, kind: PropertyKind): number[] {
 }
 
 const COUNT_BYTES = 4;
+const INTEGER_TYPE = "i";
+const pointerOf = (value: HostResult): number => (typeof value === "number" ? value : 0);
 async function handlesPropertyLists(host: CodingHost, coder: number, selector: string) {
   return Boolean(await host.send(coder, "respondsToSelector:", [host.selector(selector)]));
 }
@@ -79,6 +81,20 @@ export class ObjectWriter {
   }
   double(key: string, value: number): Promise<void> {
     return this.words("double", key, doubleWords(value));
+  }
+  /** An object under the next number instead of a key. */
+  async next(object: number): Promise<void> {
+    await this.host.send(this.coder, "encodeObject:", [object]);
+  }
+  /** An integer that stands in the object itself under the next number. */
+  async nextInteger(value: number): Promise<void> {
+    const type = this.host.string(INTEGER_TYPE);
+    await this.host.lend(new Uint8Array(Int32Array.of(value).buffer), async (address) =>
+      this.host.send(this.coder, "encodeValueOfObjCType:at:", [
+        pointerOf(await this.host.send(type, "UTF8String")),
+        address,
+      ]),
+    );
   }
   /** Any value a property list can hold. */
   plain(key: string, value: unknown): Promise<void> {
@@ -129,6 +145,18 @@ export class ObjectReader {
   }
   async integer(key: string): Promise<number> {
     return ((await this.words("integer", key))[0] ?? 0) | 0;
+  }
+  async next(): Promise<number> {
+    return pointerOf(await this.host.send(this.coder, "decodeObject"));
+  }
+  async nextInteger(): Promise<number> {
+    const { host } = this,
+      type = pointerOf(await host.send(host.string(INTEGER_TYPE), "UTF8String"));
+    return host.lend(new Uint8Array(COUNT_BYTES), async (address) => {
+      await host.send(this.coder, "decodeValueOfObjCType:at:", [type, address]);
+      const [value = 0] = new Int32Array(host.bytes(address, COUNT_BYTES).slice().buffer);
+      return value;
+    });
   }
   async float(key: string): Promise<number> {
     return floatFromBits((await this.words("float", key))[0] ?? 0);
@@ -239,39 +267,4 @@ export function installObjectCoding(
   host.method(className, false, "initWithCoder:", (self, args) =>
     coding.decode(self, new ObjectReader(host, args(Argument.First))),
   );
-}
-
-/** The properties of a class by kind, each a list of getter names. */
-export type PropertyLists = Partial<Readonly<Record<PropertyKind, string>>>;
-const KINDS: readonly PropertyKind[] = ["object", "integer", "long", "flag", "float", "double"];
-const GETTER_PREFIX = /^is(?=[A-Z])/u;
-
-function setterFor(getter: string): string {
-  const name = getter.replace(GETTER_PREFIX, "");
-  return `set${name.slice(0, 1).toUpperCase()}${name.slice(1)}:`;
-}
-/** Coding for a class whose state is what its getters return and its setters take. */
-export function propertyCoding(
-  lists: PropertyLists,
-  initialize: ObjectCoding["decode"] = async (self, { host }) =>
-    Number(await host.send(self, "init")),
-): ObjectCoding {
-  const properties = KINDS.flatMap((kind) =>
-    (lists[kind] ?? "")
-      .split(/\s+/u)
-      .filter(Boolean)
-      .map((getter) => ({ kind, getter })),
-  );
-  return {
-    async encode(self, writer) {
-      for (const { kind, getter } of properties) await writer.property(self, getter, kind);
-    },
-    async decode(self, reader) {
-      const object = await initialize(self, reader);
-      for (const { kind, getter } of properties)
-        if (object && (await reader.has(getter)))
-          await reader.host.send(object, setterFor(getter), await reader.words(kind, getter));
-      return object;
-    },
-  };
 }
