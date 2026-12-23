@@ -15,7 +15,7 @@ import type { ForeignModule } from "../translation/module-installer";
 import type { TranslationProfile } from "../translation/translation-profile";
 import { FETCH_BYTES, GuestCodeError, GuestFetchFault } from "./faults";
 import { ArenaHeap, crossOriginIsolation } from "./arena-heap";
-import { GuestState, type SavedState } from "./guest-state";
+import { guestRegister, GuestState, type SavedState } from "./guest-state";
 import { GuestMappings, guestRange, type GuestAtomics } from "./guest-mappings";
 import { ModuleRegistry } from "../worker/module-registry";
 import { Traps, type TrapHandler } from "./traps";
@@ -23,7 +23,6 @@ import type { TrapRange } from "../worker/protocol";
 import type { WorkerCpu } from "../worker/remote-thread";
 import { WorkerThreads } from "../worker/worker-host";
 
-const REGISTERS = 16;
 const MAX_BUDGET = 0x7fff_ffff;
 const DEFAULT_BUDGET = 100_000;
 /** Entries tried for one PC before the instruction there is treated as untranslatable. */
@@ -151,21 +150,16 @@ export class OwnCpu implements WorkerCpu {
     return this.#memory;
   }
   getReg(register: number): number {
-    return this.#state.get(this.#register(register));
+    return this.#state.get(guestRegister(register));
   }
   setReg(register: number, value: number): void {
-    this.#state.set(this.#register(register), value);
+    this.#state.set(guestRegister(register), value);
   }
   readVfp(): Uint32Array {
     return this.#state.vfp;
   }
   writeVfp(words: Uint32Array): void {
     this.#state.vfp = words;
-  }
-  #register(register: number): number {
-    if (!Number.isInteger(register) || register < 0 || register >= REGISTERS)
-      throw new RangeError("Expected register r0–r15");
-    return register;
   }
   get cpsr(): number {
     return this.#state.cpsr;
@@ -244,9 +238,15 @@ export class OwnCpu implements WorkerCpu {
   /** Finishes the IT block a fault stopped in, once the handler returned there. */
   #restOfBlock(pc: number): TranslatedRun {
     this.#fetchable(pc);
-    const rest = this.#counted(() =>
-      runRestOfBlock(this.tier, this.#state, pc, this.#host.baseDepth),
-    );
+    const { it } = this.#state;
+    this.#state.it = 0;
+    // Only Thumb code has IT blocks.
+    if (!(pc & 1)) return { reason: "budget", pc };
+    // Making room for the code may drop other code, so none may count as running yet.
+    const code = this.tier.restOfBlock(pc, it),
+      rest = this.#counted(() =>
+        runRestOfBlock(this.tier, this.#state, it, code, pc, this.#host.baseDepth),
+      );
     if (rest.reason === "fallback") throw new GuestCodeError(pc);
     return rest;
   }

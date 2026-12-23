@@ -1,3 +1,4 @@
+import { BlockRests } from "./block-rests";
 import { CodeBudget } from "./code-budget";
 import { CodeEventLog } from "./code-events";
 import { ForeignPages } from "./foreign-pages";
@@ -48,6 +49,7 @@ export class CodeSpace {
   /** Executable functions with code installed. */
   readonly translated = new Set<number>();
   readonly budget: CodeBudget;
+  readonly rests = new BlockRests();
   /** Function table slots for new modules. */
   readonly slots: TableSlots;
   readonly events: CodeEventLog;
@@ -168,6 +170,7 @@ export class CodeSpace {
       if (table.get(slot) !== null) emptied++;
       table.set(slot, null);
     }
+    this.rests.clear();
     this.budget.release();
     this.#store.clear();
     this.#reclaimer?.clear();

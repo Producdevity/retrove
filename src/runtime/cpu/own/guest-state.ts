@@ -8,6 +8,12 @@ const WORD_BYTES = 4;
 const FLAG_COUNT = 4;
 const FLAG_TOP_BIT = 31;
 const PC = 15;
+/** Checks a register's number, which guest code or its libraries may have made up. */
+export function guestRegister(register: number): number {
+  if (!Number.isInteger(register) || register < 0 || register > PC)
+    throw new RangeError("Expected register r0–r15");
+  return register;
+}
 /** Core, flag and VFP registers occupy the first 512 bytes of the state block. */
 const STATE_SPAN = 512;
 const Cpsr = { User: 0x10, Thumb: 0x20, NonFlags: CpsrBase } as const;
