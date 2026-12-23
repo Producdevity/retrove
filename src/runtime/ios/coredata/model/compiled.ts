@@ -3,6 +3,7 @@ import type { Expression } from "../../foundation/predicates/nodes";
 import type { CdHost } from "../host";
 import { ArchiveReader, type ArchivedObject } from "./archive";
 import { ArchivedPredicates } from "./archived-predicates";
+import { archivedDecimal, isDecimal } from "./archived-decimals";
 import { linkRelationships } from "./copies";
 import type { ModelObjects } from "./objects";
 import {
@@ -16,9 +17,12 @@ import {
   type ModelState,
   type PropertyState,
 } from "./state";
+import { unusable } from "./unusable";
 
 /** Bits of the `_P` field that property descriptions archive. */
-const PropertyFlag = { Transient: 4, Indexed: 8, Ordered: 256 } as const;
+const PropertyFlag = { Transient: 8, Ordered: 1024 } as const;
+/** The bit of an attribute's NSFlagsKey for "Allows External Storage". */
+const EXTERNAL_STORAGE = 4;
 
 /** Builds a model from the keyed archive a compiled .mom file is. */
 export class CompiledModel {
@@ -32,8 +36,10 @@ export class CompiledModel {
     bytes: Uint8Array,
   ) {
     this.#reader = new ArchiveReader(bytes);
-    this.#predicates = new ArchivedPredicates(this.#reader, async (field) =>
-      this.host.retain(await this.#foundation(field)),
+    this.#predicates = new ArchivedPredicates(
+      this.#reader,
+      async (field) => this.host.retain(await this.#foundation(field)),
+      (reason) => unusable(this.host, reason),
     );
   }
   private get host(): CdHost {
@@ -126,7 +132,7 @@ export class CompiledModel {
     property.optional = reader.flag(fields.NSIsOptional);
     property.transient =
       reader.flag(fields.NSIsTransient) || Boolean(flags & PropertyFlag.Transient);
-    property.indexed = reader.flag(fields.NSIsIndexed) || Boolean(flags & PropertyFlag.Indexed);
+    property.indexed = reader.flag(fields.NSIsIndexed);
     property.modifier = reader.text(fields.NSVersionHashModifier);
     property.renaming = reader.text(fields.NSRenamingIdentifier);
     property.userInfo = await this.#held(fields.NSUserInfo);
@@ -146,7 +152,9 @@ export class CompiledModel {
         property.type = reader.number(fields.NSAttributeType) ?? 0;
         property.valueClass = reader.text(fields.NSAttributeValueClassName);
         property.transformer = reader.text(fields.NSValueTransformerName);
-        property.externalStorage = reader.flag(fields.NSAllowsExternalBinaryDataStorage);
+        property.externalStorage = Boolean(
+          (reader.number(fields.NSFlagsKey) ?? 0) & EXTERNAL_STORAGE,
+        );
         property.defaultValue = await this.#held(fields.NSDefaultValue);
         break;
       case "relationship": {
@@ -233,6 +241,9 @@ export class CompiledModel {
       value = this.#reader.value(field);
     if (value === undefined || value === null) return 0;
     if (typeof value !== "object") return host.property(value);
+    const object = this.#reader.object(field);
+    if (object && isDecimal(object))
+      return host.ctx.late.decimals.get().make(archivedDecimal(this.#reader, object));
     const data = host.data(this.#reader.archiveOf(field));
     return host.object(host.classNamed("NSKeyedUnarchiver"), "unarchiveObjectWithData:", [data]);
   }

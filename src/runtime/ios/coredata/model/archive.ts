@@ -16,6 +16,8 @@ const TEXT_KEY = "NS.string";
 export interface ArchivedObject {
   readonly index: number;
   readonly className: string;
+  /** The class and its superclasses. */
+  readonly classes: readonly unknown[];
   readonly fields: ArchiveFields;
 }
 /** Reads a keyed archive as plain records, leaving it to the caller to build objects. */
@@ -47,9 +49,12 @@ export class ArchiveReader {
     if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
     const fields = archiveFields(value);
     const cls = this.value(fields.$class);
-    const className = cls ? archiveFields(cls).$classname : undefined;
+    const { $classname: className, $classes = [] } = cls ? archiveFields(cls) : {};
     if (typeof className !== "string") return undefined;
-    const object = { index: field.index, className, fields };
+    const object = {
+      ...{ index: field.index, className, fields },
+      classes: archiveArray($classes),
+    };
     this.#seen.set(field.index, object);
     return object;
   }

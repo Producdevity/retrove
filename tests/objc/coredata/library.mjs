@@ -14,11 +14,11 @@ export const CLASSES = {
   Author: ['NSManagedObject', {}],
 };
 /** An app with a library model, a coordinator and a store. */
-export async function library(t, {spec = LIBRARY, classes = CLASSES, path = PATH, type = 'NSSQLiteStoreType', ...options} = {}) {
+export async function library(t, {spec = LIBRARY, classes = CLASSES, path = PATH, type = 'NSSQLiteStoreType', model = x => codeModel(x, spec), ...options} = {}) {
   const x = await coreData(t, {classes, ...options}), {send, make} = x;
   const symbol = name => x.read(x.objc.resolveData(`_${name}`));
   const lib = {...x, symbol};
-  lib.model = await codeModel(x, spec);
+  lib.model = await model(x);
   lib.coordinate = async (storeOptions = 0, at = path) => {
     const owner = await make('NSPersistentStoreCoordinator', 'initWithManagedObjectModel:', lib.model);
     const [store, error] = await x.failing(async slot => send(owner, 'addPersistentStoreWithType:configuration:URL:options:error:', symbol(type), 0, await x.url(at), storeOptions, slot));

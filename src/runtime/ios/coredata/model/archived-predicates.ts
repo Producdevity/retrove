@@ -3,6 +3,7 @@ import {
   COMPARISONS,
   Option,
   type Comparison,
+  type Element,
   type Expression,
   type Operand,
   type Quantifier,
@@ -29,17 +30,44 @@ const OPERATORS: ReadonlyMap<number, Comparison> = new Map<number, Comparison>(
 );
 const CompoundType = { Not: 0, And: 1, Or: 2 } as const;
 const QUANTIFIERS: readonly (Quantifier | undefined)[] = [undefined, "ALL", "ANY"];
+const ELEMENTS: readonly Element[] = ["FIRST", "LAST", "SIZE"];
 const KEY_PATH_SELECTORS: readonly string[] = ["valueForKeyPath:", "valueForKey:"];
 const ALL_OPTIONS = Option.Case | Option.Diacritic | Option.Normalized | Option.Locale;
 
-/** Builds the parsed form of archived NSPredicate and NSExpression objects. */
+/**
+ * Builds the parsed form of archived NSPredicate and NSExpression objects. One this runtime cannot
+ * evaluate fails when it is used, so that it does not cost the app its whole model.
+ */
 export class ArchivedPredicates {
   constructor(
     private readonly reader: ArchiveReader,
     /** The guest object for an archived constant. */
     private readonly constant: (field: unknown) => Promise<number>,
+    /** An operand that fails with `reason` once something asks for its value. */
+    private readonly unusable: (reason: string) => Operand,
   ) {}
   async predicate(field: unknown): Promise<Expression> {
+    try {
+      return await this.#predicate(field);
+    } catch (failure) {
+      return {
+        ...{ kind: "compare", operator: "==", options: 0 },
+        ...{ left: this.#failing(failure), right: { kind: "literal", value: true } },
+      };
+    }
+  }
+  async expression(field: unknown): Promise<Operand> {
+    try {
+      return await this.#expression(field);
+    } catch (failure) {
+      return this.#failing(failure);
+    }
+  }
+  #failing(failure: unknown): Operand {
+    if (failure instanceof Error) return this.unusable(failure.message);
+    throw failure;
+  }
+  async #predicate(field: unknown): Promise<Expression> {
     const { reader } = this,
       object = reader.object(field);
     if (!object) throw new Error("A compiled model refers to a missing predicate");
@@ -50,7 +78,7 @@ export class ArchivedPredicates {
       case "NSCompoundPredicate": {
         const children: Expression[] = [];
         for (const child of reader.list(fields.NSSubpredicates))
-          children.push(await this.predicate(child));
+          children.push(await this.#predicate(child));
         const type = reader.number(fields.NSCompoundPredicateType) ?? CompoundType.Not;
         const [child] = children;
         if (type === CompoundType.Not && child) return { kind: "not", child };
@@ -78,13 +106,13 @@ export class ArchivedPredicates {
     return {
       kind: "compare",
       operator: comparison,
-      left: await this.expression(fields.NSLeftExpression),
-      right: await this.expression(fields.NSRightExpression),
+      left: await this.#expression(fields.NSLeftExpression),
+      right: await this.#expression(fields.NSRightExpression),
       quantifier: QUANTIFIERS[reader.number(operator.NSModifier) ?? 0],
       options: options & ALL_OPTIONS,
     };
   }
-  async expression(field: unknown): Promise<Operand> {
+  async #expression(field: unknown): Promise<Operand> {
     const { reader } = this,
       object = reader.object(field);
     if (!object) throw new Error("A compiled model refers to a missing expression");
@@ -98,6 +126,8 @@ export class ArchivedPredicates {
         return { kind: "variable", name: reader.text(fields.NSVariable) ?? "" };
       case "NSKeyPathSpecifierExpression":
         return { kind: "path", path: reader.text(fields.NSKeyPath) ?? "" };
+      case "NSSymbolicExpression":
+        return this.#element(object);
       case "NSAggregateExpression":
         return { kind: "list", items: await this.#expressions(fields.NSCollection) };
       case "NSKeyPathExpression":
@@ -107,11 +137,18 @@ export class ArchivedPredicates {
         throw new Error(`Compiled models with ${object.className} are not implemented`);
     }
   }
+  /** FIRST, LAST or SIZE between the brackets of `path[…]`. */
+  #element({ fields }: ArchivedObject): Operand {
+    const words = Object.values(fields).map((field) => this.reader.text(field)),
+      name = ELEMENTS.find((element) => words.includes(element));
+    if (!name) throw new Error("Compiled models with other symbols are not implemented");
+    return { kind: "element", name };
+  }
   async #expressions(field: unknown): Promise<Operand[]> {
     const { reader } = this;
     const listed = reader.object(field) ? reader.list(field) : archiveArray(field ?? []);
     const operands: Operand[] = [];
-    for (const item of listed) operands.push(await this.expression(item));
+    for (const item of listed) operands.push(await this.#expression(item));
     return operands;
   }
   async #function({ fields }: ArchivedObject): Promise<Operand> {
@@ -119,7 +156,8 @@ export class ArchivedPredicates {
     if (direct !== undefined) return { kind: "path", path: direct };
     const name = this.reader.text(fields.NSSelectorName) ?? "",
       items = await this.#expressions(fields.NSArguments),
-      target = fields.NSOperand === undefined ? undefined : await this.expression(fields.NSOperand);
+      target =
+        fields.NSOperand === undefined ? undefined : await this.#expression(fields.NSOperand);
     const [first] = items;
     if (KEY_PATH_SELECTORS.includes(name) && first?.kind === "path")
       return target && target.kind !== "self" ? { ...first, target } : first;

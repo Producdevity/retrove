@@ -176,9 +176,32 @@ function installIndexedEdits(ctx: FoundationContext): void {
   );
 }
 
+/** Key-value coding passes a key on to every member. */
+function installKeyValues(ctx: FoundationContext, addAll: Members): void {
+  const { method, items } = ctx;
+  method(ORDERED_SET, false, "valueForKey:", async (self, args) => {
+    const values: number[] = [];
+    for (const member of [...items(self)]) {
+      const value = await ctx.send(member, "valueForKey:", [args(Argument.First)]);
+      if (typeof value === "object") return value;
+      values.push(Number(value) || ctx.h.singleton("NSNull")());
+    }
+    return ctx.autorelease(await addAll(ctx.alloc(ctx.h.classPointer(ORDERED_SET)), values));
+  });
+  method(ORDERED_SET, false, "setValue:forKey:", async (self, args) => {
+    for (const member of [...items(self)]) {
+      const words = [args(Argument.First), args(Argument.Second)],
+        result = await ctx.send(member, "setValue:forKey:", words);
+      if (typeof result === "object") return result;
+    }
+    return undefined;
+  });
+}
+
 /** NSOrderedSet construction variants, set algebra and the indexed NSMutableOrderedSet edits. */
 export function installOrderedSetExtras(ctx: FoundationContext, addAll: Members): void {
   installConstruction(ctx, addAll);
   installQueries(ctx, addAll);
   installEdits(ctx, addAll);
+  installKeyValues(ctx, addAll);
 }
