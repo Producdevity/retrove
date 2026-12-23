@@ -5,6 +5,7 @@ import { ISOLATION_HEADERS } from "./src/pwa/isolation";
 import { chunkDownloads, playerModules, PlayerScript } from "./src/build/chunk-plugin";
 import { frameworkModules, FrameworkScripts } from "./src/build/framework-scripts";
 import { offlineAssets } from "./src/build/offline-plugin";
+import { reloadsOnce } from "./src/build/reload-once";
 
 const DEVELOPMENT_PORT = 8088;
 const SOURCE_LINE_LIMIT = 300;
@@ -21,6 +22,7 @@ export default defineConfig({
     ),
   },
   plugins: [
+    reloadsOnce(),
     runtimeVendors(),
     chunkDownloads(),
     playerModules(playerScript),

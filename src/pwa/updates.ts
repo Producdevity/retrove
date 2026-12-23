@@ -3,6 +3,12 @@ import { withStorageMaintenance } from "../storage/coordination";
 import { withArchiveMaintenance } from "../storage/archive-maintenance";
 import { UpdateMessage, WORKER_PATH } from "./update-protocol";
 const UPDATE_TIMEOUT_MS = 30_000;
+/** Lets the worker remove what only earlier versions use; `script` is the address of the page's own script. */
+export function reportStarted(script: string): void {
+  if (!("serviceWorker" in navigator)) return;
+  const message = { type: UpdateMessage.Started, script: new URL(script).pathname };
+  navigator.serviceWorker.controller?.postMessage(message);
+}
 export async function updateRegistration(): Promise<ServiceWorkerRegistration> {
   if (!("serviceWorker" in navigator))
     throw new Error("This browser does not support app updates.");

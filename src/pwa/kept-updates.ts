@@ -48,10 +48,15 @@ export async function keptModule(request: Request, path: string): Promise<Respon
   return response;
 }
 
-/** Removes kept versions that this build does not use. */
-export async function discardKept(files: KeptAddresses): Promise<void> {
+/** Removes kept versions that this build does not use, if `unused` agrees once they are known. */
+export async function discardKept(
+  files: KeptAddresses,
+  unused: () => Promise<boolean> = async () => true,
+): Promise<void> {
   if (!(await caches.has(KEPT_CACHE))) return;
   const current = new Set(Object.values(files).flat()),
-    cache = await caches.open(KEPT_CACHE);
-  for (const path of await paths(KEPT_CACHE)) if (!current.has(path)) await cache.delete(path);
+    old = (await paths(KEPT_CACHE)).filter((path) => !current.has(path));
+  if (!old.length || !(await unused())) return;
+  const cache = await caches.open(KEPT_CACHE);
+  for (const path of old) await cache.delete(path);
 }

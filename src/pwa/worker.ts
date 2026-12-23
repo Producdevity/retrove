@@ -1,14 +1,16 @@
+import { isRecord } from "../domain/validation";
 import { installWorkerUpdates } from "./worker-update";
-import { SHELL_CACHE_PREFIX } from "./update-protocol";
+import { SHELL_CACHE_PREFIX, UpdateMessage } from "./update-protocol";
 declare const clients: {
   matchAll(options: {
     type: "window";
     includeUncontrolled: boolean;
-  }): Promise<readonly { url: string }[]>;
+  }): Promise<readonly { id: string; url: string }[]>;
   claim(): Promise<void>;
 };
+declare const registration: { readonly installing: unknown; readonly waiting: unknown };
 declare function skipWaiting(): Promise<void>;
-import { isKeptScript } from "./kept-files";
+import { isKeptScript, KEPT_CACHE } from "./kept-files";
 import { discardKept, keptModule, refreshKept, type KeptAddresses } from "./kept-updates";
 import { withIsolation } from "./isolation";
 import { navigationResponse, shellDocument } from "./navigation";
@@ -51,19 +53,42 @@ async function install(): Promise<void> {
     throw error;
   }
 }
+const openWindows = () => clients.matchAll({ type: "window", includeUncontrolled: true });
+const isShell = (name: string): boolean => name.startsWith(CACHE_PREFIX);
+/**
+ * Removes nothing of the version before this one: a page of it that is still loading needs its
+ * files, and Safari does not list such a page among the windows.
+ */
 async function activate(): Promise<void> {
-  const windows = await clients.matchAll({ type: "window", includeUncontrolled: true });
-  const keepOld =
-    windows.length > 1 ||
-    windows.some((client) => new URL(client.url).pathname.startsWith("/player"));
   // The version before this one can have kept a file since this one was installed.
   await refreshKept(keptFiles, AbortSignal.timeout(LATE_REFRESH_MS)).catch(() => undefined);
-  if (!keepOld) {
-    await discardKept(keptFiles);
-    for (const name of await caches.keys())
-      if (name.startsWith(CACHE_PREFIX) && name !== cacheName) await caches.delete(name);
-  }
   await clients.claim();
+}
+/**
+ * Removes what only earlier versions use, once `page` of this version runs and is the only window.
+ * Whatever stops this, the next page that starts does it.
+ */
+async function discardOld(page: string): Promise<void> {
+  // The old files also tell which new ones this device needs.
+  await refreshKept(keptFiles);
+  const old = (await caches.keys()).filter((name) => isShell(name) && name !== cacheName);
+  // A later version that is being installed has its files here too.
+  const unused = async (): Promise<boolean> =>
+    (await openWindows()).every(({ id }) => id === page) &&
+    !registration.installing &&
+    !registration.waiting;
+  await discardKept(keptFiles, unused);
+  if (old.length && (await unused())) for (const name of old) await caches.delete(name);
+}
+/** The window that says it has started with a script of this version. */
+function startedPage(event: Event): string | undefined {
+  if (!("data" in event) || !isRecord(event.data) || event.data.type !== UpdateMessage.Started)
+    return undefined;
+  const source = "source" in event && isRecord(event.source) ? event.source : {},
+    { script } = event.data;
+  return typeof script === "string" && assets.has(script) && typeof source.id === "string"
+    ? source.id
+    : undefined;
 }
 async function respond(request: Request, pathname: string): Promise<Response> {
   const cache = await caches.open(cacheName);
@@ -89,7 +114,7 @@ globalThis.addEventListener("fetch", (event) => {
     event.respondWith(
       (async () => {
         for (const name of await caches.keys())
-          if (name.startsWith(CACHE_PREFIX)) {
+          if (isShell(name) || name === KEPT_CACHE) {
             const response = await (await caches.open(name)).match(pathname);
             if (response) return withIsolation(response);
           }
@@ -98,10 +123,10 @@ globalThis.addEventListener("fetch", (event) => {
     );
 });
 
-installWorkerUpdates(
-  {
-    windows: () => clients.matchAll({ type: "window", includeUncontrolled: true }),
-    skipWaiting: () => skipWaiting(),
-  },
-  (handler) => globalThis.addEventListener("message", handler),
+globalThis.addEventListener("message", (event) => {
+  const page = startedPage(event);
+  if (page && isLifetimeEvent(event)) event.waitUntil(discardOld(page).catch(() => undefined));
+});
+installWorkerUpdates({ windows: openWindows, skipWaiting: () => skipWaiting() }, (handler) =>
+  globalThis.addEventListener("message", handler),
 );

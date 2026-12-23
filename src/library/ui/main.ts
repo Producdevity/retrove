@@ -1,4 +1,5 @@
 import { BUILD_ID } from "../../pwa/update-protocol";
+import { reportStarted } from "../../pwa/updates";
 import "../../ui/appearance.css";
 import "./library.css";
 import { initializeAppearance } from "../../ui/appearance";
@@ -109,6 +110,7 @@ void refresh()
 void connectCrashNotice(offers).catch(failure);
 
 connectUpdates((cause) => libraryJournal.record(DiagnosticOperation.Offline, {}, cause));
+reportStarted(import.meta.url);
 /**
  * Measured once from the library, never during a game: the checks briefly reserve gigabytes and
  * fill up to two, and iOS may reload the library once when the fill reaches its limit.
