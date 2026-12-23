@@ -1,5 +1,6 @@
 import { SaveDatabase } from "./names";
 import { requestResult, transaction, type TransactionOptions } from "../../storage/database";
+import { pageWrites } from "../../storage/page-writes";
 import { Gauge, gauges } from "../diagnostics/gauges";
 import { CacheRight } from "./cache-right";
 import { homeDirectories, SaveStore, type Inode } from "./records";
@@ -22,6 +23,11 @@ export class SaveStorage {
   private cache: SaveCache | undefined;
   /** Writes asked for and not yet committed; settled even when they fail. */
   private readonly writes = new Set<Promise<void>>();
+  /**
+   * A game stops as its page goes away, but parts of it may run on if the page comes back. Having
+   * seen writes fail, they must not change the saves any more.
+   */
+  private readonly visit = pageWrites.visit;
   constructor(
     readonly namespace: string,
     private readonly suppliedEnvironment?: Environment,
@@ -125,7 +131,7 @@ export class SaveStorage {
       Object.values(SaveStore),
       mode,
       (tx) => operation(saveStores(tx, this.environment.range)),
-      options,
+      { ...options, visit: this.visit },
     );
   }
   /**

@@ -9,6 +9,8 @@ export function requestResult<T>(request: IDBRequest<T>): Promise<T> {
 
 export interface TransactionOptions {
   readonly durability?: IDBTransactionDurability;
+  /** The page visit that a write belongs to; the present one unless given. */
+  readonly visit?: number;
   /** Called as the transaction ends, before anything that waits for it goes on. */
   readonly ended?: (committed: boolean) => void;
 }
@@ -17,11 +19,11 @@ export async function transaction<T>(
   stores: string[],
   mode: IDBTransactionMode,
   operation: (transaction: IDBTransaction) => Promise<T>,
-  { durability = "strict", ended }: TransactionOptions = {},
+  { durability = "strict", visit, ended }: TransactionOptions = {},
 ): Promise<T> {
   const tx =
     mode === "readwrite"
-      ? pageWrites.begin(db, stores, durability)
+      ? pageWrites.begin(db, stores, durability, visit)
       : db.transaction(stores, mode, { durability });
   const finished = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => {
