@@ -7,15 +7,16 @@ export const LIBRARIES = ['Foundation', 'UIKit'].map(linked);
 
 /**
  * An app of Objective-C classes that leaves a trail of digits, which is its exit status. `selectors`, `classes` and
- * `words` name what its code uses and `areas` the bytes it needs. `blocks` and `functions` map names to what the guest blocks
+ * `words` name what its code uses, `areas` the bytes and `texts` the strings it needs. `blocks` and `functions` map names to what the guest blocks
  * and the functions of those names do.
  */
-export function appProgram({selectors, classes, words, areas = {}}, main, {blocks = {}, functions = {}}) {
+export function appProgram({selectors, classes, words, areas = {}, texts = {}}, main, {blocks = {}, functions = {}}) {
   const variables = {
     ...Object.fromEntries([...OWN_WORDS, ...words].map(name => [name, {bytes: 4}])),
     ...Object.fromEntries(Object.entries(areas).map(([name, bytes]) => [name, {bytes}])),
     ...Object.fromEntries(Object.keys(blocks).map(name => [`block ${name}`, {bytes: 20}])),
     ...Object.fromEntries([...classes, 'Made', 'Sub', 'text', 'kCFRunLoopDefaultMode'].map(name => [name, {text: name}])),
+    ...Object.fromEntries(Object.entries(texts).map(([name, text]) => [name, {text}])),
     types: {text: 'i@:'}, 'object types': {text: '@@:'},
   };
   return guestProgram({selectors, variables}, out => {

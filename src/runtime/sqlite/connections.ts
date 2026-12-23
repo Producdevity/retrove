@@ -31,6 +31,8 @@ export interface Connection {
   /** The name it was opened with. */
   readonly path: string;
   busy: BusyRule;
+  /** The trampoline and the argument of the commit hook. */
+  commitHook: readonly [number, number];
   closed: boolean;
   message: number;
   /** The latest write of what a call that goes on has committed. */
@@ -57,15 +59,19 @@ export class SqliteObjects {
   asked = 0;
   /** Takes the place of handlers and timeouts: whoever called SQLite does the waiting. */
   readonly #noteBusy: number;
+  /** A commit hook that turns the commit into a rollback. */
+  readonly #refuse: number;
   constructor(
     readonly host: SqliteHost,
     readonly engine: SqliteEngine,
   ) {
     this.databases = host.databases;
-    this.#noteBusy = new Trampolines(engine).install("ii>i", (db) => {
+    const table = new Trampolines(engine);
+    this.#noteBusy = table.install("ii>i", (db) => {
       this.asked = Number(db);
       return 0;
     });
+    this.#refuse = table.install("i>i", () => 1);
   }
   /** A guest copy of `bytes` with a terminator, owned by the caller. */
   guestString(bytes: Uint8Array): number {
@@ -103,7 +109,7 @@ export class SqliteObjects {
       { code, db } = await this.databases.open(name, flags),
       handle = this.host.allocate(1);
     this.connections.set(handle, {
-      ...{ handle, db, path: TEXT.decode(name), busy: NEVER_WAITS },
+      ...{ handle, db, path: TEXT.decode(name), busy: NEVER_WAITS, commitHook: [0, 0] },
       ...{ closed: false, message: 0, running: 0 },
     });
     return { code, handle };
@@ -113,6 +119,23 @@ export class SqliteObjects {
       noted = rule.handler || rule.timeout ? this.#noteBusy : 0;
     connection.busy = rule;
     return this.engine.number("sqlite3_busy_handler", db, noted, db);
+  }
+  /** Keeps a statement from committing after the guest left one of its callbacks. */
+  refuseCommit({ db, commitHook }: Connection): void {
+    const { engine } = this;
+    engine.number("sqlite3_commit_hook", db, this.#refuse, 0);
+    engine.departures.afterwards(() => engine.number("sqlite3_commit_hook", db, ...commitHook));
+  }
+  /** Calls SQLite, and stores what it committed even when the guest leaves the call. */
+  attempt(connection: Connection, call: () => number): number {
+    try {
+      return call();
+    } catch (error) {
+      this.databases.takeWanted();
+      if (connection.running) this.keep(connection);
+      else this.databases.saves.store()?.catch(() => undefined);
+      throw error;
+    }
   }
   /** Copies what a call committed that goes on, and waits for the write in the end. */
   keep(connection: Connection): void {
@@ -140,10 +163,10 @@ export class SqliteObjects {
     if (!deferred && (running || this.#hasStatements(connection))) return SqliteCode.Busy;
     connection.closed = true;
     if (running) return SqliteCode.Ok;
-    if (db) this.engine.number("sqlite3_close_v2", db);
-    if (connection.message) this.host.free(connection.message);
     this.connections.delete(handle);
     this.host.free(handle);
+    if (connection.message) this.host.free(connection.message);
+    if (db) this.attempt(connection, () => this.engine.number("sqlite3_close_v2", db));
     const { saves } = this.databases;
     return (saves.store() ?? saves.retry())?.then(() => SqliteCode.Ok) ?? SqliteCode.Ok;
   }

@@ -79,8 +79,10 @@ async function getTable(objects: SqliteObjects, a: GuestArguments): Promise<numb
       let { code } = prepared;
       sql = prepared.next;
       if (code === SqliteCode.Ok && prepared.stmt) {
-        code = await collect(objects, connection, prepared.stmt, cells);
-        engine.number("sqlite3_finalize", prepared.stmt);
+        const { stmt } = prepared;
+        code = await collect(objects, connection, stmt, cells).finally(() =>
+          engine.number("sqlite3_finalize", stmt),
+        );
       }
       if (code !== SqliteCode.Ok) {
         if (errorOutput) host.write(errorOutput, objects.errorText(connection));

@@ -22,15 +22,26 @@ export interface LockedCall {
   /** What the call works with. */
   readonly uses?: InUse;
   readonly attempt: () => number;
-  /** Runs before anything the call uses goes away. */
-  readonly ended?: (code: number) => void;
+  /** Runs before anything the call uses goes away, without a code when the guest left the call. */
+  readonly ended?: (code?: number) => void;
 }
 /**
  * Runs a call into SQLite. When it stops at another connection's lock, waits as the connection
  * asked for, while other threads run, and tries again; SQLite itself could only wait in vain.
  */
-export function settle(objects: SqliteObjects, call: LockedCall): number | Promise<number> {
-  const { connection, uses, ended } = call;
+export function settle(objects: SqliteObjects, locked: LockedCall): number | Promise<number> {
+  const { connection, uses, ended } = locked,
+    call: LockedCall = {
+      ...locked,
+      attempt: () => {
+        try {
+          return objects.attempt(connection, locked.attempt);
+        } catch (error) {
+          ended?.();
+          throw error;
+        }
+      },
+    };
   objects.asked = 0;
   const code = call.attempt(),
     wanted = objects.databases.takeWanted();

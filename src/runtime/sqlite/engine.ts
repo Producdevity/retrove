@@ -1,10 +1,12 @@
 import type { SqliteModule } from "../../../web/vendor/sqlite3.mjs";
+import { Departures } from "./departures";
 
 export const SqliteCode = {
   Ok: 0,
   Error: 1,
   Abort: 4,
   Busy: 5,
+  InputOutput: 10,
   Misuse: 21,
   Range: 25,
   Row: 100,
@@ -26,11 +28,13 @@ const Journal = { Write: 18, Read: 19, Rollback: 1, Log: 2 } as const;
 type Value = number | bigint;
 /** The raw SQLite C API in the WebAssembly module, with explicit pointer handling. */
 export class SqliteEngine {
+  readonly departures = new Departures();
   constructor(private readonly module: SqliteModule) {}
   private function(name: string): (...args: Value[]) => unknown {
     const exported = this.module.wasm.exports[name];
     if (typeof exported !== "function") throw new Error(`SQLite lacks ${name}.`);
-    return (...args): unknown => Reflect.apply(exported, undefined, args);
+    return (...args): unknown =>
+      this.departures.enter((): unknown => Reflect.apply(exported, undefined, args));
   }
   run(name: string, ...args: Value[]): void {
     this.function(name)(...args);
@@ -56,7 +60,7 @@ export class SqliteEngine {
   call(pointer: number, ...args: Value[]): number {
     const target: unknown = this.table.get(pointer);
     if (typeof target !== "function") throw new Error("SQLite has no function at this pointer.");
-    const result: unknown = Reflect.apply(target, undefined, args);
+    const result = this.departures.enter((): unknown => Reflect.apply(target, undefined, args));
     if (typeof result !== "number") throw new Error("An SQLite function did not return a number.");
     return result;
   }

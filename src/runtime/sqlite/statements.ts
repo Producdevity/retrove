@@ -23,6 +23,8 @@ export function statementImports(ready: () => SqliteObjects): SqliteImports {
     const [output, tailOutput] = v3 ? [a(Arg.Fifth), a(Arg.Sixth)] : [a(Arg.Fourth), a(Arg.Fifth)];
     if (output) host.write(output, 0);
     if (!connection) return SqliteCode.Misuse;
+    // A bad pointer shows before there is a statement.
+    if (tailOutput) host.write(tailOutput, 0);
     const sql = a(Arg.Second),
       limit = a(Arg.Third) | 0,
       flags = v3 ? a(Arg.Fourth) : undefined;
@@ -41,7 +43,7 @@ export function statementImports(ready: () => SqliteObjects): SqliteImports {
       if (output) host.write(output, handle);
       return code;
     };
-    const ended = (code: number): void => {
+    const ended = (code: number = SqliteCode.Ok): void => {
       if (code !== SqliteCode.Ok) objects.reportFailure("prepare", connection, code, source);
       engine.free(source);
     };
@@ -62,7 +64,7 @@ export function statementImports(ready: () => SqliteObjects): SqliteImports {
       const { stmt, connection, uses } = statement,
         attempt = () => objects.engine.number("sqlite3_step", stmt);
       objects.releaseRow(statement);
-      const ended = (code: number): void => {
+      const ended = (code: number = SqliteCode.Done): void => {
         if (code !== SqliteCode.Row && code !== SqliteCode.Done)
           objects.reportFailure("step", connection, code);
       };
@@ -71,17 +73,20 @@ export function statementImports(ready: () => SqliteObjects): SqliteImports {
     }),
     _sqlite3_reset: withStatement((statement, objects) => {
       objects.releaseRow(statement);
-      const reset = () => objects.saved(objects.engine.number("sqlite3_reset", statement.stmt));
-      return statement.uses.after(reset) ?? SqliteCode.Ok;
+      const { connection, stmt, uses } = statement,
+        call = () => objects.engine.number("sqlite3_reset", stmt),
+        reset = () => objects.saved(objects.attempt(connection, call));
+      return uses.after(reset) ?? SqliteCode.Ok;
     }, SqliteCode.Ok),
     _sqlite3_finalize: (a) => {
       const objects = ready(),
         statement = objects.statement(a(Arg.First));
       if (!statement) return SqliteCode.Ok;
       objects.dropStatement(statement);
-      const finalize = () =>
-        objects.saved(objects.engine.number("sqlite3_finalize", statement.stmt));
-      return statement.uses.after(finalize) ?? SqliteCode.Ok;
+      const { connection, stmt, uses } = statement,
+        call = () => objects.engine.number("sqlite3_finalize", stmt),
+        finalize = () => objects.saved(objects.attempt(connection, call));
+      return uses.after(finalize) ?? SqliteCode.Ok;
     },
     ...bindImports(withStatement),
     ...columnImports(withStatement),

@@ -63,6 +63,7 @@ interface State {
 
 function coreImports(host: SqliteHost, state: State, ready: () => SqliteObjects): SqliteImports {
   const open = async (path: number, output: number, flags: number) => {
+    if (output) host.write(output, 0);
     state.objects ??= new SqliteObjects(host, await host.databases.engine());
     const { code, handle } = await state.objects.open(path, flags);
     if (output) host.write(output, handle);
@@ -163,8 +164,10 @@ async function execute(
       if (prepared.code !== SqliteCode.Ok) return fail(prepared.code);
       sql = prepared.next;
       if (!prepared.stmt) continue;
-      const code = await run(objects, connection, prepared.stmt, callback, argument);
-      engine.number("sqlite3_finalize", prepared.stmt);
+      const { stmt } = prepared,
+        code = await run(objects, connection, stmt, callback, argument).finally(() =>
+          engine.number("sqlite3_finalize", stmt),
+        );
       if (code === SqliteCode.Abort) return SqliteCode.Abort;
       if (code !== SqliteCode.Done) return fail(code);
     }
