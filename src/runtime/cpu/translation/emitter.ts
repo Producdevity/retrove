@@ -14,6 +14,8 @@ export interface Decoded {
   readonly size: InstructionSize;
   readonly instruction: Instruction;
   readonly itStart?: number;
+  /** The IT state it runs in, inside a block. */
+  readonly it?: number;
 }
 
 /** Cached N, Z, C, V bits, one i32 local each. */
@@ -73,6 +75,8 @@ export class Emitter {
   unsupported = 0;
   size: InstructionSize = WordBytes;
   itStart: number | undefined;
+  /** The IT state of the instruction being emitted. */
+  it = 0;
   debugPC = 0;
   /** Present when accesses to unmapped addresses must fault instead of wrapping. */
   readonly faults: FaultChecks | undefined;

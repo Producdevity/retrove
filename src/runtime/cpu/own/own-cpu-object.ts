@@ -1,5 +1,6 @@
 import type { ExecutionBudget } from "../execution-budget";
-import { OwnCpu, type OwnCpuOptions, type TrapHandler } from "./own-cpu";
+import { OwnCpu, type OwnCpuOptions } from "./own-cpu";
+import type { TrapHandler } from "./traps";
 import type { SavedState } from "./guest-state";
 import type { HostHandler } from "../translation/host-calls";
 

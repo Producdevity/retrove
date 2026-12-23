@@ -1,4 +1,4 @@
-import type { TrapHandler } from "../own/own-cpu";
+import type { TrapHandler } from "../own/traps";
 import type { RunLimits, UnicornCpu, UnicornState } from "./unicorn-cpu";
 
 /**

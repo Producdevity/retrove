@@ -259,8 +259,12 @@ export class ExecutionThread {
         [pc, tries] = [await this.#enter(), 0];
         continue;
       }
-      if (this.#trapped(pc)) {
-        const next = await this.#hostCall(pc, graphics);
+      // The main thread also finishes an IT block that a fault stopped in.
+      const stopped = this.#view.getUint32(this.#layout.it, true) !== 0;
+      if (stopped || this.#trapped(pc)) {
+        const next = await (stopped
+          ? this.#ask(RequestKind.HostCall, pc, graphics)
+          : this.#hostCall(pc, graphics));
         if (next === undefined) return;
         [pc, budget, tries] = [next, WORKER_SLICE, 0];
         continue;

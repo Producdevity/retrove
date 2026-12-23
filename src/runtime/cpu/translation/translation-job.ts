@@ -30,6 +30,8 @@ export interface TranslationJob {
   readonly simd: boolean;
   /** Emit fault checks; see `FaultChecks`. */
   readonly faults: boolean;
+  /** The IT state its only function starts in; see `guest-it.ts`. */
+  readonly it?: number;
 }
 export interface JobResult {
   readonly translation: Translation;
@@ -88,6 +90,7 @@ export function runJob(
     shared: job.shared,
     simd: job.simd,
     faults: job.faults,
+    it: job.it,
     labelAddress: (range) => {
       const address = job.labels.get(range.start);
       if (address === undefined) throw new Error("Missing label table for a translated function.");

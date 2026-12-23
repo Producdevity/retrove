@@ -99,12 +99,18 @@ export function reserveTranslation(
 ): number[] {
   const count = translation.functions.length,
     first = fill === undefined ? table.grow(count) : table.grow(count, fill);
-  return translation.functions.map((translated, offset) => {
-    const labelTable = translated.labels;
+  writeLabels(heap, translation, labels);
+  return translation.functions.map((_, offset) => first + offset);
+}
+/** Writes each function's label table into the module's label block. */
+export function writeLabels(
+  heap: Uint8Array,
+  translation: Pick<Translation, "functions">,
+  block: number,
+): void {
+  for (const { labels, labelAddress } of translation.functions)
     heap.set(
-      new Uint8Array(labelTable.buffer, labelTable.byteOffset, labelTable.byteLength),
-      labels + translated.labelAddress,
+      new Uint8Array(labels.buffer, labels.byteOffset, labels.byteLength),
+      block + labelAddress,
     );
-    return first + offset;
-  });
 }

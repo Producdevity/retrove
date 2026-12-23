@@ -1,7 +1,12 @@
 import { ExecutionBudget } from "../execution-budget";
 import { HostCalls, type HostHandler } from "../translation/host-calls";
 import { Gauge, gauges } from "../../diagnostics/gauges";
-import { runTranslated, type TranslatedFault, type TranslatedRun } from "../translation/runner";
+import {
+  runRestOfBlock,
+  runTranslated,
+  type TranslatedFault,
+  type TranslatedRun,
+} from "../translation/runner";
 import { arenaReservation } from "../translation/guest-pages";
 import type { StateLayout } from "../translation/layout";
 import { codeReclaim, sharedMemoryEnabled, workerThreadsEnabled } from "../translation/settings";
@@ -13,6 +18,7 @@ import { ArenaHeap, crossOriginIsolation } from "./arena-heap";
 import { GuestState, type SavedState } from "./guest-state";
 import { GuestMappings, guestRange, type GuestAtomics } from "./guest-mappings";
 import { ModuleRegistry } from "../worker/module-registry";
+import { Traps, type TrapHandler } from "./traps";
 import type { TrapRange } from "../worker/protocol";
 import type { WorkerCpu } from "../worker/remote-thread";
 import { WorkerThreads } from "../worker/worker-host";
@@ -27,13 +33,6 @@ export type RunResult =
   | { readonly reason: "until" | "budget"; readonly pc: number }
   | TranslatedFault
   | { readonly reason: "trap"; readonly address: number; readonly pc: number };
-/** Receives the CPU object the runtime holds (the facade), and the trapped address. */
-export type TrapHandler = (cpu: unknown, address: number) => void;
-interface Trap {
-  readonly first: number;
-  readonly last: number;
-  readonly fn: TrapHandler;
-}
 export interface OwnCpuOptions {
   /** Accesses to addresses that are never mapped stop the CPU; see `FaultChecks`. */
   readonly faults?: boolean | undefined;
@@ -60,7 +59,7 @@ export class OwnCpu implements WorkerCpu {
     () => this.tier.layout,
   );
   readonly #memory: GuestMappings;
-  readonly #traps: Trap[] = [];
+  readonly #traps = new Traps();
   #executed = 0;
   /** Translated runs on the stack: above zero, a host call runs guest code over live translated frames. */
   #running = 0;
@@ -82,7 +81,7 @@ export class OwnCpu implements WorkerCpu {
     });
     this.workers =
       modules && new WorkerThreads(this, modules, heap.getTciMemory(), this.tier.pages);
-    this.tier.excluded = (pc) => this.#trapAt(pc) !== undefined;
+    this.tier.excluded = (pc) => this.#traps.at(pc) !== undefined;
     this.tier.codeOnStack = () => this.#running > 0;
     this.#state = new GuestState(
       () => this.tier.layout,
@@ -185,19 +184,7 @@ export class OwnCpu implements WorkerCpu {
     return this.trapRange(pc, pc, fn);
   }
   trapRange(first: number, last: number, fn: TrapHandler): () => void {
-    guestRange(first, 0);
-    guestRange(last, 0);
-    if (first > last) throw new TypeError("Invalid trap range or callback");
-    const record = { first, last, fn };
-    this.#traps.push(record);
-    return () => {
-      const at = this.#traps.indexOf(record);
-      if (at >= 0) this.#traps.splice(at, 1);
-    };
-  }
-  #trapAt(pc: number): Trap | undefined {
-    const address = pc & ~1;
-    return this.#traps.find((trap) => address >= trap.first && address <= trap.last);
+    return this.#traps.add(first, last, fn);
   }
   /**
    * Runs from `startPC` until `until`, a trap, or `count` blocks. With `translatingMs`, a run that
@@ -226,15 +213,22 @@ export class OwnCpu implements WorkerCpu {
       budget = count,
       tries = 0,
       lostIn = 0;
+    const { it } = state;
+    if (it) {
+      const rest = this.#restOfBlock(pc);
+      if (rest.reason === "fault") return rest;
+      ({ pc } = rest);
+    }
     for (;;) {
       state.pc = pc;
-      const trap = this.#trapAt(pc);
+      const trap = this.#traps.at(pc);
       if (trap) {
         const address = (pc & ~1) >>> 0;
         trap.fn(this.facade ?? this, address);
         return { reason: "trap", address, pc: state.pc };
       }
       if (until && (pc & ~1) === (until & ~1)) return { reason: "until", pc };
+      if (it) return { reason: "budget", pc };
       if (!tier.entry(pc) || tries > 0 || lostIn) {
         this.#ensure(pc, tries, lostIn);
         // A retry continues: the next run would start again with no tries counted.
@@ -247,17 +241,34 @@ export class OwnCpu implements WorkerCpu {
       ({ pc, lostIn } = result);
     }
   }
+  /** Finishes the IT block a fault stopped in, once the handler returned there. */
+  #restOfBlock(pc: number): TranslatedRun {
+    this.#fetchable(pc);
+    const rest = this.#counted(() =>
+      runRestOfBlock(this.tier, this.#state, pc, this.#host.baseDepth),
+    );
+    if (rest.reason === "fallback") throw new GuestCodeError(pc);
+    return rest;
+  }
   #translated(pc: number, until: number, budget: number): TranslatedRun {
+    return this.#counted(() =>
+      runTranslated(this.tier, this.#state, pc, until, budget, this.#host.baseDepth),
+    );
+  }
+  #counted(run: () => TranslatedRun): TranslatedRun {
     this.#running++;
     try {
-      return runTranslated(this.tier, this.#state, pc, until, budget, this.#host.baseDepth);
+      return run();
     } finally {
       this.#running--;
     }
   }
+  #fetchable(pc: number): void {
+    if (this.tier.pages.word(pc & ~(FETCH_BYTES - 1)) === undefined) throw new GuestFetchFault(pc);
+  }
   /** Translates the code at `pc` on this thread, or throws the fault the run loop would. */
   #ensure(pc: number, tries: number, lostIn: number, forWorker = false): void {
-    if (this.tier.pages.word(pc & ~(FETCH_BYTES - 1)) === undefined) throw new GuestFetchFault(pc);
+    this.#fetchable(pc);
     if (tries >= RETRIES || !this.tier.translateNow(pc, lostIn, forWorker))
       throw new GuestCodeError(pc);
   }
@@ -268,7 +279,7 @@ export class OwnCpu implements WorkerCpu {
     return this.tier.pages.view;
   }
   get traps(): readonly TrapRange[] {
-    return this.#traps.map(({ first, last }) => ({ first, last }));
+    return this.#traps.ranges;
   }
   hasCode(pc: number): boolean {
     return this.tier.entry(pc) !== 0;

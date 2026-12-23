@@ -1,5 +1,6 @@
 import type { ExecutionBudget } from "../execution-budget";
-import type { RunResult, TrapHandler } from "../own/own-cpu";
+import type { RunResult } from "../own/own-cpu";
+import type { TrapHandler } from "../own/traps";
 import type { TciTierStatistics } from "../tci/tier";
 import type { RegisterBridge } from "../translation/register-bridge";
 import { runTranslated } from "../translation/runner";

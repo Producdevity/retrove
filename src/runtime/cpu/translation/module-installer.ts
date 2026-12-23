@@ -8,6 +8,7 @@ import {
   instantiateTranslationNow,
   reserveTranslation,
   setExport,
+  writeLabels,
   type Instantiated,
   type TranslationImports,
 } from "./install";
@@ -156,6 +157,21 @@ export class ModuleInstaller {
       instantiateTranslationNow(translation, label.imports, statistics),
       label,
     );
+  }
+  /** Translates `job`, whose function runs once and is never installed; `done` frees its label block. */
+  once(job: TranslationJob): { readonly run: unknown; readonly done: () => void } {
+    const { statistics, pages, labels } = this.parts,
+      { translation } = runJob(job, (address) => pages.word(address)),
+      { block, labelBytes, imports } = this.#imports(translation),
+      { exports } = instantiateTranslationNow(translation, imports, statistics),
+      { resets } = labels;
+    writeLabels(pages.bytes, translation, block);
+    return {
+      run: exports[translation.functions[0]?.exportName ?? ""],
+      done: () => {
+        if (labels.resets === resets) labels.free(block, labelBytes);
+      },
+    };
   }
   /** Records a module an execution worker compiled; like `now` for workers, without the work. */
   adopt(foreign: ForeignModule): InstalledModule {

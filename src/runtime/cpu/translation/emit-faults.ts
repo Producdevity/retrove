@@ -7,6 +7,10 @@ import { BlockType, Op } from "./wasm-opcodes";
 /** Guest addresses below this are never mapped: iOS keeps page zero empty in every 32-bit app. */
 export const UNMAPPED_BYTES = 0x1000;
 
+/** A fault's exit kind holds the IT state above the kind itself. */
+const ItShift = 8;
+const KindMask = 0xff;
+
 /** The register and offset an access starts at, where one instruction decides both. */
 interface Base {
   readonly register: number;
@@ -90,7 +94,8 @@ export class FaultChecks {
     }
     const { c, L } = e;
     c.i32(e.mode(e.debugPC)).set(e.exitPC);
-    c.i32(writes(instruction) ? ExitKind.WriteFault : ExitKind.ReadFault).set(e.exitKind);
+    const kind = writes(instruction) ? ExitKind.WriteFault : ExitKind.ReadFault;
+    c.i32((e.it << ItShift) | kind).set(e.exitKind);
     c.get(address).tee(e.hostTemp).i32(UNMAPPED_BYTES).op(Op.I32Sub);
     c.i32(L.mask + 1 - UNMAPPED_BYTES)
       .op(Op.I32GeU)
@@ -99,12 +104,14 @@ export class FaultChecks {
   }
 }
 
-/** Records the access a check left at, whose address it kept. */
+/** Records the access a check left at, whose address it kept, and the IT state there. */
 export function emitFaultExit(e: Emitter): void {
   const { c, L } = e;
   c.get(e.exitKind).i32(ExitKind.ReadFault).op(Op.I32GeU).op(Op.If, BlockType.Empty);
   c.state().i32(StopState.Fault).memory(Op.I32Store, stateOffset(L, L.stopped));
   c.state().get(e.hostTemp).memory(Op.I32Store, stateOffset(L, L.faultAddress));
-  c.state().get(e.exitKind).i32(ExitKind.WriteFault).op(Op.I32Eq);
-  c.memory(Op.I32Store, stateOffset(L, L.faultWrite)).op(Op.End);
+  c.state().get(e.exitKind).i32(KindMask).op(Op.I32And).i32(ExitKind.WriteFault).op(Op.I32Eq);
+  c.memory(Op.I32Store, stateOffset(L, L.faultWrite));
+  c.state().get(e.exitKind).i32(ItShift).op(Op.I32ShrU);
+  c.memory(Op.I32Store, stateOffset(L, L.it)).op(Op.End);
 }

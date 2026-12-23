@@ -1,3 +1,4 @@
+import { HalfBytes } from "./bits";
 import type { Executable } from "./executable";
 import { relativeLayout, type StateLayout } from "./layout";
 import { simdSupported } from "./simd-support";
@@ -45,6 +46,10 @@ export class TierJobs {
   plan(pc: number, demand: Demand, epoch: number): PlannedCode {
     const { range, window, entries, pages } = demand;
     return { pc, range, window, job: this.build([demand.function], entries, pages), epoch };
+  }
+  /** The job for what is left at `pc` of an IT block; installed code enters blocks only at their IT instruction. */
+  rest(pc: number, it: number): TranslationJob {
+    return { ...this.build([{ start: pc, end: (pc & ~1) + HalfBytes }], [], []), it };
   }
   /** One job per batch of the functions an earlier launch translated. */
   replay(

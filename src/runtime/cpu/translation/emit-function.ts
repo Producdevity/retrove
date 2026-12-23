@@ -90,7 +90,7 @@ export function emitFunction(e: Emitter): EmittedFunction {
     blockLabel(0),
   );
   let current = -1;
-  for (const { address, instruction, size, itStart } of e.decoded) {
+  for (const { address, instruction, size, itStart, it } of e.decoded) {
     const leader = e.leaders.get(address);
     if (leader !== undefined) {
       c.end();
@@ -102,6 +102,7 @@ export function emitFunction(e: Emitter): EmittedFunction {
     if (current < 0 || !reachable.has(address)) continue;
     e.size = size;
     e.itStart = itStart;
+    e.it = it ?? 0;
     emitInstruction(e, address, instruction, current);
   }
   // A range may end inside a 32-bit Thumb instruction; execution falls through after it.

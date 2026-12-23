@@ -22,6 +22,8 @@ export interface TranslationInput {
   readonly simd?: boolean;
   /** Accesses to addresses that are never mapped stop the CPU; see `FaultChecks`. */
   readonly faults?: boolean;
+  /** The IT state its only function starts in; see `guest-it.ts`. */
+  readonly it?: number | undefined;
 }
 
 export interface TranslatedFunction extends FunctionRange {

@@ -34,6 +34,40 @@ export type TranslatedRun =
 function translatedEntry(value: unknown): value is TranslatedEntry {
   return typeof value === "function";
 }
+/** Readies the state block for a run of `budget` budget points. */
+function begin(tier: TranslatedTier, budget: number, baseDepth: number): void {
+  const view = tier.pages.view,
+    { layout } = tier;
+  view.setUint32(layout.stopped, StopState.Running, true);
+  view.setUint32(layout.lostIn, 0, true);
+  view.setUint32(layout.depth, baseDepth, true);
+  view.setInt32(layout.budget, budget, true);
+}
+/** Runs what is left at `start` of the IT block the CPU stopped in, and on until the next budget point. */
+export function runRestOfBlock(
+  tier: TranslatedTier,
+  cpu: { pc: number; it: number },
+  start: number,
+  baseDepth: number,
+): TranslatedRun {
+  const { it } = cpu;
+  cpu.it = 0;
+  // Only Thumb code has IT blocks.
+  if (!(start & 1)) return { reason: "budget", pc: start };
+  const { run, done } = tier.restOfBlock(start, it);
+  if (!translatedEntry(run)) throw new Error("The rest of an IT block is not callable.");
+  try {
+    begin(tier, 1, baseDepth);
+    const pc = run(start) >>> 0,
+      { view } = tier.pages;
+    cpu.pc = pc;
+    if (view.getUint32(tier.layout.stopped, true) === StopState.Fault)
+      return translatedFault(view, tier.layout, pc);
+    return pc === start ? { reason: "fallback", pc, lostIn: 0 } : { reason: "budget", pc };
+  } finally {
+    done();
+  }
+}
 /**
  * Runs translated functions until the budget expires, `until` is reached, or execution leaves
  * translated code. A missing label means an entry the translation did not know; its function is
@@ -49,12 +83,8 @@ export function runTranslated(
   /** Call depth of the frames already on this stack (a host call running guest code). */
   baseDepth = 0,
 ): TranslatedRun {
-  const view = tier.pages.view,
-    layout = tier.layout;
-  view.setUint32(layout.stopped, StopState.Running, true);
-  view.setUint32(layout.lostIn, 0, true);
-  view.setUint32(layout.depth, baseDepth, true);
-  view.setInt32(layout.budget, budget, true);
+  const { layout } = tier;
+  begin(tier, budget, baseDepth);
   let pc = start;
   bridge.pc = pc;
   for (let entry = tier.enter(pc); entry; entry = tier.enter(pc)) {

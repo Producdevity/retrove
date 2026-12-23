@@ -299,6 +299,8 @@ export class TranslatedTier {
     const again = planned.window && !this.windows.runs(pc) ? this.planCode(pc) : undefined;
     return !again || now(again);
   }
+  /** Code for one run of the rest of the IT block at `pc`, which a fault stopped in with state `it`. */
+  readonly restOfBlock = (pc: number, it: number) => this.#modules.once(this.#jobs.rest(pc, it));
   #place(planned: PlannedCode, installed: InstalledModule, milliseconds = 0): boolean {
     const { pc, range, window, job } = planned,
       slot = installed.slots[0];

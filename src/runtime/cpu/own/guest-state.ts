@@ -1,5 +1,6 @@
 import { CpsrBase } from "../translation/guest-cpsr";
 import { geFromCpsr, geToCpsr } from "../translation/guest-ge";
+import { itFromCpsr, itToCpsr } from "../translation/guest-it";
 import { qFromCpsr, qToCpsr } from "../translation/guest-q";
 import type { StateLayout } from "../translation/layout";
 
@@ -58,7 +59,9 @@ export class GuestState {
     const view = this.view(),
       layout = this.layout();
     const status =
-      geToCpsr(view.getUint32(layout.ge, true)) | qToCpsr(view.getUint32(layout.q, true));
+      geToCpsr(view.getUint32(layout.ge, true)) |
+      qToCpsr(view.getUint32(layout.q, true)) |
+      itToCpsr(view.getUint32(layout.it, true));
     return ((this.#cpsrBase & ~Cpsr.Thumb) | thumb | status | this.#flags(layout.flags)) >>> 0;
   }
   set cpsr(value: number) {
@@ -66,8 +69,16 @@ export class GuestState {
     this.#cpsrBase = value & Cpsr.NonFlags;
     view.setUint32(this.layout().ge, geFromCpsr(value), true);
     view.setUint32(this.layout().q, qFromCpsr(value), true);
+    this.it = itFromCpsr(value);
     this.#setFlags(this.layout().flags, value);
     this.pc = ((this.pc & ~1) | (value & Cpsr.Thumb ? 1 : 0)) >>> 0;
+  }
+  /** The IT state the next instruction runs in; see `guest-it.ts`. */
+  get it(): number {
+    return this.view().getUint32(this.layout().it, true);
+  }
+  set it(value: number) {
+    this.view().setUint32(this.layout().it, value, true);
   }
   get vfp(): Uint32Array {
     const view = this.view(),

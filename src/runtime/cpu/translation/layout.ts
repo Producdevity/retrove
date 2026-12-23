@@ -38,6 +38,8 @@ export interface StateLayout {
   /** The guest address of the access that faulted, and 1 for a write; see `StopState.Fault`. */
   readonly faultAddress: number;
   readonly faultWrite: number;
+  /** ITSTATE where the CPU stopped, or 0 outside an IT block; see `guest-it.ts`. */
+  readonly it: number;
   readonly vfp: number;
   readonly scratch: number;
   /** Host address of guest address 0. */
@@ -71,6 +73,7 @@ const Offset = {
   LostIn: 168,
   FaultAddress: 172,
   FaultWrite: 176,
+  It: 180,
   Vfp: 256,
   Scratch: 512,
 } as const;
@@ -135,6 +138,7 @@ const ADDRESS_FIELDS = [
   "lostIn",
   "faultAddress",
   "faultWrite",
+  "it",
   "depth",
   "exclusiveAddress",
   "exclusiveValue",
@@ -186,6 +190,7 @@ export function stateLayout(
     lostIn: base + Offset.LostIn,
     faultAddress: base + Offset.FaultAddress,
     faultWrite: base + Offset.FaultWrite,
+    it: base + Offset.It,
     depth: base + Offset.Depth,
     exclusiveAddress: base + Offset.ExclusiveAddress,
     exclusiveValue: base + Offset.ExclusiveValue,
