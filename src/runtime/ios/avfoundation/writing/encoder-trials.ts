@@ -1,4 +1,3 @@
-import { deferred } from "../../../../storage/files/deferred";
 import { Patience } from "../patience";
 
 const TRIAL_MS = 1500;
@@ -14,19 +13,16 @@ type Attempt = (answer: (works: boolean) => void) => () => void;
 const known = new WeakMap<object, Map<string, Promise<boolean>>>();
 
 async function attempted(start: Attempt): Promise<boolean> {
-  const { promise, resolve } = deferred<boolean>(),
-    wait = new Patience(TRIAL_MS, () => resolve(false));
-  let close: (() => void) | undefined;
-  try {
-    close = start(resolve);
+  const ends: (() => void)[] = [];
+  const answer = new Promise<boolean>((resolve) => {
+    const wait = new Patience(TRIAL_MS, () => resolve(false));
+    ends.push(() => wait.stop());
     wait.start();
-    return await promise;
-  } catch {
-    return false;
-  } finally {
-    wait.stop();
-    close?.();
-  }
+    ends.push(start(resolve));
+  });
+  const works = await answer.catch(() => false);
+  for (const end of ends) end();
+  return works;
 }
 /**
  * Whether an encoder puts anything out. Browsers name codecs as supported whose encoders take
