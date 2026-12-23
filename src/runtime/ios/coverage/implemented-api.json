@@ -1768,12 +1768,12 @@
     },
     "NSKeyedArchiver": {
       "parent": "NSCoder",
-      "instance": "allowsKeyedCoding classNameForClass: dealloc delegate encodeBool:forKey: encodeBytes:length: encodeBytes:length:forKey: encodeConditionalObject: encodeConditionalObject:forKey: encodeDataObject: encodeDouble:forKey: encodeFloat:forKey: encodeInt32:forKey: encodeInt64:forKey: encodeInt:forKey: encodeInteger:forKey: encodeObject: encodeObject:forKey: encodeRootObject: encodeValueOfObjCType:at: finishEncoding initForWritingWithMutableData: outputFormat requiresSecureCoding setClassName:forClass: setDelegate: setOutputFormat: setRequiresSecureCoding: systemVersion versionForClassName:",
+      "instance": "_encodePropertyList:forKey: allowsKeyedCoding classNameForClass: dealloc delegate encodeBool:forKey: encodeBytes:length: encodeBytes:length:forKey: encodeConditionalObject: encodeConditionalObject:forKey: encodeDataObject: encodeDouble:forKey: encodeFloat:forKey: encodeInt32:forKey: encodeInt64:forKey: encodeInt:forKey: encodeInteger:forKey: encodeObject: encodeObject:forKey: encodeRootObject: encodeValueOfObjCType:at: finishEncoding initForWritingWithMutableData: outputFormat requiresSecureCoding setClassName:forClass: setDelegate: setOutputFormat: setRequiresSecureCoding: systemVersion versionForClassName:",
       "class": "archiveRootObject:toFile: archivedDataWithRootObject: classNameForClass: setClassName:forClass:"
     },
     "NSKeyedUnarchiver": {
       "parent": "NSCoder",
-      "instance": "allowsKeyedCoding classForClassName: containsValueForKey: dealloc decodeBoolForKey: decodeBytesForKey:returnedLength: decodeBytesWithReturnedLength: decodeDataObject decodeDoubleForKey: decodeFloatForKey: decodeInt32ForKey: decodeInt64ForKey: decodeIntForKey: decodeIntegerForKey: decodeObject decodeObjectForKey: decodeValueOfObjCType:at: delegate finishDecoding init initForReadingWithData: requiresSecureCoding setClass:forClassName: setDelegate: setRequiresSecureCoding: systemVersion versionForClassName:",
+      "instance": "_decodePropertyListForKey: allowsKeyedCoding classForClassName: containsValueForKey: dealloc decodeBoolForKey: decodeBytesForKey:returnedLength: decodeBytesWithReturnedLength: decodeDataObject decodeDoubleForKey: decodeFloatForKey: decodeInt32ForKey: decodeInt64ForKey: decodeIntForKey: decodeIntegerForKey: decodeObject decodeObjectForKey: decodeValueOfObjCType:at: delegate finishDecoding init initForReadingWithData: requiresSecureCoding setClass:forClassName: setDelegate: setRequiresSecureCoding: systemVersion versionForClassName:",
       "class": "classForClassName: setClass:forClassName: unarchiveObjectWithData: unarchiveObjectWithFile: unarchiveTopLevelObjectWithData:error:"
     },
     "NSLayoutConstraint": {
@@ -1838,8 +1838,8 @@
     },
     "NSMutableCharacterSet": {
       "parent": "NSCharacterSet",
-      "instance": "addCharactersInRange: addCharactersInString: copy copyWithZone: encodeWithCoder: formIntersectionWithCharacterSet: formUnionWithCharacterSet: initWithCoder: invert removeCharactersInRange: removeCharactersInString:",
-      "class": "URLFragmentAllowedCharacterSet URLHostAllowedCharacterSet URLPasswordAllowedCharacterSet URLPathAllowedCharacterSet URLQueryAllowedCharacterSet URLUserAllowedCharacterSet alphanumericCharacterSet capitalizedLetterCharacterSet characterSetWithBitmapRepresentation: characterSetWithCharactersInString: characterSetWithRange: controlCharacterSet decimalDigitCharacterSet decomposableCharacterSet illegalCharacterSet letterCharacterSet lowercaseLetterCharacterSet newlineCharacterSet nonBaseCharacterSet punctuationCharacterSet supportsSecureCoding symbolCharacterSet uppercaseLetterCharacterSet whitespaceAndNewlineCharacterSet whitespaceCharacterSet"
+      "instance": "addCharactersInRange: addCharactersInString: copy copyWithZone: formIntersectionWithCharacterSet: formUnionWithCharacterSet: invert removeCharactersInRange: removeCharactersInString:",
+      "class": "URLFragmentAllowedCharacterSet URLHostAllowedCharacterSet URLPasswordAllowedCharacterSet URLPathAllowedCharacterSet URLQueryAllowedCharacterSet URLUserAllowedCharacterSet alphanumericCharacterSet capitalizedLetterCharacterSet characterSetWithBitmapRepresentation: characterSetWithCharactersInString: characterSetWithRange: controlCharacterSet decimalDigitCharacterSet decomposableCharacterSet illegalCharacterSet letterCharacterSet lowercaseLetterCharacterSet newlineCharacterSet nonBaseCharacterSet punctuationCharacterSet symbolCharacterSet uppercaseLetterCharacterSet whitespaceAndNewlineCharacterSet whitespaceCharacterSet"
     },
     "NSMutableData": {
       "parent": "NSData",

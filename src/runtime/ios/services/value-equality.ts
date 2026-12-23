@@ -57,12 +57,9 @@ async function sameObjects(host: CodingHost, first: number, second: number): Pro
   if (first === second) return true;
   return Boolean(first && second) && truth(await host.send(first, "isEqual:", [second]));
 }
-interface EqualityHost extends CodingHost {
-  isKind(object: number, className: string): boolean;
-}
 
 /** isEqual: and hash by content for one class, from the results of its getters. */
-function installFields(host: EqualityHost, className: string, fields: Fields): void {
+function installFields(host: CodingHost, className: string, fields: Fields): void {
   const getters = KINDS.flatMap((kind) =>
     (fields[kind] ?? "")
       .split(/\s+/u)
@@ -99,7 +96,7 @@ interface ColorValues {
   patternImage(color: number): number;
 }
 /** Equality by content for the value classes; NSObject compares only addresses. */
-export function installValueEquality(host: EqualityHost, colors: ColorValues): void {
+export function installValueEquality(host: CodingHost, colors: ColorValues): void {
   for (const [name, fields] of Object.entries(FIELDS)) installFields(host, name, fields);
   host.method("NSValue", false, "isEqual:", (self, args) => {
     const other = args(Argument.First);

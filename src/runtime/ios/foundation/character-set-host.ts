@@ -14,8 +14,10 @@ export interface CharacterSetData {
 export interface CharacterSets {
   get(pointer: number): CharacterSet;
   create(set: CharacterSet): number;
+  /** Gives an allocated object its characters. */
+  assign(pointer: number, set: CharacterSet): void;
 }
-class CharacterSetObjects implements CharacterSets {
+class CharacterSetObjects {
   private readonly sets = new Map<number, CharacterSet>();
   readonly base: number;
   readonly mutable: number;
@@ -153,5 +155,9 @@ export function installCharacterSets(host: FoundationHost, data: CharacterSetDat
     objects.create(objects.get(self), objects.mutable),
   );
   host.method(FoundationClass.CharacterSet, false, "dealloc", (self) => objects.destroy(self));
-  return { create: (set) => objects.create(set), get: (pointer) => objects.get(pointer) };
+  return {
+    create: (set) => objects.create(set),
+    get: (pointer) => objects.get(pointer),
+    assign: (pointer, set) => objects.replace(pointer, set),
+  };
 }

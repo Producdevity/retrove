@@ -1,4 +1,5 @@
 import { WORD_BYTES } from "../abi/scalars";
+import { installCharacterSetCoding } from "../foundation/archives/character-set-coding";
 import { installCollectionCoding } from "../foundation/archives/collection-coding";
 import { installFoundationCoding } from "../foundation/archives/foundation-coding";
 import type { CodingHost } from "../foundation/archives/object-coding";
@@ -18,13 +19,25 @@ const RANGE_WORDS = 2;
 /** Equality, descriptions and NSCoding of the value classes. */
 export function installValueClasses(
   core: ObjcCore,
-  { foundation }: FoundationFrameworks,
+  { foundation, characterSets }: FoundationFrameworks,
   service: ServiceHost,
 ): void {
   const { memory, registry, guest, late } = core;
+  const lend: CodingHost["lend"] = async (bytes, use) => {
+    const buffer = memory.zero(Math.max(bytes.length, WORD_BYTES));
+    try {
+      memory.writeBytes(buffer, bytes);
+      return await use(buffer);
+    } finally {
+      guest.heap.free(buffer);
+    }
+  };
   const host: CodingHost = {
     ...service,
     send: async (...message) => returned(await service.send(...message)),
+    isKind: (object, name) => isKind(core, object, name),
+    lend,
+    bytes: memory.bytes,
     structure: structureSender(core),
     values: foundation,
     selector: registry.selector,
@@ -52,13 +65,12 @@ export function installValueClasses(
       }
     },
     async box(self, bytes, encoding) {
-      const buffer = memory.zero(Math.max(bytes.length, WORD_BYTES)),
-        type = guest.heap.string(encoding);
+      const type = guest.heap.string(encoding);
       try {
-        memory.writeBytes(buffer, bytes);
-        return pointerResult(await service.send(self, "initWithBytes:objCType:", [buffer, type]));
+        return await lend(bytes, async (buffer) =>
+          pointerResult(await service.send(self, "initWithBytes:objCType:", [buffer, type])),
+        );
       } finally {
-        guest.heap.free(buffer);
         guest.heap.free(type);
       }
     },
@@ -68,10 +80,11 @@ export function installValueClasses(
     isGray: (color: number) => late.input().colors.gray.has(color),
     patternImage: (color: number) => late.input().colors.patterns.get(color) ?? 0,
   };
-  installValueEquality({ ...host, isKind: (object, name) => isKind(core, object, name) }, colors);
+  installValueEquality(host, colors);
   installValueDescriptions({ ...host, described: foundation.described }, colors);
   installFoundationCoding(host);
   installCollectionCoding(host);
+  installCharacterSetCoding(host, characterSets);
   installValueCoding(host, {
     rgba: colors.rgba,
     png: (image) => late.input().images.encode(image, "image/png"),

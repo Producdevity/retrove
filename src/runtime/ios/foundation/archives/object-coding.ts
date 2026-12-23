@@ -3,6 +3,8 @@ import { Argument, type HostResult } from "../../objc/host";
 import type { FoundationObjects } from "../../objc/late-bindings";
 import type { structureSender } from "../../objc/structure-send";
 import type { ServiceHost } from "../../services/host";
+import { ArchiveFormatError } from "./graph";
+import { PropertyListCoding } from "./property-list-coding";
 
 export interface CodingHost extends ServiceHost {
   readonly structure: ReturnType<typeof structureSender>;
@@ -15,6 +17,10 @@ export interface CodingHost extends ServiceHost {
   boxed(value: number): Promise<{ encoding: string; bytes: Uint8Array }>;
   /** Initializes an allocated NSValue. */
   box(self: number, bytes: Uint8Array, encoding: string): Promise<number>;
+  isKind(object: number, className: string): boolean;
+  /** Runs `use` with the address of a guest copy of the bytes. */
+  lend<Result>(bytes: Uint8Array, use: (address: number) => Promise<Result>): Promise<Result>;
+  bytes(address: number, length: number): Uint8Array;
 }
 /** How a property travels: its getter's result, its archived form and its setter's argument. */
 export type PropertyKind = "object" | "integer" | "long" | "flag" | "float" | "double";
@@ -48,6 +54,11 @@ export function resultWords(value: HostResult, kind: PropertyKind): number[] {
   return kind === "long" ? longWords(BigInt(word | 0)) : [word >>> 0];
 }
 
+const COUNT_BYTES = 4;
+async function handlesPropertyLists(host: CodingHost, coder: number, selector: string) {
+  return Boolean(await host.send(coder, "respondsToSelector:", [host.selector(selector)]));
+}
+
 /** Writes an object's fields through NSCoder's own messages, so any coder can take them. */
 export class ObjectWriter {
   constructor(
@@ -72,6 +83,26 @@ export class ObjectWriter {
   /** Any value a property list can hold. */
   plain(key: string, value: unknown): Promise<void> {
     return this.object(key, this.host.values.property(value));
+  }
+  /** Bytes that stand in the object itself. */
+  async bytes(key: string, bytes: Uint8Array): Promise<void> {
+    await this.host.lend(bytes, (address) =>
+      this.host.send(this.coder, "encodeBytes:length:forKey:", [
+        address,
+        bytes.length,
+        this.host.string(key),
+      ]),
+    );
+  }
+  /** A value in the object itself, or an object under `objectKey` for a coder without that. */
+  async propertyList(key: string, objectKey: string, value: unknown): Promise<void> {
+    const { host, coder } = this;
+    if (!(await handlesPropertyLists(host, coder, PropertyListCoding.Encode)))
+      return this.plain(objectKey, value);
+    await host.send(coder, PropertyListCoding.Encode, [
+      host.values.property(value),
+      host.string(key),
+    ]);
   }
   /** What a getter of `self` returns, under a key of its own. */
   async property(self: number, getter: string, kind: PropertyKind, key = getter): Promise<void> {
@@ -109,6 +140,68 @@ export class ObjectReader {
   async plain(key: string): Promise<unknown> {
     const pointer = await this.object(key);
     return pointer ? this.host.values.plist(pointer) : undefined;
+  }
+  /** An object of a class; anything else in its place makes the archive unreadable. */
+  async required(key: string, className: string): Promise<number> {
+    const object = await this.object(key);
+    if (!object) throw new ArchiveFormatError(`Archived object has no value for key '${key}'`);
+    return this.checked(key, object, className);
+  }
+  private checked(key: string, object: number, className: string): number {
+    if (this.host.isKind(object, className)) return object;
+    throw new ArchiveFormatError(`Archived value for key '${key}' is not an ${className}`);
+  }
+  async requiredInteger(key: string): Promise<number> {
+    if (await this.has(key)) return this.integer(key);
+    throw new ArchiveFormatError(`Archived object has no value for key '${key}'`);
+  }
+  async requiredFlag(key: string): Promise<boolean> {
+    return (await this.requiredInteger(key)) !== 0;
+  }
+  async requiredText(key: string): Promise<string> {
+    return this.host.text(await this.required(key, "NSString"));
+  }
+  async data(key: string): Promise<Uint8Array> {
+    return this.bytesOf(key, await this.required(key, "NSData"));
+  }
+  private bytesOf(key: string, data: number): Uint8Array {
+    const bytes = this.host.values.plist(this.checked(key, data, "NSData"));
+    return bytes instanceof Uint8Array ? bytes : new Uint8Array();
+  }
+  /** The members of an archived array, all of one class. */
+  async members(key: string, className: string): Promise<number[]> {
+    const { host } = this,
+      array = await this.required(key, "NSArray");
+    const count = Number(await host.send(array, "count")),
+      members: number[] = [];
+    for (let index = 0; index < count; index++) {
+      const member = Number(await host.send(array, "objectAtIndex:", [index]));
+      members.push(this.checked(key, member, className));
+    }
+    return members;
+  }
+  /** Bytes that stand in the object itself. */
+  async bytes(key: string, length: number): Promise<Uint8Array> {
+    const { host } = this;
+    return host.lend(new Uint8Array(COUNT_BYTES), async (count) => {
+      const address = Number(
+        await host.send(this.coder, "decodeBytesForKey:returnedLength:", [host.string(key), count]),
+      );
+      const [actual] = new Uint32Array(host.bytes(count, COUNT_BYTES).slice().buffer);
+      if (!address || actual !== length)
+        throw new ArchiveFormatError(`Archived value for key '${key}' is not ${length} bytes`);
+      return host.bytes(address, length).slice();
+    });
+  }
+  /** A string or data in the object itself or under `objectKey`; undefined when it has neither. */
+  async propertyList(key: string, objectKey: string): Promise<unknown> {
+    const { host, coder } = this;
+    const inline =
+      (await this.has(key)) && (await handlesPropertyLists(host, coder, PropertyListCoding.Decode));
+    if (!inline) return this.plain(objectKey);
+    return host.values.plist(
+      Number(await host.send(coder, PropertyListCoding.Decode, [host.string(key)])),
+    );
   }
   /** Uses a factory's result in place of the object the coder allocated. */
   async replace(self: number, made: HostResult): Promise<number> {

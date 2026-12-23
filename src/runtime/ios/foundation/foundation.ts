@@ -162,7 +162,9 @@ export function foundation(params: FoundationParams) {
     threadIdentity,
     /** The methods that need every Foundation class to exist. */
     installConveniences: () => installConveniences(ctx),
-    archiveNumber: (pointer: number) => state.numbers.get(pointer),
+    /** The value of a plain NSNumber; a decimal number has a layout of its own. */
+    archiveNumber: (pointer: number) =>
+      ctx.late.decimals.get().isDecimal(pointer) ? undefined : state.numbers.get(pointer),
     archiveDate: dates.referenceTime,
     archiveEntries: h.entries,
     setArchivedNumber: (pointer: number, value: boolean | number | bigint) => {

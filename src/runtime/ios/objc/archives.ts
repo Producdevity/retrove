@@ -3,6 +3,7 @@ import { installArchiver } from "../foundation/archives/archiver";
 import { archiveFoundation } from "../foundation/archives/foundation";
 import { encodeFoundation } from "../foundation/archives/foundation-encoder";
 import { fileURLPath } from "../foundation/file-url-readers";
+import { decodedClass } from "../foundation/archives/class-names";
 import { installGeometryCoding } from "../foundation/archives/geometry-coding";
 import { installUnarchiver } from "../foundation/archives/unarchiver";
 import { DataField } from "../foundation/data";
@@ -67,6 +68,17 @@ function installXML(core: ObjcCore, frameworks: FoundationFrameworks): void {
     diagnostic: (message, code) => options.diagnostic("warn", "xml", message, { code }),
   });
 }
+/** The classes that archives name, some of them by a name that iOS or Retrove does not have. */
+function archivedNames({ registry: { names } }: ObjcCore) {
+  const classFor = (name: string) =>
+    names.get(name) ?? names.get(standIn(name)) ?? names.get(decodedClass(name));
+  const classNamed = (name: string) => {
+    const cls = classFor(name);
+    if (!cls) throw new Error(`Unknown archived class ${name}`);
+    return cls;
+  };
+  return { classFor, classNamed };
+}
 function installNibs(core: ObjcCore, frameworks: FoundationFrameworks) {
   const { memory, registry, ownership, strings, data, late, ipa } = core;
   const { foundation: objects, input, files } = frameworks;
@@ -87,12 +99,7 @@ function installNibs(core: ObjcCore, frameworks: FoundationFrameworks) {
       input.items(pointer).push(...values.map(ownership.retain));
     },
   });
-  const classFor = (name: string) => registry.names.get(name) ?? registry.names.get(standIn(name));
-  const classNamed = (name: string) => {
-    const cls = classFor(name);
-    if (!cls) throw new Error(`Unknown archived class ${name}`);
-    return cls;
-  };
+  const { classFor, classNamed } = archivedNames(core);
   const initializeMacValue = macValues({ ...standardHost(core), classNamed, send });
   const unarchiver = installUnarchiver({
     ...standardHost(core),
@@ -153,6 +160,7 @@ function installArchiving(core: ObjcCore, frameworks: FoundationFrameworks) {
   const encode = installArchiver({
     ...standardHost(core),
     send: coderSend(core),
+    propertyList: objects.plist,
     responds: (pointer, name) => !!pointer && responds(core, pointer, name),
     className: (classPointer) => registry.classes.get(classPointer)?.name ?? "",
     hasClass: (name) => registry.names.has(name),

@@ -1,4 +1,7 @@
 import { floatBits, floatFromBits } from "../../abi/scalars";
+import { typeSize } from "../../objc/invocation/encoding";
+import { dateComponentsCoding } from "./date-components-coding";
+import { decimalCoding } from "./decimal-coding";
 import { FORMATTER_CODINGS } from "./formatter-coding";
 import { geometryText, geometryValues } from "./geometry-coding";
 import {
@@ -6,7 +9,9 @@ import {
   propertyCoding,
   type CodingHost,
   type ObjectCoding,
+  type ObjectReader,
 } from "./object-coding";
+import { ArchiveFormatError } from "./graph";
 import { REQUEST_CODINGS } from "./request-coding";
 
 const pointer = (value: unknown): number => (typeof value === "number" ? value : 0);
@@ -18,6 +23,7 @@ function singleValue(key: string, getter: string, initializer: string): ObjectCo
       pointer(await reader.host.send(self, initializer, [await reader.object(key)])),
   };
 }
+
 /** Codes a class through the object a factory makes from one archived value. */
 function factoryValue(
   key: string,
@@ -144,6 +150,20 @@ const calendar = propertyCoding(
     ),
 );
 
+const UUID_KEY = "NS.uuidbytes";
+const UUID_BYTES = 16;
+const uuid: ObjectCoding = {
+  encode: (self, writer) =>
+    writer.host.lend(new Uint8Array(UUID_BYTES), async (address) => {
+      await writer.host.send(self, "getUUIDBytes:", [address]);
+      await writer.bytes(UUID_KEY, writer.host.bytes(address, UUID_BYTES).slice());
+    }),
+  decode: async (self, reader) =>
+    reader.host.lend(await reader.bytes(UUID_KEY, UUID_BYTES), async (address) =>
+      pointer(await reader.host.send(self, "initWithUUIDBytes:", [address])),
+    ),
+};
+
 /** NSValue's structures by type encoding, with the key and the kind number of the common ones. */
 const Structure = {
   Point: { encoding: "{CGPoint=ff}", key: "NS.pointval", special: 1, floats: 2 },
@@ -168,6 +188,24 @@ const structureText = (values: readonly string[]): string =>
     ? pairs([pairs(values.slice(0, PAIR)), pairs(values.slice(PAIR))])
     : pairs(values);
 
+function sizeOf(encoding: string): number | undefined {
+  try {
+    return typeSize(encoding);
+  } catch {
+    return undefined;
+  }
+}
+/** A structure that has no kind number; its bytes must be as many as its type takes. */
+async function structureValue(self: number, reader: ObjectReader): Promise<number> {
+  const encoding = await reader.requiredText(OtherKey.Encoding),
+    bytes = await reader.data(OtherKey.Bytes);
+  if (POINTERS.test(encoding) || sizeOf(encoding) !== bytes.length)
+    throw new ArchiveFormatError(`Invalid archived NSValue of type ${encoding}`);
+  return reader.host.box(self, bytes, encoding);
+}
+const number = async (reader: ObjectReader, key: string): Promise<number> =>
+  pointer(await reader.host.send(await reader.required(key, "NSNumber"), "unsignedIntegerValue"));
+
 const value: ObjectCoding = {
   async encode(self, writer) {
     const { host } = writer;
@@ -179,8 +217,8 @@ const value: ObjectCoding = {
       return writer.integer(SPECIAL, common.special);
     }
     if (encoding === RANGE.encoding) {
-      await writer.integer(RangeKey.Location, words[0] ?? 0);
-      await writer.integer(RangeKey.Length, words[1] ?? 0);
+      await writer.plain(RangeKey.Location, words[0] ?? 0);
+      await writer.plain(RangeKey.Length, words[1] ?? 0);
       return writer.integer(SPECIAL, RANGE.special);
     }
     if (POINTERS.test(encoding)) throw new Error("An NSValue with a pointer cannot be archived.");
@@ -201,14 +239,14 @@ const value: ObjectCoding = {
     }
     if (special === RANGE.special) {
       const range = [
-        await reader.integer(RangeKey.Location),
-        await reader.integer(RangeKey.Length),
+        await number(reader, RangeKey.Location),
+        await number(reader, RangeKey.Length),
       ];
       return host.box(self, new Uint8Array(Uint32Array.from(range).buffer), RANGE.encoding);
     }
-    const bytes = await reader.plain(OtherKey.Bytes);
-    if (!(bytes instanceof Uint8Array)) throw new Error("Invalid archived NSValue.");
-    return host.box(self, bytes, await reader.text(OtherKey.Encoding));
+    if (!(await reader.has(OtherKey.Encoding)))
+      throw new ArchiveFormatError(`Archived NSValue has the unknown kind ${special}`);
+    return structureValue(self, reader);
   },
 };
 const CODINGS: Readonly<Record<string, ObjectCoding>> = {
@@ -219,11 +257,11 @@ const CODINGS: Readonly<Record<string, ObjectCoding>> = {
   NSNotification: named(NAMED_FIELDS.NSNotification),
   NSSortDescriptor: sortDescriptor,
   NSRegularExpression: regularExpression,
-  NSExpression: expression,
   NSLocale: singleValue("NS.identifier", "localeIdentifier", "initWithLocaleIdentifier:"),
   NSTimeZone: singleValue("NS.name", "name", "initWithName:"),
-  NSUUID: singleValue("NS.uuidstring", "UUIDString", "initWithUUIDString:"),
-  NSDecimalNumber: singleValue("NS.string", "stringValue", "initWithString:"),
+  NSUUID: uuid,
+  NSDecimalNumber: decimalCoding,
+  NSExpression: expression,
   NSPredicate: factoryValue(
     "NSPredicateFormat",
     "predicateFormat",
@@ -231,24 +269,7 @@ const CODINGS: Readonly<Record<string, ObjectCoding>> = {
     "predicateWithFormat:argumentArray:",
     [0],
   ),
-  NSCharacterSet: factoryValue(
-    "NSBitmap",
-    "bitmapRepresentation",
-    "NSCharacterSet",
-    "characterSetWithBitmapRepresentation:",
-  ),
-  NSMutableCharacterSet: factoryValue(
-    "NSBitmap",
-    "bitmapRepresentation",
-    "NSMutableCharacterSet",
-    "characterSetWithBitmapRepresentation:",
-  ),
-  NSDateComponents: propertyCoding({
-    object: "calendar timeZone",
-    integer: `era year month day hour minute second week weekday weekdayOrdinal quarter
-      weekOfMonth weekOfYear yearForWeekOfYear nanosecond`,
-    flag: "isLeapMonth",
-  }),
+  NSDateComponents: dateComponentsCoding,
   NSCalendar: {
     async encode(self, writer) {
       await writer.property(self, "calendarIdentifier", "object", "NS.identifier");

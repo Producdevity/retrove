@@ -15,6 +15,13 @@ export class ArchiveReference {
       throw new ArchiveFormatError("Invalid archive reference");
   }
 }
+/** Whether a value of an archived object names another object, in a binary or an XML archive. */
+export function isReference(value: unknown): boolean {
+  return (
+    value instanceof ArchiveReference ||
+    (typeof value === "object" && value !== null && "CF$UID" in value)
+  );
+}
 export function archiveFields(value: unknown): ArchiveFields {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new ArchiveFormatError("Invalid keyed archive dictionary");

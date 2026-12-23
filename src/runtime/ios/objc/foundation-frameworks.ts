@@ -4,6 +4,7 @@ import { parsePlist } from "../../formats/plist";
 import { compareExchange32, store32 } from "../../memory/guest-atomics";
 import { encodeBinaryPlist } from "../foundation/archives/plist-writer";
 import { DataField } from "../foundation/data";
+import type { CharacterSets } from "../foundation/character-set-host";
 import type { CoreFoundation } from "../foundation/corefoundation";
 import { foundation } from "../foundation/foundation";
 import { BLOCK_INVOKE_OFFSET } from "../foundation/host/constants";
@@ -38,6 +39,7 @@ export interface FoundationFrameworks {
   readonly input: TouchUIKit;
   readonly ports: PortRunLoops;
   readonly foundation: FoundationObjects;
+  readonly characterSets: CharacterSets;
   readonly cf: CoreFoundation;
   readonly files: FileObjects;
   readonly security: ReturnType<typeof securityImports>;
@@ -97,7 +99,7 @@ function installSynchronization(
   core: ObjcCore,
   input: TouchUIKit,
   displays: DisplayLinks,
-): PortRunLoops {
+): Pick<FoundationFrameworks, "ports" | "characterSets"> {
   const { registry, ownership, memory, guest } = core;
   const host = standardHost(core);
   const characterSets = installScanners(scannerHost(core, host), characterSetData(core));
@@ -130,10 +132,11 @@ function installSynchronization(
   };
   installLocks(lockHost);
   installConditionLocks(lockHost);
-  return installPorts({
+  const ports = installPorts({
     ...host,
     covers: (loop, modes, mode) => displays.commonModes.covers(loop, modes, mode),
   });
+  return { ports, characterSets };
 }
 function installFoundation(
   core: ObjcCore,
@@ -204,7 +207,7 @@ export function installFoundationFrameworks(
 ): FoundationFrameworks {
   const { registry, ownership, memory, strings, messenger, late, guest, options } = core;
   const input = (late.bindings.input = installInput(core, application));
-  const ports = installSynchronization(core, input, displays);
+  const { ports, characterSets } = installSynchronization(core, input, displays);
   const objects = (late.bindings.foundation = installFoundation(core, input, displays));
   const identity = objectIdentity(core);
   const host = standardHost(core);
@@ -256,6 +259,7 @@ export function installFoundationFrameworks(
   return {
     input,
     ports,
+    characterSets,
     foundation: objects,
     cf,
     files,
