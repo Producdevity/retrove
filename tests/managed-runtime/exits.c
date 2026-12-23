@@ -10,12 +10,12 @@
 
 enum { ROUNDS = 40 };
 static sem_t *closed;
-static volatile int ready, handled, after, order[8], count;
+static volatile int ready, handled, done, after, order[8], count;
 static pthread_key_t key;
 
 static pthread_t start(void *(*run)(void *), void *argument) {
   pthread_t thread;
-  ready = after = count = 0;
+  ready = done = after = count = 0;
   CHECK(pthread_create(&thread, NULL, run, argument) == 0);
   return thread;
 }
@@ -50,8 +50,9 @@ static void changes(int number) {
 }
 static void *waits(void *unused) {
   ready = 1;
-  int result = sem_wait(closed);
-  return (void *)(result == -1 ? errno : -1);
+  int result = sem_wait(closed), error = errno;
+  done = 1;
+  return (void *)(result == -1 ? error : -1);
 }
 /* A wait that a signal ends fails with EINTR, whatever its handler and other threads fail with. */
 static void interrupted(void) {
@@ -60,10 +61,15 @@ static void interrupted(void) {
   for (int round = 0; round < ROUNDS; round++) {
     pthread_t thread = start(waits, NULL);
     awaitFlag(&ready);
-    usleep(1000);
-    CHECK(pthread_kill(thread, SIGUSR1) == 0);
-    fails();
-    CHECK(join(thread) == EINTR && handled == round + 1);
+    int before = handled;
+    /* A signal that comes before the wait does not end it: send another. */
+    while (!done) {
+      usleep(1000);
+      CHECK(pthread_kill(thread, SIGUSR1) == 0);
+      fails();
+      for (int k = 0; !done && k < 500; k++) usleep(1000);
+    }
+    CHECK(join(thread) == EINTR && handled > before);
   }
   signal(SIGUSR1, SIG_DFL);
 }

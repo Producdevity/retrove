@@ -22,5 +22,6 @@ int main(void) {
   checkCallbacks();
   checkPausing();
   checkExits();
+  checkArrivals();
   return failures;
 }
