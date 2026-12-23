@@ -8,6 +8,8 @@ import { installQueues } from "./context/queues";
 import { Refreshing } from "./context/refreshing";
 import { Saving } from "./context/saving";
 import { UndoRecords } from "./context/undo";
+import { Requests } from "./fetch/executing";
+import { installFetching } from "./fetch/fetch-bindings";
 import type { ModelObjects } from "./model/objects";
 import { AccessorMethods } from "./object/accessor-methods";
 import { Changes } from "./object/changes";
@@ -46,5 +48,6 @@ export function installObjectGraph(
   installContexts(parts);
   installQueues(contexts);
   installInsertion(contexts);
+  installFetching(new Requests(contexts, parts.refreshing));
   return parts;
 }

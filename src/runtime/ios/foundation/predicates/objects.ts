@@ -64,8 +64,7 @@ export class PredicateObjects {
     if (node.kind === "guest") return node.pointer;
     return this.ctx.autorelease(this.setPredicate(this.ctx.alloc(cls), node));
   }
-  expression(node: Operand): number {
-    const cls = this.ctx.h.classPointer(PredicateClass.Expression);
+  expression(node: Operand, cls = this.ctx.h.classPointer(PredicateClass.Expression)): number {
     return this.ctx.autorelease(this.setOperand(this.ctx.alloc(cls), node));
   }
   expressions(nodes: readonly Operand[]): number {

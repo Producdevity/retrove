@@ -138,6 +138,17 @@ export class Records {
       .all(`SELECT ${columns} ${this.#tail(query)}`, query.values)
       .map((values) => this.#row(values, plan));
   }
+  /** The ids alone, for requests that ask for no values. */
+  matching(query: RowQuery): ObjectId[] {
+    return this.database
+      .all(
+        `SELECT ${ALIAS}.${Reserved.Key}, ${ALIAS}.${Reserved.Entity} ${this.#tail(query)}`,
+        query.values,
+      )
+      .map(([key, number]) =>
+        this.ids.of(this.schema.byNumber.get(Number(number))?.entity ?? query.entity, Number(key)),
+      );
+  }
   count(query: RowQuery): number {
     const [row] = this.database.all(
       `SELECT COUNT(*) FROM (SELECT 1 ${this.#tail(query)})`,
