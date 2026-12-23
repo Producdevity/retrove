@@ -2,16 +2,9 @@ import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {difference, fixture} from '../../audio-signal.mjs';
 import {avFixture, float, shorts, time} from './fixture.mjs';
+import {wave} from './wave.mjs';
 
 const LPCM = 0x6c70636d, RATE = 22050;
-export function wave(channels, frames, sample, rate = RATE) {
-  const bytes = new Uint8Array(44 + frames * channels * 2), d = new DataView(bytes.buffer), name = (at, text) => bytes.set(new TextEncoder().encode(text), at);
-  name(0,'RIFF'); d.setUint32(4,bytes.length - 8,true); name(8,'WAVEfmt '); d.setUint32(16,16,true); d.setUint16(20,1,true);
-  d.setUint16(22,channels,true); d.setUint32(24,rate,true); d.setUint32(28,rate * channels * 2,true); d.setUint16(32,channels * 2,true); d.setUint16(34,16,true);
-  name(36,'data'); d.setUint32(40,frames * channels * 2,true);
-  for (let frame = 0; frame < frames; frame++) for (let channel = 0; channel < channels; channel++) d.setInt16(44 + (frame * channels + channel) * 2, sample(frame, channel), true);
-  return bytes;
-}
 const ramp = frame => frame % 20000;
 const open = async (t, files, name, settings) => {
   const x = await avFixture(t, files), asset = await x.asset(name), [track] = await x.tracks(asset, 'soun');
@@ -82,6 +75,28 @@ test('a mix adds tracks up with their volume ramps', async t => {
   assert.ok(Math.abs(frames[5512] - 5000) < 40);
   assert.equal(frames[13000], 10000);
   assert.equal(frames[20000], 2500);
+});
+test('a processing tap changes the sound of its track before the mix', async t => {
+  const {x, asset, track} = await open(t, {'a.wav': wave(1, 10000, () => 10000)}, 'a.wav', {AVFormatIDKey: LPCM}), calls = [];
+  const prepare = x.callback((_tap, frames) => { calls.push(['prepare', frames]); return 0; }), unprepare = x.callback(() => { calls.push(['unprepare']); return 0; });
+  const process = x.callback(async (tap, frames, flags, list, made) => {
+    calls.push([frames, flags]);
+    assert.equal(await x.f('_MTAudioProcessingTapGetSourceAudio', tap, frames, list, 0, 0, made), 0);
+    const data = x.read(list + 12), sound = new Float32Array(x.cpu.read(data, frames * 4).slice().buffer);
+    x.cpu.write(data, new Uint8Array(sound.map(value => value / 2).buffer));
+    return 0;
+  });
+  const tap = await x.create('_MTAudioProcessingTapCreate', 0, x.words(0, 0, 0, 0, prepare, unprepare, process), 1);
+  const parameters = await x.send(x.cls('AVMutableAudioMixInputParameters'), 'audioMixInputParametersWithTrack:', track), mix = await x.send(x.cls('AVMutableAudioMix'), 'audioMix');
+  await x.send(parameters, 'setAudioTapProcessor:', tap);
+  await x.send(mix, 'setInputParameters:', await x.array([parameters]));
+  const output = await x.send(x.cls('AVAssetReaderAudioMixOutput'), 'assetReaderAudioMixOutputWithAudioTracks:audioSettings:', await x.array([track]), 0);
+  await x.send(output, 'setAudioMix:', mix);
+  await x.send(await x.reader(asset, output), 'startReading');
+  const frames = shorts(await x.drain(output));
+  assert.equal(frames.length, 10000);
+  assert.ok(frames.every(value => value === 5000));
+  assert.deepEqual(calls, [['prepare', 4096], [4096, 0x100], [4096, 0], [1808, 0x200], ['unprepare']]);
 });
 test('a reader that is cancelled ends its outputs', async t => {
   const {x, reader, output, status} = await open(t, {'a.wav': wave(1, 50000, ramp)}, 'a.wav', {AVFormatIDKey: LPCM});

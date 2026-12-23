@@ -47,6 +47,7 @@ export interface MovieTrack {
 export interface Movie {
   readonly timescale: number;
   readonly tracks: readonly MovieTrack[];
+  readonly file: Blob;
   readonly read: ReadBytes;
   readonly box: Uint8Array;
 }
@@ -112,6 +113,7 @@ export async function readMovie(file: Blob): Promise<Movie | undefined> {
     return {
       timescale: versioned(new BoxFields(boxAt(box, "mvhd")), TIMESCALE_AT),
       tracks,
+      file,
       read,
       box,
     };

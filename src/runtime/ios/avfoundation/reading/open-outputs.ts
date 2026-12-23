@@ -8,7 +8,8 @@ import { readSettings } from "../settings/dictionary";
 import { PictureKey, SoundKey } from "../settings/keys";
 import { pcmOutput } from "../settings/pcm";
 import type { PcmOutput } from "../settings/pcm";
-import { SoundMixer } from "../sound/mixer";
+import { mixTracks } from "../mixing/mix-tracks";
+import type { SoundLayer } from "../mixing/mix-tracks";
 import type { SoundMedia } from "../sound/sound-media";
 import { TimelineSound } from "../sound/timeline-sound";
 import type { TrackTimeline } from "../timeline/library";
@@ -86,19 +87,15 @@ export async function openMix(
   span: Span,
 ): Promise<SampleStream> {
   const { maker, mixes, registry } = context,
-    sounds: { id: number; parts: Timeline<SoundMedia> }[] = [];
+    layers: SoundLayer[] = [];
   for (const pointer of tracks) {
-    const found = await timeline(context, pointer);
-    if (found.kind === "sound")
-      sounds.push({ id: registry.tracks.get(pointer)?.info.id ?? 0, parts: found.parts });
+    const found = await timeline(context, pointer),
+      id = registry.tracks.get(pointer)?.info.id ?? 0;
+    if (found.kind === "sound") layers.push({ parts: found.parts, ...mixes.track(mix, id) });
   }
   const wanted = settings ? readSettings(maker.media.host, settings) : LINEAR_SETTINGS,
-    output = pcm(wanted, soundFormat(sounds[0]?.parts ?? []));
-  const mixed = sounds.map(({ id, parts }) => ({
-    sound: new TimelineSound(parts, span, output.rate, output.channels),
-    volume: mixes.track(mix, id).volume,
-  }));
-  const mixer = new SoundMixer(mixed, output.rate, output.channels),
+    output = pcm(wanted, soundFormat(layers[0]?.parts ?? [])),
+    mixer = await mixTracks(context, layers, span, output),
     { range } = mixer;
   return pcmStream(maker, mixer, range ? [range] : [], output);
 }

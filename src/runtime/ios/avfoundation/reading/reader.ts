@@ -1,3 +1,4 @@
+import { AudioFileError } from "../../../audio/files/types";
 import { CMTimeFlags } from "../../media/core-media-time";
 import { Argument } from "../../objc/host";
 import type { GuestArguments, HostMethod } from "../../objc/host";
@@ -95,12 +96,18 @@ class Readers {
     try {
       return await action();
     } catch (error) {
-      if (!(error instanceof MediaFailure)) throw error;
+      const code =
+        error instanceof MediaFailure
+          ? error.code
+          : error instanceof AudioFileError
+            ? AvError.DecodeFailed
+            : undefined;
+      if (code === undefined || !(error instanceof Error)) throw error;
       if (state.status !== Status.Reading) return undefined;
       const { host } = this.context;
       host.note("AVAssetReader stopped", error.message);
       state.status = Status.Failed;
-      state.error = host.retain(host.error(error.code, AV_ERROR_DOMAIN));
+      state.error = host.retain(host.error(code, AV_ERROR_DOMAIN));
       await this.#endAll(state);
       return undefined;
     }

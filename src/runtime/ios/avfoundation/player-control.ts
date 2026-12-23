@@ -68,7 +68,7 @@ export class PlayerControl {
 
   setVolume(volume: number): void {
     this.volume = Math.min(1, Math.max(0, Number.isFinite(volume) ? volume : 0));
-    if (this.media) this.media.surface.volume = this.volume;
+    this.media?.setVolume(this.volume);
   }
 
   setMuted(muted: boolean): void {
@@ -120,7 +120,7 @@ export class PlayerControl {
     const { media } = this;
     if (media) {
       this.#unbind = media.subscribe((change) => this.#changed(media, change));
-      media.surface.volume = this.volume;
+      media.setVolume(this.volume);
       if (this.muted) media.surface.muted = true;
       if (this.#wanted > 0 && !media.atEnd) media.play(this.#wanted);
     }

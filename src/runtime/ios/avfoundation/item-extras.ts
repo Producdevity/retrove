@@ -6,10 +6,11 @@ import type { AvHost } from "./host";
 import { readTime, timeSeconds, writeTime } from "./time";
 import type { AvRegistry, ItemState } from "./state";
 
+const MIX = "audioMix";
 const KEYS_PROPERTY = "automaticallyLoadedAssetKeys";
 /** Object properties an item only stores, by getter and setter. */
 const STORED = [
-  ["audioMix", "setAudioMix:"],
+  [MIX, "setAudioMix:"],
   ["videoComposition", "setVideoComposition:"],
   ["textStyleRules", "setTextStyleRules:"],
   ["audioTimePitchAlgorithm", "setAudioTimePitchAlgorithm:"],
@@ -23,6 +24,13 @@ const ABSENT = [
   "customVideoCompositor",
   "selectedMediaOptionInMediaSelectionGroup:",
 ] as const;
+
+/** Plays an item as its audio mix wants, for which another movie may have to be made. */
+function renderItem(host: AvHost, registry: AvRegistry, state: ItemState): void {
+  void import("./mixing/item-mix")
+    .then(({ mixItem }) => mixItem(host, registry, state))
+    .catch((error: unknown) => host.note("The audio mix of an item failed", error));
+}
 
 /** Keeps the keys an item was created to load as the property apps can read back. */
 export function storeLoadedKeys(
@@ -127,9 +135,12 @@ export function installItemExtras(
         ? host.constant(TimePitch.LowQualityZeroLatency)
         : 0;
     });
-    host.method(AvClass.Item, false, setter, (self, args) =>
-      store(host, registry.item(self), getter, args(Argument.First)),
-    );
+    host.method(AvClass.Item, false, setter, async (self, args) => {
+      const state = registry.item(self),
+        changes = getter === MIX && args(Argument.First) !== (state.props.get(getter) ?? 0);
+      await store(host, state, getter, args(Argument.First));
+      if (changes) renderItem(host, registry, state);
+    });
   }
   host.method(
     AvClass.Item,

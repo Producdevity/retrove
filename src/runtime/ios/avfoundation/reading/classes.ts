@@ -59,4 +59,40 @@ export const ReadingClasses: DeferredClasses = {
     class: "audioMix",
     instance: "setInputParameters:",
   },
+  AVComposition: {
+    parent: "AVAsset",
+    instance: "init copy copyWithZone: mutableCopy mutableCopyWithZone: dealloc",
+    structures: "naturalSize duration",
+  },
+  AVMutableComposition: {
+    parent: "AVComposition",
+    class: "composition",
+    instance:
+      "setNaturalSize: addMutableTrackWithMediaType:preferredTrackID: removeTrack: " +
+      "mutableTrackCompatibleWithTrack: insertTimeRange:ofAsset:atTime:error: " +
+      "insertEmptyTimeRange: removeTimeRange: scaleTimeRange:toDuration:",
+  },
+  AVCompositionTrack: {
+    parent: "AVAssetTrack",
+    instance: "segments segmentForTrackTime: preferredVolume extendedLanguageTag dealloc",
+    structures: "timeRange",
+  },
+  AVMutableCompositionTrack: {
+    parent: "AVCompositionTrack",
+    instance:
+      "setNaturalTimeScale: setPreferredTransform: setPreferredVolume: setLanguageCode: " +
+      "setExtendedLanguageTag: insertTimeRange:ofTrack:atTime:error: " +
+      "insertTimeRanges:ofTracks:atTime:error: insertEmptyTimeRange: removeTimeRange: " +
+      "scaleTimeRange:toDuration: validateTrackSegments:error: setSegments:",
+  },
+  AVCompositionTrackSegment: {
+    parent: "AVAssetTrackSegment",
+    class:
+      "compositionTrackSegmentWithTimeRange: " +
+      "compositionTrackSegmentWithURL:trackID:sourceTimeRange:targetTimeRange:",
+    instance:
+      "initWithTimeRange: initWithURL:trackID:sourceTimeRange:targetTimeRange: isEmpty sourceURL " +
+      "sourceTrackID dealloc",
+    structures: "timeMapping",
+  },
 };

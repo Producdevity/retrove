@@ -17,7 +17,7 @@ const PRIMING_AT = 8;
 /** Sound that is read forward, such as one track or a mix. */
 export interface SoundInput {
   read(start: number, count: number): Promise<Float64Array>;
-  close(): void;
+  close(): void | Promise<void>;
 }
 
 /** Sample buffers of linear PCM for the given ranges of frames. */
@@ -51,7 +51,7 @@ export function pcmStream(
       });
     },
     async close() {
-      input.close();
+      await input.close();
       await maker.media.host.release(description);
     },
   };

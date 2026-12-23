@@ -1,4 +1,5 @@
 import type { InstallMethods } from "../../objc/deferred";
+import { installCompositions } from "../composition/composition";
 import type { AvHost } from "../host";
 import { installImageGenerator } from "../images/generator";
 import { installAudioMixes } from "../mixing/audio-mix";
@@ -15,4 +16,5 @@ export const installReading =
     installReaders(registering);
     installAudioMixes(registering);
     installImageGenerator(registering);
+    installCompositions(registering);
   };

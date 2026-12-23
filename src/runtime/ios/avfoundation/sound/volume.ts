@@ -30,6 +30,14 @@ export class VolumeCurve {
   get plain(): boolean {
     return this.#slopes.every(({ from, to }) => from === FULL && to === FULL);
   }
+  /** The one volume at every time, or undefined when it changes. */
+  get constant(): number | undefined {
+    const [first] = this.#slopes;
+    if (!first) return FULL;
+    const { start, from: volume } = first,
+      same = this.#slopes.every(({ from, to }) => from === volume && to === volume);
+    return same && (start <= 0 || volume === FULL) ? volume : undefined;
+  }
   /** A volume holds until the next one is set; before the first it is full. */
   at(seconds: number): number {
     const slope = this.#slopes.findLast(({ start }) => start <= seconds);
