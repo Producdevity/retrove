@@ -4,6 +4,7 @@ import { describeCollection, type Describer } from "../collections/descriptions"
 import { HEX_RADIX } from "./constants";
 import type { FoundationBase, Helpers } from "./types";
 
+const ROOT = "NSObject";
 type Leaf = (pointer: number) => string;
 type Describing = Pick<Helpers, "description" | "described" | "formatted" | "objectDescription">;
 
@@ -32,11 +33,18 @@ export function createDescribing(
     const { name, isClass } = base.identify(pointer);
     return isClass ? name : `<${name}: 0x${pointer.toString(HEX_RADIX)}>`;
   };
+  const implementation = (cls: number) => base.lookup(cls, "description");
+  /** Whether an object has only the description every object has, which needs no message. */
+  const isPlain = (pointer: number): boolean => {
+    const found = implementation(base.read(pointer));
+    return typeof found === "function" && found === implementation(base.names.get(ROOT) ?? 0);
+  };
   /** Renders once, and again when objects had to be asked for their text first. */
   const settle = (render: (leaf: Leaf) => string): Eventually<string> => {
     const texts = new Map<number, string>();
     const waiting = new Set<number>();
     const rendered = render((pointer) => {
+      if (isPlain(pointer)) return plain(pointer);
       waiting.add(pointer);
       return "";
     });

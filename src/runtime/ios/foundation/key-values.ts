@@ -1,3 +1,4 @@
+import { after, type Eventually } from "../libc/files/eventually";
 import { Argument, type HostResult } from "../objc/host";
 import { ExceptionName } from "./exceptions";
 import {
@@ -28,26 +29,36 @@ async function property(ctx: FoundationContext, self: number, key: string): Prom
   if (variable && (await readsVariables(ctx, self))) return readVariable(ctx, self, variable);
   return ctx.send(self, "valueForUndefinedKey:", [ctx.string(key)]);
 }
-async function setProperty(
+function setProperty(
   ctx: FoundationContext,
   self: number,
   key: string,
   value: number,
-): Promise<HostResult> {
-  const stored = ctx.string(key);
-  const finish = (result: Assignment): HostResult | Promise<HostResult> => {
-    if (typeof result === "object") return result;
-    if (result === "nil") return ctx.send(self, "setNilValueForKey:", [stored]);
+): Eventually<HostResult> {
+  const finish = (result: Assignment): Eventually<HostResult> => {
     if (result === "set") return undefined;
+    if (typeof result === "object") return result;
+    if (result === "nil") return ctx.send(self, "setNilValueForKey:", [ctx.string(key)]);
     return ctx.h.raise(
       ExceptionName.InvalidArgument,
       `[<0x${self.toString(HEX)}> setValue:forKey:]: could not set a non-number value for the scalar key ${key}`,
     );
   };
-  for (const selector of [`set${capitalized(key)}:`, `_set${capitalized(key)}:`])
-    if (ctx.lookup(ctx.read(self), selector))
-      return finish(await assigned(ctx, self, key, selector, value));
-  const variable = keyVariable(ctx, self, key);
+  const cls = ctx.read(self),
+    name = capitalized(key);
+  for (const selector of [`set${name}:`, `_set${name}:`])
+    if (ctx.lookup(cls, selector)) return after(assigned(ctx, self, key, selector, value), finish);
+  return setVariable(ctx, self, key, value, finish);
+}
+async function setVariable(
+  ctx: FoundationContext,
+  self: number,
+  key: string,
+  value: number,
+  finish: (result: Assignment) => Eventually<HostResult>,
+): Promise<HostResult> {
+  const stored = ctx.string(key),
+    variable = keyVariable(ctx, self, key);
   if (!variable || !(await readsVariables(ctx, self)))
     return ctx.send(self, "setValue:forUndefinedKey:", [value, stored]);
   const before = await ctx.send(self, "willChangeValueForKey:", [stored]);

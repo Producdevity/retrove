@@ -6,6 +6,7 @@ import {
   WORD_BYTES,
 } from "../abi/scalars";
 import { readString } from "../../memory/guest-memory";
+import { after, type Eventually } from "../libc/files/eventually";
 import type { HostResult } from "../objc/host";
 import { instanceVariable, type InstanceVariable } from "../objc/instance-variables";
 import { returnsStructure } from "../objc/runtime-types";
@@ -113,10 +114,34 @@ export async function gotten(
   return (await invocationResult(ctx, invocation)) ?? 0;
 }
 
+/** What key-value coding asks an object for that is no number, as a string is not. */
+const SCALAR_ACCESSORS: ReadonlyMap<string, string> = new Map(
+  Object.entries({
+    ...{ c: "charValue", C: "unsignedCharValue", s: "shortValue", S: "unsignedShortValue" },
+    ...{ i: "intValue", I: "unsignedIntValue", l: "longValue", L: "unsignedLongValue" },
+    ...{ q: "longLongValue", Q: "unsignedLongLongValue" },
+    ...{ f: "floatValue", d: "doubleValue", B: "boolValue" },
+  }),
+);
+type Scalar = number | bigint | boolean;
+/** The number to store in a scalar of this type; undefined for an object that has none. */
+function scalar(
+  ctx: FoundationContext,
+  value: number,
+  type: string,
+): Eventually<Scalar | undefined> {
+  const number = ctx.state.numbers.get(value);
+  if (number !== undefined) return number;
+  const accessor = SCALAR_ACCESSORS.get(type);
+  if (!accessor || !ctx.lookup(ctx.read(value), accessor)) return undefined;
+  return after(ctx.send(value, accessor), (result) => {
+    if (typeof result === "bigint") return type === "d" ? doubleFromBigInt(result) : result;
+    if (typeof result !== "number") return undefined;
+    return type === "f" ? floatFromBits(result) : result;
+  });
+}
 /** The argument words for a scalar setter of the encoded type. */
-function unboxed(ctx: FoundationContext, pointer: number, type: string): number[] | undefined {
-  const value = ctx.state.numbers.get(pointer);
-  if (value === undefined) return undefined;
+function scalarWords(value: Scalar, type: string): number[] {
   if (type === "f") return [floatBits(Number(value))];
   if (type === "d") return doubleWords(Number(value));
   if (WIDE_TYPES.includes(type))
@@ -142,34 +167,44 @@ async function structureWords(
 export type Assignment = "set" | "nil" | "mismatch" | (HostResult & object);
 const outcome = (result: HostResult): Assignment => (typeof result === "object" ? result : "set");
 
+/** Sends a setter the contents of an NSValue through NSInvocation. */
+async function assignStructure(
+  ctx: FoundationContext,
+  self: number,
+  selector: string,
+  value: number,
+): Promise<Assignment> {
+  if (!ctx.isKind(value, "NSValue") || ctx.state.numbers.has(value)) return "mismatch";
+  const invocation = await prepared(ctx, self, selector);
+  const contents = ctx.heap.zero(LARGEST_STRUCTURE);
+  try {
+    await ctx.send(value, "getValue:", [contents]);
+    await ctx.send(invocation, "setArgument:atIndex:", [contents, FIRST_ARGUMENT_INDEX]);
+  } finally {
+    ctx.heap.free(contents);
+  }
+  return outcome(await ctx.send(invocation, "invokeWithTarget:", [self]));
+}
 /** Sends a setter the object's contents in the type it takes. */
-export async function assigned(
+export function assigned(
   ctx: FoundationContext,
   self: number,
   key: string,
   selector: string,
   value: number,
-): Promise<Assignment> {
-  const encoded = ctx.argumentType(self, selector);
-  const type = encoded ?? hostType(ctx, self, key) ?? "@";
-  if (type === "@" || type === "#") return outcome(await ctx.send(self, selector, [value]));
+): Eventually<Assignment> {
+  const type = ctx.argumentType(self, selector) ?? hostType(ctx, self, key) ?? "@";
+  if (type === "@" || type === "#") return after(ctx.send(self, selector, [value]), outcome);
   if (!value) return "nil";
-  if (type === STRUCTURE) {
-    if (!ctx.isKind(value, "NSValue") || ctx.state.numbers.has(value)) return "mismatch";
-    const invocation = await prepared(ctx, self, selector);
-    const contents = ctx.heap.zero(LARGEST_STRUCTURE);
-    try {
-      await ctx.send(value, "getValue:", [contents]);
-      await ctx.send(invocation, "setArgument:atIndex:", [contents, FIRST_ARGUMENT_INDEX]);
-    } finally {
-      ctx.heap.free(contents);
-    }
-    return outcome(await ctx.send(invocation, "invokeWithTarget:", [self]));
-  }
+  if (type === STRUCTURE) return assignStructure(ctx, self, selector, value);
   const words = isStructure(type)
-    ? await structureWords(ctx, value, type)
-    : unboxed(ctx, value, type);
-  return words ? outcome(await ctx.send(self, selector, words)) : "mismatch";
+    ? structureWords(ctx, value, type)
+    : after(scalar(ctx, value, type), (number) =>
+        number === undefined ? undefined : scalarWords(number, type),
+      );
+  return after(words, (args) =>
+    args ? after(ctx.send(self, selector, args), outcome) : "mismatch",
+  );
 }
 
 /** The variable key-value coding reads and writes when a class has no accessor. */
@@ -211,13 +246,13 @@ export async function writeVariable(
     return "set";
   }
   if (!value) return "nil";
-  const number = ctx.state.numbers.get(value);
   if (isScalarCode(type)) {
+    const number = await scalar(ctx, value, type);
     if (number === undefined) return "mismatch";
     ctx.cpu.write(address, scalarBytes(type, number));
     return "set";
   }
-  if (number !== undefined || !ctx.isKind(value, "NSValue")) return "mismatch";
+  if (ctx.state.numbers.has(value) || !ctx.isKind(value, "NSValue")) return "mismatch";
   await ctx.send(value, "getValue:", [address]);
   return "set";
 }
