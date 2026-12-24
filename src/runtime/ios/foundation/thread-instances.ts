@@ -20,6 +20,8 @@ export interface ThreadEntry {
 }
 interface ThreadHost extends FoundationHost {
   selector(pointer: number): string;
+  /** Lets go of the thread's dictionary. */
+  releaseDictionary(self: number): Promise<void>;
   send(self: number, selector: string, args?: number[]): Promise<HostResult>;
   /** Whether the receiver's implementation of `selector` is guest code. */
   guestMethod(receiver: number, selector: string): boolean;
@@ -100,6 +102,7 @@ export function installThreadInstances(host: ThreadHost) {
       await host.release(value.target);
       await host.release(value.argument);
     }
+    await host.releaseDictionary(self);
     host.destroy(self);
   });
   return {

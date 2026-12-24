@@ -38,11 +38,11 @@ export function installThreads(ctx: FoundationContext): {
     hostClass,
     method,
     alloc: ctx.alloc,
-    destroy: (pointer) => {
-      const dictionary = dictionaries.get(pointer);
-      dictionaries.delete(pointer);
-      if (dictionary) void ctx.release(dictionary);
-      ctx.destroy(pointer);
+    destroy: ctx.destroy,
+    releaseDictionary: async (self) => {
+      const dictionary = dictionaries.get(self);
+      dictionaries.delete(self);
+      if (dictionary) await ctx.release(dictionary);
     },
     retain: ctx.retain,
     release: ctx.release,

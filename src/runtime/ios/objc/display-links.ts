@@ -1,4 +1,4 @@
-import type { Eventually } from "../libc/files/eventually";
+import { after, type Eventually } from "../libc/files/eventually";
 import { doubleBits } from "../abi/scalars";
 import { modeName, RunLoopModes } from "../foundation/run-loop-modes";
 import { DISPLAY_INTERVAL_MS } from "../uikit/application/display-refresh";
@@ -39,7 +39,7 @@ const FIRE_TOLERANCE_MS = 0.5;
 type LinkTurns = Pick<DisplayLinks, "hasLinks" | "linksDue" | "fireLinks">;
 /** What a turn of the main run loop does with the display links in its mode. */
 function linkTurns(
-  { messenger }: ObjcCore,
+  { messenger, ownership }: ObjcCore,
   displays: ReadonlyMap<number, DisplayLink>,
   commonModes: RunLoopModes,
   mainLoop: () => number,
@@ -62,10 +62,13 @@ function linkTurns(
       link.next += (Math.floor((time + FIRE_TOLERANCE_MS - link.next) / period) + 1) * period;
       link.timestamp = time;
       link.firing = fired = true;
+      // The method may invalidate the link, which lets go of both.
+      const held = [ownership.retain(pointer), ownership.retain(link.target)];
       try {
         await messenger.send(link.target, link.action, [pointer]);
       } finally {
         link.firing = false;
+        for (const object of held) await ownership.releaseNow(object);
       }
     }
     return fired;
@@ -81,6 +84,39 @@ function linkTurns(
     fireLinks: (time, mode) => linksDue(time, mode) && fireAll(time, mode),
   };
 }
+/** What lets go of a display link or its target, and waits for the deallocs that starts. */
+function installEndings(
+  { registry: { method }, ownership: { releaseNow }, root, strings }: ObjcCore,
+  displays: Map<number, DisplayLink>,
+  mainLoop: () => number,
+): void {
+  const releaseTarget = (self: number, link: DisplayLink): Promise<void> | undefined => {
+    displays.delete(self);
+    return releaseNow(link.target);
+  };
+  method(DISPLAY_LINK, false, "removeFromRunLoop:forMode:", (self, args) => {
+    if (args(0) !== mainLoop()) return undefined;
+    const { modes } = linkOf(displays, self),
+      left = modes.delete(modeName(strings, args(1))) && !modes.size;
+    return left ? releaseNow(self) : undefined;
+  });
+  method(DISPLAY_LINK, false, "invalidate", (self) => {
+    const link = displays.get(self);
+    return (
+      link &&
+      after(releaseTarget(self, link), () => (link.modes.size ? releaseNow(self) : undefined))
+    );
+  });
+  method(DISPLAY_LINK, false, "dealloc", (self) => {
+    const link = displays.get(self);
+    return after(link && releaseTarget(self, link), () => root.dispose(self));
+  });
+}
+function linkOf(displays: ReadonlyMap<number, DisplayLink>, self: number): DisplayLink {
+  const link = displays.get(self);
+  if (!link) throw new TypeError("Unknown CADisplayLink");
+  return link;
+}
 /** NSRunLoop instances per thread and CADisplayLink on the main run loop at 60 Hz. */
 export function installDisplayLinks(core: ObjcCore): DisplayLinks {
   const { registry, ownership, memory } = core;
@@ -94,13 +130,10 @@ export function installDisplayLinks(core: ObjcCore): DisplayLinks {
     return loop;
   }
   const commonModes = new RunLoopModes();
-  const display = (self: number): DisplayLink => {
-    const link = displays.get(self);
-    if (!link) throw new TypeError("Unknown CADisplayLink");
-    return link;
-  };
+  const mainLoop = () => getRunLoop(MAIN_THREAD),
+    display = (self: number): DisplayLink => linkOf(displays, self);
   const seconds = (milliseconds: number) => doubleBits(milliseconds / MILLISECONDS_PER_SECOND);
-  method("NSRunLoop", true, "mainRunLoop", () => getRunLoop(MAIN_THREAD));
+  method("NSRunLoop", true, "mainRunLoop", mainLoop);
   method("NSRunLoop", true, "currentRunLoop", () => getRunLoop());
   const create: HostMethod = (_, args) => {
     const [target, action] = [args(0), args(1)];
@@ -121,26 +154,13 @@ export function installDisplayLinks(core: ObjcCore): DisplayLinks {
   method(DISPLAY_LINK, true, "displayLinkWithTarget:selector:", create);
   method("UIScreen", false, "displayLinkWithTarget:selector:", create);
   method(DISPLAY_LINK, false, "addToRunLoop:forMode:", (self, args) => {
-    if (args(0) !== getRunLoop(MAIN_THREAD)) throw new Error("Unsupported display link run loop");
+    if (args(0) !== mainLoop()) throw new Error("Unsupported display link run loop");
     const link = display(self);
     if (!link.modes.size) {
       ownership.retain(self);
       link.next = performance.now() + DISPLAY_INTERVAL_MS * link.interval;
     }
     link.modes.add(modeName(core.strings, args(1)));
-  });
-  method(DISPLAY_LINK, false, "removeFromRunLoop:forMode:", (self, args) => {
-    if (args(0) !== getRunLoop(MAIN_THREAD)) return;
-    const link = display(self);
-    if (link.modes.delete(modeName(core.strings, args(1))) && !link.modes.size)
-      void ownership.release(self);
-  });
-  method(DISPLAY_LINK, false, "invalidate", (self) => {
-    const link = displays.get(self);
-    if (!link) return;
-    displays.delete(self);
-    void ownership.release(link.target);
-    if (link.modes.size) void ownership.release(self);
   });
   method(DISPLAY_LINK, false, "setFrameInterval:", (self, args) => {
     const link = display(self);
@@ -154,11 +174,12 @@ export function installDisplayLinks(core: ObjcCore): DisplayLinks {
     display(self).paused = Boolean(args(0));
   });
   method(DISPLAY_LINK, false, "isPaused", (self) => Number(display(self).paused));
+  installEndings(core, displays, mainLoop);
   return {
     displays,
     getRunLoop,
     knownRunLoop: (thread) => runLoops.get(thread),
     commonModes,
-    ...linkTurns(core, displays, commonModes, () => getRunLoop(MAIN_THREAD)),
+    ...linkTurns(core, displays, commonModes, mainLoop),
   };
 }
