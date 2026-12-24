@@ -7,10 +7,10 @@ import {idleProgram} from './idle-program.mjs';
 import {ipa, macho} from './package.mjs';
 
 /**
- * Bytes of JavaScript heap a turn of the main run loop may allocate with nothing to do, at least twice
+ * Bytes of JavaScript heap a turn of the main run loop may allocate with nothing to do, 1.4 times
  * what was measured: `nested` turns the game asks for, and UIKit's own, one for each display refresh.
  */
-const LIMITS = {nested: 17_000, refresh: 12_000};
+const LIMITS = {nested: 8_000, refresh: 4_800};
 const WARM = 1000, TURNS = 1000, SAMPLING_BYTES = 1024, ATTEMPTS = 3;
 
 afterEach(() => vi.unstubAllGlobals());

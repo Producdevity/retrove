@@ -56,7 +56,8 @@ interface PendingBlock {
 /** CFRunLoopObserver and the blocks CFRunLoopPerformBlock queues, driven by the turns of a run loop. */
 export class RunLoopObservers {
   private readonly observers = new Map<number, Observer>();
-  private readonly waiting = new Set<number>();
+  /** By loop. It keeps a loop that waits no longer: a set that loses and gets it again grows anew. */
+  private readonly waiting = new Map<number, boolean>();
   private pending: PendingBlock[] = [];
   private sequence = 0;
   private readonly klass: number;
@@ -168,10 +169,11 @@ export class RunLoopObservers {
     }
   }
   isWaiting(loop: number): boolean {
-    return this.waiting.has(loop);
+    return this.waiting.get(loop) ?? false;
   }
   /** Delivers `activity` to the valid observers registered in the mode, lowest order first. */
   notify(loop: number, mode: string, activity: number): Promise<void> | undefined {
+    if (!this.observers.size) return undefined;
     for (const { valid, activities } of this.observers.values())
       if (valid && activities & activity) return this.notifyAll(loop, mode, activity);
     return undefined;
@@ -216,13 +218,13 @@ export class RunLoopObservers {
     const told = this.notify(loop, mode, RunLoopActivity.BeforeWaiting);
     if (told)
       return told.then(() => {
-        this.waiting.add(loop);
+        this.waiting.set(loop, true);
       });
-    this.waiting.add(loop);
+    this.waiting.set(loop, true);
     return undefined;
   }
   afterWaiting(loop: number, mode: string): Promise<void> | undefined {
-    this.waiting.delete(loop);
+    this.waiting.set(loop, false);
     return this.notify(loop, mode, RunLoopActivity.AfterWaiting);
   }
   /** Queues a copy of `block` for the next turn of the loop in any of the modes. */
@@ -233,6 +235,7 @@ export class RunLoopObservers {
     this.pending.push({ loop, modes: names, block: copy });
   }
   hasBlocks(loop: number, mode: string): boolean {
+    if (!this.pending.length) return false;
     for (const entry of this.pending)
       if (entry.loop === loop && entry.modes.includes(mode)) return true;
     return false;

@@ -192,6 +192,7 @@ export class RunLoopSources {
     return false;
   }
   signaled(loop: number, mode: string): boolean {
+    if (!this.sources.size) return false;
     for (const source of this.sources.values())
       if (source.signaled && source.valid && source.registrations.has(key(loop, mode))) return true;
     return false;

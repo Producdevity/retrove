@@ -49,6 +49,7 @@ function linkTurns(
   const due = (link: DisplayLink, time: number, mode: string) =>
     !link.paused && !link.firing && time + FIRE_TOLERANCE_MS >= link.next && covers(link, mode);
   const linksDue = (time: number, mode: string): boolean => {
+    if (!displays.size) return false;
     for (const link of displays.values()) if (due(link, time, mode)) return true;
     return false;
   };
@@ -71,6 +72,7 @@ function linkTurns(
   };
   return {
     hasLinks: (mode) => {
+      if (!displays.size) return false;
       for (const link of displays.values())
         if (mode === undefined ? link.modes.size > 0 : covers(link, mode)) return true;
       return false;

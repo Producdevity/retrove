@@ -5,9 +5,6 @@ import { RunLoopMode } from "../ports";
 import type { FileHandles } from "./file-handles";
 import type { HostFiles } from "./host-files";
 
-/** What an idle turn finds, without an array of its own. */
-const NONE: readonly never[] = [];
-
 const CLASS = "NSFileHandle";
 const DATA_ITEM = "NSFileHandleNotificationDataItem";
 const HANDLE_ITEM = "NSFileHandleNotificationFileHandleItem";
@@ -58,17 +55,18 @@ export class HandleActivities implements LoopSource {
     if (this.running.delete(self)) await this.files.host.release(self);
   }
   private active(loop: number, mode: string): readonly [number, Activity][] {
-    if (!this.running.size) return NONE;
     return [...this.running].filter(
       ([, activity]) =>
         activity.loop === loop && this.files.host.inMode(loop, activity.modes, mode),
     );
   }
   waiting(loop: number, mode: string): boolean {
-    return this.active(loop, mode).length > 0;
+    return this.running.size > 0 && this.active(loop, mode).length > 0;
   }
   ready(loop: number, mode: string): boolean {
-    return this.active(loop, mode).some(([self]) => this.handles.readable(self));
+    return (
+      this.running.size > 0 && this.active(loop, mode).some(([self]) => this.handles.readable(self))
+    );
   }
   pending(): number {
     return [...this.running.keys()].filter((self) => this.handles.readable(self)).length;

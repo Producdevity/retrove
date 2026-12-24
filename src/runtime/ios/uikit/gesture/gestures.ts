@@ -145,6 +145,7 @@ export class Gestures {
   /** Whether the clock matters to a recognizer. */
   ticks(): boolean {
     if (this.waiting.size) return true;
+    if (!this.recognizers.size) return false;
     for (const { continuous, view, enabled } of this.recognizers.values())
       if (continuous && view && enabled) return true;
     return false;

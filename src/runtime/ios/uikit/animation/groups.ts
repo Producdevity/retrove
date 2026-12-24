@@ -93,6 +93,7 @@ class AnimationGroups {
     );
   }
   pump(): Promise<void> | undefined {
+    if (!this.waiting.length) return undefined;
     const now = this.host.now();
     for (const { deadline } of this.waiting) if (deadline <= now) return this.finish(now);
     return undefined;

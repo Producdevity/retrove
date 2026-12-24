@@ -43,14 +43,24 @@ export class MainQueue {
   }
   /** Runs the operations of the main queue, then the callbacks the frameworks have for the loop. */
   drainOperations(): Eventually<boolean> {
-    return after(this.#drain(this.#performOperations), (performed) =>
-      after(this.operations().pumpRequests(), (called) => called || performed),
-    );
+    const performed = this.#drain(this.#performOperations);
+    return performed instanceof Promise
+      ? performed.then((ran) => this.#request(ran))
+      : this.#request(performed);
+  }
+  #request(performed: boolean): Eventually<boolean> {
+    const called = this.operations().pumpRequests();
+    return performed ? after(called, () => true) : called;
   }
   drain(): Eventually<boolean> {
-    return after(this.drainOperations(), (operations) =>
-      after(this.drainDispatch(), (blocks) => blocks || operations),
-    );
+    const operations = this.drainOperations();
+    return operations instanceof Promise
+      ? operations.then((ran) => this.#dispatched(ran))
+      : this.#dispatched(operations);
+  }
+  #dispatched(operations: boolean): Eventually<boolean> {
+    const blocks = this.drainDispatch();
+    return operations ? after(blocks, () => true) : blocks;
   }
   pending(): boolean {
     const operations = this.operations();

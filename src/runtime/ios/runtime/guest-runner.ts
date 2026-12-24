@@ -229,25 +229,26 @@ export class GuestRunner {
     this.report.state.yieldMilliseconds += performance.now() - before;
   }
   /** Host imports that return plain values complete without a microtask turn; only promises are awaited. */
-  readonly step: Step = (pc) =>
-    this.#captured(() => this.#execute(this.signals?.waiting ? this.signals.arrive(pc) : pc));
-  readonly fault: FaultStep = (pc, fault) => this.#captured(() => this.#fault(pc, fault));
-  #captured(run: () => StepResult | Promise<StepResult>): StepResult | Promise<StepResult> {
-    const { report } = this;
-    // Capture before nested guest callbacks and cooperative threads restore their caller's registers.
+  readonly step: Step = (pc) => {
     try {
-      const result = run();
-      return result instanceof Promise
-        ? result.catch((error: unknown) => {
-            report.captureFault(error);
-            throw error;
-          })
-        : result;
+      const result = this.#execute(this.signals?.waiting ? this.signals.arrive(pc) : pc);
+      return result instanceof Promise ? result.catch(this.#capture) : result;
     } catch (error) {
-      report.captureFault(error);
-      throw error;
+      return this.#capture(error);
     }
-  }
+  };
+  readonly fault: FaultStep = (pc, fault) => {
+    try {
+      return this.#fault(pc, fault);
+    } catch (error) {
+      return this.#capture(error);
+    }
+  };
+  /** Runs before nested guest callbacks and cooperative threads restore their caller's registers. */
+  readonly #capture = (error: unknown): never => {
+    this.report.captureFault(error);
+    throw error;
+  };
   #fault(pc: number, fault: MemoryAccess, cause?: unknown): StepResult {
     const handler = this.signals?.fault(pc, fault);
     if (handler === undefined) throw cause ?? new GuestMemoryFault(pc, fault);

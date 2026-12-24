@@ -246,6 +246,7 @@ export class SelectorQueue {
   /** The performance.now() time the next call of the mode is due; Infinity without one. */
   nextDue(loop: number, mode: string): number {
     let next = Infinity;
+    if (!this.calls.length) return next;
     for (const call of this.calls)
       if (call.at < next && this.inMode(call, loop, mode)) next = call.at;
     return next;

@@ -29,7 +29,7 @@ export class IntervalTimers {
   #first = Infinity;
   /** Whether any timer ran out. */
   get due(): boolean {
-    return this.#first <= performance.now();
+    return this.#first < Infinity && this.#first <= performance.now();
   }
   #set(which: number, schedule: Schedule): void {
     this.#timers[which] = schedule;

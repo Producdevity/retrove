@@ -1,5 +1,5 @@
 import { inOrder, unsettled, type Pump } from "../runtime/in-order";
-import { nextDisplayRefresh, workerSliceMs } from "../uikit/application/display-refresh";
+import { displayRefreshes, workerSliceMs } from "../uikit/application/display-refresh";
 import { idleUntil } from "../uikit/application/idle-turns";
 import type { ApplicationClosing } from "../uikit/application/closing";
 import { launchApplication } from "../uikit/application/launch";
@@ -128,6 +128,7 @@ export function applicationMain(parts: MainLoopParts): (args: GuestArguments) =>
         ? strings.text(args(MainArgument.Principal))
         : null,
       delegate = args(MainArgument.Delegate) ? strings.text(args(MainArgument.Delegate)) : null;
+    const refreshes = displayRefreshes(platform.signal, visibility);
     let loopToken = 0,
       ended = () => {};
     try {
@@ -147,7 +148,7 @@ export function applicationMain(parts: MainLoopParts): (args: GuestArguments) =>
         if (options.closing?.requested) await leave(parts, options.closing, loopToken);
         const changing = application.lifecycle.pump();
         if (changing) await changing;
-        const refresh = nextDisplayRefresh(platform.signal, visibility);
+        const refresh = refreshes.next();
         time = await (guest.threads
           ? idleUntil(refresh, time, guest.threads, (ms) => platform.service(ms, false))
           : refresh);
@@ -163,6 +164,7 @@ export function applicationMain(parts: MainLoopParts): (args: GuestArguments) =>
       await observers.exit(loop, RunLoopMode.Default);
     } finally {
       ended();
+      refreshes.close();
       guest.heap.free(loopToken);
       application.awake.close();
       application.lifecycle.close();

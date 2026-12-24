@@ -1,9 +1,9 @@
 import { pumpAll, type LoopPump, type LoopSources } from "../foundation/loop-sources";
 import { RunLoopMode, type PortRunLoops } from "../foundation/ports";
 import type { RunLoopModes } from "../foundation/run-loop-modes";
-import type { RunLoopWork } from "../foundation/run-loop-runs";
+import { Polled, type RunLoopWork } from "../foundation/run-loop-runs";
 import type { RunLoop } from "../foundation/runloop";
-import { after, type Eventually } from "../libc/files/eventually";
+import type { Eventually } from "../libc/files/eventually";
 import type { DisplayLinks } from "./display-links";
 import type { MainQueue } from "./main-queue";
 import type { NestedUI } from "./nested-ui";
@@ -25,7 +25,7 @@ interface TurnParts {
   readonly nestedUI: NestedUI;
   readonly threadId: () => number;
   /** Commits what the thread changed on layers outside any transaction. */
-  readonly commitChanges: () => Eventually<void>;
+  readonly commitChanges: () => Promise<void> | undefined;
 }
 /** The work of a run loop besides CFRunLoopSources: timers, performs, ports and, on the main thread, UIKit. */
 export function runLoopTurns(parts: TurnParts): RunLoopWork {
@@ -43,15 +43,30 @@ export function runLoopTurns(parts: TurnParts): RunLoopWork {
     (_, mode) => hasLinks(mode) && links.fireLinks(performance.now(), mode),
     (loop, mode) => sources.pump(loop, mode),
   ];
+  const commit = (polled: number): Eventually<number> => {
+    const pending = commitChanges();
+    return pending ? pending.then(() => polled) : polled;
+  };
+  const draw = (loop: number, mode: string, polled: number): Eventually<number> => {
+    const second = pumpAll(drawn, loop, mode);
+    return second instanceof Promise
+      ? second.then((source) => commit(source ? polled | Polled.Source : polled))
+      : commit(second ? polled | Polled.Source : polled);
+  };
+  const refresh = (loop: number, mode: string, first: boolean): Eventually<number> => {
+    const refreshed = hasUI(loop, mode) && nestedUI.pump(),
+      polled = first ? Polled.Source : 0;
+    return refreshed instanceof Promise
+      ? refreshed.then((drew) => draw(loop, mode, drew ? polled | Polled.Refresh : polled))
+      : draw(loop, mode, refreshed ? polled | Polled.Refresh : polled);
+  };
   return {
-    poll: (loop, mode) =>
-      after(pumpAll(queued, loop, mode), (first) =>
-        after(hasUI(loop, mode) && nestedUI.pump(), (refreshed) =>
-          after(pumpAll(drawn, loop, mode), (second) =>
-            after(commitChanges(), () => ({ delivered: first || second, refreshed })),
-          ),
-        ),
-      ),
+    poll(loop, mode) {
+      const first = pumpAll(queued, loop, mode);
+      return first instanceof Promise
+        ? first.then((source) => refresh(loop, mode, source))
+        : refresh(loop, mode, first);
+    },
     pending(loop, mode) {
       const now = performance.now();
       return (

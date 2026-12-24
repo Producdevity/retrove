@@ -25,6 +25,7 @@ export function createLayout(ctx: UiContext): Layout {
   const isStale = (view: number): boolean => {
     const { needsLayout, children } = kit.data(view);
     if (needsLayout) return true;
+    if (!children.length) return false;
     for (const child of children)
       if (kit.data(child).parent === view && isStale(child)) return true;
     return false;

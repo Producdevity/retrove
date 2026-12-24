@@ -44,6 +44,7 @@ export class FieldEditors {
     return input;
   }
   render(): void {
+    if (!this.fields.fields.size) return;
     const host = this.fields.host;
     for (const [self, value] of this.fields.fields) {
       const layout = host.layout(self),

@@ -1,6 +1,7 @@
 import { expect, test, vi } from "vite-plus/test";
 import { LoopSources } from "../foundation/loop-sources";
 import { RunLoopMode } from "../foundation/ports";
+import { Polled } from "../foundation/run-loop-runs";
 import { RunLoopModes } from "../foundation/run-loop-modes";
 import { runLoopTurns } from "./run-loop-turns";
 
@@ -50,11 +51,8 @@ test("the main run loop has sources once the application runs, and turns with th
   state.ready = true;
   expect(turns.pending(LOOP, RunLoopMode.Default)).toBe(true);
   expect(turns.pending(LOOP, "GameMode")).toBe(false);
-  expect(await turns.poll(LOOP, RunLoopMode.Default)).toEqual({
-    delivered: false,
-    refreshed: true,
-  });
-  expect(await turns.poll(LOOP, "GameMode")).toEqual({ delivered: false, refreshed: false });
+  expect(await turns.poll(LOOP, RunLoopMode.Default)).toBe(Polled.Refresh);
+  expect(await turns.poll(LOOP, "GameMode")).toBe(0);
   expect(pump).toHaveBeenCalledTimes(1);
 });
 
@@ -65,7 +63,7 @@ test("the main run loop fires timers and performs in every mode, before the appl
     expect(turns.alive(LOOP, mode)).toBe(true);
     expect(turns.pending(LOOP, mode)).toBe(true);
     state.performed = true;
-    expect((await turns.poll(LOOP, mode)).delivered).toBe(true);
+    expect((await turns.poll(LOOP, mode)) & Polled.Source).toBeTruthy();
     expect(pumpLoop).toHaveBeenLastCalledWith(LOOP, mode);
   }
 });
@@ -94,7 +92,7 @@ test("the main queue is drained in the common modes of the main run loop", async
   ] as const) {
     expect(turns.pending(LOOP, mode)).toBe(main);
     expect(turns.alive(LOOP, mode)).toBe(main);
-    expect((await turns.poll(LOOP, mode)).delivered).toBe(main);
+    expect((await turns.poll(LOOP, mode)) & Polled.Source).toBe(main ? Polled.Source : 0);
   }
   const other = fixture(2);
   other.state.queued = true;
@@ -106,9 +104,9 @@ test("display links take part in the runs of their modes unless the app is in th
   state.links.add("GameMode");
   expect(turns.alive(LOOP, "GameMode")).toBe(true);
   expect(turns.pending(LOOP, "GameMode")).toBe(true);
-  expect((await turns.poll(LOOP, "GameMode")).delivered).toBe(true);
+  expect(await turns.poll(LOOP, "GameMode")).toBe(Polled.Source);
   expect(turns.pending(LOOP, RunLoopMode.Default)).toBe(false);
   state.visible = false;
   expect(turns.pending(LOOP, "GameMode")).toBe(false);
-  expect((await turns.poll(LOOP, "GameMode")).delivered).toBe(false);
+  expect(await turns.poll(LOOP, "GameMode")).toBe(0);
 });
