@@ -49,7 +49,8 @@ export function connectInstall(showSettings: () => void, failure: (error: unknow
   const card = element("install-card", HTMLDivElement),
     steps = element("install-help", HTMLOListElement),
     install = element("install", HTMLButtonElement),
-    banner = element("install-banner", HTMLElement);
+    banner = element("install-banner", HTMLElement),
+    open = element("install-banner-open", HTMLButtonElement);
   let prompt: InstallEvent | undefined;
   const show = (available: boolean): void => {
     card.hidden = !available;
@@ -70,6 +71,7 @@ export function connectInstall(showSettings: () => void, failure: (error: unknow
     event.preventDefault();
     prompt = event;
     install.hidden = false;
+    open.textContent = "Install";
     show(true);
   });
   addEventListener("appinstalled", () => show(false));
@@ -81,7 +83,7 @@ export function connectInstall(showSettings: () => void, failure: (error: unknow
       install.hidden = true;
     }, failure),
   );
-  element("install-banner-open", HTMLButtonElement).addEventListener("click", () => {
+  open.addEventListener("click", () => {
     if (prompt) install.click();
     else showSettings();
   });

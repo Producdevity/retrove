@@ -56,7 +56,7 @@ function errorLines(session: SessionText, details: string): string[] {
   return [
     crashMessage(session) ??
       (session.state === "unclean"
-        ? "The browser closed the page while the game ran."
+        ? "The browser closed the page while the app was running."
         : "No error recorded."),
     ...(phase ? [`During: ${phase}`] : []),
     ...(registers.length ? [`At: ${registers.join(", ")}`] : []),
@@ -112,7 +112,11 @@ export function highlights(session: SessionText): LogPart[] {
       keep: "end",
     },
     { title: "Last calls", lines: listField(session.snapshot, "recentImports"), keep: "end" },
-    { title: `Missing APIs this game mentions (${missing.length})`, lines: missing, keep: "start" },
+    {
+      title: `Missing APIs referenced by the app (${missing.length})`,
+      lines: missing,
+      keep: "start",
+    },
     { title: "Memory in MB", lines: memoryLines(session), keep: "start" },
   ];
   return parts

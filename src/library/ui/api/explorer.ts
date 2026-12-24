@@ -100,7 +100,7 @@ export class ApiExplorer {
       game && filter === Filter.Missing
         ? missingView(content.title, report, game)
         : [...groups].flatMap(([name, box]) => [node("h3", "section-title", name), box]);
-    if (!sections.length) sections.push(node("p", "api-empty", "Nothing here with this filter."));
+    if (!sections.length) sections.push(node("p", "api-empty", "No APIs match this filter."));
     return [...sections, node("p", "group-footer", note)];
   }
   private results(report: ApiReport, text: string): HTMLElement[] {

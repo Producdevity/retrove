@@ -138,7 +138,7 @@ describe.each([['on one CPU', () => undefined], ['with workers', () => workers]]
   }, {waiting, leave: out => callWith(out, '_pthread_exit', r => out.a.movImm(r, 0))}, {bundle: bundle()});
 
   test('can leave SQLite by siglongjmp', async () => {
-    expect(await interrupted('jump', (out, {db, caught}) => { out.set('entered'); caught(() => db.exec('second', 'one')); })).toBe(30020);
+    expect(await interrupted('jump', (out, {db, caught}) => { caught(() => { out.set('entered'); db.exec('second', 'one'); }); })).toBe(30020);
   });
   test('can end', async () => {
     expect(await interrupted('leave', (out, {db}) => { out.set('entered'); db.exec('second', 'one'); out.mark(9); })).toBe(20);

@@ -1,74 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
-import { CodeBudget } from "./code-budget";
-import { CodeReclaimer } from "./reclaim";
-import { CodeEventLog } from "./code-events";
 import { describeReclaimTuning, parseReclaimTuning } from "./reclaim-tuning";
-import { emptyStatistics } from "./tier-statistics";
+import { FrameWindowMs, Limit, ModuleBytes, reclaimer, Tick } from "./test-reclaimer";
 
-const ModuleBytes = 10,
-  Limit = 1000,
-  LabelBytes = 64,
-  /** Milliseconds the fake clock moves on each reading, as if work took that long. */
-  Tick = 0.5,
-  FrameWindowMs = 16;
-/** A Wasm module exporting `f`, which does nothing. */
-const NOTHING = new Uint8Array([
-  0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 7, 5, 1, 1, 102, 0, 0, 10, 4, 1, 2, 0,
-  11,
-]);
-function nothing(): WebAssembly.ExportValue {
-  const exported = new WebAssembly.Instance(new WebAssembly.Module(NOTHING)).exports.f;
-  if (!exported) throw new Error("The module exports no function");
-  return exported;
-}
-const code = nothing(),
-  trap = nothing();
-
-/** A reclaimer over `count` modules, on a clock that moves `tick` ms each time it is read. */
-function reclaimer(tuningText: string, count: number, tick = Tick) {
-  const table = new WebAssembly.Table({ element: "anyfunc", initial: 0 }),
-    budget = new CodeBudget(Limit),
-    statistics = emptyStatistics(),
-    clock = { ms: 0 },
-    reclaim = new CodeReclaimer({
-      table,
-      budget,
-      statistics,
-      tuning: parseReclaimTuning(tuningText),
-      trap: () => trap,
-      events: new CodeEventLog(statistics.codeEvents),
-      drop: (dropped) => {
-        for (const slot of dropped.slots) table.set(slot, null);
-        budget.remove(dropped.bytes);
-        reclaim.forget(dropped);
-        return true;
-      },
-      now: () => (clock.ms += tick),
-    });
-  const slots: number[] = [];
-  const install = (more: number): void => {
-    for (let k = 0; k < more; k++) {
-      const slot = table.grow(1);
-      table.set(slot, code);
-      budget.add(ModuleBytes);
-      reclaim.add({
-        slots: [slot],
-        places: [],
-        bytes: ModuleBytes,
-        labels: 0,
-        labelBytes: LabelBytes,
-      });
-      slots.push(slot);
-    }
-  };
-  install(count);
-  const armed = (): number[] => slots.filter((slot) => table.get(slot) === trap);
-  const live = (): number[] => slots.filter((slot) => table.get(slot) !== null);
-  const nextFrame = (): void => {
-    clock.ms += FrameWindowMs;
-  };
-  return { reclaim, statistics, budget, clock, slots, install, armed, live, nextFrame };
-}
 const AT_ONCE = "once";
 const quarter = Limit / ModuleBytes / 4;
 

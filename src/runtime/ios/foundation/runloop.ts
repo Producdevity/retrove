@@ -19,8 +19,8 @@ export interface RunLoop {
   /** Moves the view animations of the main run loop on. */
   animate(): Promise<void> | undefined;
   /**
-   * Fires the due timers and performs of one mode; true when another thread had left one of the
-   * performs, which counts as a source.
+   * Fires the due timers and performs of one mode; true when one of the performs was left by another
+   * thread or a framework, which counts as a source.
    */
   pumpLoop(loop: number, mode: string): Eventually<boolean>;
   /** The performance.now() time the mode next has a timer or perform; Infinity without one. */
@@ -51,7 +51,7 @@ export function foundationRunLoop(host: RunLoopHost): RunLoop {
     },
     delay: (milliseconds, run) => {
       const { calls } = selectors,
-        call = { run, at: performance.now() + milliseconds };
+        call = { run, at: performance.now() + milliseconds, delayed: true };
       calls.push(call);
       return () => {
         const index = calls.indexOf(call);

@@ -99,7 +99,7 @@ test("diagnostics index a 1.6 GB virtual IPA by range and report verified execut
 test("diagnostics distinguish invalid archive metadata from corrupt executable data", async () => {
   let last;
   const diagnostic = (level, area, message, details) => { last = { level, area, message, details }; };
-  await assert.rejects(openIPA(new Blob([Buffer.from("incomplete")]), diagnostic), /ZIP end record/);
+  await assert.rejects(openIPA(new Blob([Buffer.from("incomplete")]), diagnostic), /not an IPA or ZIP file/);
   assert.equal(last.details.stage, "locating ZIP directory");
   assert.equal(last.level, "error");
   const archive = zip([[prefix + "BioShock", "abcd", false], [prefix + "Info.plist", xml]]);
@@ -207,5 +207,5 @@ test("rebuilds the index of an IPA cut off inside its central directory", async 
   const cut = whole.subarray(0, whole.indexOf(Buffer.from(prefix + "data.bin")) + 40);
   const partial = await openZip(new Blob([cut]));
   assert.deepEqual([...partial.entries.keys()], [prefix + "Info.plist", prefix + "BioShock"]);
-  await assert.rejects(openZip(new Blob([Buffer.from("not a zip at all, no headers here")])), /ZIP end record/);
+  await assert.rejects(openZip(new Blob([Buffer.from("not a zip at all, no headers here")])), /not an IPA or ZIP file/);
 });

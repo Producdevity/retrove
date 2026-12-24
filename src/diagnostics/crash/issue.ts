@@ -49,7 +49,7 @@ function readFields({ app, metadata, events, executable }: SessionText): IssueFi
   };
 }
 const LABELS: readonly (readonly [IssueField, string])[] = [
-  [IssueField.Game, "Game"],
+  [IssueField.Game, "App"],
   [IssueField.Version, "Version"],
   [IssueField.Bundle, "Bundle ID"],
   [IssueField.Sha256, "SHA-256 of the executable"],
@@ -68,14 +68,14 @@ function fullLog(session: SessionText, fields: IssueFields, parts: readonly LogP
   );
   const rest = [
     printed
-      ? `Everything Retrove logged, without ${printed} ${printed === 1 ? "line" : "lines"} the game printed`
-      : "Everything Retrove logged",
+      ? `Full Retrove log, without ${printed} ${printed === 1 ? "line" : "lines"} printed by the app`
+      : "Full Retrove log",
     ...events,
     ...(session.snapshot ? ["\nLast snapshot", session.snapshot] : []),
   ].join("\n");
   const text = `${summary}\n\n${scrub(rest)}`.replaceAll("```", "'''");
   if (text.length <= LOG_LIMIT) return text;
-  return `${text.slice(0, LOG_LIMIT).replace(/\p{Surrogate}$/u, "")}\n[Cut here: an issue on GitHub cannot hold more]`;
+  return `${text.slice(0, LOG_LIMIT).replace(/\p{Surrogate}$/u, "")}\n[Shortened to fit in a GitHub issue]`;
 }
 /** Addresses and counters change between runs of the same crash. */
 const settled = (reason: string): string =>

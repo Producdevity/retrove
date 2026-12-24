@@ -36,7 +36,7 @@ UIKit
 Possibly missing
 - setImage: (UIPasteboard)
 
-Not public iOS API
+Not in the public iOS API
 - gameDidEnd:
 `,
   );

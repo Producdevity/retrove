@@ -171,8 +171,12 @@ test("an active app session blocks archive replacement and removal without block
   const context = setup(true);
   const original = await context.importFile();
   await withApplicationSession(original.id, async () => {
-    await expect(context.importFile(replacement)).rejects.toThrow("Close this app");
-    await expect(context.library.remove(original.id)).rejects.toThrow("Close this app");
+    await expect(context.importFile(replacement)).rejects.toThrow(
+      "in use in another Retrove window",
+    );
+    await expect(context.library.remove(original.id)).rejects.toThrow(
+      "in use in another Retrove window",
+    );
     await context.library.played(original.id);
     expect((await context.library.get(original.id))?.archive).toEqual(original.archive);
     expect(context.archives.data.size).toBe(1);

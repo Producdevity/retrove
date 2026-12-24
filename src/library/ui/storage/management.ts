@@ -6,13 +6,14 @@ import type { TranslationSummary } from "../../../runtime/cpu/translation/transl
 import { AppIcons } from "../app-list";
 import { storageBreakdown } from "./breakdown";
 import { renderOverview } from "./overview";
-import { renderStoredApps } from "./stored-apps";
+import { renderStoredApps, type StoredKind } from "./stored-apps";
 
 interface Confirmed {
   readonly button: HTMLButtonElement;
   readonly title: string;
   readonly description: string;
   readonly confirm: string;
+  readonly keep: string;
   readonly run: () => Promise<string>;
 }
 
@@ -46,8 +47,8 @@ class StoragePanel {
       confirmed.button.addEventListener(
         "click",
         action(async () => {
-          const { title, description, confirm } = confirmed;
-          if (!(await confirmAction({ title, description, action: confirm }))) return;
+          const { title, description, confirm, keep } = confirmed;
+          if (!(await confirmAction({ title, description, action: confirm, keep }))) return;
           await this.execute(async () => {
             this.status.textContent = await confirmed.run();
           });
@@ -83,6 +84,7 @@ class StoragePanel {
     this.forget.disabled = this.busy || !(translations.modules + translations.apps);
   };
   private readonly deleteButton = (
+    item: StoredKind,
     label: string,
     description: string,
     operation: () => Promise<void>,
@@ -92,7 +94,8 @@ class StoragePanel {
     result.addEventListener(
       "click",
       action(async () => {
-        if (!(await confirmAction({ title: `${label}?`, description, action: "Delete" }))) return;
+        const choices = { action: `Delete ${item}`, keep: `Keep ${item}` };
+        if (!(await confirmAction({ title: `${label}?`, description, ...choices }))) return;
         await this.execute(async () => {
           result.disabled = true;
           await operation();
@@ -146,8 +149,9 @@ function cleanupActions(
     {
       button: clean,
       title: "Remove unfinished imports?",
-      description: "These are archives from imports that did not finish. Apps and saves are kept.",
-      confirm: "Remove",
+      description: "Files from imports that did not finish are deleted. Apps and saves are kept.",
+      confirm: "Remove files",
+      keep: "Keep files",
       run: async () => {
         const count = await manager.cleanUnused();
         return `Removed ${count} unfinished ${count === 1 ? "import" : "imports"}.`;
@@ -156,8 +160,10 @@ function cleanupActions(
     {
       button: forget,
       title: "Clear translated code?",
-      description: "Each app starts slower once while its code is translated again.",
-      confirm: "Clear",
+      description:
+        "Each app takes longer to open the next time because its code is translated again. Apps and saves are kept.",
+      confirm: "Clear code",
+      keep: "Keep code",
       run: async () => {
         await manager.clearTranslations();
         return "Translated code cleared.";
@@ -167,8 +173,9 @@ function cleanupActions(
       button: clear,
       title: "Delete all apps and saves?",
       description:
-        "Every IPA, save, setting and translated code is deleted. This cannot be undone.",
+        "All IPAs, saves, app settings and translated code are deleted. This cannot be undone.",
       confirm: "Delete all",
+      keep: "Keep all",
       run: async () => {
         await manager.clear(progress);
         return "All apps and saves deleted.";

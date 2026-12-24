@@ -2,7 +2,7 @@ import type { CoreTextPlatform, HostParagraph } from "./host";
 import { createFont, DEFAULT_FONT_NAME, DEFAULT_FONT_SIZE } from "./fonts";
 import type { AttributedInput, DelegateMetrics, TextRun } from "./layout";
 import { Specifier } from "./paragraph";
-import { Shared } from "./shared";
+import { releaseEach, Shared } from "./shared";
 import type { CoreTextTables } from "./tables";
 
 const PERCENT = 100;
@@ -44,9 +44,12 @@ export async function readInput(
       },
     ];
   });
-  const hold = new Shared(() => {
-    for (const { attributes } of source.runs) if (attributes) host.release(attributes);
-  });
+  const hold = new Shared(() =>
+    releaseEach(
+      source.runs.map(({ attributes }) => attributes),
+      host.release,
+    ),
+  );
   return { text: source.text, runs, hold };
 }
 

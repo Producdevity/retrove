@@ -102,7 +102,7 @@ export function frameworkView(framework: FrameworkReport, filter: Filter): HTMLE
     details.open = true;
     details.scrollIntoView({ block: "start", behavior: "smooth" });
   };
-  if (!shown.length) return [node("p", "api-empty", "Nothing here with this filter.")];
+  if (!shown.length) return [node("p", "api-empty", "No APIs match this filter.")];
   return [
     ...(classes.length >= MINIMUM_CELLS ? [classMap(classes, open)] : []),
     ...(symbols.length ? [group(symbols)] : []),

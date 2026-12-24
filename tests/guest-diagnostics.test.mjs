@@ -18,11 +18,11 @@ function trace() {
 test('loader errors include the last stage before a CPU is available', async () => {
   const session = trace();
   const ipa = {executablePath: 'Payload/Game.app/Game', readExecutable: () => new Uint8Array(8)};
-  await assert.rejects(runGuest(ipa, session), /Mach-O/);
+  await assert.rejects(runGuest(ipa, session), /no 32-bit ARM code/);
   const state = session.states.at(-1);
   assert.equal(state.phase, 'Parse ARM Mach-O');
   assert.deepEqual(state.registers, {});
-  assert.match(state.fault.message, /Mach-O/);
+  assert.match(state.fault.message, /no 32-bit ARM code/);
   assert.equal(session.events.at(-1).level, 'error');
 });
 

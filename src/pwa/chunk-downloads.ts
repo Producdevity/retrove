@@ -44,7 +44,7 @@ async function keep(cache: Cache, path: string): Promise<void> {
     await cache.put(path, await answer(path));
   } catch (cause) {
     throw new DownloadError(
-      `Could not keep ${path} for playing offline. Check your connection and free space, then try again.`,
+      `Could not save ${path} for offline use. Check your connection and free space, then try again.`,
       { cause },
     );
   }

@@ -1,3 +1,4 @@
+import { MissingEndRecord, recoverable } from "./zip-errors";
 import { recoverLocalEntries } from "../../formats/zip-recovery";
 import type { Diagnostic } from "./zip-types";
 
@@ -73,7 +74,6 @@ const DosTime = {
   SecondScale: 2,
 } as const;
 const ZIP64_KEYS = ["size", "compressedSize", "offset"] as const;
-const RECOVERY_ERROR = /ZIP end record|ZIP directory/;
 
 export function view(bytes: Uint8Array): DataView {
   return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -93,7 +93,7 @@ function u64(data: DataView, at: number): number {
 }
 
 async function endRecord(blob: Blob): Promise<{ at: number; data: DataView }> {
-  if (blob.size < EndRecord.Bytes) throw Error("File has no ZIP end record");
+  if (blob.size < EndRecord.Bytes) throw new MissingEndRecord();
   const at = blob.size - EndRecord.Bytes;
   const data = view(await slice(blob, at, EndRecord.Bytes));
   if (
@@ -115,7 +115,7 @@ async function endRecord(blob: Blob): Promise<{ at: number; data: DataView }> {
   ) {
     i--;
   }
-  if (i < 0) throw Error("File has no valid ZIP end record");
+  if (i < 0) throw new MissingEndRecord();
   return { at: start + i, data: view(tail.subarray(i)) };
 }
 
@@ -292,7 +292,7 @@ export async function readDirectory(
     });
     return { directory, found: await centralEntries(blob, directory) };
   } catch (error) {
-    if (!(error instanceof Error && RECOVERY_ERROR.test(error.message))) throw error;
+    if (!recoverable(error)) throw error;
     return recoveredDirectory(blob, error, diagnostic);
   }
 }

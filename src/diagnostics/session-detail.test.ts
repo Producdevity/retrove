@@ -24,7 +24,14 @@ Latest runtime snapshot
 {
   "phase": "UIKit event loop",
   "render": { "presentedFrames": 1293 },
-  "frameTimings": { "fps": 38.1 }
+  "frameTimings": { "fps": 38.1 },
+  "input": {
+    "recent": [
+      {
+        "phase": "pointerup"
+      }
+    ]
+  }
 }
 `;
 
@@ -55,6 +62,6 @@ describe("session detail", () => {
     );
     expect(detail?.state).toBe("unclean");
     expect(detail?.reason).toContain("memory");
-    expect(detail?.timeline.at(-1)?.label).toBe("Closed by iOS without warning");
+    expect(detail?.timeline.at(-1)?.label).toBe("Closed by the browser");
   });
 });

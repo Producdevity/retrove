@@ -6,7 +6,7 @@ import { itemRow } from "./parts";
 export type UncountedMethods = Pick<Compatibility, "unidentified" | "uncertain">;
 const UNCERTAIN = "Possibly missing";
 const UNCERTAIN_NOTE =
-  "The game uses these names, and the classes shown lack them in Retrove. It may only use them on other classes that have them. Not counted.";
+  "The app calls methods with these names. The listed classes do not have them in Retrove, but the app may only call them on other classes. These methods are not included in the count.";
 const COPY = "Copy missing APIs";
 
 function missingItems(report: ApiReport) {
@@ -48,7 +48,7 @@ export function missingText(
       ...uncertain.map(({ name, classes }) => `- ${name} (${classes.join(", ")})`),
     );
   if (unidentified.length)
-    lines.push("", "Not public iOS API", ...unidentified.map((name) => `- ${name}`));
+    lines.push("", "Not in the public iOS API", ...unidentified.map((name) => `- ${name}`));
   return `${lines.join("\n")}\n`;
 }
 
@@ -100,8 +100,12 @@ export function missingView(app: string, report: ApiReport, game: UncountedMetho
       : []),
     ...(others.length
       ? [
-          ...listed("Not public iOS API", others),
-          node("p", "group-footer", "Private API or the game's own callbacks. Not counted."),
+          ...listed("Not in the public iOS API", others),
+          node(
+            "p",
+            "group-footer",
+            "Private iOS APIs or callbacks defined by the app. They are not included in the count.",
+          ),
         ]
       : []),
   ];

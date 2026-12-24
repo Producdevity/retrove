@@ -61,7 +61,7 @@ function timeline(text: string, unclean: boolean, seconds: number | undefined): 
     }
   }
   if (unclean)
-    entries.push({ seconds: seconds ?? 0, label: "Closed by iOS without warning", problem: true });
+    entries.push({ seconds: seconds ?? 0, label: "Closed by the browser", problem: true });
   return entries;
 }
 
@@ -72,7 +72,8 @@ export function sessionDetail(report: string): SessionDetail | undefined {
     summary = parseSession(text);
   if (!summary) return undefined;
   const state = unclean ? "unclean" : summary.state,
-    phase = last(/"phase": "([^"]+)"/gu, text),
+    // Recorded touches have a phase too, deeper in the snapshot.
+    phase = last(/^ {2}"phase": "([^"]+)"/gmu, text),
     fps = last(/"fps": ([\d.]+)/gu, text),
     frames = last(/"presentedFrames": (\d+)/gu, text);
   return {
@@ -84,7 +85,7 @@ export function sessionDetail(report: string): SessionDetail | undefined {
     reason:
       summary.firstError ??
       (unclean
-        ? "iOS closed Retrove while this game ran, most likely for using too much memory."
+        ? "The browser closed Retrove while the app was running, probably because it used too much memory."
         : undefined),
     build: last(/"build": "retrove-([0-9a-f]+)"/gu, text),
     reached: phase === undefined ? undefined : (PHASES[phase] ?? phase),

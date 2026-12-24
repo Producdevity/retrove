@@ -2,6 +2,7 @@ import { readCommands, type CommandState } from "./commands";
 import { fixupStream, type FixupMode } from "./fixups";
 import {
   ARM_CPU_TYPE,
+  NO_ARM32_CODE,
   requireFormat,
   requireSupported,
   sub,
@@ -51,7 +52,7 @@ export function readHeader(bytes: Uint8Array): Header {
     u(0) === THIN_MAGIC &&
       u(HeaderField.CpuType) === ARM_CPU_TYPE &&
       u(HeaderField.FileType) === MH_EXECUTE,
-    "expected 32-bit ARM executable",
+    NO_ARM32_CODE,
   );
   return {
     subtype: u(HeaderField.Subtype) & SUBTYPE_MASK,

@@ -14,7 +14,7 @@ async function withSaves<T>(
   operation: (storage: SaveStorage) => Promise<T>,
 ): Promise<T> {
   if (app.platform !== Platform.IOS)
-    throw new Error("Save backup is not available for Android yet.");
+    throw new Error("Save backups are not available for Android apps.");
   return withApplicationSession(applicationId(app.platform, app.bundleId), async () => {
     const storage = new SaveStorage(app.bundleId);
     try {
@@ -53,9 +53,7 @@ export async function restoreApplicationSaves(
       usage !== undefined &&
       quota - usage < bytes * RESTORE_HEADROOM_RATIO
     )
-      throw new Error(
-        "Not enough browser storage to restore safely. Existing progress is unchanged.",
-      );
+      throw new Error("Not enough storage to restore the backup. The current saves are unchanged.");
     await restoreSaves(storage, backup, signal);
   });
 }

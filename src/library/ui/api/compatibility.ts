@@ -10,7 +10,7 @@ import { formatTally } from "./parts";
 
 const DISABLED_KEY = "retrove.skip-new-app-check";
 const NOTE =
-  "Read from the game's code without running it. A game can work with APIs missing if it never reaches them, and can still fail with all of them present. Optional APIs are ones the game checks for before using.";
+  "This list is read from the app's code without running the app. An app can work when some APIs are missing and can fail when all APIs are implemented. The app checks if an optional API exists before using it.";
 
 function checksNewApps(): boolean {
   try {
@@ -51,7 +51,7 @@ export function connectCompatibility(
     explorer.open({
       title: app.name,
       report,
-      unit: "iOS APIs it uses are implemented",
+      unit: "iOS APIs used by the app are implemented",
       note: NOTE,
       game: report,
     });
@@ -77,7 +77,7 @@ export function connectCompatibility(
         const report = await scan(app);
         latest = { app, report };
         title.textContent = `${app.name} added`;
-        text.textContent = `${formatTally(report)} iOS APIs it uses are implemented`;
+        text.textContent = `${formatTally(report)} iOS APIs implemented`;
         card.style.setProperty("--progress", `${percentage(report)}%`);
         element("api-added-percent", HTMLSpanElement).textContent = `${percentage(report)}%`;
         card.hidden = false;

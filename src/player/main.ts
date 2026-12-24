@@ -50,11 +50,11 @@ const overlay = new DebugOverlay(
   element("debug-overlay", HTMLPreElement),
   element("debug-toggle", HTMLButtonElement),
 );
-const HINT = "Open the report for details, or return to your library.";
+const HINT = "Open the report for details or return to the library.";
 const offers = new CrashOffers();
 const crashPrompt = new CrashPrompt(offers);
 let session: PlayerSession | undefined;
-let appName = "The game";
+let appName = "The app";
 let imageVisible = false;
 let audioResumeNeeded = false;
 let movieResumeNeeded = false;
@@ -83,7 +83,7 @@ const fail = (error: unknown): void => {
   status.textContent = crashed ? `${appName} crashed` : errorMessage(error);
   retry.hidden = !(error instanceof DownloadError || error instanceof SavesInUse);
   if (retry.hidden) detail.textContent = crashed ? `${errorMessage(error)}\n${HINT}` : HINT;
-  else detail.textContent = "The app has not started, and its saved data is unchanged.";
+  else detail.textContent = "The app did not start. Its saves are unchanged.";
 };
 const showClosed = (): void => {
   boot.stop();
@@ -142,13 +142,13 @@ function isIosId(value: string | null): value is ApplicationId {
 }
 async function prepare(): Promise<void> {
   const id = new URL(location.href).searchParams.get("app");
-  if (!isIosId(id)) throw new Error("Choose an iOS app from your library.");
+  if (!isIosId(id)) throw new Error("No app selected. Open an app from the library.");
   const app = await library.get(id);
-  if (!app) throw new Error("This app is no longer in your library.");
+  if (!app) throw new Error("This app is no longer in the library.");
   element("title", HTMLSpanElement).textContent = app.name;
   boot.setIcon(app.icon);
   status.textContent = `Opening ${app.name}`;
-  document.title = `${app.name} — Retrove`;
+  document.title = `${app.name} - Retrove`;
   appName = app.name;
   report.start(app);
   const archive = await openIPA(await library.open(app), report.diagnostic);
@@ -192,7 +192,7 @@ back.addEventListener("click", (event) => {
   if (leaveArmed) return;
   event.preventDefault();
   back.classList.add("armed");
-  if (backLabel) backLabel.textContent = "Tap again to leave";
+  if (backLabel) backLabel.textContent = "Tap again to close";
   leaveArmed = window.setTimeout(() => {
     leaveArmed = 0;
     back.classList.remove("armed");

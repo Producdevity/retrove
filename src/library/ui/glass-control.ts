@@ -9,12 +9,12 @@ const NAMES: Readonly<Record<GlassLevel, string>> = {
   [GlassLevel.Light]: "Mostly clear",
   [GlassLevel.Clear]: "Clear",
 };
-const HINT = "If Retrove feels slow, choose Frosted. It's the easiest on older devices.";
+const HINT = "Choose Frosted if Retrove is slow.";
 const LIMITS: Readonly<Record<GlassLimit, string>> = {
-  [GlassLimit.Transparency]:
-    "Reduce Transparency is on for this device, so the glass stays frosted.",
-  [GlassLimit.Motion]: "Reduce Motion is on for this device, so the glass stays frosted.",
-  [GlassLimit.Browser]: "This browser can't draw clear glass, so it stays frosted.",
+  [GlassLimit.Transparency]: "Only Frosted is available because Reduce Transparency is on.",
+  [GlassLimit.Motion]: "Only Frosted is available because Reduce Motion is on.",
+  [GlassLimit.Browser]:
+    "Only Frosted is available because this browser does not support clear glass.",
 };
 
 /** The slider from frosted to clear glass; it shows what is on screen, not a choice that can't apply. */

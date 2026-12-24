@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Retrove",
   "short_name": "Retrove",
-  "description": "Your local library for 32-bit iOS apps.",
+  "description": "Runs 32-bit iOS apps in the browser.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

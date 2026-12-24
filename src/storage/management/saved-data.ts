@@ -60,11 +60,11 @@ export class SavedData {
       async (lock) => {
         if (!lock)
           throw new Error(
-            "Close this app and its save tools in other windows before deleting its data.",
+            "This app's saves are in use in another Retrove window. Close that window and try again.",
           );
         const request = this.factory.deleteDatabase(SaveDatabase.Prefix + namespace);
         request.onblocked = () =>
-          blocked("Close other Retrove windows to finish removing saved data.");
+          blocked("Close other Retrove windows to finish deleting the saves.");
         await requestResult(request);
         removeGuestPreferences(this.preferences, namespace, knownNamespaces);
       },

@@ -37,7 +37,7 @@ export function imageIoHost({
       return true;
     },
     retain: (pointer) => void ownership.retain(pointer),
-    release: (pointer) => void ownership.releaseFromHost(pointer),
+    release: ownership.releaseNow,
     create: (value) => ownership.retain(objects.property(value)),
     constant: (text) => constantString(core, text),
     writeFile: (path, bytes) => files.writeArchive(strings.string(path), bytes),

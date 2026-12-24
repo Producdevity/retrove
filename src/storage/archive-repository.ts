@@ -46,7 +46,8 @@ export class BrowserArchives implements ArchiveRepository, ArchiveInventory {
       const stored = await observed(DiagnosticOperation.WriteArchive, () =>
         destination.write(file, { progress, signal }),
       );
-      if (stored !== file.size) throw new Error("The imported archive was incomplete.");
+      if (stored !== file.size)
+        throw new Error("The IPA was not saved completely. Add the app again.");
       return { kind: ArchiveKind.FileSystem, key };
     } catch (error) {
       try {
@@ -55,7 +56,7 @@ export class BrowserArchives implements ArchiveRepository, ArchiveInventory {
         if (!(cleanupError instanceof DOMException) || cleanupError.name !== "NotFoundError") {
           throw new AggregateError(
             [error, cleanupError],
-            "Import failed and its partial archive could not be removed.",
+            "The import failed and its files could not be removed. Use Remove unfinished imports in Settings.",
           );
         }
       }

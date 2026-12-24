@@ -1,5 +1,6 @@
 import type { ArchiveReference } from "../domain/application";
 import type { ArchiveRepository, LibraryRepository } from "../library/contracts";
+import { LOCKS_UNSUPPORTED } from "./coordination";
 const ARCHIVE_LOCK = "retrove.archives";
 export interface ArchiveInventory extends Pick<ArchiveRepository, "remove"> {
   list(): Promise<readonly ArchiveReference[]>;
@@ -8,7 +9,7 @@ export function withArchiveMutation<T>(
   operation: () => Promise<T>,
   locks: LockManager = navigator.locks,
 ): Promise<T> {
-  if (!locks) throw new Error("This browser cannot safely coordinate archive storage.");
+  if (!locks) throw new Error(LOCKS_UNSUPPORTED);
   return locks.request(ARCHIVE_LOCK, { mode: "shared" }, operation);
 }
 const identity = ({ kind, key }: ArchiveReference): string => JSON.stringify([kind, key]);
@@ -43,9 +44,10 @@ export function withArchiveMaintenance<T>(
   operation: () => Promise<T>,
   locks: LockManager = navigator.locks,
 ): Promise<T> {
-  if (!locks) throw new Error("This browser cannot safely coordinate archive storage.");
+  if (!locks) throw new Error(LOCKS_UNSUPPORTED);
   return locks.request(ARCHIVE_LOCK, { ifAvailable: true }, (lock) => {
-    if (!lock) throw new Error("Finish imports in other Retrove windows before continuing.");
+    if (!lock)
+      throw new Error("An import is running. Wait for the import to finish and try again.");
     return operation();
   });
 }

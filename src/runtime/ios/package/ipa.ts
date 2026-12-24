@@ -9,7 +9,7 @@ export type { Diagnostic, IpaArchive, ReadOptions, ZipArchive, ZipEntry } from "
 
 const INFO_PATH = /^Payload\/[^/]+\.app\/Info\.plist$/;
 const MAX_INFO_BYTES = 0x400000;
-const MISSING_APP = "Expected exactly one main .app in the IPA Payload";
+const MISSING_APP = "This file is not a valid IPA. An IPA contains exactly one app.";
 
 function isDictionary(value: PlistValue): value is PlistDictionary {
   return (

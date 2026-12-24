@@ -19,6 +19,8 @@ export interface SelectorCall {
 export interface DeferredRun {
   readonly run: () => Promise<void> | void;
   readonly at: number;
+  /** Made after a time, as a timer would; without it the run is a source, like a main queue block. */
+  readonly delayed?: boolean;
 }
 export type QueuedCall = SelectorCall | DeferredRun;
 export interface RunLoopHost {

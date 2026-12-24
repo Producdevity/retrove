@@ -1,4 +1,4 @@
-import { withStorageUse } from "../storage/coordination";
+import { LOCKS_UNSUPPORTED, withStorageUse } from "../storage/coordination";
 import type { ApplicationId } from "../domain/application";
 export const SESSION_LOCK_PREFIX = "retrove.session:";
 export async function withApplicationSession<T>(
@@ -6,11 +6,14 @@ export async function withApplicationSession<T>(
   operation: () => Promise<T>,
   locks: LockManager = navigator.locks,
 ): Promise<T> {
-  if (!locks) throw new Error("This browser cannot safely coordinate app sessions.");
+  if (!locks) throw new Error(LOCKS_UNSUPPORTED);
   return withStorageUse(
     () =>
       locks.request(SESSION_LOCK_PREFIX + id, { ifAvailable: true }, (lock) => {
-        if (!lock) throw new Error("Close this app in other windows before continuing.");
+        if (!lock)
+          throw new Error(
+            "This app is in use in another Retrove window. Close that window and try again.",
+          );
         return operation();
       }),
     locks,
@@ -27,7 +30,10 @@ export function withIdleApplications<T>(
     const id = sorted[index];
     if (id === undefined) return operation();
     return locks.request(SESSION_LOCK_PREFIX + id, { ifAvailable: true }, (lock) => {
-      if (!lock) throw new Error("Close running apps in other Retrove windows before continuing.");
+      if (!lock)
+        throw new Error(
+          "An app is in use in another Retrove window. Close that window and try again.",
+        );
       return acquire(index + 1);
     });
   };
