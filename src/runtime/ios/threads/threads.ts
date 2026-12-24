@@ -17,7 +17,7 @@ import { identityImports } from "./thread-identity-imports";
 import { ThreadRegisters } from "./thread-registers";
 import { ThreadTable } from "./thread-table";
 import { ThreadTurns } from "./thread-turns";
-import type { NestedCall, Step, ThreadCpu, ThreadHeap } from "./thread-types";
+import type { NestedCall, SpawnedThread, Step, ThreadCpu, ThreadHeap } from "./thread-types";
 
 export type { SchedulerTurns } from "./cooperative-scheduler";
 export type { NestedCall, Step, StepResult, ThreadCpu, WaitPoll } from "./thread-types";
@@ -128,6 +128,7 @@ export function threadImports(
     control.forget(id);
   });
   const turns = new ThreadTurns(registers, scheduling);
+  const held = (thread: SpawnedThread) => control.holds(thread);
   const parts = [cpu, table, exits, registers, control, turns] as const;
   const service = new RemoteService(...parts, remote);
   const scheduler = new CooperativeScheduler(...parts, service, scheduling);
@@ -144,7 +145,7 @@ export function threadImports(
       service.connected = connection;
     },
     idle: scheduler.idle,
-    wakesAt: () => turns.wakesAt([...table.workers.values()].filter((t) => !control.holds(t))),
+    wakesAt: () => turns.wakesAt(table.workers, held),
     exists: (id) => table.exists(id),
     running: () => table.running,
     spawnDetached: (pc, args, onExit) => table.spawn(pc, args, { detached: true }, onExit),

@@ -25,6 +25,7 @@ function fixture(guest = false) {
     method: (_name, _meta, selector, method) => methods.set(selector, method),
     alloc: () => 0,
     destroy: () => {},
+    releaseDictionary: async () => {},
     retain,
     release,
     autorelease: (value) => value,

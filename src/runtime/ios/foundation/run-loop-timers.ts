@@ -110,12 +110,14 @@ export class RunLoopTimers {
   }
   /** Whether a timer, one that fires now included, keeps the loop alive in this mode. */
   has(loop: number, mode: string): boolean {
+    if (!this.scheduled.size) return false;
     for (const timer of this.scheduled.values()) if (this.inMode(timer, loop, mode)) return true;
     return false;
   }
   /** The performance.now() time the next timer of the mode fires; Infinity without one. */
   nextDue(loop: number, mode: string): number {
     let next = Infinity;
+    if (!this.scheduled.size) return next;
     for (const timer of this.scheduled.values())
       if (!timer.firing && timer.at < next && this.inMode(timer, loop, mode)) next = timer.at;
     return next;

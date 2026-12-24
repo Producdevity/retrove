@@ -543,7 +543,7 @@
     },
     "CADisplayLink": {
       "parent": "NSObject",
-      "instance": "addToRunLoop:forMode: duration frameInterval invalidate isPaused removeFromRunLoop:forMode: setFrameInterval: setPaused: timestamp",
+      "instance": "addToRunLoop:forMode: dealloc duration frameInterval invalidate isPaused removeFromRunLoop:forMode: setFrameInterval: setPaused: timestamp",
       "class": "displayLinkWithTarget:selector:"
     },
     "CAEAGLLayer": {

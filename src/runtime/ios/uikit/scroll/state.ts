@@ -186,6 +186,7 @@ export class ScrollViews {
     return 0;
   }
   pump(elapsed: number): Promise<void> | undefined {
+    if (!this.states.size) return undefined;
     for (const { animation, velocity } of this.states.values())
       if (animation || velocity) return this.moveAll(elapsed);
     for (const [self, state] of this.states) this.indicate(self, state);

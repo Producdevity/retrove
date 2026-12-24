@@ -1,4 +1,4 @@
-import { after, type Eventually } from "../libc/files/eventually";
+import type { Eventually } from "../libc/files/eventually";
 import { inOrder, unsettled, type Pump } from "../runtime/in-order";
 import { RunLoopMode } from "./ports";
 import { ViewAnimations } from "./run-loop-animations";
@@ -44,6 +44,10 @@ export function foundationRunLoop(host: RunLoopHost): RunLoop {
     (now) => animations.pumpDue(now),
     (now) => timers.fireDue(now, mainLoop(), RunLoopMode.Default),
   ];
+  const fire = (now: number, loop: number, mode: string, delivered: boolean) => {
+    const fired = timers.fireDue(now, loop, mode);
+    return fired ? fired.then(() => delivered) : delivered;
+  };
   return {
     timers,
     later: (run) => {
@@ -64,11 +68,11 @@ export function foundationRunLoop(host: RunLoopHost): RunLoop {
     pump: () => inOrder(pumps, performance.now()),
     animate,
     pumpLoop(loop, mode) {
-      const start = performance.now();
-      return after(selectors.pumpDue(start, loop, mode), (delivered) => {
-        const fired = timers.fireDue(start, loop, mode);
-        return fired ? fired.then(() => delivered) : delivered;
-      });
+      const start = performance.now(),
+        delivered = selectors.pumpDue(start, loop, mode);
+      return delivered instanceof Promise
+        ? delivered.then((source) => fire(start, loop, mode, source))
+        : fire(start, loop, mode, delivered);
     },
     nextDue: (loop, mode) => Math.min(selectors.nextDue(loop, mode), timers.nextDue(loop, mode)),
     waiting: (loop, mode) => timers.has(loop, mode) || selectors.nextDue(loop, mode) < Infinity,

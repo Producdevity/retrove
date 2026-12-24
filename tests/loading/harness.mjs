@@ -74,12 +74,17 @@ export async function run(blob, {bundle, timeoutMs = 60_000, settings = {}, wrap
     configureWorkerThreads({place: () => true, spawn: () => wrap(nodeExecutionPort(bundle))});
   }
   let snapshot;
+  const limit = new AbortController(),
+    timer = setTimeout(() => limit.abort(new DOMException('The run took too long', 'TimeoutError')), timeoutMs);
   try {
     const archive = await openIPA(blob), started = performance.now();
-    const {value: result, longestPauseMs, longestDroppedPauseMs, pausesOver50, pausesOver100, peakCodeBytes, meanCodeBytes, gcMs, longestGcMs} = await pauses(runGuest(archive, {...(graphics && {graphics}), ...(audioContext && {audioContext}), ...(mediaHost && {mediaHost}), signal: AbortSignal.timeout(timeoutMs), report: s => { snapshot = s; }}));
+    const {value: result, longestPauseMs, longestDroppedPauseMs, pausesOver50, pausesOver100, peakCodeBytes, meanCodeBytes, gcMs, longestGcMs} = await pauses(runGuest(archive, {...(graphics && {graphics}), ...(audioContext && {audioContext}), ...(mediaHost && {mediaHost}), signal: limit.signal, report: s => { snapshot = s; }}));
     const rssMB = Math.round(process.memoryUsage().rss / (1 << 20));
     return {result, elapsedMs: performance.now() - started, longestPauseMs, longestDroppedPauseMs, pausesOver50, pausesOver100, peakCodeBytes, meanCodeBytes, gcMs, longestGcMs, rssMB, snapshot};
   } finally {
+    clearTimeout(timer);
+    // An app that another thread ended leaves its event loop waiting for a refresh.
+    limit.abort();
     vi.unstubAllGlobals();
     configureWorkerThreads({place: () => false});
   }

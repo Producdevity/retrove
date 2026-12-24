@@ -29,10 +29,15 @@ export class ThreadTurns {
   paused(thread: SpawnedThread): boolean {
     return this.#paused.has(thread);
   }
-  /** The first end of a wait, or zero when one of the threads can run now. */
-  wakesAt(threads: readonly SpawnedThread[]): number {
+  /** The first end of a wait of the threads that are not `held`, or zero when one can run now. */
+  wakesAt(
+    threads: ReadonlyMap<number, SpawnedThread>,
+    held: (thread: SpawnedThread) => boolean,
+  ): number {
     let earliest = Infinity;
-    for (const t of threads) {
+    if (!threads.size) return earliest;
+    for (const t of threads.values()) {
+      if (held(t)) continue;
       const { wait } = t;
       if (!wait && (this.paused(t) || !(t.done || t.remote))) return 0;
       const until = wait?.until ?? Infinity;

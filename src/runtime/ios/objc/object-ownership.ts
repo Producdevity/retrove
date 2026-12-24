@@ -287,7 +287,8 @@ function autoreleasePools(
   }
   function poolDrain(token: number, keep = false): Promise<void> | undefined {
     const pools = poolStack();
-    const index = pools.findIndex((pool) => pool.token === token);
+    let index = pools.length - 1;
+    while (index >= 0 && pools[index]?.token !== token) index--;
     if (index < 0) throw new Error("Invalid Objective-C autorelease pool");
     return popTo(pools, index, keep ? token : undefined);
   }

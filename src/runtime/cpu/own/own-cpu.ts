@@ -240,25 +240,26 @@ export class OwnCpu implements WorkerCpu {
     // Only Thumb code has IT blocks.
     if (!(pc & 1)) return { reason: "budget", pc };
     // Making room for the code may drop other code, so none may count as running yet.
-    const code = this.tier.restOfBlock(pc, it),
-      rest = this.#counted(() =>
-        runRestOfBlock(this.tier, this.#state, it, code, pc, this.#host.baseDepth),
-      );
-    if (rest.reason === "fallback") throw new GuestCodeError(pc);
-    return rest;
-  }
-  #translated(pc: number, until: number, budget: number): TranslatedRun {
-    return this.#counted(() =>
-      runTranslated(this.tier, this.#state, pc, until, budget, this.#host.baseDepth),
-    );
-  }
-  #counted(run: () => TranslatedRun): TranslatedRun {
+    const code = this.tier.restOfBlock(pc, it);
     this.#running++;
     try {
-      return run();
+      const rest = runRestOfBlock(this.tier, this.#state, it, code, pc, this.#host.baseDepth);
+      if (rest.reason === "fallback") throw new GuestCodeError(pc);
+      return rest;
     } finally {
-      if (!--this.#running) this.tier.sweep();
+      this.#left();
     }
+  }
+  #translated(pc: number, until: number, budget: number): TranslatedRun {
+    this.#running++;
+    try {
+      return runTranslated(this.tier, this.#state, pc, until, budget, this.#host.baseDepth);
+    } finally {
+      this.#left();
+    }
+  }
+  #left(): void {
+    if (!--this.#running) this.tier.sweep();
   }
   #fetchable(pc: number): void {
     if (this.tier.pages.word(pc & ~(FETCH_BYTES - 1)) === undefined) throw new GuestFetchFault(pc);

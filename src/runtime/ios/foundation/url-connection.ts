@@ -4,8 +4,6 @@ import { RunLoopMode } from "./ports";
 import type { Connection, ConnectionHost } from "./url-connection-state";
 import { endsLoad, type LoadEvent } from "./url-protocol/events";
 
-/** What an idle turn finds, without an array of its own. */
-const NONE: readonly never[] = [];
 const CONNECTION_CLASS = "NSURLConnection";
 class URLConnections {
   private readonly connections = new Map<number, Connection>();
@@ -238,18 +236,20 @@ class URLConnections {
     return handled;
   }
   private scheduled(loop: number, mode: string): readonly Connection[] {
-    if (!this.connections.size) return NONE;
     return [...this.connections.values()].filter(
       (connection) =>
         connection.pending && !connection.delivering && this.matches(connection, loop, mode),
     );
   }
   waiting(loop: number, mode: string): boolean {
-    return this.scheduled(loop, mode).length > 0;
+    return this.connections.size > 0 && this.scheduled(loop, mode).length > 0;
   }
   ready(loop: number, mode: string): boolean {
-    return this.scheduled(loop, mode).some(
-      (connection) => !connection.transfer || connection.events.length > 0,
+    return (
+      this.connections.size > 0 &&
+      this.scheduled(loop, mode).some(
+        (connection) => !connection.transfer || connection.events.length > 0,
+      )
     );
   }
   pending(): number {

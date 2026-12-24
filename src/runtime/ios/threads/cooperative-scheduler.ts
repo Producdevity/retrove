@@ -79,6 +79,7 @@ export class CooperativeScheduler {
   };
   /** The first thread that can run, an urgent one if there is any. */
   #first(): SpawnedThread | undefined {
+    if (!this.table.workers.size) return undefined;
     return this.#next(true) ?? this.#next(false);
   }
   #next(urgent: boolean): SpawnedThread | undefined {

@@ -6,9 +6,6 @@ import type { HostFiles } from "./host-files";
 import { NO_CLIENT, type StreamClient } from "./stream-client";
 import type { StreamEndpoint } from "./stream-endpoints";
 
-/** What an idle turn finds, without an array of its own. */
-const NONE: readonly never[] = [];
-
 const FAILED = -1;
 /** NSStreamStatus. */
 export const Status = { NotOpen: 0, Open: 2, AtEnd: 5, Closed: 6, Error: 7 } as const;
@@ -209,7 +206,6 @@ export class Streams implements LoopSource {
     await this.files.host.release(self);
   }
   private scheduled(loop: number, mode: string): readonly [number, StreamState][] {
-    if (!this.#states.size) return NONE;
     return [...this.#states].filter(([, state]) => {
       const modes = state.schedules.get(loop);
       return modes !== undefined && this.files.host.inMode(loop, modes, mode);
@@ -236,10 +232,13 @@ export class Streams implements LoopSource {
     return handled;
   }
   waiting(loop: number, mode: string): boolean {
-    return this.scheduled(loop, mode).some(([, state]) => state.status !== Status.Closed);
+    return (
+      this.#states.size > 0 &&
+      this.scheduled(loop, mode).some(([, state]) => state.status !== Status.Closed)
+    );
   }
   ready(loop: number, mode: string): boolean {
-    return this.scheduled(loop, mode).some(([, state]) => state.queued);
+    return this.#states.size > 0 && this.scheduled(loop, mode).some(([, state]) => state.queued);
   }
   pending(): number {
     return [...this.#states.values()].filter((state) => state.queued).length;

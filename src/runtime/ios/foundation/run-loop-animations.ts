@@ -182,6 +182,7 @@ export class ViewAnimations {
   }
 
   pumpDue(now: number): Promise<void> | undefined {
+    if (!this.completions.length) return undefined;
     for (const { at } of this.completions) if (at <= now) return this.completeAll(now);
     return undefined;
   }
