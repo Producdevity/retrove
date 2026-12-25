@@ -130,7 +130,7 @@ export class FileSystem {
     const key = `${operation}:${code}:${path}`;
     if (this.#seenLookups.has(key)) return;
     this.#seenLookups.add(key);
-    this.diagnostic?.("warn", "files", "Guest file lookup failed", {
+    this.diagnostic?.("debug", "files", "Guest file lookup failed", {
       operation,
       path,
       errno: code,
