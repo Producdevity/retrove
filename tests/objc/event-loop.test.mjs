@@ -28,10 +28,9 @@ test('a late timer fires once and then goes on with its schedule',async t=>{
   await x.refresh(10);assert.equal(x.fired().length,1);
   await x.refresh(40);assert.equal(x.fired().length,2);
   await x.refresh(100);assert.equal(x.fired().length,3);
-  // Its method may take longer than the time to the next one, which then waits for the next turn.
-  x.onCall=()=>vi.advanceTimersByTime(150);
-  await x.refresh(100);assert.equal(x.fired().length,4);x.onCall=undefined;
-  await x.refresh(1);assert.equal(x.fired().length,5);await x.refresh(1);assert.equal(x.fired().length,5);
+  // Its method may take longer than the time to the next one, which then has the loop turn at once.
+  x.onCall=()=>{x.onCall=undefined;vi.advanceTimersByTime(150);};
+  await x.refresh(100);assert.equal(x.fired().length,5);await x.refresh(1);assert.equal(x.fired().length,5);
   await x.send(timer,'invalidate');
 });
 

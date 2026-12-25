@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
     <meta name="theme-color" content="#000000" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <title>Retrove Player</title>
@@ -31,7 +34,12 @@
             <path d="M10 3.5a8.5 8.5 0 0 1 9.5 8" />
             <path d="M17.2 9.6l2.3 1.9 2-2.3" />
           </svg></button
-        ><button id="debug-toggle" class="control" aria-label="Debug overlay" aria-pressed="false">
+        ><button
+          id="debug-toggle"
+          class="control"
+          aria-label="Performance overlay"
+          popovertarget="overlay-menu"
+        >
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 12h4l3-7 4 14 3-7h4" />
           </svg></button
@@ -42,7 +50,10 @@
           </svg></button
       ></span>
     </header>
-    <pre id="debug-overlay" class="debug-overlay" aria-hidden="true" hidden></pre>
+    <div id="debug-overlay" class="debug-overlay" aria-hidden="true" hidden>
+      <div id="overlay-text"></div>
+      <canvas id="overlay-graph" hidden></canvas>
+    </div>
     <main id="stage">
       <div id="display"></div>
       <div id="loading">
@@ -77,7 +88,7 @@
         <path d="M5.5 12h.01M12 12h.01M18.5 12h.01" />
       </svg>
     </button>
-    <div id="orientation-menu" class="orientation-menu" popover>
+    <div id="orientation-menu" class="player-menu" popover>
       <fieldset class="orientation-options">
         <legend>Orientation</legend>
         <label
@@ -109,6 +120,20 @@
         >
       </fieldset>
       <p>Rotates the app to the selected orientation, even when rotation lock is on.</p>
+    </div>
+    <div id="overlay-menu" class="player-menu" popover>
+      <label class="overlay-switch"
+        ><span>Performance overlay</span><input id="overlay-shown" type="checkbox"
+      /></label>
+      <fieldset id="overlay-items" class="overlay-items" aria-label="Overlay items">
+        <label><input type="checkbox" value="fps" />FPS</label>
+        <label><input type="checkbox" value="frame-time" />Frame time</label>
+        <label><input type="checkbox" value="cpu" />Game CPU</label>
+        <label><input type="checkbox" value="memory" />Memory</label>
+        <label><input type="checkbox" value="memory-details" />Memory details</label>
+        <label><input type="checkbox" value="warnings" />Warnings</label>
+        <label><input type="checkbox" value="graph" />Graph</label>
+      </fieldset>
     </div>
     <dialog id="report-dialog" aria-labelledby="report-title">
       <header>

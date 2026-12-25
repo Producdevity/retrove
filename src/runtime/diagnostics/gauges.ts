@@ -29,6 +29,7 @@ export type Gauge = (typeof Gauge)[keyof typeof Gauge];
 export class Gauges {
   readonly #values = new Map<Gauge, number>();
   readonly #readers = new Map<Gauge, () => number>();
+  #frameTimes = (): readonly number[] => [];
   add(gauge: Gauge, delta: number): void {
     this.#values.set(gauge, (this.#values.get(gauge) ?? 0) + delta);
   }
@@ -38,6 +39,13 @@ export class Gauges {
   /** Reads `gauge` from `reader` whenever it is asked for. */
   read(gauge: Gauge, reader: () => number): void {
     this.#readers.set(gauge, reader);
+  }
+  readFrameTimes(reader: () => readonly number[]): void {
+    this.#frameTimes = reader;
+  }
+  /** The milliseconds each of the last presented frames took, oldest first. */
+  frameTimes(): readonly number[] {
+    return this.#frameTimes();
   }
   value(gauge: Gauge): number {
     const reader = this.#readers.get(gauge);

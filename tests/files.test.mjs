@@ -25,7 +25,7 @@ test("lookup failure diagnostics give the guest path and errno and bound repeate
   assert.deepEqual(events.map(e => e.details), [{ operation: "fopen", path: "CookedIPhone/Intro.xxx", errno: 2 }]);
   assert.equal(await call("_open", path, 0), -1);
   for (let i = 0; i < 40; i++) assert.equal(await call("_access", heap.string("probe-" + i), 0), -1);
-  assert.equal(events.filter(e => e.level === "warn").length, 24);
+  assert.equal(events.filter(e => e.level === "debug").length, 24);
   assert.match(events.at(-1).message, /sample limit/);
   assert.equal(await call("_access", heap.string("Documents/no-save"), 0), -1);
   assert.equal(missing.length, 44);

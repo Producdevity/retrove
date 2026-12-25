@@ -22,6 +22,8 @@ const MANIFEST: Readonly<Record<string, ManifestEntry>> = {
   Gyrotate: { screen: "legacy" },
   // Unreal Engine 3 renders for landscape only.
   "com.hip.180282": { orientation: "landscape", scheduling: Scheduling.Blocks },
+  // Ghost Trick
+  "jp.co.capcom.ghosttrickwd": { orientation: "landscape" },
 };
 
 export interface AppProfile {

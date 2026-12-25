@@ -96,7 +96,7 @@ export const PasswordClasses = new Set<string>([
   SecurityValue.GenericPassword,
   SecurityValue.InternetPassword,
 ]);
-/** Attributes whose values are NSData; Type, Creator and Port are NSNumber; the rest NSString. */
+/** Attributes whose values are NSData; Type, Creator and Port are NSNumber; the rest NSString. Generic takes NSString too. */
 export const BinaryKeys = new Set<string>([SecurityKey.Data, SecurityKey.Generic]);
 export const NumericKeys = new Set<string>([
   SecurityKey.Invisible,

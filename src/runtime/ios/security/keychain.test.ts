@@ -32,6 +32,13 @@ test("generic-password data survives reopen and queries return independent byte 
   expect(await x.store.query(query)).toEqual([item]);
   expect(await fixture().store.query(query)).toEqual([]);
 });
+test("the generic attribute may be text, as Apple's KeychainItemWrapper has it", async () => {
+  const x = fixture(),
+    named = { ...item, [Key.Generic]: "Installation" };
+  await x.store.add(named);
+  expect(await x.reopen().query({ ...query, [Key.Generic]: "Installation" })).toEqual([named]);
+  expect(await x.store.query({ ...query, [Key.Generic]: "Other" })).toEqual([]);
+});
 test("generic metadata participates in matching but does not bypass account and service uniqueness", async () => {
   const x = fixture();
   await x.store.add(item);
