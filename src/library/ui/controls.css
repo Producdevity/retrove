@@ -7,10 +7,21 @@
 * {
   box-sizing: border-box;
 }
+html {
+  touch-action: manipulation;
+}
 body {
   margin: 0;
   background: var(--ground);
   color: var(--ink);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
 }
 button,
 input,
