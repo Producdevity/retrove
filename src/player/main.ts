@@ -24,7 +24,7 @@ import { appProfile } from "../runtime/ios/profiles/app-manifest";
 import { isLandscape } from "../runtime/ios/uikit/screen";
 
 import { PlayerSession } from "./session";
-import { DebugOverlay } from "./debug-overlay";
+import { DebugOverlay } from "./overlay/debug-overlay";
 
 initializeAppearance();
 // Taps count from the moment the page opens, long before the first movie.
@@ -46,10 +46,14 @@ let motionPending = false;
 window.addEventListener(MOTION_ACCESS_REQUESTED, () => {
   motionPending = true;
 });
-const overlay = new DebugOverlay(
-  element("debug-overlay", HTMLPreElement),
-  element("debug-toggle", HTMLButtonElement),
-);
+const overlay = new DebugOverlay({
+  panel: element("debug-overlay", HTMLDivElement),
+  text: element("overlay-text", HTMLDivElement),
+  graph: element("overlay-graph", HTMLCanvasElement),
+  button: element("debug-toggle", HTMLButtonElement),
+  shown: element("overlay-shown", HTMLInputElement),
+  choices: element("overlay-items", HTMLFieldSetElement),
+});
 const HINT = "Open the report for details or return to the library.";
 const offers = new CrashOffers();
 const crashPrompt = new CrashPrompt(offers);

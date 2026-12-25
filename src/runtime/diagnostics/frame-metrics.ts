@@ -47,7 +47,8 @@ export class FrameMetrics {
     const cpuMs = counters.cpuMs - previous.cpuMs;
     const graphicsMs = counters.graphicsMs - previous.graphicsMs;
     const yieldMs = counters.yieldMs - previous.yieldMs;
-    if (frameMs < 0 || cpuMs < 0 || graphicsMs < 0 || yieldMs < 0) {
+    // Guest CPU time is partly an estimate, so that of a single frame can be negative.
+    if (frameMs < 0 || graphicsMs < 0 || yieldMs < 0) {
       this.samples.length = 0;
       return;
     }
@@ -64,6 +65,9 @@ export class FrameMetrics {
           : counters.workerGraphicsMs - previous.workerGraphicsMs,
     });
     if (this.samples.length > FrameMetricLimit.Samples) this.samples.shift();
+  }
+  frameTimes(): readonly number[] {
+    return this.samples.map((sample) => sample.frameMs);
   }
   snapshot():
     | {

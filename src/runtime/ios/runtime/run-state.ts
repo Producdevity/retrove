@@ -89,6 +89,7 @@ export class RunState {
   missingAssetRequests = 0;
   constructor() {
     gauges.read(Gauge.PresentedFrames, () => this.render.presentedFrames);
+    gauges.readFrameTimes(() => this.frameMetrics.frameTimes());
   }
   guestMilliseconds(): number {
     return (this.parts.cpu?.executedMilliseconds ?? 0) - this.inPlaceMilliseconds;

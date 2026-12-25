@@ -42,3 +42,15 @@ test("frame history is bounded and resets when its cumulative counters restart",
   metrics.present({ at: 20, cpuMs: 10, graphicsMs: 1, yieldMs: 0 });
   expect(metrics.snapshot()).toMatchObject({ frames: 1, fps: 50 });
 });
+test("a frame whose estimated CPU time is negative keeps the history", () => {
+  const metrics = new FrameMetrics();
+  for (const [at, cpuMs] of [
+    [0, 0],
+    [16, 9],
+    [32, 8],
+    [48, 20],
+  ] as const)
+    metrics.present({ at, cpuMs, graphicsMs: 0, yieldMs: 0 });
+  expect(metrics.frameTimes()).toEqual([16, 16, 16]);
+  expect(metrics.snapshot()).toMatchObject({ frames: 3, guestCpuMs: { mean: 20 / 3 } });
+});
