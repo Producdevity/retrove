@@ -86,6 +86,7 @@ function isAnySynchronizable(host: SecurityHost, value: number): boolean {
 }
 async function attribute(host: SecurityHost, key: string, value: number): Promise<KeychainValue> {
   const kind = BinaryKeys.has(key) ? "NSData" : NumericKeys.has(key) ? "NSNumber" : "NSString";
+  if (key === SecurityKey.Generic && host.isKind(value, "NSString")) return host.text(value);
   if (!host.isKind(value, kind)) throw new KeychainError(SecurityStatus.Parameter);
   if (kind === "NSData") return host.bytes(value);
   if (kind === "NSString") return host.text(value);

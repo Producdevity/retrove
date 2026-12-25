@@ -39,6 +39,14 @@ test('keychain items come back by persistent reference and by their attributes',
   assert.equal(await call(x, '_SecItemCopyMatching', byReference, out), NOT_FOUND);
 });
 
+test('an item whose generic attribute is text is stored and found by it', async t => {
+  const x = await serviceApp(t, [], withFiles), out = x.heap.zero(4);
+  const named = async extra => dictionary(x, [['class', await x.str('genp')], ['acct', await x.str('Installation')], ['gena', await x.str('Installation')], ...extra]);
+  assert.equal(await call(x, '_SecItemAdd', await named([['v_Data', await bytes(x, 65, 66)]]), 0), SUCCESS);
+  assert.equal(await call(x, '_SecItemCopyMatching', await named([['r_Data', await yes(x)]]), out), SUCCESS);
+  assert.equal(await x.send(x.read(out),'length'), 2);
+});
+
 test('keys and certificates are not stored and a returned reference is refused for passwords', async t => {
   const x = await serviceApp(t, [], withFiles), out = x.heap.zero(4);
   const key = await dictionary(x, [['class', await x.str('keys')], ['atag', await x.str('tag')]]);

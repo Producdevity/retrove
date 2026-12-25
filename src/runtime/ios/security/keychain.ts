@@ -26,7 +26,11 @@ function attributes(value: unknown): KeychainAttributes {
   const result: Record<string, KeychainValue> = {};
   for (const [key, item] of Object.entries(value)) {
     if (!AttributeKeys.has(key)) throw new KeychainError(SecurityStatus.Decode);
-    if (BinaryKeys.has(key) ? !(item instanceof Uint8Array) : typeof item !== attributeType(key))
+    const isText = key === SecurityKey.Generic && typeof item === "string";
+    if (
+      !isText &&
+      (BinaryKeys.has(key) ? !(item instanceof Uint8Array) : typeof item !== attributeType(key))
+    )
       throw new KeychainError(SecurityStatus.Decode);
     if (typeof item === "number") {
       if (!Number.isInteger(item)) throw new KeychainError(SecurityStatus.Decode);
