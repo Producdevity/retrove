@@ -1,3 +1,4 @@
+import { nextTask } from "../../cpu/worker/next-task";
 import { programCounter, setProgramCounter } from "../threads/thread-registers";
 import { registerValue, type WaitPoll } from "../threads/thread-types";
 import type { GuestRunner } from "./guest-runner";
@@ -5,6 +6,11 @@ import type { ActiveImport } from "./run-state";
 
 /** Worker time a blocked caller gives runnable threads per wait poll. */
 const BLOCKED_SERVICE_MS = 8;
+/** Browsers hold nested timers back for this long, which would make a short sleep end late. */
+const TIMER_CLAMP_MS = 4;
+/** The page's next turn when `wait` ends sooner than a timer would ring. */
+const soon = ({ until = Infinity }: WaitPoll): Promise<void> | undefined =>
+  Math.abs(until - performance.now()) < TIMER_CLAMP_MS ? nextTask() : undefined;
 
 /** What a thread does while its own guest code does not go on: others run, or it waits. */
 export class GuestWaits {
@@ -72,7 +78,7 @@ export class GuestWaits {
       }
       // The blocked caller has yielded its CPU to runnable threads.
       await this.runner.service(BLOCKED_SERVICE_MS);
-      await this.runner.yieldToBrowser();
+      await this.runner.yieldToBrowser(soon(wait));
     }
   }
 }

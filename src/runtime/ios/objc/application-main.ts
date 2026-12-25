@@ -1,5 +1,10 @@
 import { inOrder, unsettled, type Pump } from "../runtime/in-order";
-import { displayRefreshes, workerSliceMs } from "../uikit/application/display-refresh";
+import { nextTask } from "../../cpu/worker/next-task";
+import {
+  DISPLAY_INTERVAL_MS,
+  displayRefreshes,
+  workerSliceMs,
+} from "../uikit/application/display-refresh";
 import { idleUntil } from "../uikit/application/idle-turns";
 import type { ApplicationClosing } from "../uikit/application/closing";
 import { launchApplication } from "../uikit/application/launch";
@@ -65,6 +70,25 @@ function loopTurns(parts: MainLoopParts): (refresh: number) => Promise<void> | u
     (refresh) => core.platform.service(workerSliceMs(refresh, performance.now()), true),
   ];
   return (refresh) => inOrder(pumps, refresh);
+}
+/**
+ * Whether a timer came due while the turn begun at `last` ran past the next refresh. It fires at
+ * once then, as on a device: a game that sleeps in its timer to keep 30 frames a second would
+ * otherwise wait for one refresh more each time and reach 20.
+ */
+function timerOverdue(
+  { application, displays, runLoop }: MainLoopParts,
+  last: number,
+  visibility: VisibilitySource | undefined,
+): boolean {
+  const now = performance.now();
+  return (
+    now - last > DISPLAY_INTERVAL_MS &&
+    application.lifecycle.active &&
+    !visibility?.hidden &&
+    !displays.hasLinks(RunLoopMode.Default) &&
+    runLoop.scheduler.nextDue(displays.getRunLoop(MAIN_THREAD), RunLoopMode.Default) <= now
+  );
 }
 async function launch(
   parts: MainLoopParts,
@@ -148,10 +172,16 @@ export function applicationMain(parts: MainLoopParts): (args: GuestArguments) =>
         if (options.closing?.requested) await leave(parts, options.closing, loopToken);
         const changing = application.lifecycle.pump();
         if (changing) await changing;
-        const refresh = refreshes.next();
-        time = await (guest.threads
-          ? idleUntil(refresh, time, guest.threads, (ms) => platform.service(ms, false))
-          : refresh);
+        if (timerOverdue(parts, time, visibility)) {
+          platform.signal?.throwIfAborted();
+          await (guest.threads ? guest.threads.idle(nextTask()) : nextTask());
+          time = performance.now();
+        } else {
+          const refresh = refreshes.next();
+          time = await (guest.threads
+            ? idleUntil(refresh, time, guest.threads, (ms) => platform.service(ms, false))
+            : refresh);
+        }
         ownership.poolPush(loopToken);
         try {
           const turning = turn(time);
