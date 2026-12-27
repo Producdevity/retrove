@@ -82,6 +82,7 @@ export class ImageCompositor {
       this.nodes.delete(view);
       this.#placements.forget(view);
     }
+    if (pass.drewGuestView && !pass.glOrder) this.host.onUIKitFrame?.();
   }
 
   #startPass(window: number, media: HTMLElement): Pass {
@@ -110,6 +111,7 @@ export class ImageCompositor {
       placed: new Set(),
       order: 1,
       glOrder: 0,
+      drewGuestView: false,
     };
   }
 
@@ -223,6 +225,7 @@ export class ImageCompositor {
       context.globalCompositeOperation = "copy";
       context.drawImage(target, 0, 0);
       context.restore();
+      pass.drewGuestView = true;
     }
     if (replication)
       await paintReplicas(

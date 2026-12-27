@@ -36,6 +36,7 @@ export interface Pass {
   readonly placed: Set<HTMLElement>;
   order: number;
   glOrder: number;
+  drewGuestView: boolean;
 }
 export interface Inherited {
   readonly x: number;

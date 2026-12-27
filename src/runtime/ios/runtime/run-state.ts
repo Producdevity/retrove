@@ -63,6 +63,7 @@ export class RunState {
   exitStatus: number | undefined;
   firstFault: FaultReport | undefined;
   firstRender = false;
+  uiKitFrames = 0;
   readonly render: RenderCounts = {
     clearCalls: 0,
     drawCalls: 0,
@@ -88,7 +89,7 @@ export class RunState {
   readonly recentMissingAssets: string[] = [];
   missingAssetRequests = 0;
   constructor() {
-    gauges.read(Gauge.PresentedFrames, () => this.render.presentedFrames);
+    gauges.read(Gauge.PresentedFrames, () => this.render.presentedFrames + this.uiKitFrames);
     gauges.readFrameTimes(() => this.frameMetrics.frameTimes());
   }
   guestMilliseconds(): number {

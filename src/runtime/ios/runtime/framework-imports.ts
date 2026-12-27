@@ -152,6 +152,7 @@ export function frameworkLayer(
     onLifecycle: report.milestone,
     glPresented: () => renderCounts(report.state).presentedFrames > 0,
     onPresent: report.present,
+    onUIKitFrame: report.uiKitFrame,
   });
   parts.objc = objc;
   const cg = coreGraphics(cpu, heap, quartzHost(objc), {

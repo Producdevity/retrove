@@ -104,6 +104,7 @@ export interface ObjcOptions {
   onLifecycle?: LifecycleListener;
   diagnostic?: Diagnostic;
   glPresented?: () => boolean;
+  onUIKitFrame?: () => void;
   mediaHost?: HTMLElement;
   closing?: ApplicationClosing;
   needsMovieResume?: (needed: boolean) => void;

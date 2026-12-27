@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { createCPU } from "../../cpu/cpu";
 import { ImportMetrics } from "../../diagnostics/import-metrics";
+import { Gauge, gauges } from "../../diagnostics/gauges";
 import { Heap } from "../../memory/guest-memory";
 import { complexImports } from "../libc/complex-imports";
 import { doubleFromBits, doubleWords } from "../abi/scalars";
@@ -15,6 +16,26 @@ const CALLER = 0x4000;
 const SLICE_MS = 8;
 
 afterEach(() => vi.restoreAllMocks());
+
+test("UIKit supplies frame times until the first successful EAGL presentation", () => {
+  const state = new RunState();
+  const report = new GuestReport(state, vi.fn(), vi.fn());
+  const now = vi.spyOn(performance, "now").mockReturnValue(100);
+  report.uiKitFrame();
+  report.present(0);
+  now.mockReturnValue(120);
+  report.uiKitFrame();
+  expect(state.render.presentedFrames).toBe(0);
+  expect(gauges.value(Gauge.PresentedFrames)).toBe(2);
+  expect(gauges.frameTimes()).toEqual([20]);
+  now.mockReturnValue(136);
+  report.present(1);
+  now.mockReturnValue(140);
+  report.uiKitFrame();
+  expect(state.render.presentedFrames).toBe(1);
+  expect(gauges.value(Gauge.PresentedFrames)).toBe(3);
+  expect(gauges.frameTimes()).toEqual([20, 16]);
+});
 
 test("a complex double result fills r0 to r3 and returns to the caller", async () => {
   const cpu = await createCPU(),

@@ -16,10 +16,12 @@ test('a reentrant draw keeps the previous pixels visible and defers invalidation
   const state = {alpha: 1, bounds: [0, 0, 320, 480], children: []};
   const graphics = {withContext(context, draw) { this.current = context; return draw(); }};
   const store = {document: {}, pixelCanvas, coreGraphics: () => graphics};
-  let draws = 0;
+  let draws = 0, frames = 0;
+  const child = {...state, frame: state.bounds, children: []};
   const host = {
+    onUIKitFrame: () => frames++,
     mediaHost: {append() {}, querySelector: () => null, querySelectorAll: () => []},
-    data: () => state, lookup: () => 1, read() {},
+    data: view => view === 1 ? state : child, lookup: () => 1, read() {},
     async send(view, selector) {
       assert.equal(selector, 'drawRect:');
       const context = graphics.current;
@@ -43,6 +45,14 @@ test('a reentrant draw keeps the previous pixels visible and defers invalidation
   state.clearsContextBeforeDrawing = 0;
   await compositor.render(1);
   assert.equal(compositor.nodes.get(1).pixel, 3);
+  assert.equal(frames, 3);
+  await compositor.render(1);
+  assert.equal(frames, 3, 'an idle pass does not present');
+  state.children = [2];
+  state.needsDisplay = true;
+  await compositor.render(1);
+  assert.equal(draws, 5);
+  assert.equal(frames, 4, 'two drawRect: calls in one pass present one frame');
 });
 
 test('a frame before any key window removes stale nodes without reading a view', async () => {

@@ -105,6 +105,7 @@ export interface TouchParams {
     | ((view: number) => ((canvas: CanvasRenderingContext2D) => Promise<void>) | undefined)
     | undefined;
   glPresented?: (() => boolean) | undefined;
+  onUIKitFrame?: (() => void) | undefined;
 }
 
 export const NO_ARGUMENTS: GuestArguments = () => 0;

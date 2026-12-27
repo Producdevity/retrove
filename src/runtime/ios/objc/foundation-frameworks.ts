@@ -51,6 +51,7 @@ function installInput(core: ObjcCore, application: Application): TouchUIKit {
   const { registry, ownership, memory, strings, late, options, platform } = core;
   return touchUIKit({
     glPresented: options.glPresented,
+    onUIKitFrame: options.onUIKitFrame,
     screen: application.profile.screen,
     movieVideo: (view: number) =>
       late.movies().videoForView(view) ?? late.bindings.layerVideos?.(view),
