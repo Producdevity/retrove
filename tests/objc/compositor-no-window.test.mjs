@@ -4,7 +4,7 @@ import {ImageCompositor} from '../../src/runtime/ios/uikit/image/image-composito
 
 test('a reentrant draw keeps the previous pixels visible and defers invalidation', async () => {
   const pixelCanvas = (width, height) => {
-    const canvas = {width, height, style: {}, pixel: 'empty'};
+    const canvas = {width, height, style: {}, pixel: 'empty', remove() {}};
     const context = {
       canvas, save() {}, restore() {}, setTransform() {},
       clearRect() { canvas.pixel = 'empty'; },
@@ -18,10 +18,14 @@ test('a reentrant draw keeps the previous pixels visible and defers invalidation
   const store = {document: {}, pixelCanvas, coreGraphics: () => graphics};
   let draws = 0, frames = 0;
   const child = {...state, frame: state.bounds, children: []};
+  const layer = {...state, children: []};
   const host = {
     onUIKitFrame: () => frames++,
     mediaHost: {append() {}, querySelector: () => null, querySelectorAll: () => []},
-    data: view => view === 1 ? state : child, lookup: () => 1, read() {},
+    data: view => [undefined, state, child, layer][view],
+    glLayer: view => view === 3,
+    read: view => view,
+    lookup: view => view === 3 ? undefined : 1,
     async send(view, selector) {
       assert.equal(selector, 'drawRect:');
       const context = graphics.current;
@@ -53,6 +57,10 @@ test('a reentrant draw keeps the previous pixels visible and defers invalidation
   await compositor.render(1);
   assert.equal(draws, 5);
   assert.equal(frames, 4, 'two drawRect: calls in one pass present one frame');
+  state.layer = 3;
+  child.needsDisplay = true;
+  await compositor.render(1);
+  assert.equal(frames, 5, 'a visible GL layer alone does not suppress software frames');
 });
 
 test('a frame before any key window removes stale nodes without reading a view', async () => {

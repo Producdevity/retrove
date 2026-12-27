@@ -82,7 +82,7 @@ export class ImageCompositor {
       this.nodes.delete(view);
       this.#placements.forget(view);
     }
-    if (pass.drewGuestView && !pass.glOrder) this.host.onUIKitFrame?.();
+    if (pass.drewGuestView) this.host.onUIKitFrame?.();
   }
 
   #startPass(window: number, media: HTMLElement): Pass {
