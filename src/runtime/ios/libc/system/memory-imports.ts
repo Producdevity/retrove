@@ -1,17 +1,18 @@
 import {
+  HEAP_ALIGNMENT,
   fill,
   move,
   readCStringBytes,
+  write32,
   type GuestMemory,
   type Heap,
 } from "../../../memory/guest-memory";
-import { write32 } from "../../../memory/guest-memory";
 import { Errno } from "../files/errno";
 import { Argument } from "../../objc/host";
 import type { SystemImport } from "./types";
 
 const MIN_ALIGNMENT = 4;
-const DEFAULT_ALIGNMENT = 16;
+const HEX = 16;
 const COMPARE_CHUNK = 16384;
 
 function compareBytes(left: Uint8Array, right: Uint8Array, count: number): number {
@@ -35,10 +36,19 @@ export function resize(cpu: GuestMemory, heap: Heap, address: number, size: numb
   return pointer;
 }
 
-export function allocationImports(cpu: GuestMemory, heap: Heap): Record<string, SystemImport> {
+export function allocationImports(
+  cpu: GuestMemory,
+  heap: Heap,
+  warn?: (message: string) => void,
+): Record<string, SystemImport> {
   const alloc: SystemImport = (a) => heap.alloc(a(0));
   const del: SystemImport = (a) => {
-    heap.free(a(0));
+    const pointer = a(0);
+    if (pointer % HEAP_ALIGNMENT) {
+      warn?.(`Ignoring misaligned free at 0x${pointer.toString(HEX)}`);
+      return;
+    }
+    heap.free(pointer);
   };
   return {
     _malloc: alloc,
@@ -48,7 +58,7 @@ export function allocationImports(cpu: GuestMemory, heap: Heap): Record<string, 
     _posix_memalign: (a) => {
       const alignment = a(1);
       if (alignment < MIN_ALIGNMENT || alignment & (alignment - 1)) return Errno.Invalid;
-      const pointer = heap.alloc(a(Argument.Third), Math.max(DEFAULT_ALIGNMENT, alignment));
+      const pointer = heap.alloc(a(Argument.Third), Math.max(HEAP_ALIGNMENT, alignment));
       if (!pointer) return Errno.NoMemory;
       write32(cpu, a(0), pointer);
       return 0;

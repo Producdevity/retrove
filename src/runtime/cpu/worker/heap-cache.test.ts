@@ -73,6 +73,24 @@ test("the worker frees blocks the main thread allocated once the main thread ser
   expect(t.worker("_free", 0)).toBeUndefined();
 });
 
+test("misaligned frees report an error without releasing the enclosing allocation", async () => {
+  const t = setup();
+  const block = Number(t.main("_malloc", 32));
+  const warnings: string[] = [];
+  const { _free: free } = allocationImports(t.memory, t.heap, (message) => warnings.push(message));
+  if (!free) throw new Error("Missing free");
+  t.memory.write(block, new Uint8Array([1, 2, 3]));
+  expect(t.worker("_free", block + 8)).toBe(Forward);
+  t.reserve.service();
+  await free(() => block + 8);
+  expect(warnings).toHaveLength(1);
+  expect(t.heap.live.has(block)).toBe(true);
+  expect(t.memory.read(block, 3)).toEqual(new Uint8Array([1, 2, 3]));
+  await free(() => block);
+  expect(t.heap.live.has(block)).toBe(false);
+  expect(() => free(() => block)).toThrow("Invalid guest free");
+});
+
 test("sizes, zero size and alignment match the main heap", () => {
   const t = setup();
   t.reserve.service();
