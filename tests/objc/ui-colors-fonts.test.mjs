@@ -1,6 +1,7 @@
 import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {fixture} from './fixture.mjs';
+import {keyedArchive, mac} from './spritekit/xcode-archive.mjs';
 import {floatBits, floatFromBits} from '../../src/runtime/ios/abi/scalars.ts';
 
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-4, `${actual} != ${expected}`);
@@ -10,6 +11,21 @@ const channels = async (x, color, selector, count) => {
   const ok = await x.send(color, selector, ...[0, 4, 8, 12].slice(0, count).map(offset => out + offset));
   return {ok, values: floats(x, out, count)};
 };
+
+test('legacy nib colors decode their UIKit RGBA components', async t => {
+  const x = await fixture(t);
+  for (const name of ['UICGColor', 'UIDeviceRGBColor']) {
+    const bytes = keyedArchive(mac.object(name, {
+      UIColorComponentCount: 4, UIRed: 1, UIGreen: 0.5, UIBlue: 0, UIAlpha: 0.25,
+    }));
+    const at = x.heap.zero(bytes.length);
+    x.cpu.write(at, bytes);
+    const data = await x.send(x.cls('NSData'), 'dataWithBytes:length:', at, bytes.length);
+    const color = await x.send(x.cls('NSKeyedUnarchiver'), 'unarchiveObjectWithData:', data);
+    const rgb = await channels(x, color, 'getRed:green:blue:alpha:', 4);
+    assert.deepEqual(rgb.values, [1, 0.5, 0, 0.25]);
+  }
+});
 
 test('UIColor reads RGB, HSB and white components back', async t => {
   const x = await fixture(t), klass = x.cls('UIColor');
