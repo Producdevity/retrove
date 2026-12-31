@@ -41,11 +41,14 @@ export function allocationImports(
   heap: Heap,
   warn?: (message: string) => void,
 ): Record<string, SystemImport> {
+  let warned = false;
   const alloc: SystemImport = (a) => heap.alloc(a(0));
   const del: SystemImport = (a) => {
     const pointer = a(0);
     if (pointer % HEAP_ALIGNMENT) {
-      warn?.(`Ignoring misaligned free at 0x${pointer.toString(HEX)}`);
+      // The log keeps few entries, and a game can repeat the same mistake every frame.
+      if (!warned) warn?.(`Ignoring misaligned frees, first at 0x${pointer.toString(HEX)}`);
+      warned = true;
       return;
     }
     heap.free(pointer);

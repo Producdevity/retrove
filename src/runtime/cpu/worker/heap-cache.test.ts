@@ -83,6 +83,7 @@ test("misaligned frees report an error without releasing the enclosing allocatio
   expect(t.worker("_free", block + 8)).toBe(Forward);
   t.reserve.service();
   await free(() => block + 8);
+  await free(() => block + 4);
   expect(warnings).toHaveLength(1);
   expect(t.heap.live.has(block)).toBe(true);
   expect(t.memory.read(block, 3)).toEqual(new Uint8Array([1, 2, 3]));

@@ -1,5 +1,6 @@
 import {test} from 'vite-plus/test';
 import assert from 'node:assert/strict';
+import {floatBits} from '../../src/runtime/ios/abi/scalars.ts';
 import {ImageCompositor} from '../../src/runtime/ios/uikit/image/image-compositor.ts';
 
 test('a reentrant draw keeps the previous pixels visible and defers invalidation', async () => {
@@ -61,6 +62,41 @@ test('a reentrant draw keeps the previous pixels visible and defers invalidation
   child.needsDisplay = true;
   await compositor.render(1);
   assert.equal(frames, 5, 'a visible GL layer alone does not suppress software frames');
+});
+
+test('a finished drawing is copied unscaled onto a node that was drawn directly before', async () => {
+  const pixelCanvas = (width, height) => {
+    const canvas = {width, height, style: {}, remove() {}};
+    const saved = [];
+    let transform = [1, 0, 0, 1, 0, 0];
+    const context = {
+      canvas, clearRect() {},
+      save() { saved.push(transform); },
+      restore() { transform = saved.pop(); },
+      setTransform(...matrix) { transform = matrix; },
+      drawImage() { copies.push(transform); },
+    };
+    canvas.getContext = () => context;
+    return canvas;
+  };
+  const copies = [];
+  const state = {alpha: 1, bounds: [0, 0, 320, 480], children: [], contentScaleFactor: floatBits(2)};
+  let custom = false;
+  const host = {
+    mediaHost: {append() {}, querySelector: () => null, querySelectorAll: () => []},
+    data: () => state,
+    hasHostDrawing: () => !custom,
+    read: view => view,
+    lookup: () => custom ? 1 : undefined,
+    async send() {},
+  };
+  const store = {document: {}, pixelCanvas, coreGraphics: () => ({withContext: (context, draw) => draw()})};
+  const compositor = new ImageCompositor(host, store, {frame: () => 0});
+  await compositor.render(1);
+  custom = true;
+  state.needsDisplay = true;
+  await compositor.render(1);
+  assert.deepEqual(copies, [[1, 0, 0, 1, 0, 0]]);
 });
 
 test('a frame before any key window removes stale nodes without reading a view', async () => {
