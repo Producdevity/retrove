@@ -14,16 +14,22 @@ const channels = async (x, color, selector, count) => {
 
 test('legacy nib colors decode their UIKit RGBA components', async t => {
   const x = await fixture(t);
-  for (const name of ['UICGColor', 'UIDeviceRGBColor']) {
-    const bytes = keyedArchive(mac.object(name, {
-      UIColorComponentCount: 4, UIRed: 1, UIGreen: 0.5, UIBlue: 0, UIAlpha: 0.25,
-    }));
+  const rgb = {UIColorComponentCount: 4, UIRed: 1, UIGreen: 0.5, UIBlue: 0, UIAlpha: 0.25};
+  const white = {UIColorComponentCount: 2, UIWhite: 0.5, UIAlpha: 0.25};
+  for (const [name, fields, expected] of [
+    ['UICGColor', rgb, [1, 0.5, 0, 0.25]],
+    ['UIDeviceRGBColor', rgb, [1, 0.5, 0, 0.25]],
+    ['UICachedDeviceRGBColor', rgb, [1, 0.5, 0, 0.25]],
+    ['UIDeviceWhiteColor', white, [0.5, 0.5, 0.5, 0.25]],
+    ['UICachedDeviceWhiteColor', white, [0.5, 0.5, 0.5, 0.25]],
+  ]) {
+    const bytes = keyedArchive(mac.object(name, fields));
     const at = x.heap.zero(bytes.length);
     x.cpu.write(at, bytes);
     const data = await x.send(x.cls('NSData'), 'dataWithBytes:length:', at, bytes.length);
     const color = await x.send(x.cls('NSKeyedUnarchiver'), 'unarchiveObjectWithData:', data);
-    const rgb = await channels(x, color, 'getRed:green:blue:alpha:', 4);
-    assert.deepEqual(rgb.values, [1, 0.5, 0, 0.25]);
+    const decoded = await channels(x, color, 'getRed:green:blue:alpha:', 4);
+    assert.deepEqual(decoded.values, expected, name);
   }
 });
 
