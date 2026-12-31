@@ -7,8 +7,11 @@ const COLOR_SPACE = "NSColorSpace";
 /** The kinds of NSColor whose components stand in the archive itself. */
 const ColorSpace = { CalibratedRGB: 1, DeviceRGB: 2, CalibratedWhite: 3, DeviceWhite: 4 } as const;
 const RGB_COUNT = 3;
-/** Only macOS has these classes, but archives that Xcode made for iOS apps name them. */
-const STAND_INS: ReadonlyMap<string, string> = new Map([["NSColor", "UIColor"]]);
+const STAND_INS: ReadonlyMap<string, string> = new Map([
+  ["NSColor", "UIColor"],
+  ["UICGColor", "UIColor"],
+  ["UIDeviceRGBColor", "UIColor"],
+]);
 /** The class that takes the place of one this system lacks. */
 export const standIn = (name: string): string => STAND_INS.get(name) ?? name;
 

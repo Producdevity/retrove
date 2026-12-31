@@ -57,24 +57,34 @@ export class GuestReport {
   readonly captureFault = (error: unknown): void => captureFault(this.state, error, this.report);
   /** An EAGL presentation attempt, from the Objective-C runtime. */
   readonly present = (presented: number, duration = 0): void => {
-    const { state } = this,
-      remote = state.parts.remoteGraphics;
+    const { state } = this;
     state.graphicsMilliseconds += duration;
     state.graphicsMetrics.record(GraphicsMetricOperation.Present, duration);
-    if (presented) state.graphicsMetrics.present();
-    if (presented)
-      state.frameMetrics.present({
-        at: performance.now(),
-        cpuMs: state.guestMilliseconds(),
-        graphicsMs: state.graphicsMilliseconds,
-        yieldMs: state.yieldMilliseconds,
-        ...(remote ? { workerGraphicsMs: remote.localMs } : {}),
-      });
+    if (presented) {
+      state.graphicsMetrics.present();
+      this.recordFrame();
+    }
     state.render.presentAttempts++;
     if (presented && ++state.render.presentedFrames === 1) {
       this.report(this.snapshot());
       this.diagnostic("info", "graphics", "First EAGL frame presented");
     }
+  };
+  private recordFrame(): void {
+    const { state } = this,
+      remote = state.parts.remoteGraphics;
+    state.frameMetrics.present({
+      at: performance.now(),
+      cpuMs: state.guestMilliseconds(),
+      graphicsMs: state.graphicsMilliseconds,
+      yieldMs: state.yieldMilliseconds,
+      ...(remote ? { workerGraphicsMs: remote.localMs } : {}),
+    });
+  }
+  readonly uiKitFrame = (): void => {
+    if (this.state.render.presentedFrames) return;
+    this.state.uiKitFrames++;
+    this.recordFrame();
   };
   /** Also samples asynchronous host waits, when no CPU slice is completing; returns its stop. */
   heartbeat(): () => void {

@@ -135,6 +135,7 @@ export interface ImagesHost extends Pick<
   readonly names: ReadonlyMap<string, number>;
   readonly ipa: Pick<IpaArchive, "bundlePath" | "has" | "read">;
   readonly mediaHost: HTMLElement | undefined;
+  readonly onUIKitFrame?: (() => void) | undefined;
   readonly diagnostic?: Diagnostic | undefined;
   releaseFromHost(pointer: number): Promise<void>;
   send(self: number, selector: string, args?: number[], optional?: boolean): Promise<HostResult>;

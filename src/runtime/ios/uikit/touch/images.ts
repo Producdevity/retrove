@@ -135,6 +135,7 @@ export function installImages(ctx: TouchContext): void {
     readFile: ctx.readFile,
     dataBytes: (data) => ctx.readBytes(read(data + DataField.Bytes), read(data + DataField.Length)),
     mediaHost: ctx.mediaHost,
+    onUIKitFrame: ctx.onUIKitFrame,
     data: kit.data,
     setFrame: kit.setFrame,
     lookup,

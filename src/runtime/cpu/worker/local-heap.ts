@@ -1,4 +1,4 @@
-import { fill, type GuestMemory } from "../../memory/guest-memory";
+import { fill, HEAP_ALIGNMENT, type GuestMemory } from "../../memory/guest-memory";
 import type { LocalHeap } from "./heap-cache";
 import { Forward, type LocalImport } from "./local-import-types";
 
@@ -21,6 +21,7 @@ export function heapImports(memory: GuestMemory, heap: LocalHeap): Record<string
   const allocate: LocalImport = (a) => heap.take(a(0)) || Forward;
   const release: LocalImport = (a) => {
     const address = a(0);
+    if (address % HEAP_ALIGNMENT) return Forward;
     if (!address || heap.give(address)) return undefined;
     return Forward;
   };

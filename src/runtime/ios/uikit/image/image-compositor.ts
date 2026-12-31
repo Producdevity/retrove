@@ -17,7 +17,7 @@ import {
   type Pass,
   type Placement,
 } from "./image-placement";
-import type { ImagesHost, ImageViewData } from "./image-types";
+import { context2d, type ImagesHost, type ImageViewData } from "./image-types";
 import { ViewSurfaces } from "./view-surfaces";
 
 const NODE_STYLE =
@@ -26,6 +26,8 @@ const NODE_STYLE =
 /** Mirrors each visible view as an absolutely positioned canvas over the media host. */
 export class ImageCompositor {
   readonly nodes = new Map<number, HTMLCanvasElement>();
+  readonly #backing = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+  #rendering = false;
   readonly #placements = new PlacementCache<Placement>();
   readonly #styles = new StyleCache();
   readonly #surfaces = new ViewSurfaces(() => this.host.mediaHost, this.#styles);
@@ -52,7 +54,11 @@ export class ImageCompositor {
 
   render(window: number): Promise<void> | undefined {
     const media = this.host.mediaHost;
-    return media && this.store.document ? this.#render(window, media) : undefined;
+    if (this.#rendering || !media || !this.store.document) return undefined;
+    this.#rendering = true;
+    return this.#render(window, media).finally(() => {
+      this.#rendering = false;
+    });
   }
   async #render(window: number, media: HTMLElement): Promise<void> {
     const pass = this.#startPass(window, media);
@@ -76,6 +82,7 @@ export class ImageCompositor {
       this.nodes.delete(view);
       this.#placements.forget(view);
     }
+    if (pass.drewGuestView) this.host.onUIKitFrame?.();
   }
 
   #startPass(window: number, media: HTMLElement): Pass {
@@ -104,6 +111,7 @@ export class ImageCompositor {
       placed: new Set(),
       order: 1,
       glOrder: 0,
+      drewGuestView: false,
     };
   }
 
@@ -181,11 +189,8 @@ export class ImageCompositor {
     const scale = scaleBits ? floatFromBits(scaleBits) : 1;
     const px = Math.max(1, Math.ceil(vw * scale));
     const py = Math.max(1, Math.ceil(vh * scale));
-    if (node.width !== px || node.height !== py) {
-      node.width = px;
-      node.height = py;
-      state.needsDisplay = true;
-    }
+    const resized = node.width !== px || node.height !== py;
+    if (resized) state.needsDisplay = true;
     const clip = host.clip?.(view) ?? "none";
     const animating = Boolean(inherited.opacityTiming || inherited.layoutTiming);
     let placement: Placement = { x: inherited.x, y: inherited.y, matrix: "", clipPath: clip };
@@ -200,7 +205,28 @@ export class ImageCompositor {
     const replication = host.layerDrawing?.(view)?.replication;
     if (replication && subtreeDirty(host, state)) state.needsDisplay = true;
     if (!state.needsDisplay) return;
-    await paintNode(host, this.store, node, view, state, content);
+    let target = node;
+    if (content.custom) {
+      target = this.#backing.get(node) ?? this.store.pixelCanvas(px, py);
+      this.#backing.set(node, target);
+    }
+    if (target.width !== px || target.height !== py) {
+      target.width = px;
+      target.height = py;
+    }
+    await paintNode(host, this.store, target, view, state, content);
+    if (target !== node) {
+      if (resized) {
+        node.width = px;
+        node.height = py;
+      }
+      const context = context2d(node);
+      context.save();
+      context.globalCompositeOperation = "copy";
+      context.drawImage(target, 0, 0);
+      context.restore();
+      pass.drewGuestView = true;
+    }
     if (replication)
       await paintReplicas(
         host,

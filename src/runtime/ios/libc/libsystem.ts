@@ -267,7 +267,9 @@ export function systemImports(
     ...dynamicLoaderImports(cpu, heap, callGuest, image, executablePath(ipa)),
     ...networkServices(cpu, heap, errno, files, data),
     ...calendarImports(cpu, heap, errno, threadID),
-    ...allocationImports(cpu, heap),
+    ...allocationImports(cpu, heap, (message) =>
+      diagnostic ? diagnostic("warn", "malloc", message) : log(message),
+    ),
     ...errorImports(cpu, heap, errno, files),
     ...byteImports(cpu),
     ...stringImports(cpu, errno),
