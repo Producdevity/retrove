@@ -222,6 +222,7 @@ export class ImageCompositor {
       }
       const context = context2d(node);
       context.save();
+      context.setTransform(1, 0, 0, 1, 0, 0);
       context.globalCompositeOperation = "copy";
       context.drawImage(target, 0, 0);
       context.restore();
